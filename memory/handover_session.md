@@ -5,6 +5,71 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 15:01:04 - Session 4 (continued): a list in a grid
+
+**Found at the start of this unit.** 785f8d8 (a slider, and a joystick the pointer
+steers) was in CI and in the engines gate while this was made, and went to `main`: CI
+`success` on the three systems at the first run (run 46259860700), the engines gate exit 0.
+
+**Why.** The todo's list item: "Missing: ... a grid of copies".
+
+**Done** (schema key 172 `wrapAfter`, permanent; `instance.rs: spots`, the one place
+that says where a copy stands: what is drawn, what a Layout measures, and where a
+press lands all ask it). A NestedArtboard with a `count` and `"wrapAfter": 3` puts
+three copies on a line along its `flow` and starts the next line across it, `gap`
+away; each line is as large across as its largest copy. 0, the default, is one line,
+as before. No ABI change, no host change.
+
+**Decided.** A number of copies to a line, not a width to wrap at: the copies of a
+list are all one artboard's, so the two say the same for a list that knows its
+width, and a number needs no width to be worked out first (a list hugs its copies).
+A width to wrap at is in the todo for a list that should fill what it is given.
+
+**Verified.** `features.rs: a_nested_artboard_with_a_count_is_a_list`: five Rows of 40
+by 10, 4 apart, two to a line: the Layout around them hugs 84 by 38 in a row and 128
+by 24 in a column (worked out by hand; I had the second wrong by 4 at first, and the
+run said so), each copy's own colour at its place, nothing where the sixth would be,
+and a press on the fourth reported from `rows/3`. Mutation checks: 6 one-line
+changes, all failing a test.
+
+**Size.** Lite wasm 88,602 to 88,634 bytes brotli as it ends (the grid 0.2 KB more,
+the handle read from where its object is placed 0.2 KB less). `LITE_LIMIT` 89,000 to
+89,500. The day's units took 4.9 KB; 11.4 of the 100 are left.
+
+**Reviews.** Ponytail review: one branch for the four values of a copy's place, taken.
+Its other, to drop the press on a copy of the grid, is refused: it is the one check
+that a press lands on a wrapped line (the pointer asks `spots` as drawing does, and
+that is what it proves). Code review (high), nine findings, none of the grid: it read
+785f8d8 with this tree. Fixed here, each with a check. (1), (5), (6): the handle was
+worked out before the world is placed, from properties: stale for a source in a
+Layout (its slot is from the layout before), blind to a Constraint on the source
+itself, and a pose behind where another Joystick's pose moves the source. The handle
+is now read where the object is placed, after `update_world`, and a handle that
+moved poses the scene once more in the same step (`steer`, then the world again):
+`frame_now` is gone. (2) The loader refused an animation that turns or sizes the
+source itself (which moves it nowhere) and let one through that keys the length of a
+Bone above it: its own `x` / `y`, and of what it is in the turn, the size and the
+length. (4) With a list held each way, the scroll of one tore the other from the
+press: the direction rule is asked only where no other Layout has the press the other
+way. (9) `dragging` was asked at every move of a pointer that presses nothing. (8)
+The placeholders. In the docs, not the code: (7) `examples/slider.json`'s value
+cannot be set by a host (the thumb writes it back at every frame): said in the format
+guide and in the todo. Refused, with the reason: (3) the editor drew a Joystick's
+selection box as if it were a sized shape about its place. `handles.ts` now leaves a
+Joystick out, as it does a Text and a Layout; a test of it is not written, because
+nothing tests the stage's handles at all (the editor's browser test selects by the
+hierarchy): that harness is its own piece of work, and is in the todo.
+
+**Mutation checks, in all:** 6 on the grid, 8 on the reviews' fixes, all failing a test.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (149 `ok` lines; lite
+wasm 88,634 bytes brotli under the 89,500 tripwire; the default build 143,002; the
+editor's 196,502). The engines gate (from a worktree of the commit) and CI on the
+three systems run on the commit before it goes to `main`; what they said is at the
+top of the next entry.
+
+---
+
 ## 2026-11-29 14:39:57 - Session 4 (continued): a slider, and a joystick the pointer steers
 
 **Found at the start of this unit.** 718951b (the pointer moves an object) was in CI

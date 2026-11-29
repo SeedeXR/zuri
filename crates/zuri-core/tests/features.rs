@@ -927,6 +927,48 @@ fn a_nested_artboard_with_a_count_is_a_list() {
     assert_eq!(inst.take_events(), ["picked"]);
     assert_eq!(["rows/0/on", "rows/1/on", "rows/2/on"].map(|name| inst.number(name)), [Some(0.0), Some(1.0), Some(0.0)]);
 
+    // With `wrapAfter` the copies make a grid: two to a line, a line under the last, the
+    // `gap` between lines too. Five Rows (40 by 10, 4 apart) from (10, 10): three lines, and
+    // the Layout around them hugs 84 by 38. In a column they go two down and then across.
+    let grid = |flow: &str| {
+        let mut inst = play(&scene(&format!(r#""flow": "{flow}", "gap": 4, "wrapAfter": 2,"#)));
+        inst.set_number("n", 5.0);
+        inst.advance(0.0);
+        inst
+    };
+    let mut rows = grid("row");
+    assert_eq!(boxes(&rows, &["list"]), [[10., 10., 94., 48.]]);
+    assert!(rows.set_color("rows/3/tint", 0xff00_ff00) && rows.set_color("rows/4/tint", 0xff00_00ff));
+    rows.advance(0.0);
+    {
+        let at = pixels(&mut rows);
+        assert_eq!(
+            [at(30, 15), at(74, 15), at(30, 29), at(74, 29), at(30, 43), at(74, 43)],
+            [RED, RED, RED, [0, 255, 0, 255], [0, 0, 255, 255], CLEAR],
+            "two, two, one"
+        );
+    }
+    // A press lands in the copy that is drawn there: the fourth, second on the second line.
+    rows.pointer(Pointer::Down, 74.0, 29.0);
+    rows.pointer(Pointer::Up, 74.0, 29.0);
+    rows.advance(0.0);
+    assert_eq!(
+        (rows.take_sourced().iter().map(|report| report.1.clone()).collect::<Vec<_>>(), rows.number("rows/3/on")),
+        (vec!["rows/3".to_string()], Some(1.0))
+    );
+    let mut columns = grid("column");
+    assert_eq!(boxes(&columns, &["list"]), [[10., 10., 138., 34.]]);
+    assert!(columns.set_color("rows/1/tint", 0xff00_ff00) && columns.set_color("rows/2/tint", 0xff00_00ff));
+    columns.advance(0.0);
+    {
+        let at = pixels(&mut columns);
+        assert_eq!(
+            [at(30, 15), at(30, 29), at(74, 15), at(74, 29), at(99, 15), at(99, 29)],
+            [RED, [0, 255, 0, 255], [0, 0, 255, 255], RED, RED, CLEAR],
+            "two down, two down, one"
+        );
+    }
+
     // The list grows and shrinks with `n`: the copies that stay keep what they hold, a
     // new one starts as the document has it (with what is bound into it), and one that
     // went and came back is new.
@@ -2669,20 +2711,63 @@ fn joysticks_scrub_an_animation_on_each_axis() {
     ));
     boned.advance(0.0);
     assert_eq!(boned.number("hx"), Some(0.5));
+    // It is where the object is placed that counts, with all that is done to it: a row of a
+    // Layout that scrolls (its middle at 10 down, then 5 further up), and a knob that a
+    // Constraint of its own puts somewhere else than its `x` / `y` say. Both in the advance
+    // that moves them. (The box is 100 tall from the top, and 80 by 40 about (100, 100).)
+    let mut listed = play(&load(
+        r##"{ "type": "Artboard", "width": 200, "height": 200, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "hy", "valueType": "number" }, { "type": "Property", "name": "pos", "valueType": "number" } ] },
+          { "type": "Layout", "width": 100, "height": 50, "flow": "column", "scroll": true, "children": [ { "type": "Bind", "source": "pos", "property": "scrolled" },
+            { "type": "Shape", "name": "row", "children": [ { "type": "Rectangle", "width": 100, "height": 20 } ] },
+            { "type": "Shape", "children": [ { "type": "Rectangle", "width": 100, "height": 80 } ] } ] },
+          { "type": "Joystick", "handleSource": "row", "y": 50, "height": 100, "children": [ { "type": "Bind", "source": "hy", "property": "handleY", "direction": "toSource" } ] } ] }"##,
+    ));
+    listed.advance(0.0);
+    assert_eq!(listed.number("hy"), Some(-0.8));
+    listed.set_number("pos", 5.0);
+    listed.advance(0.0);
+    assert_eq!(listed.number("hy"), Some(-0.9));
+    let mut held = play(&load(
+        r##"{ "type": "Artboard", "width": 200, "height": 200, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "hx", "valueType": "number" } ] },
+          { "type": "Node", "name": "lead", "x": 120, "y": 90 },
+          { "type": "Node", "name": "knob", "children": [ { "type": "Constraint", "constrain": "translation", "target": "lead" } ] },
+          { "type": "Joystick", "handleSource": "knob", "x": 100, "y": 100, "width": 80, "children": [ { "type": "Bind", "source": "hx", "property": "handleX", "direction": "toSource" } ] } ] }"##,
+    ));
+    held.advance(0.0);
+    assert_eq!(held.number("hx"), Some(0.5));
+    // And what one Joystick's pose moves, another's handle follows in the same advance: `first`
+    // (steered through `h`) puts `aim` from 60 to 140 across, which is the box of `second`.
+    let mut chained = play(&load(
+        r##"{ "type": "Artboard", "width": 200, "height": 200, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "h", "valueType": "number" }, { "type": "Property", "name": "hx", "valueType": "number" } ] },
+          { "type": "Node", "name": "aim" },
+          { "type": "Animation", "name": "sweep", "duration": 60, "children": [
+            { "type": "Track", "target": "aim", "property": "x", "children": [ { "type": "Key", "frame": 0, "value": 60 }, { "type": "Key", "frame": 60, "value": 140 } ] } ] },
+          { "type": "Joystick", "name": "first", "xAnimation": "sweep", "children": [ { "type": "Bind", "source": "h", "property": "handleX" } ] },
+          { "type": "Joystick", "name": "second", "handleSource": "aim", "x": 100, "width": 80, "children": [ { "type": "Bind", "source": "hx", "property": "handleX", "direction": "toSource" } ] } ] }"##,
+    ));
+    chained.set_number("h", 0.5);
+    chained.advance(0.0);
+    assert_eq!(chained.number("hx"), Some(0.5));
+
     // The animation it scrubs cannot move what the handle follows, or what that is in: the
     // handle would chase itself, as one that the animation keyed would.
-    let chased = |target: &str| {
+    let chased = |target: &str, property: &str| {
         let scene = format!(
             r##"{{ "zuri": 1, "children": [ {{ "type": "Artboard", "children": [
-              {{ "type": "Node", "name": "frame", "children": [ {{ "type": "Node", "name": "knob" }} ] }}, {{ "type": "Node", "name": "other" }},
+              {{ "type": "Node", "name": "frame", "children": [ {{ "type": "Bone", "name": "arm", "length": 5, "children": [ {{ "type": "Bone", "name": "knob" }} ] }} ] }}, {{ "type": "Node", "name": "other" }},
               {{ "type": "Animation", "name": "across", "duration": 60, "children": [
-                {{ "type": "Track", "target": "{target}", "property": "x", "children": [ {{ "type": "Key", "frame": 0, "value": 0 }}, {{ "type": "Key", "frame": 60, "value": 9 }} ] }} ] }},
+                {{ "type": "Track", "target": "{target}", "property": "{property}", "children": [ {{ "type": "Key", "frame": 0, "value": 0 }}, {{ "type": "Key", "frame": 60, "value": 9 }} ] }} ] }},
               {{ "type": "Joystick", "handleSource": "knob", "xAnimation": "across", "width": 10 }} ] }} ] }}"##
         );
         json::compile(&scene, &|_| unreachable!()).and_then(File::from_objects).err().map(|e| e.0).unwrap_or_default()
     };
-    assert_eq!(chased("other"), "");
-    assert!(chased("knob").contains("cannot move what its handle follows") && chased("frame").contains("cannot move what its handle follows"));
+    let refused = |target: &str, property: &str| chased(target, property).contains("cannot move what its handle follows");
+    assert!(refused("knob", "x") && refused("frame", "y") && refused("frame", "rotation") && refused("arm", "length") && refused("arm", "scaleX"));
+    // (Its own turn and size move it nowhere, nor does anything of an object it is not in.)
+    assert_eq!([chased("other", "x"), chased("knob", "rotation"), chased("knob", "scaleY"), chased("knob", "length")], ["", "", "", ""]);
 }
 
 /// The bounds of the named objects, to the nearest unit.
@@ -3453,6 +3538,28 @@ fn a_listener_moves_an_object_to_the_pointer() {
         drop(pixels(&mut inst));
         assert_eq!(press(&mut inst, &path), want, "{path:?}");
     }
+    // (Where another list has the press the other way, neither lets go for the drag: across
+    // the one is along the other. A strip that scrolls sideways in a page that scrolls down,
+    // with something to drag in the strip: off sideways the strip scrolls, and the page
+    // still scrolls when the pointer then goes down.)
+    let page = load(
+        r##"{ "type": "Artboard", "width": 100, "height": 100, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "moves", "valueType": "number" } ] },
+          { "type": "Layout", "name": "page", "width": 100, "height": 60, "flow": "column", "scroll": true, "children": [
+            { "type": "Layout", "name": "strip", "width": 100, "height": 40, "scroll": true, "children": [
+              { "type": "Shape", "name": "tile", "children": [ { "type": "Rectangle", "width": 200, "height": 40 }, { "type": "Fill", "color": "#00ff00" } ] } ] },
+            { "type": "Shape", "children": [ { "type": "Rectangle", "width": 100, "height": 100 }, { "type": "Fill", "color": "#0000ff" } ] } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+            { "type": "Listener", "target": "tile", "event": "drag", "input": "moves", "action": "add", "value": 1 } ] } ] }"##,
+    );
+    let mut inst = play(&page);
+    drop(pixels(&mut inst));
+    for (kind, x, y) in [(Pointer::Down, 60.0, 20.0), (Pointer::Move, 40.0, 21.0), (Pointer::Move, 40.0, 1.0), (Pointer::Up, 40.0, 1.0)] {
+        inst.pointer(kind, x, y);
+        inst.advance(0.0);
+    }
+    let gone = |name: &str| inst.property(object(inst.file(), name), p::SCROLLED).unwrap();
+    assert_eq!((gone("strip"), gone("page")), (12.0, 11.0));
     // (A list that snaps and was stopped between two rows by such a press goes to a row when
     // the drag takes the press from it: let go of there, as it would be by a release.)
     let mut inst = play(&load(&list.replace("SNAP", r#""snap": true,"#)));

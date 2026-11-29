@@ -683,30 +683,8 @@ impl Instance {
         // written twice a frame, so such a scene never settles; pose only what the
         // player did not write if scenes like that turn up.
         let ab = &file.artboards[self.ab];
-        // A Joystick that follows an object has its handle where that is in its box: from
-        // -1 at one edge to 1 at the other, and no further.
-        let moved = self.dirty;
-        for &(n, source) in ab.steered.iter().filter(|_| moved) {
-            let at = self.frame_now(ab, source).apply(pt(self.f(source, p::X), self.f(source, p::Y)));
-            for (handle, at, place, size, origin) in [(p::HANDLE_X, at.x, p::X, p::WIDTH, p::ORIGIN_X), (p::HANDLE_Y, at.y, p::Y, p::HEIGHT, p::ORIGIN_Y)] {
-                let size = self.f(n, size);
-                if size > 0.0 {
-                    let part = (at - self.f(n, place)) / size + self.f(n, origin);
-                    self.set(n, handle, PVal::F((part * 2.0 - 1.0).clamp(-1.0, 1.0)));
-                }
-            }
-        }
-        if self.dirty && !(ab.joysticks.is_empty() && ab.steered.is_empty()) {
-            let played = if let Player::Anim { idx, .. } = self.player { idx } else { usize::MAX };
-            for &(n, handle, a) in &ab.joysticks {
-                if a != played {
-                    let turned = self.u(n, if handle == p::HANDLE_X { p::INVERT_X } else { p::INVERT_Y }) != 0;
-                    let at = self.f(n, handle) * if turned { -1.0 } else { 1.0 };
-                    self.apply(&ab.anims[a], (at + 1.0) * 0.5 * ab.anims[a].duration, 1.0);
-                }
-            }
-            // What a joystick posed may be bound to a Property. (No time has gone by since.)
-            self.apply_binds(0.0);
+        if self.dirty && !ab.joysticks.is_empty() {
+            self.steer(ab);
         }
         // A `count` that a key or a Bind changed: the copies follow. Past what an instance
         // may hold in all a list stays as long as it got, until there is room.
@@ -720,10 +698,48 @@ impl Instance {
         // Transforms follow from properties: nothing was set, nothing moved.
         if self.dirty {
             self.update_world();
+            // A Joystick that follows an object has its handle where that object now is
+            // in its box, from -1 at one edge to 1 at the other and no further: where it
+            // is placed, with all that its parents, a Layout and its Constraints do to
+            // it. A handle that this moved poses the scene once more, in the same step.
+            // ponytail: once. A handle that follows what another Joystick's pose moved in
+            // that second round is a step behind; go round until nothing moves if such
+            // chains turn up.
+            let mut steered = false;
+            for &(n, source) in &ab.steered {
+                let at = self.world[source as usize];
+                for (handle, at, place, size, origin) in [(p::HANDLE_X, at.tx, p::X, p::WIDTH, p::ORIGIN_X), (p::HANDLE_Y, at.ty, p::Y, p::HEIGHT, p::ORIGIN_Y)]
+                {
+                    let size = self.f(n, size);
+                    if size > 0.0 {
+                        let to = (((at - self.f(n, place)) / size + self.f(n, origin)) * 2.0 - 1.0).clamp(-1.0, 1.0);
+                        steered |= to != self.f(n, handle);
+                        self.set(n, handle, PVal::F(to));
+                    }
+                }
+            }
+            if steered {
+                self.steer(ab);
+                self.update_world();
+            }
         }
         // Shaders run on time, so a scene with one keeps redrawing, but only for hosts that
         // actually draw shaders (they have supplied a texture). Others settle normally.
         std::mem::take(&mut self.dirty) || active || (self.has_shader && !self.textures.is_empty())
+    }
+
+    /// The joysticks pose the scene, each axis by where its handle is; and what they posed,
+    /// or a handle itself, may be bound to a Property (no time has gone by since the Binds ran).
+    fn steer(&mut self, ab: &Artboard) {
+        let played = if let Player::Anim { idx, .. } = self.player { idx } else { usize::MAX };
+        for &(n, handle, a) in &ab.joysticks {
+            if a != played {
+                let turned = self.u(n, if handle == p::HANDLE_X { p::INVERT_X } else { p::INVERT_Y }) != 0;
+                let at = self.f(n, handle) * if turned { -1.0 } else { 1.0 };
+                self.apply(&ab.anims[a], (at + 1.0) * 0.5 * ab.anims[a].duration, 1.0);
+            }
+        }
+        self.apply_binds(0.0);
     }
 
     fn apply(&mut self, a: &Anim, frame: f32, mix: f32) {
@@ -1397,16 +1413,6 @@ impl Instance {
         self.world.get(ab.nodes[n as usize].parent as usize).map_or(Mat::IDENTITY, |up| up.mul(&Mat { tx: dx, ty: dy, ..Mat::IDENTITY }))
     }
 
-    /// `frame`, by what the properties say now and not by where things were last placed:
-    /// for what is read in a step before the world is placed again.
-    // ponytail: without what Constraints and `ik` do to what is above it, which is
-    // worked out when the world is placed: read it a step late if that is ever needed.
-    fn frame_now(&self, ab: &Artboard, n: u32) -> Mat {
-        let ((dx, dy), up) = (self.nudge(ab, n as usize), ab.nodes[n as usize].parent);
-        let above = if (up as usize) < ab.nodes.len() { self.frame_now(ab, up).mul(&self.local_matrix(up)) } else { Mat::IDENTITY };
-        above.mul(&Mat { tx: dx, ty: dy, ..Mat::IDENTITY })
-    }
-
     /// The `ik` Constraint `c` on bone `tip`: turn it and its parent bones (`bones` of them
     /// in all) so that its far end reaches the target, as far as the chain can stretch.
     ///
@@ -1729,12 +1735,19 @@ impl Instance {
         self.nested.iter().flat_map(|(_, copies)| copies).map(|c| 1 + c.census()).sum()
     }
     /// Where each copy of a NestedArtboard stands from the first: one after the other
-    /// along its `flow`, each as long as it is, with its `gap` between them.
+    /// along its `flow`, each as long as it is, with its `gap` between them; in lines of
+    /// `wrapAfter`, where it has one.
     pub(crate) fn spots<'a>(&self, node: u32, copies: &'a [Instance]) -> impl Iterator<Item = Mat> + 'a {
-        let (column, gap, mut at) = (self.u(node, p::FLOW) == 1, self.f(node, p::GAP), 0.0);
-        copies.iter().map(move |c| {
-            let (tx, ty) = if column { (0.0, at) } else { (at, 0.0) };
-            at += gap + if column { c.height() } else { c.width() };
+        let (column, gap, per) = (self.u(node, p::FLOW) == 1, self.f(node, p::GAP), self.u(node, p::WRAP_AFTER) as usize);
+        // Where the next copy goes along the line, where the line is across, and how large it is across so far.
+        let (mut at, mut line, mut tall) = (0.0, 0.0, 0.0f32);
+        copies.iter().enumerate().map(move |(i, c)| {
+            // (`wrapAfter` of them to a line: then the next line, a gap further across.)
+            if per > 0 && i > 0 && i % per == 0 {
+                (at, line, tall) = (0.0, line + tall + gap, 0.0);
+            }
+            let (long, wide, tx, ty) = if column { (c.height(), c.width(), line, at) } else { (c.width(), c.height(), at, line) };
+            (at, tall) = (at + gap + long, tall.max(wide));
             Mat { tx, ty, ..Mat::IDENTITY }
         })
     }
@@ -1998,7 +2011,7 @@ impl Instance {
         // Then the Layouts that scroll, here and in what is nested, go with the pointer
         // (a pointer that is not pressing holds none: nothing to walk the tree for).
         // (`torn`: a drag is open on this press too, so a Layout has to be told from it.)
-        let torn = kind == Pointer::Move && self.dragging();
+        let torn = kind == Pointer::Move && self.press.is_some() && self.dragging();
         let moved = (self.press.is_some() || kind != Pointer::Move) && self.drags(kind, x, y, self.slop, torn);
         // A press that has moved one is a scroll and no one's press any more: until it
         // is let go, for every Listener at every level, the pointer has left (which they
@@ -2258,7 +2271,8 @@ impl Instance {
                         // sets off: across this Layout further than along it, it is the
                         // drag's, and the Layout lets go of it for good.
                         let across = place(self, l, self.took).map_or(0.0, |took| (side - took.2).abs());
-                        if torn && across > slop && across > (grip - now).abs() {
+                        // (Not where another Layout is held the other way: across this one is along that one.)
+                        if torn && self.drag[1 - i].is_none() && across > slop && across > (grip - now).abs() {
                             self.let_go(i);
                             continue;
                         }

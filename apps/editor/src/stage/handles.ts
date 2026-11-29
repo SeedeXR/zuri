@@ -31,7 +31,8 @@ export interface ResizeTarget {
 export function resizeTarget(node: Node): ResizeTarget | null {
   // A Layout has a size too, but starts at its corner and may be sized by what it holds; a
   // Text's box starts at its corner as well, and either side of it may be left to the text.
-  const sized = (n: Node) => n.type !== 'Layout' && n.type !== 'Text' && has(n, 'width') && has(n, 'height') && isMovable(n);
+  // (Nor is a Joystick's box an outline about its place: it has an origin, and nothing drawn.)
+  const sized = (n: Node) => n.type !== 'Layout' && n.type !== 'Text' && n.type !== 'Joystick' && has(n, 'width') && has(n, 'height') && isMovable(n);
   if (sized(node)) return { sized: node, mover: node };
   const geometry = node.type === 'Shape' ? node.children.filter((c) => GEOMETRY_TYPES.has(c.type)) : [];
   return geometry.length === 1 && sized(geometry[0]) ? { sized: geometry[0], mover: node } : null;

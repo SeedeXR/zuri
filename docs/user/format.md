@@ -272,7 +272,8 @@ and can paint its own box:
     animation also keys is written twice a frame (the joystick wins), and such a scene
     never comes to rest.
   - A handle can follow an object: `"handleSource": "aim"` puts the handle where that
-    object is in the Joystick's box, which is `width` by `height` about its `x`, `y`
+    object is drawn (with what its parents, a Layout and its Constraints do to it) in
+    the Joystick's box, which is `width` by `height` about its `x`, `y`
     (`originX` / `originY`, 0.5 by default, say which point of the box that is): -1 at
     the left or the top edge, 1 at the right or the bottom, and no further. An axis the
     box has no size along is left as it is (a slider has one). With a Listener that
@@ -418,7 +419,8 @@ The **view model** is the contract between a scene and the app that hosts it.
   it writes is shaped as one written the other way is: times `mul`, plus `add`, kept
   within `min` and `max`, made whole by `round` (a thumb's `x` from 0 to 200 becomes a
   value from 0 to 100 with `"mul": 0.5, "min": 0, "max": 100`: see
-  [`examples/slider.json`](../../examples/slider.json)). `twoWay`
+  [`examples/slider.json`](../../examples/slider.json); there the value is the thumb's
+  to say and the host's to read: what a host sets is written over at the next frame). `twoWay`
   copies whichever side changed since the last frame; if both did, the Property wins
   (a number goes as it is both ways: what one way did, the other would have to undo).
   Animation runs before binds, so a value an animation keys comes back on the next frame.
@@ -658,8 +660,9 @@ the other along its `flow` (`row`, the default, or `column`) with its `gap` betw
 - The copies stand from the NestedArtboard's own place, each as wide (or as tall) as
   that copy's artboard is. Inside a `Layout` the whole list takes room as one child, so
   a Layout that scrolls around it is a scrolling list.
-- An Event that a copy reports does not say which copy: let the row set a Property of
-  its own (`chosen` in the example) and read `rows/2/chosen`.
+- `"wrapAfter": 3` makes a grid of them: three copies to a line along the `flow`, then
+  the next line across it, `gap` away (rows of three; with a column `flow`, columns of
+  three). Each line is as large across as its largest copy.
 - Because a number in a path is a position, a NestedArtboard's name cannot be one.
 
 [`examples/rows.json`](../../examples/rows.json) is a scrolling list of rows that are

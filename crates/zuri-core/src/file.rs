@@ -496,7 +496,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         out.steered.extend(source.map(|source| (n as u32, source)));
         // What the handle follows, and everything that is in: moved by what the handle poses, it would chase itself too.
         let mut carried = Vec::new();
-        let mut up = source;
+        let mut up = source.map(|source| out.nodes[source as usize].parent);
         while let Some(at) = up.filter(|at| (*at as usize) < out.nodes.len()) {
             carried.push(at);
             up = Some(out.nodes[at as usize].parent);
@@ -507,7 +507,13 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             if out.anims[a].tracks.iter().any(|tr| out.nodes[tr.node as usize].ty == t::JOYSTICK) {
                 bail!("{}: the animation a Joystick scrubs cannot move a Joystick's handle", describe(objects, node.obj as usize));
             }
-            if out.anims[a].tracks.iter().any(|tr| carried.contains(&tr.node) && matches!(tr.prop, p::X | p::Y | p::ROTATION | p::SCALE_X | p::SCALE_Y)) {
+            // (Where the object is, is its own `x` / `y`; of what it is in, the turn, the size and a Bone's length too.)
+            let moves = |tr: &Track| match tr.prop {
+                p::X | p::Y => Some(tr.node) == source || carried.contains(&tr.node),
+                p::ROTATION | p::SCALE_X | p::SCALE_Y | p::LENGTH => carried.contains(&tr.node),
+                _ => false,
+            };
+            if out.anims[a].tracks.iter().any(moves) {
                 bail!(
                     "{}: the animation a Joystick scrubs cannot move what its handle follows (its 'handleSource', or what that is in)",
                     describe(objects, node.obj as usize)

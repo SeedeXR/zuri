@@ -265,7 +265,7 @@ Text set in a FontAsset, painted by its Fill/Stroke children. `width` > 0 wraps 
 
 ## NestedArtboard
 
-A live instance of another artboard (a reusable component). Bind children with `into` pass it data. With a `count` it is a list: that many copies in a row or a column. Lives inside Artboard, Node, Shape, Bone, Layout.
+A live instance of another artboard (a reusable component). Bind children with `into` pass it data. With a `count` it is a list: that many copies in a row or a column, or with `wrapAfter` in a grid. Lives inside Artboard, Node, Shape, Bone, Layout.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
@@ -284,6 +284,7 @@ A live instance of another artboard (a reusable component). Bind children with `
 | `count` | number | `1.0` | NestedArtboard: how many copies of the artboard there are, one after the other along `flow` with `gap` between them: a list. Key it, or bind it to a number Property that the host sets. Each copy has a view model of its own, which the host reaches by the copy's position, from 0: `rows/2/title`. A part of one is none (default 1). An instance holds 4096 nested instances in all: a list stops growing there until there is room, and one that does not fit when the file is instantiated is an error. |
 | `flow` | `row` `column` | `row` | Layout: whether its children stand side by side (`row`) or one under the other (`column`). NestedArtboard with a `count`: the same for its copies. |
 | `gap` | number | `0.0` | Stroke: length of the gap between dashes (0 uses the dash length). Layout: the space between one child and the next. NestedArtboard with a `count`: the space between one copy and the next. |
+| `wrapAfter` | integer | `0.0` | NestedArtboard with a `count`: how many copies go on a line along `flow` before the next line starts across it, `gap` away (a grid of cards: 3 makes rows of three, or with a column `flow`, columns of three). Each line is as large across as its largest copy. 0, the default: all on one line. |
 
 ## Model
 
@@ -463,7 +464,7 @@ A handle that poses the scene: `handleX` and `handleY`, each from -1 to 1, say h
 | `yAnimation` | reference |  | Joystick: the Animation its `handleY` scrubs through. |
 | `invertX` | boolean | `false` | Joystick: `handleX` runs the other way: 1 is `xAnimation`'s first frame and -1 its last. |
 | `invertY` | boolean | `false` | Joystick: `handleY` runs the other way: 1 is `yAnimation`'s first frame and -1 its last. |
-| `handleSource` | reference |  | Joystick: an object whose place moves the handle. Where it is in the Joystick's box (its `x`, `y`, `width`, `height`, with `originX` / `originY`) is where the handle is: -1 at the left or the top edge, 1 at the right or the bottom, and no further. With a Listener that moves that object to the pointer, the pointer steers the joystick. An axis the box has no size along is left as it is. |
+| `handleSource` | reference |  | Joystick: an object whose place moves the handle. Where it is drawn (with what its parents, a Layout and its Constraints do to it) in the Joystick's box (its `x`, `y`, `width`, `height`, with `originX` / `originY`) is where the handle is: -1 at the left or the top edge, 1 at the right or the bottom, and no further. With a Listener that moves that object to the pointer, the pointer steers the joystick. An axis the box has no size along is left as it is. |
 | `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. |
 | `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). |
 | `width` | number | `0.0` | Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds. |
