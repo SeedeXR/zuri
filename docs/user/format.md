@@ -106,6 +106,60 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   unless it says otherwise: it does not take the Text's), and the Text's `text` is not
   shown once it has Runs. A Run's `text` can be bound and its `size` and `weight`
   animated, like any property.
+- A **Modifier** child of a Text changes some of its letters where they stand: letters
+  that come in one by one, a wave through a word, a line that slides in.
+
+  ```json
+  { "type": "Text", "asset": "Outfit", "text": "One by one.", "children": [
+    { "type": "Fill", "color": "#e8ecf6" },
+    { "type": "Modifier", "name": "unwritten", "units": "letters",
+      "end": 1.25, "falloffFrom": 0.2, "opacity": 0, "y": 12 } ] }
+  ```
+
+  With its `shift` keyed from -0.25 to 1, the range goes from all of the text to none
+  of it: what is in it is not written yet (faded out, and 12 lower), and the first
+  fifth of the range is where a letter is on its way in.
+
+  ```json
+  { "type": "Track", "target": "unwritten", "property": "shift", "children": [
+    { "type": "Key", "frame": 0, "value": -0.25 }, { "type": "Key", "frame": 110, "value": 1 } ] }
+  ```
+
+  Its **range** says which: `units` is what it counts (`characters`, every one of the
+  text as it is written, so the same letter wherever the lines break; `letters`,
+  without the spaces; `words`; `lines`, as the text is broken), and `start`
+  and `end` are parts of the text from 0 to 1 (the default is all of it), or with
+  `"byIndex": true` a count of units from 0 (`start` 1 and `end` 2 is the second word).
+  `shift` moves the range along: key it, or bind it to a number, and the change runs
+  through the text. A unit is in the range where its middle is, from `start` up to
+  `end` and not at it, so two ranges that meet share nothing.
+
+  Its **change** is what a unit in the range gets: moved by `x` and `y`, turned by
+  `rotation`, sized by `scaleX` / `scaleY`, faded to `opacity`. A unit is turned and
+  sized as one, about a point of its own box (`originX` / `originY`, each from 0 to 1:
+  the default is the middle of the word, or the letter, on its line). `strength` is how
+  much of the change applies, and `"invert": true` gives it to what is outside the
+  range and leaves what is inside.
+
+  With `falloffFrom` and `falloffTo` (parts of the range, 0 to 1) the change comes in
+  and goes out over some of the range instead of at its edges: `"falloffFrom": 0.25`
+  lets it grow over the first quarter, `"falloffTo": 0.75` lets it go over the last,
+  and both at 0.5 make a peak in the middle (so do two that cross: a unit gets the
+  lesser of them). That is along a straight line, or with
+  `"interp": "cubic"` along the curve of `easeX1` .. `easeY2`.
+
+  Several Modifiers apply in order. One inside a Run is for that Run alone and counts
+  its letters and words (lines are the Text's lines there too). The dots of an
+  `ellipsis` are not counted: they go with the letter they follow. A Modifier moves ink, not room: the lines, the Text's box and what a
+  Layout gives it stay those of the text without it, and letters that are faded out
+  are still there to a Listener or a Clip. On a path (`follow`) a letter is moved from
+  where it stands on the line, the line's way. See
+  [`examples/typing.json`](../../examples/typing.json).
+
+  For a Rive file's modifiers: its Offset is `shift`; its opacity modifier hides what
+  is outside the range unless inverted, which here is `"opacity": 0` with
+  `"invert": true`. Not there yet: several ranges for one change (with their modes and
+  clamp), a variable font's axes, and a path of the Modifier's own.
 
 ## Layout
 

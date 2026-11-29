@@ -5,6 +5,119 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 15:33:03 - Session 4 (continued): text modifiers
+
+**Found at the start of this unit.** 8ff45c8 (a list in a grid; a handle follows where
+its object is placed) was in CI and in the engines gate while this was made, and went
+to `main`: CI `success` on the three systems at the first run (run 46261483204), the
+engines gate exit 0.
+
+**Why.** The todo's rich text item: "Missing: ... text modifiers". Rive's page on them
+(rive.app/docs/editor/text/text-modifiers) was read again today through the web-fetch
+agent: a modifier group is a range and a set of properties (position, rotation, scale,
+origin, opacity, follow path, variable-font axes); a range is in percent or by index,
+counts characters (with or without spaces), words or lines, has an offset, a falloff
+with a curve, a strength, a mode and a clamp for several ranges, and can keep to one
+run. The page gives no formula for how much of a change a glyph gets, and does not say
+what a unit turns about: those are Zuri's own, and are said in the format guide.
+
+**Done** (schema type 44 `Modifier`, keys 173 to 179 `start`, `end`, `shift`, `units`,
+`byIndex`, `falloffFrom`, `falloffTo`, all permanent; it also takes `x`, `y`,
+`rotation`, `scaleX`, `scaleY`, `originX`, `originY`, `opacity`, `strength`, `invert`,
+`interp` and the four `ease` numbers, which were there). A Modifier is a child of a
+Text, or of a Run for that Run alone; a Bind can be its child.
+- `text.rs`: `Modifier` and `cover` (how much of the change unit `u` of `count` gets:
+  where its middle is in the range, from `start` up to and not at `end`; the falloff as
+  parts of the range; the curve; `invert`, then `strength`). `set` now places every
+  glyph first (`placed`), then counts each Modifier's units through the text as it is
+  written, and their reach along the line (`ranged`), then outlines each glyph through what the Modifiers do to it about
+  its unit's box. On a path the change is made in the flat frame and then stood on the
+  line, so `y` is across the line there.
+- Fading: `layout` also returns the outlines in stretches of one opacity (`tints`),
+  only when a letter is faded. `instance.rs` keeps them by node (`tints`), and `draw`
+  paints those in place of the whole outline, a Run's by its own paints. The Text's
+  outline (`geo`) is still all of its letters: what a Listener hits, a Clip cuts to and
+  a paint's box is measured from.
+- `instance.rs: set`: any property of a Modifier makes its Text's outline again (a
+  transform or an opacity does not, on anything else), from a Run's Modifier too.
+- `examples/typing.json`: letters that come in one by one, and a wave through a Run.
+
+**Decided.** One range to a Modifier, and several Modifiers in order, where Rive has
+several ranges to a group with modes: the modes need a second kind of object and a
+rule for each, and one range does what the page's own examples do. A unit turns and is
+sized as one about its own box (a word turns as a word). The falloff is in parts of the
+range, so it means the same for a range in percent and one by index. `invert` turns the
+range inside out for every part of the change (Rive has it for opacity alone, where its
+default hides what is outside: here that is `opacity` 0 with `invert`). A range is
+half-open, so two that meet share no unit. Not done, and in the todo: several ranges
+with modes and clamp, a variable font's axes, Follow Path as a modifier, the editor
+drawing a range on the stage.
+
+**Verified.** `runtime.rs: modifiers_change_some_of_the_letters_of_a_text`: the letters
+of a drawn frame are found as stretches of columns with ink, and each check says how
+far each has moved, or how strong its ink is: the range in parts and by index, `shift`,
+an empty range, the four kinds of unit (a word ends with its line; the fourth
+character is the same letter in a narrower box; the dots of an ellipsis), the falloff
+each way, both and crossed, along a curve, an `interp` it does not take, `strength`, `invert`, a letter turned half round, sized
+from each edge and from the top and the bottom of its line, a word drawing in to its
+middle, half and no opacity, a Stroke under a Fill and a trimmed Stroke with every
+letter its own stretch, one request for a shader paint, two Modifiers in each order, one in a Run (its count, its
+paints), a text on a line going right and going down, a keyed `y` (in a Run too, with
+faded letters), a bound `end`, and the Text's bounds with every letter faded out.
+`examples/typing.json` was rendered at five moments and looked at
+(`target/scratch/typing/all.png`): the letters fade in and rise from the left, the
+wave lifts and widens the letters of the bold Run and nothing else. Mutation checks:
+23 one-line changes, all failing the test (one, a Run's Modifier making the Text's
+outline again, was missed at first: a Run asked for its outline lays the Text out
+again, so only what is faded went stale; the check now fades).
+
+**Size.** Lite wasm 88,634 to 89,131 bytes brotli (0.5 KB, for a build that draws no
+text: half is the schema's seven keys and one type, half that a paint is laid over
+pieces and `trim` says which path a piece was of). The reviews' fixes first took it to
+89,718, over the tripwire: the pieces are now three numbers each that the caller
+makes, what a trimmed piece was of is kept only in a build with text, and a slice
+that is not there is empty in place of a panic. `LITE_LIMIT` stays 89,500. The build
+with text went from 143,002 to 146,814 (3.8 KB: the Modifiers themselves).
+
+**Reviews.** Ponytail review: four shortenings, all taken (whether anything is faded
+is read off the stretches; how many units is the length of their reaches; a closure
+with one use; a `scale` with one use). Code review (high), ten findings, the first
+four seen in renders by the reviewer. Fixed, each with a check: (1) with letters
+faded, each stretch was painted by every paint before the next stretch, so a Stroke
+under a Fill showed through the letter before; (2) a trimmed Stroke was trimmed
+stretch by stretch; (3) a shader paint was asked for once a stretch. One change for
+the three: `paint` takes the outline in pieces, lays each paint over all of them
+before the next, and trims a Stroke along all of them as one (`geom::trim` now says
+which path each piece is of). (4) `examples/typing.json` began each loop with the end
+of the sentence showing (a range of 0 to 1 shifted by -0.25 leaves the last quarter
+out): `end` 1.25, `falloffFrom` 0.2, rendered at 0, 0.2 and 1 s and looked at. (5)
+Characters were counted as placed, so the space a line broke at was none and an index
+meant another letter in a narrower box: units are counted through the text as it is
+written. (6) A falloff whose ends cross jumped: a unit gets the lesser of the two.
+(7) A Modifier took every `interp` and did `cubic` alone: the compiler takes `linear`
+and `cubic`, and the doc strings of `x`, `y`, `rotation`, the scales, `opacity` and
+`interp` say what they are on a Modifier. (8) The paints' box was found once a
+stretch: once a painter. (9) A glyph on a path was placed through an `x - x` in the
+turned frame: grouped so it is 0 to the last bit, as before. In the docs, not the
+code: (10) in a Run, `lines` are the Text's lines: said in the schema and the guide
+(a Run's own lines are a second way to count for a case nobody has asked for). Found
+by the mutation checks while fixing: a range of lines in parts of the text counted
+characters, and the dots of an ellipsis were no unit (they would have stood there
+while the text typed itself in): they go with the letter they follow.
+
+**Mutation checks, in all:** 23 on the first form, 21 on what the reviews changed,
+all failing the test. One was left as it is: passing over a stretch faded to nothing
+is a saving, and draws the same.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (149 `ok` lines; lite
+wasm 89,131 bytes brotli under the 89,500 tripwire; the default build 146,814; the
+editor's 201,708). The engines gate (from a worktree of the commit) and CI on the
+three systems run on the commit before it goes to `main`; what they said is at the
+top of the next entry. Not looked at: a Modifier in the editor's window (its
+inspector is made from the schema, and nothing of the editor was changed).
+
+---
+
 ## 2026-11-29 15:01:04 - Session 4 (continued): a list in a grid
 
 **Found at the start of this unit.** 785f8d8 (a slider, and a joystick the pointer

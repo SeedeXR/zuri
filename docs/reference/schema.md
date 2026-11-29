@@ -22,12 +22,12 @@ A group: transforms and fades everything inside it. With `solo` it shows one chi
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
-| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. |
-| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). |
-| `rotation` | number | `0.0` | Rotation in degrees, clockwise. |
-| `scaleX` | number | `1.0` | Horizontal scale. |
-| `scaleY` | number | `1.0` | Vertical scale. |
-| `opacity` | number | `1.0` | Opacity 0..1. Multiplies down to descendants. |
+| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
+| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
+| `rotation` | number | `0.0` | Rotation in degrees, clockwise. Modifier: how far it turns a unit. |
+| `scaleX` | number | `1.0` | Horizontal scale. Modifier: how wide it makes a unit (1: as it is). |
+| `scaleY` | number | `1.0` | Vertical scale. Modifier: how tall it makes a unit. |
+| `opacity` | number | `1.0` | Opacity 0..1. Multiplies down to descendants. Modifier: how opaque it leaves a unit (1: as it is). |
 | `order` | number | `0.0` | Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable. |
 | `absolute` | boolean | `false` | Inside a Layout: it takes no room there and is not placed; it stays where its own `x` and `y` put it, from the Layout's corner (a badge on a card, a header over a list that scrolls under it). A Layout that scrolls still cuts it to its box. |
 | `opaque` | boolean | `false` | Where the pointer is on it (or, for a group, on anything in it; for a NestedArtboard, in its box), nothing drawn under it has the pointer: Listeners there hear it leave, nested artboards there too, and a Layout there is not scrolled. Without it a pointer event is for everything under the pointer. What is not drawn (faded to nothing, or cut off by its artboard) shields nothing. |
@@ -40,12 +40,12 @@ Geometry children (Rectangle, Ellipse, Polygon, Star, Path) painted by Fill and 
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
-| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. |
-| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). |
-| `rotation` | number | `0.0` | Rotation in degrees, clockwise. |
-| `scaleX` | number | `1.0` | Horizontal scale. |
-| `scaleY` | number | `1.0` | Vertical scale. |
-| `opacity` | number | `1.0` | Opacity 0..1. Multiplies down to descendants. |
+| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
+| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
+| `rotation` | number | `0.0` | Rotation in degrees, clockwise. Modifier: how far it turns a unit. |
+| `scaleX` | number | `1.0` | Horizontal scale. Modifier: how wide it makes a unit (1: as it is). |
+| `scaleY` | number | `1.0` | Vertical scale. Modifier: how tall it makes a unit. |
+| `opacity` | number | `1.0` | Opacity 0..1. Multiplies down to descendants. Modifier: how opaque it leaves a unit (1: as it is). |
 | `order` | number | `0.0` | Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable. |
 | `absolute` | boolean | `false` | Inside a Layout: it takes no room there and is not placed; it stays where its own `x` and `y` put it, from the Layout's corner (a badge on a card, a header over a list that scrolls under it). A Layout that scrolls still cuts it to its box. |
 | `opaque` | boolean | `false` | Where the pointer is on it (or, for a group, on anything in it; for a NestedArtboard, in its box), nothing drawn under it has the pointer: Listeners there hear it leave, nested artboards there too, and a Layout there is not scrolled. Without it a pointer event is for everything under the pointer. What is not drawn (faded to nothing, or cut off by its artboard) shields nothing. |
@@ -58,11 +58,11 @@ Rectangle centered on its position. Lives inside Shape.
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
-| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. |
-| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). |
-| `rotation` | number | `0.0` | Rotation in degrees, clockwise. |
-| `scaleX` | number | `1.0` | Horizontal scale. |
-| `scaleY` | number | `1.0` | Vertical scale. |
+| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
+| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
+| `rotation` | number | `0.0` | Rotation in degrees, clockwise. Modifier: how far it turns a unit. |
+| `scaleX` | number | `1.0` | Horizontal scale. Modifier: how wide it makes a unit (1: as it is). |
+| `scaleY` | number | `1.0` | Vertical scale. Modifier: how tall it makes a unit. |
 | `width` | number | `0.0` | Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds. |
 | `height` | number | `0.0` | Height in artboard units. |
 | `radius` | number | `0.0` | Corner radius (Rectangle, Layout) or gradient radius (RadialGradient). |
@@ -74,11 +74,11 @@ Ellipse centered on its position. Lives inside Shape.
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
-| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. |
-| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). |
-| `rotation` | number | `0.0` | Rotation in degrees, clockwise. |
-| `scaleX` | number | `1.0` | Horizontal scale. |
-| `scaleY` | number | `1.0` | Vertical scale. |
+| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
+| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
+| `rotation` | number | `0.0` | Rotation in degrees, clockwise. Modifier: how far it turns a unit. |
+| `scaleX` | number | `1.0` | Horizontal scale. Modifier: how wide it makes a unit (1: as it is). |
+| `scaleY` | number | `1.0` | Vertical scale. Modifier: how tall it makes a unit. |
 | `width` | number | `0.0` | Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds. |
 | `height` | number | `0.0` | Height in artboard units. |
 
@@ -89,11 +89,11 @@ Regular polygon inscribed in width x height. Lives inside Shape.
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
-| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. |
-| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). |
-| `rotation` | number | `0.0` | Rotation in degrees, clockwise. |
-| `scaleX` | number | `1.0` | Horizontal scale. |
-| `scaleY` | number | `1.0` | Vertical scale. |
+| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
+| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
+| `rotation` | number | `0.0` | Rotation in degrees, clockwise. Modifier: how far it turns a unit. |
+| `scaleX` | number | `1.0` | Horizontal scale. Modifier: how wide it makes a unit (1: as it is). |
+| `scaleY` | number | `1.0` | Vertical scale. Modifier: how tall it makes a unit. |
 | `width` | number | `0.0` | Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds. |
 | `height` | number | `0.0` | Height in artboard units. |
 | `points` | integer | `5.0` | Number of corners (Polygon) or tips (Star). |
@@ -105,11 +105,11 @@ Star inscribed in width x height. Lives inside Shape.
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
-| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. |
-| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). |
-| `rotation` | number | `0.0` | Rotation in degrees, clockwise. |
-| `scaleX` | number | `1.0` | Horizontal scale. |
-| `scaleY` | number | `1.0` | Vertical scale. |
+| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
+| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
+| `rotation` | number | `0.0` | Rotation in degrees, clockwise. Modifier: how far it turns a unit. |
+| `scaleX` | number | `1.0` | Horizontal scale. Modifier: how wide it makes a unit (1: as it is). |
+| `scaleY` | number | `1.0` | Vertical scale. Modifier: how tall it makes a unit. |
 | `width` | number | `0.0` | Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds. |
 | `height` | number | `0.0` | Height in artboard units. |
 | `points` | integer | `5.0` | Number of corners (Polygon) or tips (Star). |
@@ -122,11 +122,11 @@ Free-form path from SVG path data. Lives inside Shape.
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
-| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. |
-| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). |
-| `rotation` | number | `0.0` | Rotation in degrees, clockwise. |
-| `scaleX` | number | `1.0` | Horizontal scale. |
-| `scaleY` | number | `1.0` | Vertical scale. |
+| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
+| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
+| `rotation` | number | `0.0` | Rotation in degrees, clockwise. Modifier: how far it turns a unit. |
+| `scaleX` | number | `1.0` | Horizontal scale. Modifier: how wide it makes a unit (1: as it is). |
+| `scaleY` | number | `1.0` | Vertical scale. Modifier: how tall it makes a unit. |
 | `d` | string |  | SVG path data. Keyframe it to morph between paths with the same command structure. |
 
 ## Fill
@@ -214,12 +214,12 @@ A bitmap from an ImageAsset, centered on its position. Width/height 0 = the imag
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
-| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. |
-| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). |
-| `rotation` | number | `0.0` | Rotation in degrees, clockwise. |
-| `scaleX` | number | `1.0` | Horizontal scale. |
-| `scaleY` | number | `1.0` | Vertical scale. |
-| `opacity` | number | `1.0` | Opacity 0..1. Multiplies down to descendants. |
+| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
+| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
+| `rotation` | number | `0.0` | Rotation in degrees, clockwise. Modifier: how far it turns a unit. |
+| `scaleX` | number | `1.0` | Horizontal scale. Modifier: how wide it makes a unit (1: as it is). |
+| `scaleY` | number | `1.0` | Vertical scale. Modifier: how tall it makes a unit. |
+| `opacity` | number | `1.0` | Opacity 0..1. Multiplies down to descendants. Modifier: how opaque it leaves a unit (1: as it is). |
 | `order` | number | `0.0` | Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable. |
 | `absolute` | boolean | `false` | Inside a Layout: it takes no room there and is not placed; it stays where its own `x` and `y` put it, from the Layout's corner (a badge on a card, a header over a list that scrolls under it). A Layout that scrolls still cuts it to its box. |
 | `opaque` | boolean | `false` | Where the pointer is on it (or, for a group, on anything in it; for a NestedArtboard, in its box), nothing drawn under it has the pointer: Listeners there hear it leave, nested artboards there too, and a Layout there is not scrolled. Without it a pointer event is for everything under the pointer. What is not drawn (faded to nothing, or cut off by its artboard) shields nothing. |
@@ -238,12 +238,12 @@ Text set in a FontAsset, painted by its Fill/Stroke children. `width` > 0 wraps 
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
-| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. |
-| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). |
-| `rotation` | number | `0.0` | Rotation in degrees, clockwise. |
-| `scaleX` | number | `1.0` | Horizontal scale. |
-| `scaleY` | number | `1.0` | Vertical scale. |
-| `opacity` | number | `1.0` | Opacity 0..1. Multiplies down to descendants. |
+| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
+| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
+| `rotation` | number | `0.0` | Rotation in degrees, clockwise. Modifier: how far it turns a unit. |
+| `scaleX` | number | `1.0` | Horizontal scale. Modifier: how wide it makes a unit (1: as it is). |
+| `scaleY` | number | `1.0` | Vertical scale. Modifier: how tall it makes a unit. |
+| `opacity` | number | `1.0` | Opacity 0..1. Multiplies down to descendants. Modifier: how opaque it leaves a unit (1: as it is). |
 | `order` | number | `0.0` | Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable. |
 | `absolute` | boolean | `false` | Inside a Layout: it takes no room there and is not placed; it stays where its own `x` and `y` put it, from the Layout's corner (a badge on a card, a header over a list that scrolls under it). A Layout that scrolls still cuts it to its box. |
 | `opaque` | boolean | `false` | Where the pointer is on it (or, for a group, on anything in it; for a NestedArtboard, in its box), nothing drawn under it has the pointer: Listeners there hear it leave, nested artboards there too, and a Layout there is not scrolled. Without it a pointer event is for everything under the pointer. What is not drawn (faded to nothing, or cut off by its artboard) shields nothing. |
@@ -270,12 +270,12 @@ A live instance of another artboard (a reusable component). Bind children with `
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
-| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. |
-| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). |
-| `rotation` | number | `0.0` | Rotation in degrees, clockwise. |
-| `scaleX` | number | `1.0` | Horizontal scale. |
-| `scaleY` | number | `1.0` | Vertical scale. |
-| `opacity` | number | `1.0` | Opacity 0..1. Multiplies down to descendants. |
+| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
+| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
+| `rotation` | number | `0.0` | Rotation in degrees, clockwise. Modifier: how far it turns a unit. |
+| `scaleX` | number | `1.0` | Horizontal scale. Modifier: how wide it makes a unit (1: as it is). |
+| `scaleY` | number | `1.0` | Vertical scale. Modifier: how tall it makes a unit. |
+| `opacity` | number | `1.0` | Opacity 0..1. Multiplies down to descendants. Modifier: how opaque it leaves a unit (1: as it is). |
 | `order` | number | `0.0` | Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable. |
 | `absolute` | boolean | `false` | Inside a Layout: it takes no room there and is not placed; it stays where its own `x` and `y` put it, from the Layout's corner (a badge on a card, a header over a list that scrolls under it). A Layout that scrolls still cuts it to its box. |
 | `opaque` | boolean | `false` | Where the pointer is on it (or, for a group, on anything in it; for a NestedArtboard, in its box), nothing drawn under it has the pointer: Listeners there hear it leave, nested artboards there too, and a Layout there is not scrolled. Without it a pointer event is for everything under the pointer. What is not drawn (faded to nothing, or cut off by its artboard) shields nothing. |
@@ -293,12 +293,12 @@ A 3D mesh (imported from OBJ, glTF/GLB or FBX) rendered inside a width x height 
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
-| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. |
-| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). |
-| `rotation` | number | `0.0` | Rotation in degrees, clockwise. |
-| `scaleX` | number | `1.0` | Horizontal scale. |
-| `scaleY` | number | `1.0` | Vertical scale. |
-| `opacity` | number | `1.0` | Opacity 0..1. Multiplies down to descendants. |
+| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
+| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
+| `rotation` | number | `0.0` | Rotation in degrees, clockwise. Modifier: how far it turns a unit. |
+| `scaleX` | number | `1.0` | Horizontal scale. Modifier: how wide it makes a unit (1: as it is). |
+| `scaleY` | number | `1.0` | Vertical scale. Modifier: how tall it makes a unit. |
+| `opacity` | number | `1.0` | Opacity 0..1. Multiplies down to descendants. Modifier: how opaque it leaves a unit (1: as it is). |
 | `order` | number | `0.0` | Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable. |
 | `absolute` | boolean | `false` | Inside a Layout: it takes no room there and is not placed; it stays where its own `x` and `y` put it, from the Layout's corner (a badge on a card, a header over a list that scrolls under it). A Layout that scrolls still cuts it to its box. |
 | `opaque` | boolean | `false` | Where the pointer is on it (or, for a group, on anything in it; for a NestedArtboard, in its box), nothing drawn under it has the pointer: Listeners there hear it leave, nested artboards there too, and a Layout there is not scrolled. Without it a pointer event is for everything under the pointer. What is not drawn (faded to nothing, or cut off by its artboard) shields nothing. |
@@ -353,7 +353,7 @@ Makes its parent follow another object: its position, rotation or scale, a dista
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `constrain` | `translation` `rotation` `scale` `transform` `distance` `followPath` `ik` | `translation` | What a Constraint takes from its target: its position, rotation, scale or all three; a `distance` to keep from it; a place along its outline (`followPath`); or, on a Bone, `ik`: turn this bone and its parents so that its far end reaches the target. |
 | `target` | reference |  | Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. |
-| `strength` | number | `1.0` | How much of the constraint applies, 0..1. Animate it to blend a constraint in and out. |
+| `strength` | number | `1.0` | How much of the constraint applies, 0..1. Animate it to blend a constraint in and out. Modifier: how much of its change applies. |
 | `axis` | `both` `x` `y` | `both` | `translation` and `scale` Constraints: the axis to take from the target. The other keeps its own value. |
 | `factor` | number | `1.0` | `translation`, `rotation` and `scale` Constraints (not `transform`): what is copied is multiplied by this. 0.5 follows at half the rate, -1 goes the other way. |
 | `offset` | boolean | `false` | `translation`, `rotation` and `scale` Constraints (not `transform`): the object's own `x` / `y` or `rotation` is added to what is copied, and its own scale multiplied in, so it sits that far from the target instead of on it. `followPath` Constraint: the object's own `x` / `y` is added to the place on the path. |
@@ -362,14 +362,14 @@ Makes its parent follow another object: its position, rotation or scale, a dista
 | `sourceSpace` | `world` `local` | `world` | `translation`, `rotation`, `scale` and `transform` Constraints: where the target is read. `world`: where it is on the artboard, with everything its parents do to it. `local`: its own place, turn and size within its parent. |
 | `destSpace` | `world` `local` | `world` | `translation`, `rotation`, `scale` and `transform` Constraints: where what is copied is put. `world`: on the artboard (the object ends up where the target is, whatever its own parent does). `local`: within the object's parent, as if written into its own `x`, `y`, `rotation` and scale (so `offset` and a parent that is turned or scaled go together; a Bone in a Bone still starts at its parent's far end, and a Layout's child at its place there). |
 | `minMaxSpace` | `world` `local` | `world` | `translation`, `rotation` and `scale` Constraints: where `min` and `max` are measured: on the artboard, or within the object's parent (a slider's thumb kept between the ends of a track that is itself turned). With one `axis` copied, the limits are on that axis of this space. |
-| `originX` | number | `0.5` | `transform` Constraint: which point of the target the object is put at, across the target's own box: 0 its left edge, 0.5 the middle, 1 its right edge. Given neither this nor `originY` in the document, it is the target's own position (keying or binding one that the document does not give changes nothing). Joystick with a `handleSource`: which point of its box is at its `x` (0.5: the box is about it). |
-| `originY` | number | `0.5` | `transform` Constraint: which point of the target the object is put at, down the target's own box: 0 its top, 0.5 the middle, 1 its bottom. Joystick with a `handleSource`: which point of its box is at its `y`. |
+| `originX` | number | `0.5` | `transform` Constraint: which point of the target the object is put at, across the target's own box: 0 its left edge, 0.5 the middle, 1 its right edge. Given neither this nor `originY` in the document, it is the target's own position (keying or binding one that the document does not give changes nothing). Joystick with a `handleSource`: which point of its box is at its `x` (0.5: the box is about it). Modifier: the point of a unit's box that it turns and is sized about, across. |
+| `originY` | number | `0.5` | `transform` Constraint: which point of the target the object is put at, down the target's own box: 0 its top, 0.5 the middle, 1 its bottom. Joystick with a `handleSource`: which point of its box is at its `y`. Modifier: the same point, down the unit's line. |
 | `distance` | number | `0.0` | The distance a `distance` Constraint keeps from its target, in artboard units. |
 | `limit` | `closer` `further` `exact` | `closer` | `distance` Constraint: stay no further than `distance` (`closer`), no nearer (`further`), or exactly at it. |
 | `position` | number | `0.0` | Gradient stop position, 0..1. `followPath` Constraint: where along the target's outline, 0..1 (it wraps, so it can be animated past 1). Text with `follow`: where along the outline the text sits. |
 | `orient` | boolean | `true` | `followPath` Constraint: turn to face along the path. |
 | `bones` | integer | `2.0` | `ik` Constraint: how many bones turn to reach the target, counting the bone the Constraint is on and then its parents. |
-| `invert` | boolean | `false` | `ik` Constraint: the chain bends the other way. |
+| `invert` | boolean | `false` | `ik` Constraint: the chain bends the other way. Modifier: it changes what is outside its range and leaves what is inside. |
 
 ## Bone
 
@@ -378,12 +378,12 @@ A joint of a skeleton: it carries what is inside it, as a Node does, and a Bone 
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
-| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. |
-| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). |
-| `rotation` | number | `0.0` | Rotation in degrees, clockwise. |
-| `scaleX` | number | `1.0` | Horizontal scale. |
-| `scaleY` | number | `1.0` | Vertical scale. |
-| `opacity` | number | `1.0` | Opacity 0..1. Multiplies down to descendants. |
+| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
+| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
+| `rotation` | number | `0.0` | Rotation in degrees, clockwise. Modifier: how far it turns a unit. |
+| `scaleX` | number | `1.0` | Horizontal scale. Modifier: how wide it makes a unit (1: as it is). |
+| `scaleY` | number | `1.0` | Vertical scale. Modifier: how tall it makes a unit. |
+| `opacity` | number | `1.0` | Opacity 0..1. Multiplies down to descendants. Modifier: how opaque it leaves a unit (1: as it is). |
 | `order` | number | `0.0` | Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable. |
 | `absolute` | boolean | `false` | Inside a Layout: it takes no room there and is not placed; it stays where its own `x` and `y` put it, from the Layout's corner (a badge on a card, a header over a list that scrolls under it). A Layout that scrolls still cuts it to its box. |
 | `opaque` | boolean | `false` | Where the pointer is on it (or, for a group, on anything in it; for a NestedArtboard, in its box), nothing drawn under it has the pointer: Listeners there hear it leave, nested artboards there too, and a Layout there is not scrolled. Without it a pointer event is for everything under the pointer. What is not drawn (faded to nothing, or cut off by its artboard) shields nothing. |
@@ -411,6 +411,36 @@ A stretch of a Text in its own style. A Text with Runs shows them one after anot
 | `weight` | number | `400.0` | Font weight (100..900) for variable fonts; ignored by static fonts. Animatable. |
 | `letterSpacing` | number | `0.0` | Text or Run: more room after each letter but the last of a line, in artboard units (less, with a negative number). |
 
+## Modifier
+
+Changes some of the letters of its Text (in a Run: of that Run alone). Its range (`start`, `end`, `shift`, in `units`) says which; each unit in it is moved by `x` / `y`, turned by `rotation`, sized by `scaleX` / `scaleY` about a point of its own box, and faded to `opacity`. Where the range comes in and goes out (`falloffFrom`, `falloffTo`) a unit gets a part of the change. Several apply in order. The text keeps its lines and its box: a Modifier moves ink, not room. Lives inside Text, Run.
+
+| Property | Kind | Default | Description |
+|---|---|---|---|
+| `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
+| `units` | `characters` `letters` `words` `lines` | `characters` | Modifier: what its range counts, and what is moved, turned and sized as one: every character of the text as it is written (a space and a newline too, wherever the lines break), the `letters` alone (no spaces), words, or lines as the text is broken (the Text's lines, in a Run too). |
+| `start` | number | `0.0` | Modifier: where its range starts, as a part of the text's units from 0 to 1 (0.5: half way through), or with `byIndex` as a count of them from 0. |
+| `end` | number | `1.0` | Modifier: where its range ends, as `start` is said. With `byIndex`, `start` 1 and `end` 2 is the second unit alone. |
+| `shift` | number | `0.0` | Modifier: moves the range along the text, in what `start` and `end` are said in. Key it, or bind it, to run an effect through the text (letters that come in one by one). |
+| `byIndex` | boolean | `false` | Modifier: `start`, `end` and `shift` count units (the third letter) in place of parts of the text. |
+| `falloffFrom` | number | `0.0` | Modifier: how far into its range the change has come to its whole, from 0 to 1 of the range: 0.25 lets it grow over the first quarter. 0, the default: at once. |
+| `falloffTo` | number | `1.0` | Modifier: how far into its range the change begins to go again, from 0 to 1 of the range: 0.75 lets it go over the last quarter. 1, the default: it ends at once. Where the two cross (`falloffFrom` above `falloffTo`) a unit gets the lesser of the two. With `interp` `cubic` and the `ease` numbers, it comes and goes along that curve. |
+| `interp` | `linear` `hold` `cubic` `elastic` `elasticIn` `elasticInOut` | `linear` | How the value moves from this key to the next: at a constant rate, not at all until the next key (`hold`), along a `cubic` curve, or swinging past the next key's value like a spring, on arriving (`elastic`), on leaving (`elasticIn`) or both (`elasticInOut`). On a Transition: how the cross-fade progresses (`linear`, `hold`, which switches at the end, or `cubic`). On a Modifier: how its change comes and goes over the falloff (`linear` or `cubic`). |
+| `easeX1` | number | `0.41999998688697815` | Cubic easing control point 1 x (as in CSS cubic-bezier). |
+| `easeY1` | number | `0.0` | Cubic easing control point 1 y. |
+| `easeX2` | number | `0.5799999833106995` | Cubic easing control point 2 x. |
+| `easeY2` | number | `1.0` | Cubic easing control point 2 y. |
+| `strength` | number | `1.0` | How much of the constraint applies, 0..1. Animate it to blend a constraint in and out. Modifier: how much of its change applies. |
+| `invert` | boolean | `false` | `ik` Constraint: the chain bends the other way. Modifier: it changes what is outside its range and leaves what is inside. |
+| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
+| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
+| `rotation` | number | `0.0` | Rotation in degrees, clockwise. Modifier: how far it turns a unit. |
+| `scaleX` | number | `1.0` | Horizontal scale. Modifier: how wide it makes a unit (1: as it is). |
+| `scaleY` | number | `1.0` | Vertical scale. Modifier: how tall it makes a unit. |
+| `originX` | number | `0.5` | `transform` Constraint: which point of the target the object is put at, across the target's own box: 0 its left edge, 0.5 the middle, 1 its right edge. Given neither this nor `originY` in the document, it is the target's own position (keying or binding one that the document does not give changes nothing). Joystick with a `handleSource`: which point of its box is at its `x` (0.5: the box is about it). Modifier: the point of a unit's box that it turns and is sized about, across. |
+| `originY` | number | `0.5` | `transform` Constraint: which point of the target the object is put at, down the target's own box: 0 its top, 0.5 the middle, 1 its bottom. Joystick with a `handleSource`: which point of its box is at its `y`. Modifier: the same point, down the unit's line. |
+| `opacity` | number | `1.0` | Opacity 0..1. Multiplies down to descendants. Modifier: how opaque it leaves a unit (1: as it is). |
+
 ## Layout
 
 A box that arranges what is inside it in a row or a column, like a CSS flex container: Shapes, Texts, Images, Nodes and other Layouts, each taking the room of its own box unless it is `absolute`. Fill and Stroke children paint the box. Inside a Layout, a child's `x` and `y` move it from the place the Layout gives it. Lives inside Artboard, Node, Layout, Bone.
@@ -418,12 +448,12 @@ A box that arranges what is inside it in a row or a column, like a CSS flex cont
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
-| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. |
-| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). |
-| `rotation` | number | `0.0` | Rotation in degrees, clockwise. |
-| `scaleX` | number | `1.0` | Horizontal scale. |
-| `scaleY` | number | `1.0` | Vertical scale. |
-| `opacity` | number | `1.0` | Opacity 0..1. Multiplies down to descendants. |
+| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
+| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
+| `rotation` | number | `0.0` | Rotation in degrees, clockwise. Modifier: how far it turns a unit. |
+| `scaleX` | number | `1.0` | Horizontal scale. Modifier: how wide it makes a unit (1: as it is). |
+| `scaleY` | number | `1.0` | Vertical scale. Modifier: how tall it makes a unit. |
+| `opacity` | number | `1.0` | Opacity 0..1. Multiplies down to descendants. Modifier: how opaque it leaves a unit (1: as it is). |
 | `order` | number | `0.0` | Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable. |
 | `absolute` | boolean | `false` | Inside a Layout: it takes no room there and is not placed; it stays where its own `x` and `y` put it, from the Layout's corner (a badge on a card, a header over a list that scrolls under it). A Layout that scrolls still cuts it to its box. |
 | `opaque` | boolean | `false` | Where the pointer is on it (or, for a group, on anything in it; for a NestedArtboard, in its box), nothing drawn under it has the pointer: Listeners there hear it leave, nested artboards there too, and a Layout there is not scrolled. Without it a pointer event is for everything under the pointer. What is not drawn (faded to nothing, or cut off by its artboard) shields nothing. |
@@ -465,12 +495,12 @@ A handle that poses the scene: `handleX` and `handleY`, each from -1 to 1, say h
 | `invertX` | boolean | `false` | Joystick: `handleX` runs the other way: 1 is `xAnimation`'s first frame and -1 its last. |
 | `invertY` | boolean | `false` | Joystick: `handleY` runs the other way: 1 is `yAnimation`'s first frame and -1 its last. |
 | `handleSource` | reference |  | Joystick: an object whose place moves the handle. Where it is drawn (with what its parents, a Layout and its Constraints do to it) in the Joystick's box (its `x`, `y`, `width`, `height`, with `originX` / `originY`) is where the handle is: -1 at the left or the top edge, 1 at the right or the bottom, and no further. With a Listener that moves that object to the pointer, the pointer steers the joystick. An axis the box has no size along is left as it is. |
-| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. |
-| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). |
+| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
+| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
 | `width` | number | `0.0` | Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds. |
 | `height` | number | `0.0` | Height in artboard units. |
-| `originX` | number | `0.5` | `transform` Constraint: which point of the target the object is put at, across the target's own box: 0 its left edge, 0.5 the middle, 1 its right edge. Given neither this nor `originY` in the document, it is the target's own position (keying or binding one that the document does not give changes nothing). Joystick with a `handleSource`: which point of its box is at its `x` (0.5: the box is about it). |
-| `originY` | number | `0.5` | `transform` Constraint: which point of the target the object is put at, down the target's own box: 0 its top, 0.5 the middle, 1 its bottom. Joystick with a `handleSource`: which point of its box is at its `y`. |
+| `originX` | number | `0.5` | `transform` Constraint: which point of the target the object is put at, across the target's own box: 0 its left edge, 0.5 the middle, 1 its right edge. Given neither this nor `originY` in the document, it is the target's own position (keying or binding one that the document does not give changes nothing). Joystick with a `handleSource`: which point of its box is at its `x` (0.5: the box is about it). Modifier: the point of a unit's box that it turns and is sized about, across. |
+| `originY` | number | `0.5` | `transform` Constraint: which point of the target the object is put at, down the target's own box: 0 its top, 0.5 the middle, 1 its bottom. Joystick with a `handleSource`: which point of its box is at its `y`. Modifier: the same point, down the unit's line. |
 
 ## Cue
 
@@ -491,7 +521,7 @@ A key frame. Lives inside Track.
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
 | `colorValue` | color |  | Color value of a Key or Property. |
 | `textValue` | string |  | String value of a Key or Property (also path data for `d` tracks). |
-| `interp` | `linear` `hold` `cubic` `elastic` `elasticIn` `elasticInOut` | `linear` | How the value moves from this key to the next: at a constant rate, not at all until the next key (`hold`), along a `cubic` curve, or swinging past the next key's value like a spring, on arriving (`elastic`), on leaving (`elasticIn`) or both (`elasticInOut`). On a Transition: how the cross-fade progresses (`linear`, `hold`, which switches at the end, or `cubic`). |
+| `interp` | `linear` `hold` `cubic` `elastic` `elasticIn` `elasticInOut` | `linear` | How the value moves from this key to the next: at a constant rate, not at all until the next key (`hold`), along a `cubic` curve, or swinging past the next key's value like a spring, on arriving (`elastic`), on leaving (`elasticIn`) or both (`elasticInOut`). On a Transition: how the cross-fade progresses (`linear`, `hold`, which switches at the end, or `cubic`). On a Modifier: how its change comes and goes over the falloff (`linear` or `cubic`). |
 | `easeX1` | number | `0.41999998688697815` | Cubic easing control point 1 x (as in CSS cubic-bezier). |
 | `easeY1` | number | `0.0` | Cubic easing control point 1 y. |
 | `easeX2` | number | `0.5799999833106995` | Cubic easing control point 2 x. |
@@ -547,7 +577,7 @@ Leaves the parent State for `to` when all its Condition children hold. Action ch
 | `blend` | number | `0.0` | Seconds over which a Transition cross-fades from the old state to the new one. |
 | `exitTime` | number | `0.0` | Fraction of the source animation (0..1) that must have played before the Transition may fire. 0 disables the wait. |
 | `emit` | reference |  | An Event to report to the host when this Transition or Listener fires, or this Cue is passed. |
-| `interp` | `linear` `hold` `cubic` `elastic` `elasticIn` `elasticInOut` | `linear` | How the value moves from this key to the next: at a constant rate, not at all until the next key (`hold`), along a `cubic` curve, or swinging past the next key's value like a spring, on arriving (`elastic`), on leaving (`elasticIn`) or both (`elasticInOut`). On a Transition: how the cross-fade progresses (`linear`, `hold`, which switches at the end, or `cubic`). |
+| `interp` | `linear` `hold` `cubic` `elastic` `elasticIn` `elasticInOut` | `linear` | How the value moves from this key to the next: at a constant rate, not at all until the next key (`hold`), along a `cubic` curve, or swinging past the next key's value like a spring, on arriving (`elastic`), on leaving (`elasticIn`) or both (`elasticInOut`). On a Transition: how the cross-fade progresses (`linear`, `hold`, which switches at the end, or `cubic`). On a Modifier: how its change comes and goes over the falloff (`linear` or `cubic`). |
 | `easeX1` | number | `0.41999998688697815` | Cubic easing control point 1 x (as in CSS cubic-bezier). |
 | `easeY1` | number | `0.0` | Cubic easing control point 1 y. |
 | `easeX2` | number | `0.5799999833106995` | Cubic easing control point 2 x. |
@@ -636,7 +666,7 @@ One of the values an `enum` Property can take, by name. Lives inside Property.
 
 ## Bind
 
-Writes a view-model Property into `property` of the parent object every frame (or `into` a nested artboard's Property). Lives inside Node, Shape, Rectangle, Ellipse, Polygon, Star, Path, Fill, Stroke, LinearGradient, RadialGradient, GradientStop, Image, Text, NestedArtboard, Model, ShaderPaint, Constraint, Bone, Run, Layout, Joystick.
+Writes a view-model Property into `property` of the parent object every frame (or `into` a nested artboard's Property). Lives inside Node, Shape, Rectangle, Ellipse, Polygon, Star, Path, Fill, Stroke, LinearGradient, RadialGradient, GradientStop, Image, Text, NestedArtboard, Model, ShaderPaint, Constraint, Bone, Run, Layout, Joystick, Modifier.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|

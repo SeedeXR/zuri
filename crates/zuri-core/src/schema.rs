@@ -87,12 +87,12 @@ const fn names(values: &'static [&'static str]) -> &'static [&'static str] {
 props! {
     PARENT = 1, "parent", Uint, 0.0, "File index of the parent object. Written by the compiler; not used in JSON.";
     NAME = 2, "name", Str, 0.0, "Name. Other objects refer to this one by it, so referenced names must be unique within an artboard.";
-    X = 3, "x", Float, 0.0, "Horizontal position in the parent's space, in artboard units.";
-    Y = 4, "y", Float, 0.0, "Vertical position in the parent's space (y grows downward).";
-    ROTATION = 5, "rotation", Float, 0.0, "Rotation in degrees, clockwise.";
-    SCALE_X = 6, "scaleX", Float, 1.0, "Horizontal scale.";
-    SCALE_Y = 7, "scaleY", Float, 1.0, "Vertical scale.";
-    OPACITY = 8, "opacity", Float, 1.0, "Opacity 0..1. Multiplies down to descendants.";
+    X = 3, "x", Float, 0.0, "Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across.";
+    Y = 4, "y", Float, 0.0, "Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down.";
+    ROTATION = 5, "rotation", Float, 0.0, "Rotation in degrees, clockwise. Modifier: how far it turns a unit.";
+    SCALE_X = 6, "scaleX", Float, 1.0, "Horizontal scale. Modifier: how wide it makes a unit (1: as it is).";
+    SCALE_Y = 7, "scaleY", Float, 1.0, "Vertical scale. Modifier: how tall it makes a unit.";
+    OPACITY = 8, "opacity", Float, 1.0, "Opacity 0..1. Multiplies down to descendants. Modifier: how opaque it leaves a unit (1: as it is).";
     WIDTH = 9, "width", Float, 0.0, "Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds.";
     HEIGHT = 10, "height", Float, 0.0, "Height in artboard units.";
     RADIUS = 11, "radius", Float, 0.0, "Corner radius (Rectangle, Layout) or gradient radius (RadialGradient).";
@@ -131,7 +131,7 @@ props! {
     VALUE = 44, "value", Float, 0.0, "Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue.";
     COLOR_VALUE = 45, "colorValue", Color, 0.0, "Color value of a Key or Property.";
     TEXT_VALUE = 46, "textValue", Str, 0.0, "String value of a Key or Property (also path data for `d` tracks).";
-    INTERP = 47, "interp", Enum(names(&["linear", "hold", "cubic", "elastic", "elasticIn", "elasticInOut"])), 0.0, "How the value moves from this key to the next: at a constant rate, not at all until the next key (`hold`), along a `cubic` curve, or swinging past the next key's value like a spring, on arriving (`elastic`), on leaving (`elasticIn`) or both (`elasticInOut`). On a Transition: how the cross-fade progresses (`linear`, `hold`, which switches at the end, or `cubic`).";
+    INTERP = 47, "interp", Enum(names(&["linear", "hold", "cubic", "elastic", "elasticIn", "elasticInOut"])), 0.0, "How the value moves from this key to the next: at a constant rate, not at all until the next key (`hold`), along a `cubic` curve, or swinging past the next key's value like a spring, on arriving (`elastic`), on leaving (`elasticIn`) or both (`elasticInOut`). On a Transition: how the cross-fade progresses (`linear`, `hold`, which switches at the end, or `cubic`). On a Modifier: how its change comes and goes over the falloff (`linear` or `cubic`).";
     EASE_X1 = 48, "easeX1", Float, 0.42, "Cubic easing control point 1 x (as in CSS cubic-bezier).";
     EASE_Y1 = 49, "easeY1", Float, 0.0, "Cubic easing control point 1 y.";
     EASE_X2 = 50, "easeX2", Float, 0.58, "Cubic easing control point 2 x.";
@@ -177,7 +177,7 @@ props! {
     FEATHER_Y = 91, "featherY", Float, 0.0, "Shifts the feathered paint vertically.";
     TRIM_MODE = 92, "trimMode", Enum(names(&["sequential", "synced"])), 0.0, "With several paths in a shape: `sequential` trims them as one long path, one after another; `synced` trims each by the same fraction.";
     CONSTRAIN = 93, "constrain", Enum(names(&["translation", "rotation", "scale", "transform", "distance", "followPath", "ik"])), 0.0, "What a Constraint takes from its target: its position, rotation, scale or all three; a `distance` to keep from it; a place along its outline (`followPath`); or, on a Bone, `ik`: turn this bone and its parents so that its far end reaches the target.";
-    STRENGTH = 94, "strength", Float, 1.0, "How much of the constraint applies, 0..1. Animate it to blend a constraint in and out.";
+    STRENGTH = 94, "strength", Float, 1.0, "How much of the constraint applies, 0..1. Animate it to blend a constraint in and out. Modifier: how much of its change applies.";
     DISTANCE = 95, "distance", Float, 0.0, "The distance a `distance` Constraint keeps from its target, in artboard units.";
     LIMIT = 96, "limit", Enum(names(&["closer", "further", "exact"])), 0.0, "`distance` Constraint: stay no further than `distance` (`closer`), no nearer (`further`), or exactly at it.";
     ORIENT = 97, "orient", Bool, 1.0, "`followPath` Constraint: turn to face along the path.";
@@ -249,13 +249,20 @@ props! {
     SOURCE_SPACE = 163, "sourceSpace", Enum(names(&["world", "local"])), 0.0, "`translation`, `rotation`, `scale` and `transform` Constraints: where the target is read. `world`: where it is on the artboard, with everything its parents do to it. `local`: its own place, turn and size within its parent.";
     DEST_SPACE = 164, "destSpace", Enum(names(&["world", "local"])), 0.0, "`translation`, `rotation`, `scale` and `transform` Constraints: where what is copied is put. `world`: on the artboard (the object ends up where the target is, whatever its own parent does). `local`: within the object's parent, as if written into its own `x`, `y`, `rotation` and scale (so `offset` and a parent that is turned or scaled go together; a Bone in a Bone still starts at its parent's far end, and a Layout's child at its place there).";
     MIN_MAX_SPACE = 165, "minMaxSpace", Enum(names(&["world", "local"])), 0.0, "`translation`, `rotation` and `scale` Constraints: where `min` and `max` are measured: on the artboard, or within the object's parent (a slider's thumb kept between the ends of a track that is itself turned). With one `axis` copied, the limits are on that axis of this space.";
-    ORIGIN_X = 166, "originX", Float, 0.5, "`transform` Constraint: which point of the target the object is put at, across the target's own box: 0 its left edge, 0.5 the middle, 1 its right edge. Given neither this nor `originY` in the document, it is the target's own position (keying or binding one that the document does not give changes nothing). Joystick with a `handleSource`: which point of its box is at its `x` (0.5: the box is about it).";
-    ORIGIN_Y = 167, "originY", Float, 0.5, "`transform` Constraint: which point of the target the object is put at, down the target's own box: 0 its top, 0.5 the middle, 1 its bottom. Joystick with a `handleSource`: which point of its box is at its `y`.";
-    INVERT = 168, "invert", Bool, 0.0, "`ik` Constraint: the chain bends the other way.";
+    ORIGIN_X = 166, "originX", Float, 0.5, "`transform` Constraint: which point of the target the object is put at, across the target's own box: 0 its left edge, 0.5 the middle, 1 its right edge. Given neither this nor `originY` in the document, it is the target's own position (keying or binding one that the document does not give changes nothing). Joystick with a `handleSource`: which point of its box is at its `x` (0.5: the box is about it). Modifier: the point of a unit's box that it turns and is sized about, across.";
+    ORIGIN_Y = 167, "originY", Float, 0.5, "`transform` Constraint: which point of the target the object is put at, down the target's own box: 0 its top, 0.5 the middle, 1 its bottom. Joystick with a `handleSource`: which point of its box is at its `y`. Modifier: the same point, down the unit's line.";
+    INVERT = 168, "invert", Bool, 0.0, "`ik` Constraint: the chain bends the other way. Modifier: it changes what is outside its range and leaves what is inside.";
     ALIGN_TARGET = 169, "alignTarget", Ref, 0.0, "Listener for a pointer event: an object that is moved to where the pointer is each time the Listener fires (its `x` and `y` are set, within its parent): a cursor of your own with `move`, something to drag about with `drag`. Not where the pointer leaves: it is nowhere then.";
     PRESERVE_OFFSET = 170, "preserveOffset", Bool, 0.0, "Listener with `alignTarget`: the object keeps the distance it had from the pointer when the Listener began to fire, instead of jumping to it (a thumb that is taken hold of by its edge is not pulled to its middle).";
     HANDLE_SOURCE = 171, "handleSource", Ref, 0.0, "Joystick: an object whose place moves the handle. Where it is drawn (with what its parents, a Layout and its Constraints do to it) in the Joystick's box (its `x`, `y`, `width`, `height`, with `originX` / `originY`) is where the handle is: -1 at the left or the top edge, 1 at the right or the bottom, and no further. With a Listener that moves that object to the pointer, the pointer steers the joystick. An axis the box has no size along is left as it is.";
     WRAP_AFTER = 172, "wrapAfter", Uint, 0.0, "NestedArtboard with a `count`: how many copies go on a line along `flow` before the next line starts across it, `gap` away (a grid of cards: 3 makes rows of three, or with a column `flow`, columns of three). Each line is as large across as its largest copy. 0, the default: all on one line.";
+    START = 173, "start", Float, 0.0, "Modifier: where its range starts, as a part of the text's units from 0 to 1 (0.5: half way through), or with `byIndex` as a count of them from 0.";
+    END = 174, "end", Float, 1.0, "Modifier: where its range ends, as `start` is said. With `byIndex`, `start` 1 and `end` 2 is the second unit alone.";
+    SHIFT = 175, "shift", Float, 0.0, "Modifier: moves the range along the text, in what `start` and `end` are said in. Key it, or bind it, to run an effect through the text (letters that come in one by one).";
+    UNITS = 176, "units", Enum(names(&["characters", "letters", "words", "lines"])), 0.0, "Modifier: what its range counts, and what is moved, turned and sized as one: every character of the text as it is written (a space and a newline too, wherever the lines break), the `letters` alone (no spaces), words, or lines as the text is broken (the Text's lines, in a Run too).";
+    BY_INDEX = 177, "byIndex", Bool, 0.0, "Modifier: `start`, `end` and `shift` count units (the third letter) in place of parts of the text.";
+    FALLOFF_FROM = 178, "falloffFrom", Float, 0.0, "Modifier: how far into its range the change has come to its whole, from 0 to 1 of the range: 0.25 lets it grow over the first quarter. 0, the default: at once.";
+    FALLOFF_TO = 179, "falloffTo", Float, 1.0, "Modifier: how far into its range the change begins to go again, from 0 to 1 of the range: 0.75 lets it go over the last quarter. 1, the default: it ends at once. Where the two cross (`falloffFrom` above `falloffTo`) a unit gets the lesser of the two. With `interp` `cubic` and the `ease` numbers, it comes and goes along that curve.";
     SOLO = 85, "solo", Uint, 0.0, "Draw only this child: 1 is the first drawable child, 2 the second, and so on. 0 draws all. Key it to switch between children.";
 }
 
@@ -295,6 +302,7 @@ types! {
     BONE = 25, "Bone", [NAMED, XF, DRAWN, &[LENGTH]], [ARTBOARD, NODE, SHAPE, BONE, LAYOUT], "A joint of a skeleton: it carries what is inside it, as a Node does, and a Bone inside it starts at its far end (`length` along its x axis). Chains of bones can be posed by an `ik` Constraint.";
     SKIN = 26, "Skin", [&[TARGET, WEIGHTS]], [PATH], "Binds its parent Path to a Bone, so that the outline bends when the bone moves: one Skin per bone, each with `weights`. The path fits its bones in the pose the document's own values describe (before Constraints, animation and Binds).";
     RUN = 27, "Run", [NAMED, &[TEXT, ASSET, SIZE, WEIGHT, LETTER_SPACING]], [TEXT_NODE], "A stretch of a Text in its own style. A Text with Runs shows them one after another as one text (its own `text` is not shown). A Run has its own `size` and `weight`, and its Text's font unless it names an `asset`; with Fill or Stroke children it is painted by those, on top of what the Text's paints paint.";
+    MODIFIER = 44, "Modifier", [NAMED, &[UNITS, START, END, SHIFT, BY_INDEX, FALLOFF_FROM, FALLOFF_TO, INTERP, EASE_X1, EASE_Y1, EASE_X2, EASE_Y2, STRENGTH, INVERT, X, Y, ROTATION, SCALE_X, SCALE_Y, ORIGIN_X, ORIGIN_Y, OPACITY]], [TEXT_NODE, RUN], "Changes some of the letters of its Text (in a Run: of that Run alone). Its range (`start`, `end`, `shift`, in `units`) says which; each unit in it is moved by `x` / `y`, turned by `rotation`, sized by `scaleX` / `scaleY` about a point of its own box, and faded to `opacity`. Where the range comes in and goes out (`falloffFrom`, `falloffTo`) a unit gets a part of the change. Several apply in order. The text keeps its lines and its box: a Modifier moves ink, not room.";
     LAYOUT = 28, "Layout", [NAMED, XF, DRAWN, SIZED, &[MIN_WIDTH, MAX_WIDTH, MIN_HEIGHT, MAX_HEIGHT, SCROLL, SCROLLED, MOMENTUM, SNAP, SCROLL_PROGRESS, FLOW, GAP, PADDING, PADDING_LEFT, PADDING_TOP, PADDING_RIGHT, PADDING_BOTTOM, WRAP, JUSTIFY, ALIGN_ITEMS, GROW, RADIUS]], [ARTBOARD, NODE, LAYOUT, BONE], "A box that arranges what is inside it in a row or a column, like a CSS flex container: Shapes, Texts, Images, Nodes and other Layouts, each taking the room of its own box unless it is `absolute`. Fill and Stroke children paint the box. Inside a Layout, a child's `x` and `y` move it from the place the Layout gives it.";
     JOYSTICK = 29, "Joystick", [NAMED, &[HANDLE_X, HANDLE_Y, X_ANIMATION, Y_ANIMATION, INVERT_X, INVERT_Y, HANDLE_SOURCE, X, Y, WIDTH, HEIGHT, ORIGIN_X, ORIGIN_Y]], [ARTBOARD], "A handle that poses the scene: `handleX` and `handleY`, each from -1 to 1, say how far into `xAnimation` and `yAnimation` the scene is (-1 is the animation's first frame, 0 its middle, 1 its last). Key them, or bind them to the view model. What the joystick poses is applied after the state machine or animation that is playing; an animation that is itself being played is left to play.";
     CUE = 23, "Cue", [&[FRAME, EMIT]], [ANIMATION], "Reports the `emit` Event to the host each time playback passes `frame`.";
@@ -311,7 +319,7 @@ types! {
     VIEW_MODEL = 40, "ViewModel", [NAMED], [ARTBOARD], "The artboard's data contract with the host: a set of typed Properties.";
     PROPERTY_NODE = 41, "Property", [NAMED, &[VALUE_TYPE, VALUE, COLOR_VALUE, TEXT_VALUE]], [VIEW_MODEL], "A typed value the host, listeners and state machines read and write.";
     OPTION = 43, "Option", [NAMED], [PROPERTY_NODE], "One of the values an `enum` Property can take, by name.";
-    BIND = 42, "Bind", [&[SOURCE, PROPERTY, MUL, ADD, MIN, MAX, ROUND, INTO, INDEX, DIRECTION, FORMAT, DECIMALS, SMOOTH, PAD, PAD_WITH, PAD_END, TRIM, COMMAS, TRIM_ZEROS]], [NODE, SHAPE, RECTANGLE, ELLIPSE, POLYGON, STAR, PATH, FILL, STROKE, LINEAR_GRADIENT, RADIAL_GRADIENT, GRADIENT_STOP, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, SHADER_PAINT, CONSTRAINT, BONE, RUN, LAYOUT, JOYSTICK], "Writes a view-model Property into `property` of the parent object every frame (or `into` a nested artboard's Property).";
+    BIND = 42, "Bind", [&[SOURCE, PROPERTY, MUL, ADD, MIN, MAX, ROUND, INTO, INDEX, DIRECTION, FORMAT, DECIMALS, SMOOTH, PAD, PAD_WITH, PAD_END, TRIM, COMMAS, TRIM_ZEROS]], [NODE, SHAPE, RECTANGLE, ELLIPSE, POLYGON, STAR, PATH, FILL, STROKE, LINEAR_GRADIENT, RADIAL_GRADIENT, GRADIENT_STOP, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, SHADER_PAINT, CONSTRAINT, BONE, RUN, LAYOUT, JOYSTICK, MODIFIER], "Writes a view-model Property into `property` of the parent object every frame (or `into` a nested artboard's Property).";
     IMAGE_ASSET = 50, "ImageAsset", [NAMED, SIZED, &[BYTES]], [], "An encoded image (PNG, JPEG, WebP). The host decodes it.";
     FONT_ASSET = 51, "FontAsset", [NAMED, &[BYTES, GLYPHS]], [], "A TTF or OTF font. `glyphs` keeps the file small.";
     MESH_ASSET = 52, "MeshAsset", [NAMED, &[BYTES]], [], "A 3D mesh in Zuri's packed format. Produced by `zuri import`.";
@@ -352,7 +360,7 @@ pub fn default(key: u16) -> f32 {
 
 /// Objects that live in the scene tree of an artboard instance.
 pub fn is_scene(ty: u16) -> bool {
-    (ARTBOARD..=SHADER_PAINT).contains(&ty) || matches!(ty, CONSTRAINT | BONE | RUN | LAYOUT | JOYSTICK)
+    (ARTBOARD..=SHADER_PAINT).contains(&ty) || matches!(ty, CONSTRAINT | BONE | RUN | LAYOUT | JOYSTICK | MODIFIER)
 }
 /// Objects that are drawn in their own right, in sibling order (the rest paint or shape their parent).
 pub fn is_drawable(ty: u16) -> bool {

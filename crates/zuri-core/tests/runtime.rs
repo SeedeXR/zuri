@@ -533,6 +533,264 @@ fn text_follows_the_outline_of_a_shape() {
 }
 
 #[test]
+fn modifiers_change_some_of_the_letters_of_a_text() {
+    // A text at (20, 60) in size 20 with room between its letters; `inside` is its
+    // children after the Fill, `how` the rest of the Text, `extra` what else is on the artboard.
+    let scene = |text: &str, how: &str, inside: &str, extra: &str| {
+        compile(&format!(
+            r##"{{ "zuri": 1, "children": [ {{ "type": "FontAsset", "name": "Outfit", "bytes": "@assets/Outfit.ttf" }},
+              {{ "type": "Artboard", "width": 300, "height": 200, "children": [
+                {{ "type": "Text", "name": "said", "asset": "Outfit", "text": "{text}", "size": 20, "letterSpacing": 4, "x": 20, "y": 60, {how}
+                  "children": [ {{ "type": "Fill", "color": "#ffffff" }} {inside} ] }} {extra} ] }} ] }}"##
+        ))
+    };
+    // The letters as they are drawn, from the left: each stretch of columns with ink in
+    // it, as [its left, its top, its bottom, its strongest ink].
+    let letters = |inst: &mut Instance| {
+        let px = frame(inst, 300, 200);
+        let ink = |x: usize, y: usize| px[(y * 300 + x) * 4 + 3] as i32;
+        let (mut found, mut open): (Vec<[i32; 4]>, bool) = (Vec::new(), false);
+        for x in 0..300 {
+            let rows: Vec<usize> = (0..200).filter(|y| ink(x, *y) > 0x30).collect();
+            let (Some(top), Some(bottom)) = (rows.first().map(|y| *y as i32), rows.last().map(|y| *y as i32)) else {
+                open = false;
+                continue;
+            };
+            let strongest = rows.iter().map(|y| ink(x, *y)).max().unwrap();
+            match found.last_mut().filter(|_| open) {
+                Some(last) => *last = [last[0], last[1].min(top), last[2].max(bottom), last[3].max(strongest)],
+                None => found.push([x as i32, top, bottom, strongest]),
+            }
+            open = true;
+        }
+        found
+    };
+    let shown = |text: &str, how: &str, inside: &str| {
+        let mut inst = Instance::new(&scene(text, how, inside, ""), 0).unwrap();
+        inst.advance(0.0);
+        letters(&mut inst)
+    };
+    let modifier = |more: &str| format!(r##", {{ "type": "Modifier", "name": "wave" {more} }}"##);
+    // How far down each letter is from where it is without the Modifier.
+    let plain = shown("HHHH", "", "");
+    assert_eq!(plain.len(), 4, "{plain:?}");
+    let down = |text: &str, more: &str| {
+        let (was, now) = (shown(text, "", ""), shown(text, "", &modifier(more)));
+        assert_eq!(was.len(), now.len(), "{was:?} {now:?}");
+        was.iter().zip(&now).map(|(was, now)| now[1] - was[1]).collect::<Vec<_>>()
+    };
+
+    // A Modifier that says nothing changes nothing; one that only moves, moves all of the text.
+    assert_eq!(shown("HHHH", "", &modifier("")), plain);
+    assert_eq!(down("HHHH", r#", "y": 40"#), [40, 40, 40, 40]);
+    // Its range is in parts of the text, or counts units; `shift` moves it along.
+    assert_eq!(down("HHHH", r#", "y": 40, "start": 0.5"#), [0, 0, 40, 40]);
+    assert_eq!(down("HHHH", r#", "y": 40, "end": 0.5"#), [40, 40, 0, 0]);
+    assert_eq!(down("HHHH", r#", "y": 40, "end": 0.5, "shift": 0.25"#), [0, 40, 40, 0]);
+    assert_eq!(down("HHHH", r#", "y": 40, "byIndex": true, "start": 1, "end": 2"#), [0, 40, 0, 0]);
+    assert_eq!(down("HHHH", r#", "y": 40, "byIndex": true, "start": 1, "end": 2, "shift": 2"#), [0, 0, 0, 40]);
+    assert_eq!(down("HHHH", r#", "y": 40, "start": 0.5, "end": 0.5"#), [0, 0, 0, 0]);
+    // What it counts: every character (the second is a space here), the letters alone,
+    // words, or lines (two letters to a line in a box 60 wide).
+    assert_eq!(down("H HH", r#", "y": 40, "byIndex": true, "start": 1, "end": 2"#), [0, 0, 0]);
+    assert_eq!(down("H HH", r#", "y": 40, "byIndex": true, "start": 1, "end": 2, "units": "letters""#), [0, 40, 0]);
+    assert_eq!(down("H HH H", r#", "y": 40, "byIndex": true, "start": 1, "end": 2, "units": "words""#), [0, 40, 40, 0]);
+    // (Of three words the second has its middle half way: it is in a range that starts
+    // there, and out of one that ends there.)
+    assert_eq!(down("H HH H", r#", "y": 40, "start": 0.5, "units": "words""#), [0, 40, 40, 40]);
+    assert_eq!(down("H HH H", r#", "y": 40, "end": 0.5, "units": "words""#), [40, 0, 0, 0]);
+    let lines = shown("H H H H", r#""width": 60,"#, "");
+    assert!(lines.len() == 2 && lines[0][2] - lines[0][1] > 30, "two lines, one over the other: {lines:?}");
+    let second = shown("H H H H", r#""width": 60,"#, &modifier(r#", "x": 100, "byIndex": true, "start": 1, "end": 2, "units": "lines""#));
+    assert!(second.len() == 4 && second[0][2] < lines[0][2] - 20 && second[2][0] - lines[0][0] == 100, "{second:?} {lines:?}");
+    // (Units are counted through the text as it is written, so the fourth character is
+    // the same letter where the lines break elsewhere: here the space before it is the
+    // one its line ended at. Under the first letter is then nothing, and the third is 100 on.)
+    let broken = shown("HH HH", r#""width": 60,"#, &modifier(r#", "x": 100, "byIndex": true, "start": 3, "end": 4"#));
+    assert!(broken.len() == 3 && broken[0][2] < 85 && broken[1][2] > 95 && broken[2][0] - broken[0][0] == 100 && broken[2][1] > 85, "{broken:?}");
+    // (In parts of the text, lines are counted as lines: of two, the second is the latter half.)
+    let latter = shown("H H H H", r#""width": 60,"#, &modifier(r#", "x": 100, "start": 0.5, "units": "lines""#));
+    assert_eq!(latter, second);
+    // (The dots of an ellipsis are no unit of their own: they go with the letter they follow.)
+    let cut = |more: &str| shown("HH HHHH", r#""width": 60, "height": 24, "overflow": "ellipsis","#, more);
+    let (short, all, first) = (cut(""), cut(&modifier(r#", "y": 40"#)), cut(&modifier(r#", "y": 40, "byIndex": true, "end": 1"#)));
+    assert!(short.len() > 2 && short.len() == all.len() && short.iter().zip(&all).all(|(was, now)| now[1] - was[1] == 40), "{short:?} {all:?}");
+    assert_eq!((first[0][1] - short[0][1], &first[1..]), (40, &short[1..]));
+    // (A word ends with its line: the last of one line and the first of the next are two.)
+    let wrapped = shown("H H H H", r#""width": 60,"#, &modifier(r#", "x": 100, "byIndex": true, "start": 1, "end": 3, "units": "words""#));
+    // (The second word, on the first line, and the third, under it, each 100 on.)
+    assert!(
+        wrapped.len() == 4 && wrapped[2][0] - lines[0][0] == 100 && wrapped[3][0] - lines[1][0] == 100 && wrapped[2][1] > wrapped[3][2],
+        "{wrapped:?} {lines:?}"
+    );
+
+    // Where the range comes in and goes out, a letter gets a part of the change: by where
+    // its middle is (an eighth, three, five and seven eighths of the way), along a
+    // straight line or a curve. `strength` is how much of it all applies; `invert` turns
+    // the range inside out.
+    assert_eq!(down("HHHH", r#", "y": 40, "falloffFrom": 0.5"#), [10, 30, 40, 40]);
+    assert_eq!(down("HHHH", r#", "y": 40, "falloffTo": 0.5"#), [40, 40, 30, 10]);
+    assert_eq!(down("HHHH", r#", "y": 40, "falloffFrom": 0.5, "falloffTo": 0.5"#), [10, 30, 30, 10]);
+    let eased = down("HHHH", r#", "y": 40, "falloffFrom": 0.5, "interp": "cubic""#);
+    assert!((3..8).contains(&eased[0]) && (32..38).contains(&eased[1]) && eased[2..] == [40, 40], "{eased:?}");
+    assert_eq!(down("HHHH", r#", "y": 40, "start": 0.5, "strength": 0.5"#), [0, 0, 20, 20]);
+    assert_eq!(down("HHHH", r#", "y": 40, "start": 0.5, "invert": true"#), [40, 40, 0, 0]);
+    assert_eq!(down("HHHH", r#", "y": 40, "start": 0.5, "invert": true, "strength": 0"#), [0, 0, 0, 0]);
+
+    // A unit is turned and sized about a point of its own box: its middle, unless
+    // `originX` / `originY` say otherwise. Turned half round, a letter is where it was
+    // across (and not where it was down: its line is taller than it is); sized to
+    // half from its left edge, it starts where it did, and from its right edge, half
+    // its width on. A word is one unit: it draws in to its own middle.
+    let turned = shown("HHHH", "", &modifier(r#", "rotation": 180, "byIndex": true, "start": 1, "end": 2"#));
+    assert!(turned.len() == 4 && (turned[1][0] - plain[1][0]).abs() <= 1 && turned[1][1] != plain[1][1], "{turned:?} {plain:?}");
+    assert_eq!([turned[0], turned[2], turned[3]], [plain[0], plain[2], plain[3]]);
+    let half = |origin: f32| shown("H", "", &modifier(&format!(r#", "scaleX": 0.5, "originX": {origin}"#)))[0][0];
+    let (alone, width) = (shown("H", "", "")[0][0], plain[1][0] - plain[0][0] - 4);
+    assert!((half(0.0) - alone).abs() <= 1 && (half(1.0) - alone - width / 2).abs() <= 2 && width > 8, "{} {} {alone} {width}", half(0.0), half(1.0));
+    // (Down, the box is the line's, 24 tall: from its top or from its bottom is 12 apart.)
+    let top = |origin: f32| shown("H", "", &modifier(&format!(r#", "scaleY": 0.5, "originY": {origin}"#)))[0][1];
+    assert_eq!(top(1.0) - top(0.0), 12);
+    let words = shown("HH HH", "", "");
+    let each = shown("HH HH", "", &modifier(r#", "scaleX": 0.5, "units": "words", "byIndex": true, "start": 1, "end": 2"#));
+    let apart = |letters: &[[i32; 4]]| letters[3][0] - letters[2][0];
+    assert!(each.len() == 4 && each[2][0] > words[2][0] + 2 && each[3][0] < words[3][0] && apart(&each) == apart(&words) / 2, "{each:?} {words:?}");
+    assert_eq!(each[..2], words[..2]);
+
+    // Faded: a letter in the range is as strong as `opacity` says, and one faded to
+    // nothing is not there; the others are as they were.
+    let faint = shown("HHHH", "", &modifier(r#", "opacity": 0.5, "start": 0.5"#));
+    assert!(faint.len() == 4 && faint[0][3] == 255 && faint[1][3] == 255, "{faint:?}");
+    assert!((120..136).contains(&faint[2][3]) && (120..136).contains(&faint[3][3]), "{faint:?}");
+    assert_eq!(shown("HHHH", "", &modifier(r#", "opacity": 0, "start": 0.5"#)), plain[..2]);
+    assert_eq!(shown("HHHH", "", &modifier(r#", "opacity": 0, "start": 0.5, "invert": true"#)), plain[2..]);
+    // Two Modifiers apply one after the other.
+    let both = format!("{}{}", modifier(r#", "y": 40, "start": 0.5"#), modifier(r#", "y": -10, "start": 0.25, "end": 0.75"#));
+    let now = shown("HHHH", "", &both);
+    assert_eq!(plain.iter().zip(&now).map(|(was, now)| now[1] - was[1]).collect::<Vec<_>>(), [0, -10, 30, 40]);
+    // (In the order of the document: moved by 20 and then made twice as wide from its
+    // left edge, a letter is 20 further on than made wide and then moved.)
+    let (moves, widens) = (modifier(r#", "x": 20"#), modifier(r#", "scaleX": 2, "originX": 0"#));
+    let left = |first: &str, then: &str| shown("H", "", &format!("{first}{then}"))[0][0];
+    assert_eq!(left(&moves, &widens) - left(&widens, &moves), 20);
+
+    // Where the falloff's two ends cross, a letter gets the lesser of the two (a peak
+    // in the middle, and no jump): a sixth, a half, a half and a sixth of 40 here.
+    let crossed = down("HHHH", r#", "y": 40, "falloffFrom": 0.75, "falloffTo": 0.25"#);
+    assert!((6..=7).contains(&crossed[0]) && crossed[1..3] == [20, 20] && crossed[3] == crossed[0], "{crossed:?}");
+    // It comes and goes along a line or a curve: nothing else is taken.
+    let source = r##"{ "zuri": 1, "children": [ { "type": "Artboard", "width": 9, "height": 9, "children": [
+      { "type": "Text", "children": [ { "type": "Modifier", "interp": "elastic" } ] } ] } ] }"##;
+    let refused = json::compile(source, &|_| Err(zuri_core::Error(String::new()))).unwrap_err().to_string();
+    assert!(refused.contains("linear, cubic"), "{refused}");
+
+    // Faded letter by letter, a Text is still painted a paint at a time. `paints` are
+    // the Text's, `spacing` its letter spacing, `fade` how opaque its last letter is
+    // left (each one before it a little more: every letter is a stretch of its own).
+    let painted = |paints: &str, spacing: i32, fade: f32| {
+        let file = compile(&format!(
+            r##"{{ "zuri": 1, "children": [ {{ "type": "FontAsset", "name": "Outfit", "bytes": "@assets/Outfit.ttf" }},
+              {{ "type": "ShaderAsset", "name": "s", "wgsl": "fn shade(uv: vec2f) -> vec4f {{ return vec4f(uv, 0.0, 1.0); }}" }},
+              {{ "type": "Artboard", "width": 300, "height": 200, "children": [
+                {{ "type": "Text", "asset": "Outfit", "text": "HHHH", "size": 20, "letterSpacing": {spacing}, "x": 20, "y": 60, "children": [
+                  {paints}, {{ "type": "Modifier", "opacity": {fade}, "falloffFrom": 1 }} ] }} ] }} ] }}"##
+        ));
+        let mut inst = Instance::new(&file, 0).unwrap();
+        inst.advance(0.0);
+        inst
+    };
+    // A wide red Stroke under a white Fill, the letters set close: the fill of each
+    // letter covers the stroke of the next, as it does when nothing is faded. (Faded
+    // by a tenth at the most, what was white is still nearly so, and nowhere red.)
+    let outlined = r##"{ "type": "Stroke", "color": "#ff0000", "thickness": 10 }, { "type": "Fill", "color": "#ffffff" }"##;
+    let (whole, faded) = (frame(&mut painted(outlined, -6, 1.0), 300, 200), frame(&mut painted(outlined, -6, 0.9), 300, 200));
+    let white: Vec<usize> = (0..300 * 200).filter(|at| whole[at * 4..][..4] == [255; 4]).collect();
+    assert!(
+        white.len() > 100 && white.iter().all(|at| faded[at * 4 + 1] > 200),
+        "{} of {}",
+        white.iter().filter(|at| faded[*at * 4 + 1] <= 200).count(),
+        white.len()
+    );
+    // A Stroke trimmed to its first half outlines the first two letters, faded or not:
+    // the stretches are trimmed as the one path they are.
+    let half = r##"{ "type": "Stroke", "color": "#ffffff", "thickness": 2, "trimEnd": 0.5 }"##;
+    let lefts = |inst: &mut Instance| letters(inst).iter().map(|letter| letter[0]).collect::<Vec<_>>();
+    let (whole, faded) = (lefts(&mut painted(half, 4, 1.0)), lefts(&mut painted(half, 4, 0.9)));
+    assert!(whole.len() == 2 && faded == whole, "{whole:?} {faded:?}");
+    // (Each stretch is stroked once, at its own strength: the second letter of four,
+    // three eighths of the way to half as strong.)
+    let second = letters(&mut painted(half, 4, 0.5))[1][3];
+    assert!((200..215).contains(&second), "{second}");
+    // And a shader paint asks the host for its picture once.
+    let shaded = r##"{ "type": "Fill", "children": [ { "type": "ShaderPaint", "asset": "s" } ] }"##;
+    let mut inst = painted(shaded, 4, 0.5);
+    frame(&mut inst, 300, 200);
+    assert_eq!(inst.shader_requests().len(), 1);
+
+    // In a Run it is for that Run alone, and counts its letters; the Run's own paints paint what is faded.
+    let runs = |more: &str| {
+        format!(
+            r##", {{ "type": "Run", "text": "HH", "size": 20, "letterSpacing": 4 }},
+              {{ "type": "Run", "text": "HH", "size": 20, "letterSpacing": 4, "children": [ {{ "type": "Fill", "color": "#ff0000" }} {more} ] }}"##
+        )
+    };
+    let (was, now) = (shown("", "", &runs("")), shown("", "", &runs(&modifier(r#", "y": 40, "byIndex": true, "end": 1"#))));
+    assert_eq!(was.iter().zip(&now).map(|(was, now)| now[1] - was[1]).collect::<Vec<_>>(), [0, 0, 40, 0]);
+    let mut inst = Instance::new(&scene("", "", &runs(&modifier(r#", "opacity": 0.5, "byIndex": true, "end": 1"#)), ""), 0).unwrap();
+    inst.advance(0.0);
+    let (px, third) = (frame(&mut inst, 300, 200), was[2]);
+    let stem: Vec<&[u8]> = (third[1]..third[2]).map(|y| &px[(y * 300 + third[0] + 1) as usize * 4..][..4]).collect();
+    let strongest = stem.iter().map(|at| at[3]).max().unwrap();
+    assert!((120..136).contains(&strongest) && stem.iter().all(|at| at[0] > 200 && at[1] < 40), "half red: {stem:?}");
+
+    // On a line that is not straight, a letter is moved from where it stands on the
+    // line, the line's way: down a line that goes down, `y` is to the left.
+    let bent = |d: &str, more: &str| {
+        let line = format!(r##", {{ "type": "Shape", "name": "line", "x": 150, "y": 20, "children": [ {{ "type": "Path", "d": "{d}" }} ] }}"##);
+        let mut inst = Instance::new(&scene("HHHH", r#""follow": "line","#, more, &line), 0).unwrap();
+        inst.advance(0.0);
+        let said = inst.file().objects.iter().position(|o| o.str(zuri_core::schema::p::NAME) == Some("said")).unwrap() as u32;
+        inst.bounds(said).unwrap().map(f32::round)
+    };
+    let (flat, moved) = (bent("M0 0 L200 0", ""), bent("M0 0 L200 0", &modifier(r#", "y": 40"#)));
+    assert_eq!(moved, [flat[0], flat[1] + 40.0, flat[2], flat[3] + 40.0]);
+    let (fell, moved) = (bent("M0 0 L0 200", ""), bent("M0 0 L0 200", &modifier(r#", "y": 40"#)));
+    assert_eq!(moved, [fell[0] - 40.0, fell[1], fell[2] - 40.0, fell[3]]);
+
+    // Keyed, it moves from frame to frame (what is moved is the Text's outline, and that
+    // is made again), and a Bind can drive it: letters that come in as a number counts up.
+    let keyed = r##", { "type": "ViewModel", "children": [ { "type": "Property", "name": "typed", "valueType": "number", "value": 0 } ] },
+      { "type": "Animation", "name": "in", "fps": 60, "duration": 60, "children": [
+        { "type": "Track", "target": "wave", "property": "y", "children": [ { "type": "Key", "frame": 0, "value": 0 }, { "type": "Key", "frame": 60, "value": 40 } ] } ] }"##;
+    let mut inst = Instance::new(&scene("HHHH", "", &modifier(r#", "start": 0.5"#), keyed), 0).unwrap();
+    inst.autoplay();
+    inst.advance(0.0);
+    assert_eq!(letters(&mut inst), plain);
+    inst.advance(0.5);
+    let half = letters(&mut inst);
+    assert_eq!(half.iter().zip(&plain).map(|(now, was)| now[1] - was[1]).collect::<Vec<_>>(), [0, 0, 20, 20]);
+    // (In a Run too, and what is faded goes along.)
+    let mut inst = Instance::new(&scene("", "", &runs(&modifier(r#", "opacity": 0.5, "byIndex": true, "end": 1"#)), keyed), 0).unwrap();
+    inst.autoplay();
+    inst.advance(0.0);
+    assert_eq!(letters(&mut inst).iter().zip(&was).map(|(now, was)| now[1] - was[1]).collect::<Vec<_>>(), [0, 0, 0, 0]);
+    inst.advance(0.5);
+    assert_eq!(letters(&mut inst).iter().zip(&was).map(|(now, was)| now[1] - was[1]).collect::<Vec<_>>(), [0, 0, 20, 0]);
+    let typed =
+        modifier(r#", "opacity": 0, "invert": true, "byIndex": true, "end": 0, "children": [ { "type": "Bind", "source": "typed", "property": "end" } ]"#);
+    let mut inst = Instance::new(&scene("HHHH", "", &typed, keyed), 0).unwrap();
+    inst.advance(0.0);
+    assert_eq!(letters(&mut inst), [[0; 4]; 0]);
+    assert!(inst.set_number("typed", 3.0));
+    inst.advance(0.0);
+    assert_eq!(letters(&mut inst), plain[..3]);
+    // Faded or not, the letters are all there to be pressed and measured: the Text's outline is all of them.
+    let said = inst.file().objects.iter().position(|o| o.str(zuri_core::schema::p::NAME) == Some("said")).unwrap() as u32;
+    let all = Instance::new(&scene("HHHH", "", "", ""), 0).map(|mut plain| (plain.advance(0.0), plain.bounds(said)).1).unwrap();
+    assert_eq!(inst.bounds(said), all);
+}
+
+#[test]
 fn a_text_that_follows_itself_is_just_a_text() {
     // The compiler refuses this; a file made by hand can still say it.
     let src = r##"{ "zuri": 1, "children": [ { "type": "FontAsset", "name": "Outfit", "bytes": "@assets/Outfit.ttf" },

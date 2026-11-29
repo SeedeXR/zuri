@@ -230,6 +230,9 @@ pub struct Instance {
     rolled: Option<(f32, f32)>,
     /// Per node, when the artboard has Layouts: the box of a Text's lines.
     lines: Vec<[f32; 4]>,
+    /// Texts whose letters a Modifier fades one by one: the outline of the Text or Run
+    /// again (node, opacity, outline), in stretches of one opacity. `draw` paints these.
+    pub(crate) tints: Vec<(u32, f32, Arc<Path>)>,
     vm: Vec<VmVal>,
     player: Player,
     /// (NestedArtboard node, its instances: as many copies as its `count` says), parallel
@@ -331,6 +334,7 @@ impl Instance {
             swiped: false,
             rolled: None,
             lines: Vec::new(),
+            tints: Vec::new(),
             vm: ab.vm.iter().map(|v| VmVal { num: v.num, color: v.color, text: v.text.clone(), fired: false, pending: false }).collect(),
             player: Player::None,
             nested: ab.nests.iter().map(|nest| (nest.node, Vec::new())).collect(),
@@ -447,25 +451,31 @@ impl Instance {
             Some((_, old)) => *old = v,
             None => list.push((key, v)),
         }
-        // Transform and opacity do not change a node's local outline; anything else might.
-        if !matches!(
-            key,
-            p::X | p::Y
-                | p::ROTATION
-                | p::SCALE_X
-                | p::SCALE_Y
-                | p::OPACITY
-                | p::ORDER
-                | p::ABSOLUTE
-                | p::OPAQUE_TARGET
-                | p::SOLO
-                | p::SCROLLED
-                | p::SCROLL_PROGRESS
-        ) {
+        // Transform and opacity do not change a node's local outline (a Modifier's change
+        // its Text's); anything else might.
+        let ab = &self.file.artboards[self.ab];
+        if ab.nodes[n as usize].ty == t::MODIFIER
+            || !matches!(
+                key,
+                p::X | p::Y
+                    | p::ROTATION
+                    | p::SCALE_X
+                    | p::SCALE_Y
+                    | p::OPACITY
+                    | p::ORDER
+                    | p::ABSOLUTE
+                    | p::OPAQUE_TARGET
+                    | p::SOLO
+                    | p::SCROLLED
+                    | p::SCROLL_PROGRESS
+            )
+        {
             self.geo[n as usize] = None;
-            // A Text and its Runs are laid out together.
-            let ab = &self.file.artboards[self.ab];
-            let text = if ab.nodes[n as usize].ty == t::RUN { ab.nodes[n as usize].parent } else { n };
+            // A Text and its Runs are laid out together, with their Modifiers.
+            let mut text = n;
+            while matches!(ab.nodes[text as usize].ty, t::RUN | t::MODIFIER) {
+                text = ab.nodes[text as usize].parent;
+            }
             self.geo[text as usize] = None;
             for run in ab.runs(text) {
                 self.geo[run as usize] = None;
@@ -2560,11 +2570,13 @@ impl Instance {
 
     /// Lay Text `n` out once, for itself and for each of its Runs, and keep the box of its lines.
     pub(crate) fn lay_text(&mut self, n: u32) {
-        let (outlines, lines) = self.text_outlines(n);
+        let (outlines, lines, tints) = self.text_outlines(n);
         let runs: Vec<u32> = self.def().runs(n).collect();
-        for (run, outline) in runs.into_iter().zip(&outlines) {
-            self.geo[run as usize] = Some(Arc::new(outline.clone()));
+        for (run, outline) in runs.iter().zip(&outlines) {
+            self.geo[*run as usize] = Some(Arc::new(outline.clone()));
         }
+        self.tints.retain(|(node, ..)| *node != n && !runs.contains(node));
+        self.tints.extend(tints.into_iter().map(|(span, alpha, outline)| (runs.get(span).copied().unwrap_or(n), alpha, Arc::new(outline))));
         self.geo[n as usize] = Some(Arc::new(outlines.concat()));
         if let Some(kept) = self.lines.get_mut(n as usize) {
             *kept = lines;
@@ -2574,8 +2586,32 @@ impl Instance {
     /// The outlines of Text `text`, laid out: one per Run, or just its own without Runs.
     /// And the box of its lines.
     #[cfg(feature = "text")]
-    pub(crate) fn text_outlines(&self, text: u32) -> (Vec<Path>, [f32; 4]) {
-        let mut runs: Vec<u32> = self.def().runs(text).collect();
+    pub(crate) fn text_outlines(&self, text: u32) -> crate::text::Laid {
+        let ab = self.def();
+        let mut runs: Vec<u32> = ab.runs(text).collect();
+        // The Text's Modifiers and its Runs' (each for its Run alone), in the order of the document.
+        let within = |n: u32| ab.nodes[n as usize].children.iter().copied().filter(|c| ab.nodes[*c as usize].ty == t::MODIFIER);
+        let modifier = |span: Option<usize>, m: u32| crate::text::Modifier {
+            span,
+            units: self.u(m, p::UNITS),
+            by_index: self.u(m, p::BY_INDEX) != 0,
+            range: [p::START, p::END, p::SHIFT].map(|key| self.f(m, key)),
+            falloff: [p::FALLOFF_FROM, p::FALLOFF_TO].map(|key| self.f(m, key)),
+            ease: (self.u(m, p::INTERP) == 2).then(|| [p::EASE_X1, p::EASE_Y1, p::EASE_X2, p::EASE_Y2].map(|key| self.f(m, key))),
+            strength: self.f(m, p::STRENGTH),
+            invert: self.u(m, p::INVERT) != 0,
+            by: [p::X, p::Y, p::ROTATION, p::SCALE_X, p::SCALE_Y].map(|key| self.f(m, key)),
+            origin: [p::ORIGIN_X, p::ORIGIN_Y].map(|key| self.f(m, key)),
+            opacity: self.f(m, p::OPACITY),
+        };
+        let mut modifiers = Vec::new();
+        for &c in &ab.nodes[text as usize].children {
+            match (ab.nodes[c as usize].ty, runs.iter().position(|run| *run == c)) {
+                (t::MODIFIER, _) => modifiers.push(modifier(None, c)),
+                (_, Some(span)) => modifiers.extend(within(c).map(|m| modifier(Some(span), m))),
+                _ => {}
+            }
+        }
         if runs.is_empty() {
             runs.push(text);
         }
@@ -2603,7 +2639,7 @@ impl Instance {
         };
         // Flat, unless it follows a Shape (and only a Shape: a file could name anything).
         let Some(shape) = self.node_ref(text, p::FOLLOW).filter(|shape| self.def().nodes[*shape as usize].ty == t::SHAPE) else {
-            return crate::text::layout(&spans, frame, None);
+            return crate::text::layout(&spans, frame, &modifiers, None);
         };
         // Text on a path: the Shape's outline, seen from where the Text is. With no
         // outline to stand on (a Shape scaled to nothing), there is no text.
@@ -2613,7 +2649,7 @@ impl Instance {
         let start = if round { geom::wrap(position, 1.0) } else { position } * length;
         let along = |d: f32| geom::point_at(&outline, if round { geom::wrap(start + d, length) } else { start + d }).filter(|_| start + d >= 0.0 || round);
         // No box to wrap in or keep to: `align` sets the text from, about or up to `position`.
-        crate::text::layout(&spans, crate::text::Frame { width: 0.0, height: 0.0, ..frame }, Some(&along))
+        crate::text::layout(&spans, crate::text::Frame { width: 0.0, height: 0.0, ..frame }, &modifiers, Some(&along))
     }
 
     /// The outline of `shape` in the space of Text `text`, and its length. None when
@@ -2639,8 +2675,8 @@ impl Instance {
         (length > 0.0).then_some((outline, length))
     }
     #[cfg(not(feature = "text"))]
-    pub(crate) fn text_outlines(&self, _text: u32) -> (Vec<Path>, [f32; 4]) {
-        (Vec::new(), [0.0; 4])
+    pub(crate) fn text_outlines(&self, _text: u32) -> (Vec<Path>, [f32; 4], Vec<(usize, f32, Path)>) {
+        (Vec::new(), [0.0; 4], Vec::new())
     }
 
     /// Does artboard-space point `at` land on the outline of drawable node `n` itself?
@@ -2940,7 +2976,7 @@ fn elastic_ease([reach, turn, shift, _]: [f32; 4], way: u32, t: f32) -> f32 {
 }
 
 /// CSS-style cubic-bezier easing: find the curve parameter where x == `t`, return y.
-fn cubic_ease([x1, y1, x2, y2]: [f32; 4], t: f32) -> f32 {
+pub(crate) fn cubic_ease([x1, y1, x2, y2]: [f32; 4], t: f32) -> f32 {
     let bez = |a: f32, b: f32, s: f32| {
         let u = 1.0 - s;
         3.0 * u * u * s * a + 3.0 * u * s * s * b + s * s * s

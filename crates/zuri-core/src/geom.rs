@@ -608,11 +608,12 @@ pub fn point_along(cs: &[Contour], t: f32) -> Option<(P, f32)> {
 }
 
 /// Keep the part of the path between `start` and `end` (fractions of total length,
-/// measured across all contours in order), shifted by `offset` with wrap-around.
-pub fn trim(cs: &[Contour], start: f32, end: f32, offset: f32) -> Vec<Contour> {
+/// measured across all contours in order), shifted by `offset` with wrap-around. Each
+/// piece comes with which of `cs` it is a part of.
+pub fn trim(cs: &[Contour], start: f32, end: f32, offset: f32) -> Vec<(usize, Contour)> {
     let (lo, hi) = (start.min(end).clamp(0.0, 1.0), start.max(end).clamp(0.0, 1.0));
     if hi - lo >= 1.0 {
-        return cs.to_vec();
+        return cs.iter().cloned().enumerate().collect();
     }
     if hi - lo <= 0.0 {
         return Vec::new();
@@ -630,7 +631,7 @@ pub fn trim(cs: &[Contour], start: f32, end: f32, offset: f32) -> Vec<Contour> {
     let mut out = Vec::new();
     for (from, to) in ranges {
         let mut walked = 0.0;
-        for line in &lines {
+        for (of, line) in lines.iter().enumerate() {
             let mut piece: Vec<P> = Vec::new();
             for w in line.windows(2) {
                 let len = seg_len(w[0], w[1]);
@@ -646,7 +647,7 @@ pub fn trim(cs: &[Contour], start: f32, end: f32, offset: f32) -> Vec<Contour> {
                 piece.push(w[0].lerp(w[1], t1));
             }
             if piece.len() > 1 {
-                out.push(Contour { pts: piece, closed: false });
+                out.push((of, Contour { pts: piece, closed: false }));
             }
         }
     }
@@ -929,6 +930,7 @@ mod tests {
     #[test]
     fn trim_and_stroke() {
         let line = vec![Contour { pts: vec![pt(0.0, 0.0), pt(100.0, 0.0)], closed: false }];
+        let trim = |cs: &[Contour], start, end, offset| super::trim(cs, start, end, offset).into_iter().map(|(_, piece)| piece).collect::<Vec<_>>();
         let t = trim(&line, 0.25, 0.75, 0.0);
         assert_eq!(t.len(), 1);
         assert!((t[0].pts[0].x - 25.0).abs() < 1e-4 && (t[0].pts[1].x - 75.0).abs() < 1e-4);

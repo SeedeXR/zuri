@@ -1,0 +1,29 @@
+{
+  "zuri": 1,
+  "children": [
+    { "type": "FontAsset", "name": "Outfit", "bytes": "@assets/Outfit.ttf",
+      "glyphs": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,:;!?'-" },
+    {
+      "type": "Artboard", "name": "Typing", "width": 400, "height": 200,
+      "children": [
+        { "type": "Fill", "color": "#11131a" },
+        { "type": "Text", "name": "line", "asset": "Outfit", "text": "Letters that come in, one by one.", "size": 24, "weight": 600,
+          "x": 20, "y": 52, "width": 360, "align": "center", "children": [
+          { "type": "Fill", "color": "#e8ecf6" },
+          { "type": "Modifier", "name": "unwritten", "units": "letters", "end": 1.25, "falloffFrom": 0.2, "opacity": 0, "y": 12 } ] },
+        { "type": "Text", "name": "words", "asset": "Outfit", "x": 20, "y": 116, "width": 360, "align": "center", "children": [
+          { "type": "Fill", "color": "#8791ab" },
+          { "type": "Run", "size": 18, "text": "A wave goes through " },
+          { "type": "Run", "size": 18, "weight": 700, "text": "these words", "children": [
+            { "type": "Fill", "color": "#7af0c8" },
+            { "type": "Modifier", "name": "wave", "end": 0.6, "falloffFrom": 0.5, "falloffTo": 0.5, "interp": "cubic", "y": -9, "scaleX": 1.15, "scaleY": 1.15 } ] },
+          { "type": "Run", "size": 18, "text": "." } ] },
+        { "type": "Animation", "name": "type", "fps": 60, "duration": 210, "loop": "loop", "children": [
+          { "type": "Track", "target": "unwritten", "property": "shift", "children": [
+            { "type": "Key", "frame": 0, "value": -0.25 }, { "type": "Key", "frame": 110, "value": 1 } ] },
+          { "type": "Track", "target": "wave", "property": "shift", "children": [
+            { "type": "Key", "frame": 110, "value": -0.6 }, { "type": "Key", "frame": 180, "value": 1 } ] } ] }
+      ]
+    }
+  ]
+}

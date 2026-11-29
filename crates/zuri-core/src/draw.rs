@@ -125,9 +125,31 @@ impl Instance {
                     r.push_clip(&[Contour { pts: frame.to_vec(), closed: true }], false);
                     clips += 1;
                 }
-                self.paint_shape(ab, &plain, n, r, px, &m, opacity);
-                for run in own {
-                    self.paint_shape(ab, &[run], run, r, px, &m, opacity);
+                // Letters that a Modifier fades one by one are painted in stretches of one opacity.
+                let tints: Vec<_> = self.tints.iter().filter(|(of, ..)| *of == n || ab.nodes[*of as usize].parent == n).cloned().collect();
+                if tints.is_empty() {
+                    self.paint_shape(ab, &plain, n, r, px, &m, opacity);
+                    for run in &own {
+                        self.paint_shape(ab, &[*run], *run, r, px, &m, opacity);
+                    }
+                }
+                // The same way round: the Text's paints for the stretches of the Runs that
+                // have none of their own, then each other Run's for its own. A paint goes
+                // over all of its stretches before the next, in the box of all the letters.
+                let tol = TOLERANCE / m.max_scale().max(1e-6);
+                for by in std::iter::once(n).chain(own.iter().copied()).filter(|_| !tints.is_empty()) {
+                    let (mut local, mut pieces) = (Vec::new(), Vec::new());
+                    for (_, alpha, outline) in tints.iter().filter(|(of, ..)| by == if own.contains(of) { *of } else { n }) {
+                        let from = local.len();
+                        geom::flatten(outline, &Mat::IDENTITY, tol, &mut local);
+                        // (Not what is faded to nothing, nor a space.)
+                        if *alpha > 0.0 && from < local.len() {
+                            pieces.push((from, local.len(), opacity * alpha));
+                        }
+                    }
+                    if let (Some(lb), false) = (bounds(&self.contours(by, tol)), local.is_empty()) {
+                        self.paint(ab, local, &pieces, lb, by, r, px, &m);
+                    }
                 }
             }
             t::IMAGE => {
@@ -212,8 +234,7 @@ impl Instance {
     /// Paint the outlines of `outlines`, taken together, with the Fill and Stroke children of `n`, in order.
     #[allow(clippy::too_many_arguments)]
     fn paint_shape(&mut self, ab: &Artboard, outlines: &[u32], n: u32, r: &mut Raster, px: &mut [u8], m: &Mat, opacity: f32) {
-        let scale = m.max_scale().max(1e-6);
-        let tol = TOLERANCE / scale;
+        let tol = TOLERANCE / m.max_scale().max(1e-6);
         let mut local = Vec::new();
         for &o in outlines {
             local.extend(self.contours(o, tol));
@@ -222,7 +243,19 @@ impl Instance {
         // whichever of its Runs they end up painting.
         let lb = if outlines == [n] { bounds(&local) } else { bounds(&self.contours(n, tol)) };
         let (Some(lb), false) = (lb, local.is_empty()) else { return };
-        let blend = self.u(n, p::BLEND_MODE);
+        let all = [(0, local.len(), opacity)];
+        self.paint(ab, local, &all, lb, n, r, px, m);
+    }
+
+    /// Paint the outline `local` with the Fill and Stroke children of `n`, in order; `lb`
+    /// is the box the paints work in. `pieces` says how strong: (from which of `local`'s
+    /// paths, up to which, how opaque), in order: all of it as one, but for a Text whose
+    /// letters are faded one by one. Each paint is laid over all of the pieces before the
+    /// next, and a Stroke is trimmed along all of them as one.
+    #[allow(clippy::too_many_arguments)]
+    fn paint(&mut self, ab: &Artboard, local: Vec<Contour>, pieces: &[(usize, usize, f32)], lb: [f32; 4], n: u32, r: &mut Raster, px: &mut [u8], m: &Mat) {
+        let (scale, blend) = (m.max_scale().max(1e-6), self.u(n, p::BLEND_MODE));
+        let tol = TOLERANCE / scale;
         let mut filled: Option<Vec<Contour>> = None;
         for &c in &ab.nodes[n as usize].children {
             let ty = ab.nodes[c as usize].ty;
@@ -252,24 +285,49 @@ impl Instance {
                         dev
                     })
                 };
-                r.fill(px, dev, self.u(c, p::FILL_RULE) == 1, &source.paint(), opacity, blend, feather, inner.then_some(by));
-            } else {
-                let (start, end, offset) = (self.f(c, p::TRIM_START), self.f(c, p::TRIM_END), self.f(c, p::TRIM_OFFSET));
-                let mut trimmed = Vec::new();
-                let path = if start != 0.0 || end != 1.0 {
-                    // `synced` trims each path by itself; otherwise they are one long path.
-                    for cs in local.chunks(if self.u(c, p::TRIM_MODE) == 1 { 1 } else { local.len() }) {
-                        trimmed.extend(geom::trim(cs, start, end, offset));
+                for &(from, to, opacity) in pieces {
+                    r.fill(
+                        px,
+                        dev.get(from..to).unwrap_or_default(),
+                        self.u(c, p::FILL_RULE) == 1,
+                        &source.paint(),
+                        opacity,
+                        blend,
+                        feather,
+                        inner.then_some(by),
+                    );
+                }
+                continue;
+            }
+            let (start, end, offset) = (self.f(c, p::TRIM_START), self.f(c, p::TRIM_END), self.f(c, p::TRIM_OFFSET));
+            // What is left of each path and, for pieces, which path that was.
+            let (cut, pieced) = (start != 0.0 || end != 1.0, cfg!(feature = "text") && pieces.len() > 1);
+            let (mut trimmed, mut of) = (Vec::new(), Vec::new());
+            // `synced` trims each path by itself; otherwise they are one long path.
+            let each = if self.u(c, p::TRIM_MODE) == 1 { 1 } else { local.len().max(1) };
+            for (at, cs) in local.chunks(each).enumerate().filter(|_| cut) {
+                for (part, piece) in geom::trim(cs, start, end, offset) {
+                    trimmed.push(piece);
+                    if pieced {
+                        of.push(at * each + part);
                     }
-                    &trimmed
+                }
+            }
+            for &(from, to, opacity) in pieces {
+                let kept: Vec<Contour>;
+                let path = if !cut {
+                    local.get(from..to).unwrap_or_default()
+                } else if pieced {
+                    kept = trimmed.iter().zip(&of).filter(|(_, of)| (from..to).contains(*of)).map(|(piece, _)| piece.clone()).collect();
+                    &kept[..]
                 } else {
-                    &local
+                    &trimmed[..]
                 };
                 let dashed;
                 let (on, off) = (self.f(c, p::DASH), self.f(c, p::GAP));
                 let path = if on > 0.0 {
                     dashed = geom::dash(path, on, if off > 0.0 { off } else { on }, self.f(c, p::DASH_OFFSET));
-                    &dashed
+                    &dashed[..]
                 } else {
                     path
                 };

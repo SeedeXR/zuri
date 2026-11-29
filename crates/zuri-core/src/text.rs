@@ -123,6 +123,54 @@ pub struct Frame {
     pub nowrap: bool,
 }
 
+/// A change to some of a text's units (see `Modifier` in the schema): the ones in its range.
+#[derive(Clone, Copy)]
+pub struct Modifier {
+    /// The span it keeps to; None for all of the text.
+    pub span: Option<usize>,
+    /// What it counts: 0 characters, 1 those that are not spaces, 2 words, 3 lines.
+    pub units: u32,
+    /// `range` counts units; otherwise it is in parts of the text, 0..1.
+    pub by_index: bool,
+    /// Where the range starts and ends, and how far it is moved along.
+    pub range: [f32; 3],
+    /// Where in the range (0..1 of it) the change is whole from, and up to.
+    pub falloff: [f32; 2],
+    /// The curve it comes and goes along, as a CSS cubic-bezier; None for a straight line.
+    pub ease: Option<[f32; 4]>,
+    pub strength: f32,
+    pub invert: bool,
+    /// The change at its whole: moved by x and y, turned (degrees), sized across and down.
+    pub by: [f32; 5],
+    /// The point of a unit's box it turns and is sized about, 0..1 across and down.
+    pub origin: [f32; 2],
+    pub opacity: f32,
+}
+
+impl Modifier {
+    /// How much of the change unit `u` of `count` gets: 0 outside the range.
+    fn cover(&self, u: usize, count: usize) -> f32 {
+        let per = if self.by_index { 1.0 } else { count as f32 };
+        let [start, end, shift] = self.range.map(|v| v * per);
+        // A unit is where its middle is, and one with its middle at the end of the range is
+        // out of it: a range that ends where another starts shares no unit with it. (A
+        // range with no length holds nothing: `at` is no number.)
+        let at = (u as f32 + 0.5 - start - shift) / (end - start);
+        let [from, to] = self.falloff;
+        // It comes in up to `from` and goes from `to` on: the lesser of the two where they cross.
+        let coming = if from > 0.0 { at / from } else { 1.0 };
+        let going = if to < 1.0 { (1.0 - at) / (1.0 - to) } else { 1.0 };
+        let c = if (0.0..1.0).contains(&at) { coming.min(going).min(1.0) } else { 0.0 };
+        let c = self.ease.map_or(c, |curve| crate::instance::cubic_ease(curve, c));
+        self.strength * if self.invert { 1.0 - c } else { c }
+    }
+}
+
+/// What `layout` returns: each span's outline; the box of the lines; and, where letters
+/// are faded one by one, the same outlines again in stretches of one opacity (span,
+/// opacity, outline).
+pub type Laid = (Vec<Path>, [f32; 4], Vec<(usize, f32, Path)>);
+
 /// Lay the spans out one after another, as one text with the top-left of its `frame` at
 /// the origin, and return each span's outline.
 ///
@@ -136,12 +184,15 @@ pub struct Frame {
 /// where they end and from the top of the first to the bottom of the last, or of the
 /// frame where that has a height (what a Layout gives the text room for, whatever its
 /// letters are).
-pub fn layout(spans: &[Span], frame: Frame, along: Option<&dyn Fn(f32) -> Option<(P, f32)>>) -> (Vec<Path>, [f32; 4]) {
+///
+/// `modifiers` change the letters where they stand, in order: the lines and their box
+/// are those of the text without them.
+pub fn layout(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn Fn(f32) -> Option<(P, f32)>>) -> Laid {
     // Set smaller until it fits: the largest of ten halvings of the way that does.
     if frame.overflow == 4 && frame.height > 0.0 {
         let at = |by: f32, frame: Frame| {
             let small: Vec<Span> = spans.iter().map(|span| Span { size: span.size * by, spacing: span.spacing * by, ..*span }).collect();
-            set(&small, Frame { overflow: 0, paragraph: frame.paragraph * by, ..frame }, along)
+            set(&small, Frame { overflow: 0, paragraph: frame.paragraph * by, ..frame }, modifiers, along)
         };
         // (With no height to keep to and set from the left, its box is how wide and how tall its lines are.)
         let fits = |by: f32| {
@@ -155,7 +206,7 @@ pub fn layout(spans: &[Span], frame: Frame, along: Option<&dyn Fn(f32) -> Option
         };
         return at(by, frame);
     }
-    set(spans, frame, along)
+    set(spans, frame, modifiers, along)
 }
 
 /// What a box is taken to hold though the sum of its lines came out a hair over it (a
@@ -167,7 +218,7 @@ const SLACK: f32 = 1e-3;
 type Glyph = (usize, char, Option<GlyphId>, f32, f32);
 
 /// `layout` at the sizes given.
-fn set(spans: &[Span], frame: Frame, along: Option<&dyn Fn(f32) -> Option<(P, f32)>>) -> (Vec<Path>, [f32; 4]) {
+fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn Fn(f32) -> Option<(P, f32)>>) -> Laid {
     let Frame { width, height, align, line_height, .. } = frame;
     let mut out = vec![Path::new(); spans.len()];
     // Per span: its font at its weight, the scale from font units to its size, its kerning.
@@ -203,6 +254,7 @@ fn set(spans: &[Span], frame: Frame, along: Option<&dyn Fn(f32) -> Option<(P, f3
             glyphs.push(glyph);
         }
     }
+    let typed = glyphs.len();
     // The first glyph of a line is not kerned: what it followed is on the line above.
     let measure = |glyphs: &[Glyph], line: &[usize]| line.iter().enumerate().map(|(at, g)| glyphs[*g].3 + if at > 0 { glyphs[*g].4 } else { 0.0 }).sum::<f32>();
 
@@ -282,10 +334,13 @@ fn set(spans: &[Span], frame: Frame, along: Option<&dyn Fn(f32) -> Option<(P, f3
     let lines_tall = rows_at[kept - 1].1;
     let top = if height > 0.0 { (height - lines_tall) * frame.vertical.min(2) as f32 * 0.5 } else { 0.0 };
 
-    let mut reach = (f32::MAX, f32::MIN);
-    for ((line, _), (down, _)) in lines.iter().zip(&rows_at) {
-        let ascent =
-            line.iter().map(|g| glyphs[*g].0).filter_map(|i| faces[i].as_ref()).map(|(face, scale, _)| face.ascender() as f32 * scale).fold(0.0, f32::max);
+    // Where each glyph starts on its line (glyph, x, line), and how far up each line's
+    // baseline is from its top.
+    let (mut reach, mut placed, mut ascents) = ((f32::MAX, f32::MIN), Vec::new(), Vec::new());
+    for (n, (line, _)) in lines.iter().enumerate() {
+        ascents.push(
+            line.iter().map(|g| glyphs[*g].0).filter_map(|i| faces[i].as_ref()).map(|(face, scale, _)| face.ascender() as f32 * scale).fold(0.0, f32::max),
+        );
         let wide = measure(&glyphs, line);
         let free = width.max(0.0) - wide;
         let mut x = match align {
@@ -294,32 +349,96 @@ fn set(spans: &[Span], frame: Frame, along: Option<&dyn Fn(f32) -> Option<(P, f3
             _ => 0.0,
         };
         reach = (reach.0.min(x), reach.1.max(x + wide));
-        for (at, &(i, _, glyph, advance, tuck)) in line.iter().map(|g| &glyphs[*g]).enumerate() {
+        for (at, &g) in line.iter().enumerate() {
             if at > 0 {
-                x += tuck;
+                x += glyphs[g].4;
             }
-            if let (Some(g), Some((face, scale, _))) = (glyph, &faces[i]) {
-                let (down, flip) = (down + top, Mat::trs(0.0, 0.0, 0.0, *scale, -*scale));
-                let to = match along.map(|along| (along(x), along(x + advance))) {
-                    None => Mat::trs(x, ascent + down, 0.0, *scale, -*scale),
-                    Some((Some((a, facing)), Some((b, _)))) => {
-                        let degrees = if a == b { facing } else { (b.y - a.y).atan2(b.x - a.x).to_degrees() };
-                        Mat::trs(a.x, a.y, degrees, 1.0, 1.0).mul(&Mat { ty: down, ..flip })
-                    }
-                    Some(_) => {
-                        x += advance;
-                        continue;
-                    }
-                };
-                let mut b = Builder { out: &mut out[i], to, cur: P::default() };
-                face.outline_glyph(g, &mut b);
-            }
-            x += advance;
+            placed.push((g, x, n));
+            x += glyphs[g].3;
         }
+    }
+    // Per Modifier: the unit each glyph is in (None for one it does not count), and from
+    // where to where along its line each of its units reaches.
+    let ranged: Vec<_> = modifiers
+        .iter()
+        .map(|m| {
+            // Counted through the text as it is written, not as it is broken: the space a
+            // line ends at and a newline are characters too, and end a word.
+            let (mut of, mut count, mut open) = (vec![None; glyphs.len()], 0, false);
+            for (g, &(span, ch, ..)) in glyphs.iter().enumerate().take(typed) {
+                let counted = m.span.is_none_or(|only| only == span) && (matches!(m.units, 0 | 3) || !ch.is_whitespace());
+                if counted {
+                    // A word goes on while its letters do; anything else is a unit by itself.
+                    count += usize::from(!(open && m.units == 2));
+                    of[g] = Some(count - 1);
+                }
+                open = counted;
+            }
+            // The dots of an ellipsis are not of the text: they go with what they follow.
+            // And a line is the Text's line, in a Run too.
+            let mut before = None;
+            for &(g, _, n) in &placed {
+                before = if g < typed { of[g] } else { before };
+                of[g] = before.map(|unit| if m.units == 3 { n } else { unit });
+            }
+            if m.units == 3 {
+                count = lines.len();
+            }
+            let mut reach = vec![(f32::MAX, f32::MIN); count];
+            for &(g, x, _) in &placed {
+                if let Some(u) = of[g] {
+                    reach[u] = (reach[u].0.min(x), reach[u].1.max(x + glyphs[g].3));
+                }
+            }
+            (of, reach)
+        })
+        .collect();
+
+    let mut tints: Vec<(usize, f32, Path)> = Vec::new();
+    for &(g, x, n) in &placed {
+        let (i, _, glyph, advance, _) = glyphs[g];
+        let (Some(glyph), Some((face, scale, _))) = (glyph, &faces[i]) else { continue };
+        // On a line that is not straight the baseline of the first line is the line itself.
+        let (down, tall) = (rows_at[n].0 + top, rows_at[n].1 - rows_at[n].0);
+        let base = if along.is_some() { down } else { ascents[n] + down };
+        // What the Modifiers do to it, each about its unit's own box, and how far they fade it.
+        let (mut change, mut alpha) = (Mat::IDENTITY, 1.0f32);
+        for (m, (of, reach)) in modifiers.iter().zip(&ranged) {
+            let Some(u) = of[g] else { continue };
+            let c = m.cover(u, reach.len());
+            let about = pt(reach[u].0 + (reach[u].1 - reach[u].0) * m.origin[0], base - ascents[n] + tall * m.origin[1]);
+            let [x, y, turn, across, up] = m.by;
+            let there = Mat::trs(about.x + x * c, about.y + y * c, turn * c, 1.0 + (across - 1.0) * c, 1.0 + (up - 1.0) * c);
+            change = there.mul(&Mat { tx: -about.x, ty: -about.y, ..Mat::IDENTITY }).mul(&change);
+            // (What is no number fades to nothing.)
+            let left = 1.0 + (m.opacity - 1.0) * c;
+            alpha *= if left > 0.0 { left.min(1.0) } else { 0.0 };
+        }
+        let flat = change.mul(&Mat::trs(x, base, 0.0, *scale, -*scale));
+        let to = match along.map(|along| (along(x), along(x + advance))) {
+            None => flat,
+            // It stands on the line from where it starts to where it ends.
+            Some((Some((a, facing)), Some((b, _)))) => {
+                let degrees = if a == b { facing } else { (b.y - a.y).atan2(b.x - a.x).to_degrees() };
+                // (From where the glyph starts, first: unchanged it is at 0 there, to the last bit.)
+                Mat::trs(a.x, a.y, degrees, 1.0, 1.0).mul(&Mat { tx: -x, ..Mat::IDENTITY }.mul(&flat))
+            }
+            Some(_) => continue,
+        };
+        let before = out[i].len();
+        face.outline_glyph(glyph, &mut Builder { out: &mut out[i], to, cur: P::default() });
+        match tints.last_mut() {
+            _ if modifiers.is_empty() => {}
+            Some((span, same, stretch)) if *span == i && *same == alpha => stretch.extend_from_slice(&out[i][before..]),
+            _ => tints.push((i, alpha, out[i][before..].to_vec())),
+        }
+    }
+    if tints.iter().all(|(_, alpha, _)| *alpha == 1.0) {
+        tints.clear();
     }
     // (What is cut off at the box takes no room beyond it.)
     if frame.overflow == 2 && width > 0.0 {
         reach = (reach.0.max(0.0), reach.1.min(width));
     }
-    (out, [reach.0, 0.0, reach.1, if height > 0.0 { height } else { lines_tall }])
+    (out, [reach.0, 0.0, reach.1, if height > 0.0 { height } else { lines_tall }], tints)
 }

@@ -167,6 +167,10 @@ impl Compiler<'_> {
                     // A cross-fade has no value to swing past: the elastic ones are for Keys.
                     let values = if ty.key == t::TRANSITION && def.key == p::INTERP { &values[..3] } else { values };
                     let pos = v.as_str().and_then(|s| values.iter().position(|x| *x == s));
+                    // A Modifier's change comes and goes along a line or a curve, and no other way.
+                    if ty.key == t::MODIFIER && def.key == p::INTERP && !matches!(pos, Some(0 | 2)) {
+                        return Err(wrong("one of: linear, cubic"));
+                    }
                     Value::Uint(pos.ok_or_else(|| wrong(&format!("one of: {}", values.join(", "))))? as u64)
                 }
             };
