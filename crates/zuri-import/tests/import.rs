@@ -614,9 +614,10 @@ fn a_lottie_repeater_draws_its_shapes_several_times() {
     counted["c"] = keyed((0.0, json!([2])), (30.0, json!([5])), None);
     let (seen, notes) = drawn(json!([small([0.0, 0.0]), fill(RED), counted]), 1.0, &[(130, 100), (160, 100)]);
     assert_eq!((seen, notes), (vec![red, none], vec!["keys on a repeater's copies, offset, anchor or opacities (they are as at the first key)".to_string()]));
+    let beyond = "a repeater's copies beyond 1000 (or beyond 20000 copies, or 16 MB of shapes written again, in all)";
     // (A thousand, a twentieth apart: the last ends 54.95 on, just short of the pixel at 155.)
     let (seen, notes) = drawn(json!([small([0.0, 0.0]), fill(RED), rp(1e9, tr([0.05, 0.0], json!({})))]), 0.0, &[(100, 100), (153, 100), (155, 100)]);
-    assert_eq!((seen, notes), (vec![red, red, none], vec!["a repeater's copies beyond 1000 (or beyond 20000 layers and copies in all)".to_string()]));
+    assert_eq!((seen, notes), (vec![red, red, none], vec![beyond.to_string()]));
     // A fade on copies that a fill after the repeater paints (lottie-web leaves those
     // unfaded: the fade is the group's, and that fill is not in it); keys on the scale of more than two copies.
     let lent = "a group's opacity (a repeater's fade too) on shapes that a fill or stroke after the group paints, and its scale on such a stroke's width (lottie-web leaves those as they are)";
@@ -633,13 +634,171 @@ fn a_lottie_repeater_draws_its_shapes_several_times() {
         (shrinking(2.0).len(), shrinking(3.0)),
         (0, vec!["keys on a repeater's scale (between them each copy's size goes evenly, not as the scale's power)".to_string()])
     );
-    // (And repeaters in repeaters do not make more than 20000 copies between them, layers counted in.)
+    // (With an offset the first copy's size is a power too.)
+    let mut offset = rp(2.0, tr([30.0, 0.0], json!({ "s": keyed((0.0, json!([100, 100])), (30.0, json!([50, 50])), None) })));
+    offset["o"] = v(1);
+    assert_eq!(drawn(json!([small([0.0, 0.0]), fill(RED), offset]), 0.0, &[]).1, shrinking(3.0));
+    // (And repeaters in repeaters do not make more than 20000 copies between them; the
+    // layers after them are there all the same.)
     let many = json!([small([0.0, 0.0]), fill(RED), rp(1000.0, tr([0.05, 0.0], json!({}))), rp(1000.0, tr([0.0, 0.05], json!({})))]);
-    let (source, notes) = imported("repeat.json", json!([]), json!([layer([100.0, 100.0], many)]));
+    let (source, notes) =
+        imported("repeat.json", json!([]), json!([layer([100.0, 100.0], many), layer([0.0, 0.0], json!([rect([0.0, 0.0], 77.0), fill(BLUE)]))]));
     let made = source.matches(r#""type": "Rectangle""#).count();
-    assert!(made > 15_000 && made < 20_000 && notes.len() == 1, "{made} {notes:?}");
+    assert!(made > 15_000 && made <= 20_001 && notes == [beyond] && source.contains(r#""width": 77.0"#), "{made} {notes:?}");
+    // (Nor more than 16 MB of shapes: of a long path, as many copies as that is, and not a thousand.)
+    let long: Vec<[f64; 2]> = (0..1000).map(|n| [n as f64, (n % 7) as f64]).collect();
+    let heavy = json!([{ "ty": "sh", "ks": v(corners(&long)) }, fill(RED), rp(1000.0, tr([0.0, 0.1], json!({})))]);
+    let weight = serde_json::to_vec(&heavy.as_array().unwrap()[..2]).unwrap().len();
+    let (source, notes) = imported("repeat.json", json!([]), json!([layer([100.0, 100.0], heavy)]));
+    assert!((16 << 20) / weight < 1000, "{weight}");
+    assert_eq!((source.matches(r#""type": "Path""#).count(), notes), ((16 << 20) / weight, vec![beyond.to_string()]));
+    // (And forty repeaters one after another are sixteen in each other, which is said, and no more.)
+    let mut row = vec![small([0.0, 0.0]), fill(RED)];
+    row.extend((0..40).map(|_| rp(1.0, tr([30.0, 0.0], json!({})))));
+    let (seen, notes) = drawn(json!(row), 0.0, &[(100, 100), (130, 100)]);
+    assert_eq!((seen, notes), (vec![red, none], vec!["repeaters more than 16 deep (one after another in a list is one in another)".to_string()]));
     let skewed = json!([small([0.0, 0.0]), fill(RED), rp(2.0, tr([30.0, 0.0], json!({ "s": v([50, 100]), "r": v(30) })))]);
     assert_eq!(drawn(skewed, 0.0, &[]).1, ["a repeater that sizes its copies unevenly and turns them (each is turned after it is sized)"]);
+}
+
+#[test]
+fn a_dot_lottie_archive_is_its_first_animation() {
+    use lot::*;
+    // A ZIP of `files` (name, bytes, deflated or stored as it is): each with its local
+    // header, then the directory, then the record that says where the directory is.
+    let zip = |files: &[(&str, &[u8], bool)]| {
+        let (mut out, mut directory) = (Vec::new(), Vec::new());
+        let le = |v: usize, n: usize| (0..n as u32).map(move |b| v.checked_shr(8 * b).unwrap_or(0) as u8);
+        for (name, bytes, deflate) in files {
+            let packed = if *deflate { miniz_oxide::deflate::compress_to_vec(bytes, 6) } else { bytes.to_vec() };
+            // (Version, flags, method, time, date, checksum, sizes, lengths of the name and
+            // of the extra field: four bytes of one, as a real archive has here and there.)
+            let fields: Vec<u8> =
+                [(20, 2), (0, 2), (if *deflate { 8 } else { 0 }, 2), (0, 2), (0, 2), (0, 4), (packed.len(), 4), (bytes.len(), 4), (name.len(), 2), (4, 2)]
+                    .into_iter()
+                    .flat_map(|(v, n)| le(v, n))
+                    .collect();
+            directory.extend(
+                b"PK\x01\x02\x14\x00"
+                    .iter()
+                    .copied()
+                    .chain(fields.iter().copied())
+                    .chain(le(0, 10))
+                    .chain(le(out.len(), 4))
+                    .chain(name.bytes())
+                    .chain(le(0xcafe, 4)),
+            );
+            out.extend(b"PK\x03\x04".iter().copied().chain(fields).chain(name.bytes()).chain(le(0xcafe, 4)).chain(packed));
+        }
+        let (at, count) = (out.len(), files.len());
+        out.extend(directory.iter().copied());
+        out.extend(
+            b"PK\x05\x06".iter().copied().chain(le(0, 4)).chain(le(count, 2)).chain(le(count, 2)).chain(le(out.len() - at, 4)).chain(le(at, 4)).chain(le(0, 2)),
+        );
+        out
+    };
+    let import = |archive: &[u8]| {
+        let path = std::env::temp_dir().join("zuri-import-test").join("packed.lottie");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, archive).unwrap();
+        zuri_import::import_with_notes(&path).map_err(|e| e.to_string())
+    };
+    // An animation that is a square of `size` and the picture `named` (four bytes of it).
+    let animation = |size: f64, u: &str, p: &str| {
+        let picture = json!({ "ty": 2, "refId": "pic", "ip": 0, "op": 60, "ks": ks([0.0, 0.0]) });
+        let assets = json!([{ "id": "pic", "w": 4, "h": 4, "u": u, "p": p }]);
+        json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "assets": assets, "layers": [layer([100.0, 100.0], json!([rect([0.0, 0.0], size), fill(RED)])), picture] })
+            .to_string()
+            .into_bytes()
+    };
+    let has = |source: &str, size: f64| source.contains(&format!(r#""width": {size:?}"#)) && source.contains(r#""bytes": "AQIDBA==""#);
+    let png: &[u8] = &[1, 2, 3, 4];
+
+    // As 1.0 has it: animations in `animations/`, pictures named from the root of the
+    // archive. The one to start with is the one the manifest names, and failing that
+    // (or where what it names is not listed) the first.
+    let (small, large) = (animation(30.0, "", "images/b.png"), animation(50.0, "/images/", "b.png"));
+    let v1 = |manifest: &str| {
+        zip(&[
+            ("manifest.json", manifest.as_bytes(), true),
+            ("animations/small.json", &small, true),
+            ("animations/large.json", &large, false),
+            ("images/b.png", png, false),
+        ])
+    };
+    let two = r#""animations": [{ "id": "small" }, { "id": "large" }]"#;
+    let (source, notes) = import(&v1(&format!(r#"{{ "version": "1", {two}, "activeAnimationId": "large" }}"#))).unwrap();
+    assert!(has(&source, 50.0) && source.contains(r#""name": "packed""#), "{source}");
+    assert_eq!(notes, [r#"the other animations of the archive (2 in all: "large" is the one it starts with)"#]);
+    for manifest in [format!(r#"{{ "version": "1", {two} }}"#), format!(r#"{{ "version": "1", {two}, "activeAnimationId": "gone" }}"#)] {
+        assert!(has(&import(&v1(&manifest)).unwrap().0, 30.0), "{manifest}");
+    }
+    // (Themes in a folder of the older name are said to be left too.)
+    let themed = zip(&[
+        ("manifest.json", br#"{ "version": "1", "animations": [{ "id": "small" }] }"#, false),
+        ("animations/small.json", &small, false),
+        ("images/b.png", png, false),
+        ("themes/dark.lss", b"", false),
+    ]);
+    assert_eq!(import(&themed).unwrap().1, ["the themes and state machines of the archive"]);
+    // As 2.0 has it: `a/` and `i/` (a picture by its file name alone), `initial.animation`,
+    // and themes and state machines, which are said to be left.
+    let only = animation(40.0, "", "b.png");
+    let v2 = zip(&[
+        ("manifest.json", br#"{ "version": "2", "animations": [{ "id": "zero" }, { "id": "one" }], "initial": { "animation": "one" } }"#, false),
+        ("a/zero.json", &small, true),
+        ("a/one.json", &only, true),
+        ("i/b.png", png, true),
+        ("t/dark.json", b"{}", false),
+    ]);
+    let (source, notes) = import(&v2).unwrap();
+    assert!(has(&source, 40.0), "{source}");
+    assert_eq!(notes, [r#"the other animations of the archive (2 in all: "one" is the one it starts with)"#, "the themes and state machines of the archive"]);
+
+    // What is no archive, or not all there, is refused and said: no bytes of it panic.
+    let refused = |archive: &[u8]| import(archive).unwrap_err();
+    assert!(refused(b"{}").contains("not a ZIP archive"));
+    assert!(refused(&zip(&[("a/one.json", &only, false)])).contains("no `manifest.json`"));
+    assert!(refused(&zip(&[("manifest.json", br#"{ "animations": [] }"#, false)])).contains("lists no animation"));
+    assert!(refused(&zip(&[("manifest.json", br#"{ "animations": [{ "id": "one" }] }"#, false)])).contains(r#"no animation "one""#));
+    // (A picture that is not in the archive is no picture from the folder the archive is in: its layer is left out.)
+    std::fs::write(std::env::temp_dir().join("zuri-import-test").join("b.png"), png).unwrap();
+    let alone = zip(&[("manifest.json", br#"{ "animations": [{ "id": "one" }] }"#, false), ("a/one.json", &only, false)]);
+    let (source, notes) = import(&alone).unwrap();
+    assert!(!source.contains("ImageAsset") && notes.len() == 1, "{notes:?}");
+    // (A file said to be smaller than it unpacks to is not unpacked; one packed some other way is not read.)
+    let mut lied = v2.clone();
+    let at = lied.windows(10).rposition(|w| w == b"a/one.json").unwrap();
+    lied[at - 22..at - 18].copy_from_slice(&[8, 0, 0, 0]);
+    assert!(refused(&lied).contains("cannot be unpacked"));
+    let mut other = v2.clone();
+    other[at - 36] = 12;
+    assert!(refused(&other).contains("cannot be unpacked"));
+    // (An archive gives 64 MB and no more: of two pictures of 40 MB of nothing, which pack
+    // to a few kilobytes each, the second is not read, and its layer is left out.)
+    let big = vec![0u8; 40 << 20];
+    let both = {
+        let picture = |id: &str| json!({ "ty": 2, "refId": id, "ip": 0, "op": 60, "ks": ks([0.0, 0.0]) });
+        let assets = json!([{ "id": "one", "w": 4, "h": 4, "u": "", "p": "one.png" }, { "id": "two", "w": 4, "h": 4, "u": "", "p": "two.png" }]);
+        json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "assets": assets, "layers": [picture("one"), picture("two")] })
+            .to_string()
+            .into_bytes()
+    };
+    let bomb = zip(&[
+        ("manifest.json", br#"{ "animations": [{ "id": "one" }] }"#, false),
+        ("a/one.json", &both, false),
+        ("i/one.png", &big, true),
+        ("i/two.png", &big, true),
+    ]);
+    assert!(bomb.len() < 200_000, "{}", bomb.len());
+    let (source, notes) = import(&bomb).unwrap();
+    assert_eq!((source.matches(r#""type": "ImageAsset""#).count(), notes.len()), (1, 1), "{notes:?}");
+    for cut in 0..v2.len() {
+        let _ = import(&v2[..cut]);
+        let mut changed = v2.clone();
+        changed[cut] ^= 0xff;
+        let _ = import(&changed);
+    }
 }
 
 #[test]

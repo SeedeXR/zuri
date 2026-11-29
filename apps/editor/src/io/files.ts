@@ -64,15 +64,15 @@ function isLottie(text: string): boolean {
   }
 }
 
-/** Load file contents as the document. `.zur` files are decompiled to source first, and a Lottie animation is imported (by the desktop app: the importer is not in the browser). */
+/** Load file contents as the document. `.zur` files are decompiled to source first, and a Lottie animation (its `.json`, or a `.lottie` archive) is imported (by the desktop app: the importer is not in the browser). */
 export async function openBytes(name: string, bytes: Uint8Array, path: string | null): Promise<void> {
-  const binary = name.toLowerCase().endsWith('.zur');
-  const text = binary ? runtime.decompile(bytes) : new TextDecoder().decode(bytes);
-  if (!binary && isLottie(text)) {
+  const [binary, archive] = ['.zur', '.lottie'].map((end) => name.toLowerCase().endsWith(end));
+  const text = binary ? runtime.decompile(bytes) : archive ? '' : new TextDecoder().decode(bytes);
+  if (archive || (!binary && isLottie(text))) {
     if (!path) throw new Error('this is a Lottie animation: the desktop app imports it, and so does `zuri import`');
     const [source, left] = await importFile(path);
     // What is made of it has no file yet: saving asks where to put it.
-    store.open(fromSource(source), name.replace(/\.json$/i, '.zuri.json'), null);
+    store.open(fromSource(source), name.replace(/\.(json|lottie)$/i, '.zuri.json'), null);
     if (left.length) toast(`Not imported: ${left.join('; ')}`);
     return;
   }
@@ -87,7 +87,7 @@ export function newDocument(): void {
 export const openDocument = (): Promise<void> =>
   guarded('Could not open the file', async () => {
     if (!mayDiscard()) return;
-    const file = await pick('Zuri documents', ['json', 'zur']);
+    const file = await pick('Zuri documents', ['json', 'zur', 'lottie']);
     if (file) await openBytes(file.name, file.bytes, file.path);
   });
 

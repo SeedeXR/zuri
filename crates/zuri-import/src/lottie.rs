@@ -373,8 +373,9 @@ const MATTES: &str = "track mattes other than the alpha of a solid or of one fil
 
 struct Lottie<'a> {
     assets: &'a [J],
-    /// Where the file is: its pictures may be beside it.
-    dir: Option<&'a std::path::Path>,
+    /// Reads a picture file that the Lottie names (by the path it names it by): one
+    /// beside it, or in the archive it is in.
+    read: &'a dyn Fn(&str) -> Option<Vec<u8>>,
     /// What of the artboard's timeline is played: from 0 to this.
     end: f64,
     /// Frames a second: a time remap is in seconds.
@@ -382,6 +383,11 @@ struct Lottie<'a> {
     /// How many more layers are taken: precompositions in precompositions (or in
     /// themselves) can ask for more than any file means.
     room: u32,
+    /// What repeaters may still write again: so many copies, of so many bytes of
+    /// shapes in all (a file can ask for more of either than any file means).
+    again: (u32, usize),
+    /// How many repeaters deep this is: one after another in a list is one in another.
+    deep: u32,
     tracks: Vec<J>,
     /// The ImageAssets that image layers show.
     images: Vec<J>,
@@ -747,13 +753,15 @@ impl Lottie<'_> {
         };
         let (wanted, offset) = (first(self, &rp["c"], 0.0, 0).ceil().max(0.0), first(self, &rp["o"], 0.0, 0));
         let (anchor, fade) = ([0, 1].map(|dim| first(self, &tr["a"], 0.0, dim)), [&tr["so"], &tr["eo"]].map(|prop| first(self, prop, 100.0, 0)));
-        // (A file can ask for more copies than any file means: they come out of the room for layers.)
-        let copies = wanted.min(1000.0).min(self.room as f64) as u32;
-        self.room -= copies;
+        // (Not the transform of the group they are all in: that stays the group's.)
+        let shapes: Vec<J> = items.iter().filter(|item| item["ty"] != "tr").cloned().collect();
+        let weight = serde_json::to_vec(&shapes).map_or(1, |text| text.len().max(1));
+        let copies = wanted.min(1000.0).min(self.again.0 as f64).min((self.again.1 / weight) as f64) as u32;
+        self.again = (self.again.0 - copies, self.again.1 - copies as usize * weight);
         if (copies as f64) < wanted {
-            self.notes.insert("a repeater's copies beyond 1000 (or beyond 20000 layers and copies in all)");
+            self.notes.insert("a repeater's copies beyond 1000 (or beyond 20000 copies, or 16 MB of shapes written again, in all)");
         }
-        if copies > 2 && frames(&tr["s"]).len() > 1 {
+        if (copies > 2 || offset != 0.0) && frames(&tr["s"]).len() > 1 {
             self.notes.insert("keys on a repeater's scale (between them each copy's size goes evenly, not as the scale's power)");
         }
         let uneven = keys(&tr["s"]).iter().any(|k| k.s.first() != k.s.get(1).or(k.s.first()));
@@ -777,8 +785,7 @@ impl Lottie<'_> {
             let transform = json!({ "ty": "tr", "p": p, "a": { "a": 0, "k": anchor }, "o": { "a": 0, "k": opacity },
                 "r": mapped(&tr["r"], json!(0), &|v, _| v * n),
                 "s": mapped(&tr["s"], json!([100, 100]), &|v, _| 100.0 * start(v / 100.0) * (v / 100.0).powf(step)) });
-            // (Not the transform of the group they are all in: that stays the group's.)
-            let mut it: Vec<J> = items.iter().filter(|item| item["ty"] != "tr").cloned().collect();
+            let mut it = shapes.clone();
             it.push(transform);
             json!({ "ty": "gr", "nm": format!("{name} {}", i + 1), "it": it })
         };
@@ -800,10 +807,20 @@ impl Lottie<'_> {
         // What is before a repeater is drawn by its copies and not by itself. (The last
         // one of the list first, as lottie-web has it: an earlier one is then in each
         // of its copies. The first one first would draw the same.)
-        if let Some(n) = items.iter().rposition(|item| item["ty"] == "rp" && item["hd"] != true) {
+        let repeater = |item: &J| item["ty"] == "rp" && item["hd"] != true;
+        if let Some(n) = items.iter().rposition(repeater) {
+            // (No deeper than a file means: beyond that the list is as if it had none.)
+            if self.deep == 16 {
+                self.notes.insert("repeaters more than 16 deep (one after another in a list is one in another)");
+                let plain: Vec<J> = items.iter().filter(|item| !repeater(item)).cloned().collect();
+                return self.scope(&plain, outer, from, time);
+            }
             let mut copies = self.repeated(&items[..n], &items[n]);
             copies.extend_from_slice(&items[n + 1..]);
-            return self.scope(&copies, outer, from, time);
+            self.deep += 1;
+            let out = self.scope(&copies, outer, from, time);
+            self.deep -= 1;
+            return out;
         }
         let items: Vec<&J> = items.iter().filter(|item| item["hd"] != true).collect();
         let style = |item: &J| matches!(item["ty"].as_str(), Some("fl" | "st" | "gf" | "gs"));
@@ -1014,20 +1031,15 @@ impl Lottie<'_> {
                     self.notes.insert("an image whose size the file does not say (it is put by its middle, not by its corner)");
                 }
                 if !self.images.iter().any(|image| image["name"] == id) {
-                    // In the file itself; or in a picture file in its folder or under it. What
-                    // the Lottie names is not to be trusted: a file of another kind, or one
-                    // from anywhere else, is not read.
-                    let beside = std::path::PathBuf::from(format!("{}{file}", asset["u"].as_str().unwrap_or("")));
-                    let picture =
-                        beside.extension().and_then(|e| e.to_str()).is_some_and(|e| ["png", "jpg", "jpeg", "webp"].contains(&e.to_ascii_lowercase().as_str()));
-                    let within = beside.components().all(|part| matches!(part, std::path::Component::Normal(_)));
+                    // In the file itself; or in a picture file that `read` finds (in its
+                    // folder or under it, or in its archive). What the Lottie names is not
+                    // to be trusted: a file of another kind is not read (nor, by `read`,
+                    // one from anywhere else).
+                    let beside = format!("{}{file}", asset["u"].as_str().unwrap_or(""));
+                    let picture = beside.rsplit_once('.').is_some_and(|(_, e)| ["png", "jpg", "jpeg", "webp"].contains(&e.to_ascii_lowercase().as_str()));
                     let bytes = match file.split_once(";base64,") {
                         Some((head, data)) if head.starts_with("data:") => Some(data.to_string()),
-                        _ => self
-                            .dir
-                            .filter(|_| picture && within)
-                            .and_then(|dir| std::fs::read(dir.join(&beside)).ok())
-                            .map(|bytes| zuri_core::json::base64_encode(&bytes)),
+                        _ => picture.then(|| (self.read)(&beside)).flatten().map(|bytes| zuri_core::json::base64_encode(&bytes)),
                     };
                     let Some(bytes) = bytes else {
                         self.notes.insert("a picture that is neither in the file nor a picture file beside it (its layer is left out)");
@@ -1108,8 +1120,8 @@ impl Lottie<'_> {
 }
 
 /// A Lottie animation as a Zuri document, and what of it was not imported.
-/// `dir`: the folder it is in.
-pub fn lottie(data: &[u8], name: &str, dir: Option<&std::path::Path>) -> Result<(J, Vec<String>)> {
+/// `read`: the bytes of a picture file it names, by the path it names it by.
+pub fn lottie(data: &[u8], name: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<(J, Vec<String>)> {
     let root: J = serde_json::from_slice(data).map_err(|e| Error(format!("this is not JSON: {e}")))?;
     let (Some(layers), Some(w), Some(h)) = (root["layers"].as_array(), root["w"].as_f64(), root["h"].as_f64()) else {
         return Err(Error("this JSON is not a Lottie animation: it has no `layers`, `w` and `h`".into()));
@@ -1118,7 +1130,19 @@ pub fn lottie(data: &[u8], name: &str, dir: Option<&std::path::Path>) -> Result<
     let end = (root["op"].as_f64().unwrap_or(start) - start).max(1.0);
     let assets = root["assets"].as_array().map_or(&[][..], Vec::as_slice);
     let fps = root["fr"].as_f64().filter(|fps| *fps > 0.0).unwrap_or(60.0);
-    let mut l = Lottie { assets, dir, end, fps, room: 20_000, tracks: Vec::new(), images: Vec::new(), notes: BTreeSet::new(), named: 0 };
+    let mut l = Lottie {
+        assets,
+        read,
+        end,
+        fps,
+        room: 20_000,
+        again: (20_000, 16 << 20),
+        deep: 0,
+        tracks: Vec::new(),
+        images: Vec::new(),
+        notes: BTreeSet::new(),
+        named: 0,
+    };
     let mut children = l.layers(layers, &[Pace::Line { at: -start, pace: 1.0 }], (w, h), 0);
     if !l.tracks.is_empty() {
         children.push(json!({ "type": "Animation", "name": name, "fps": fps, "duration": num(end), "loop": "loop", "children": l.tracks }));

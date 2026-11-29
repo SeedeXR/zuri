@@ -80,6 +80,14 @@ of its size with a `Node` for every layer, `Shape`s for what the layer draws, an
 every property the file keys, each key with the file's easing (`cubic`, or `hold`).
 A Lottie file is JSON itself, so without `-o` the source goes to `<name>.zuri.json`.
 
+A **dotLottie** archive (`.lottie`: a ZIP of Lottie animations with their pictures and a
+`manifest.json`, as versions 1.0 and 2.0 of its specification have it) is read the same
+way: `zuri import wave.lottie` makes `wave.zuri.json` of the animation the archive starts
+with (the one its manifest names, or else the first it lists), with its pictures taken
+from the archive. The other animations of the archive, and its themes and state
+machines, are not imported, and the command says so. An archive is read up to 64 MB
+of unpacked files.
+
 What is imported:
 
 - Shape layers, solid layers, image layers, null layers (as parents) and
@@ -100,7 +108,8 @@ What is imported:
   copy's number, about the repeater's anchor, and faded between its start and end
   opacity; the offset is where the copies start. Keys on the repeater's position,
   rotation and scale are each copy's (a keyed scale goes evenly between its keys for
-  each copy: from the third copy on that is not quite the scale's power). Which copy is on top is as lottie-web has it
+  each copy: from the third copy on, or with an offset, that is not quite the scale's
+  power). Which copy is on top is as lottie-web has it
   (with composite 1 the first, otherwise the last). A part of a copy is one more.
 - Fills and strokes: color and opacity (as the color's alpha), fill rule, width, caps,
   joins, a dash and a gap, linear and round gradients with their opacity stops. A style
@@ -137,7 +146,8 @@ What is not imported: the command says which of these a file has ("not imported:
   keys on how many copies a repeater makes, on its offset, its anchor or its two
   opacities (they are as at the first key); a repeater that sizes its copies unevenly
   and turns them (each is turned after it is sized); copies beyond 1,000 a repeater,
-  or 20,000 layers and copies a file; rounded corners on stars and polygons; keys on the rounding of a path that is keyed itself (it is as
+  or 20,000 copies or 16 MB of shapes written again a file, and repeaters more than 16
+  deep; rounded corners on stars and polygons; keys on the rounding of a path that is keyed itself (it is as
   round as at the first), a keyed rounding's keys beyond those for the 32 shortest
   sides of a path, and a point of such a path that is a corner at some keys
   only (it is not rounded); a trim on a fill, or on some only of the shapes a stroke

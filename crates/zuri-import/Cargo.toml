@@ -14,6 +14,8 @@ gltf = { version = "1.4", default-features = false, features = ["utils"] }
 ufbx = "0.11"
 usvg = { version = "0.50", default-features = false }
 ttf-parser = { workspace = true }
+# Unpacks the files of a `.lottie` (already here: usvg and gltf bring it).
+miniz_oxide = "0.8"
 
 [dev-dependencies]
 # The font test draws text.

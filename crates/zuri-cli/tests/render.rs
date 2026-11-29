@@ -34,4 +34,23 @@ fn a_lottie_file_is_imported_beside_itself_and_what_is_left_out_is_said() {
     assert_eq!(std::fs::read_to_string(format!("{dir}/words.json")).unwrap(), lottie);
     let built = Command::new(env!("CARGO_BIN_EXE_zuri")).args(["build", report["output"].as_str().unwrap()]).output().unwrap();
     assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    // The same in an archive (`words.lottie`: a ZIP of a manifest and the animation, stored
+    // as they are) goes to `words.zuri.json` too, not over the `words.json` beside it.
+    let (mut zip, mut directory) = (Vec::new(), Vec::new());
+    let le = |v: usize, n: u32| (0..n).map(move |b| v.checked_shr(8 * b).unwrap_or(0) as u8);
+    for (name, bytes) in [("manifest.json", r#"{ "animations": [{ "id": "words" }] }"#), ("animations/words.json", lottie)] {
+        let fields: Vec<u8> = le(20, 2).chain(le(0, 12)).chain(le(bytes.len(), 4)).chain(le(bytes.len(), 4)).chain(le(name.len(), 2)).chain(le(0, 2)).collect();
+        directory.extend(b"PK\x01\x02\x14\x00".iter().copied().chain(fields.iter().copied()).chain(le(0, 10)).chain(le(zip.len(), 4)).chain(name.bytes()));
+        zip.extend(b"PK\x03\x04".iter().copied().chain(fields).chain(name.bytes()).chain(bytes.bytes()));
+    }
+    let at = zip.len();
+    zip.extend(directory.iter().copied());
+    zip.extend(b"PK\x05\x06".iter().copied().chain(le(0, 4)).chain(le(2, 2)).chain(le(2, 2)).chain(le(zip.len() - at, 4)).chain(le(at, 4)).chain(le(0, 2)));
+    std::fs::write(format!("{dir}/words.lottie"), zip).unwrap();
+    std::fs::remove_file(format!("{dir}/words.zuri.json")).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_zuri")).args(["import", &format!("{dir}/words.lottie"), "--json"]).output().unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!((report["ok"].as_bool(), report["notes"][0].as_str()), (Some(true), Some("text layers")), "{report}");
+    assert!(report["output"].as_str().unwrap().ends_with("words.zuri.json") && std::path::Path::new(report["output"].as_str().unwrap()).exists(), "{report}");
+    assert_eq!(std::fs::read_to_string(format!("{dir}/words.json")).unwrap(), lottie);
 }

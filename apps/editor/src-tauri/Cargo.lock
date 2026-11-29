@@ -4879,6 +4879,7 @@ name = "zuri-import"
 version = "0.1.0"
 dependencies = [
  "gltf",
+ "miniz_oxide 0.8.9",
  "naga",
  "serde_json",
  "ttf-parser",

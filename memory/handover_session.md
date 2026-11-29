@@ -5,6 +5,87 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 17:53:53 - Session 4 (continued): dotLottie archives
+
+**Found at the start of this unit.** be29a65 (a Lottie repeater draws its shapes
+several times) was in CI and in the engines gate while this was made, and went to
+`main`: CI `success` on the three systems, the engines gate exit 0.
+
+**Why.** The todo's Lottie item: "`.lottie` zips". It is how Lottie animations are
+handed about now (LottieFiles downloads are `.lottie`), and `zuri import` refused them.
+
+**Done.**
+- `zuri-import/src/zip.rs`: a reader for ZIP archives, by PKWARE's layout (the record
+  at the end, the directory, a local header a file): names, and a file's bytes, stored
+  or deflated (`miniz_oxide`, which usvg and gltf already bring: `Cargo.lock` gains one
+  line, a dependency edge and no package; so does the editor's own lock). A file is
+  unpacked to no more than the directory says it is, and an archive gives 64 MB of
+  unpacked files in all. Not read: ZIP64, encrypted or otherwise packed files;
+  checksums are not checked (`ponytail:` note).
+- `lib.rs: dot_lottie`: by the dotLottie specifications 1.0 and 2.0 (dotlottie.io/spec,
+  read today through the web-fetch agent; of 2.0 the first 40,000 characters word
+  for word, the rest in summary): `manifest.json` lists the animations by `id`, each
+  in `animations/` (1.0) or `a/` (2.0); the one to start with is `activeAnimationId`
+  (1.0) or `initial.animation` (2.0) if it is listed, or the first. Its pictures are
+  read from the archive: by the path the Lottie gives, or by file name in `i/` or
+  `images/` (1.0 names them from the root; how 2.0 splits `u` and `p` was not in what
+  was read, so both are taken).
+- `lottie::lottie` takes a reader for pictures in place of a folder: the folder's rule
+  (in it or under it, nowhere else) is now where the folder is read (`lib.rs`).
+- Named in `zuri import`'s help, the MCP tool, the guides; the editor's Open offers
+  `.lottie` and hands it to the desktop importer as it does a Lottie `.json`.
+
+**Not done, and said by the importer:** the other animations of an archive; its themes
+and state machines.
+
+**Verified.** By hand: two archives made with the system's `zip` (one deflated, one
+stored: `target/scratch/deflated.lottie`, `stored.lottie`), a manifest naming the second
+of two animations and a picture named `/images/` + `b.png`: `zuri import` made the
+same document of both but for its name, with the picture's bytes as they are in the
+folder. Kept: `import.rs: a_dot_lottie_archive_is_its_first_animation`, with a ZIP
+writer of its own (stored and deflated entries, an extra field on each): 1.0 and 2.0
+layouts, which animation is taken (named, not named, named and not listed), pictures
+by path and by name, the two notes, five refusals (not a ZIP, no manifest, no
+animation listed, the animation not there, a picture not in the archive though one of
+that name is in the folder), a file said to be smaller than it unpacks to, a packing
+that is not known, two pictures of 40 MB of nothing (the second is not read), and
+every prefix of an archive and every byte of it turned over, none of which may panic.
+In the repeater's test, for the budgets: the layer after two repeaters of a thousand,
+a path of which 16 MB is fewer than a thousand copies, forty repeaters in a row. Mutation checks: 19 one-line changes, 18 failing the test;
+the one that did not (taking a leading `/` off a picture's path) was doing what the
+look-up by file name does anyway, and is gone. Not done: an archive written by a
+dotLottie tool (the format was taken from the specification, and the ZIP layout was
+checked against `zip`); the editor's Open on a `.lottie` in a window.
+
+**Reviews.** Ponytail review: two shortenings, both taken (one arm for the two kinds of
+Lottie file; `number` takes its size as a number, not as a type). Code review (high),
+eight findings, the first three and the fifth seen in probes. Fixed, each with a
+check. (1) Many repeaters one after another (be29a65's) made the importer's memory
+and stack grow with the square of their number (3.6 GB for a file of 240 KB), and
+(5) copies came out of the room for layers, so the layers after a large repeater
+were left out under a note about precompositions: repeaters have a budget of their
+own (20,000 copies and 16 MB of shapes written again a file) and go 16 deep at the
+most (`again`, `deep`; the list beyond that is read as if it had none). (2) `zuri
+import wave.lottie` wrote `wave.json`, over a Lottie file of that name beside it:
+`.zuri.json`, as for a Lottie `.json` (and the CLI's test imports an archive). (3) An
+archive of 523 KB unpacked to gigabytes, 256 MB a picture: 64 MB an archive, shared
+by all that is read from it. (4) The editor's own `Cargo.lock` had not been made
+again: `cargo test --manifest-path apps/editor/src-tauri/Cargo.toml` (2 passed), and
+the lock has its line. (6) The note for a keyed scale is given with an offset too.
+(7) Themes and state machines in `themes/` and `states/` are named as well: the
+reviewer recalled those from archives before 2.0 and had not checked; nor have I
+(the 1.0 specification has neither folder), and the comment says so. (8) The
+placeholders. Mutation checks on the fixes: 11, 10 failing a test; the eleventh
+(a stored file larger than what the archive may still give) had no check and needed
+none after the limit became one subtraction that fails for both kinds of file.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (149 `ok` lines; the
+runtime is as it was: lite wasm 90,248 bytes brotli under the 90,500 tripwire). The
+engines gate (from a worktree of the commit) and CI on the three systems run on the
+commit before it goes to `main`; what they said is at the top of the next entry.
+
+---
+
 ## 2026-11-29 17:28:56 - Session 4 (continued): Lottie repeaters
 
 **Found at the start of this unit.** d262a95 (a Lottie path's corners are rounded;

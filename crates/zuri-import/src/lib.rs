@@ -6,6 +6,7 @@ mod lottie;
 mod mesh;
 mod shader;
 mod svg;
+mod zip;
 
 pub use mesh::{fbx, gltf, obj};
 pub use shader::{translate_shader, Shader};
@@ -22,6 +23,7 @@ use zuri_core::{Error, Result};
 /// - `.obj`, `.gltf`, `.glb`, `.fbx` become a MeshAsset plus an Artboard that shows it in a
 ///   Model with a looping turntable animation.
 /// - `.json` is a Lottie animation: an Artboard of its layers and an Animation of its keys.
+/// - `.lottie` is a dotLottie archive: the animation it starts with, as a Lottie animation.
 pub fn import_file(path: &Path) -> Result<String> {
     import_with_notes(path).map(|(source, _)| source)
 }
@@ -39,14 +41,19 @@ pub fn import_with_notes(path: &Path) -> Result<(String, Vec<String>)> {
             let doc = json!({ "zuri": 1, "children": [{ "type": "Artboard", "name": name, "width": width, "height": height, "children": shapes }] });
             return Ok((serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n", Vec::new()));
         }
-        "json" => {
-            let (doc, notes) = lottie::lottie(&bytes, &name, dir)?;
+        "json" | "lottie" => {
+            // A picture beside a Lottie file: in its folder or under it, and from nowhere else.
+            let beside = |named: &str| {
+                let within = Path::new(named).components().all(|part| matches!(part, std::path::Component::Normal(_)));
+                dir.filter(|_| within).and_then(|dir| std::fs::read(dir.join(named)).ok())
+            };
+            let (doc, notes) = if ext == "lottie" { dot_lottie(&bytes, &name)? } else { lottie::lottie(&bytes, &name, &beside)? };
             return Ok((serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n", notes));
         }
         "obj" => mesh::obj(&String::from_utf8_lossy(&bytes), dir)?,
         "gltf" | "glb" => mesh::gltf(&bytes, dir)?,
         "fbx" => mesh::fbx(&bytes)?,
-        _ => return Err(Error(format!("cannot import \".{ext}\" files. Supported: svg, json (Lottie), obj, gltf, glb, fbx"))),
+        _ => return Err(Error(format!("cannot import \".{ext}\" files. Supported: svg, json (Lottie), lottie, obj, gltf, glb, fbx"))),
     };
     let doc = json!({ "zuri": 1, "children": [
         { "type": "MeshAsset", "name": name, "bytes": zuri_core::json::base64_encode(&mesh.to_bytes()) },
@@ -57,6 +64,44 @@ pub fn import_with_notes(path: &Path) -> Result<(String, Vec<String>)> {
                     { "type": "Key", "frame": 0, "value": 0 },
                     { "type": "Key", "frame": 240, "value": 360 } ] } ] } ] } ] });
     Ok((serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n", Vec::new()))
+}
+
+/// A dotLottie archive (`.lottie`): the animation it starts with, as `lottie::lottie`
+/// makes it, with its pictures from the archive. Read against the dotLottie
+/// specifications 1.0 and 2.0 (dotlottie.io/spec, 2026-11-29): a ZIP with a
+/// `manifest.json` that lists the animations by `id`, each a Lottie JSON in
+/// `animations/` (1.0) or `a/` (2.0), and pictures in `images/` or `i/`. The one to
+/// start with is `activeAnimationId` (1.0) or `initial.animation` (2.0), or the first.
+fn dot_lottie(bytes: &[u8], name: &str) -> Result<(serde_json::Value, Vec<String>)> {
+    let zip = zip::Zip::open(bytes)?;
+    let manifest: serde_json::Value = zip
+        .read("manifest.json")
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .ok_or_else(|| Error("this is not a dotLottie archive: it has no `manifest.json` that can be read".into()))?;
+    let listed: Vec<&str> = manifest["animations"].as_array().into_iter().flatten().filter_map(|animation| animation["id"].as_str()).collect();
+    let named = [&manifest["initial"]["animation"], &manifest["activeAnimationId"]].into_iter().find_map(|id| id.as_str());
+    let id = named.filter(|id| listed.contains(id)).or(listed.first().copied()).ok_or_else(|| Error("this dotLottie's manifest lists no animation".into()))?;
+    let animation = ["a", "animations"]
+        .iter()
+        .find_map(|folder| zip.read(&format!("{folder}/{id}.json")))
+        .ok_or_else(|| Error(format!("this dotLottie has no animation \"{id}\" (`a/{id}.json` or `animations/{id}.json`), or it cannot be unpacked")))?;
+    // A picture is named from the root of the archive (`images/img.png`), or by its
+    // file name (alone, or after a folder written some other way, `/images/`): it is
+    // then in `i/` or in `images/`.
+    let file = |named: &str| {
+        let last = named.rsplit('/').next().unwrap_or(named);
+        zip.read(named).or_else(|| zip.read(&format!("i/{last}"))).or_else(|| zip.read(&format!("images/{last}")))
+    };
+    let (doc, mut notes) = lottie::lottie(&animation, name, &file)?;
+    if listed.len() > 1 {
+        notes.push(format!("the other animations of the archive ({} in all: \"{id}\" is the one it starts with)", listed.len()));
+    }
+    // (`themes/` and `states/` too, where writers before 2.0 are said to put them: the 1.0
+    // specification has neither, and this was not checked against such a file.)
+    if zip.names().any(|file| ["t/", "s/", "themes/", "states/"].iter().any(|folder| file.starts_with(folder))) {
+        notes.push("the themes and state machines of the archive".into());
+    }
+    Ok((doc, notes))
 }
 
 /// Compile JSON source into objects, doing everything a plain compile cannot:
