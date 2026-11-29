@@ -2464,9 +2464,18 @@ impl Instance {
         moved
     }
 
-    /// Whether a Layout that scrolls hides what is in it at `at`: outside its box.
+    /// Whether `n` and what is in it are hidden at `at`: outside the box of a Layout
+    /// that scrolls, or where one of its Clips cuts it away.
+    // ponytail: a Clip's outline is tried by the usual rule, whatever `fillRule` it has:
+    // a hole that only the even-odd rule cuts can be touched.
     fn cut(&self, n: u32, at: P) -> bool {
-        self.def().nodes[n as usize].ty == t::LAYOUT && self.u(n, p::SCROLL) != 0 && !self.hits(n, at)
+        let ab = self.def();
+        let node = &ab.nodes[n as usize];
+        (node.ty == t::LAYOUT && self.u(n, p::SCROLL) != 0 && !self.hits(n, at))
+            || node.children.iter().any(|c| {
+                ab.nodes[*c as usize].ty == t::CLIP_NODE
+                    && self.node_ref(*c, p::SOURCE).is_some_and(|source| self.hits(source, at) == (self.u(*c, p::INVERT) != 0))
+            })
     }
 
     /// Whether the Layouts that scroll around `n` show it at `at`: what is scrolled out
@@ -2750,7 +2759,7 @@ impl Instance {
     /// Does artboard-space point `at` land on node `n` or anything drawn inside it, with
     /// nothing opaque over that?
     fn hit_node(&self, n: u32, at: P) -> bool {
-        (self.hits(n, at) && !self.veiled(n)) || (!self.cut(n, at) && self.drawn_children(self.def(), n).iter().any(|c| self.hit_node(*c, at)))
+        !self.cut(n, at) && ((self.hits(n, at) && !self.veiled(n)) || self.drawn_children(self.def(), n).iter().any(|c| self.hit_node(*c, at)))
     }
 
     /// The top-most drawable at artboard-space point `at`, in or under node `n`.

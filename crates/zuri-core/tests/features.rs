@@ -4063,6 +4063,51 @@ fn the_scene_has_one_pointer_and_one_button() {
 }
 
 #[test]
+fn what_a_clip_cuts_away_is_not_there_to_touch() {
+    // A group with a square right across the artboard, clipped to a circle of 40 in the
+    // middle (`how`: in what way), and a bar in a group in it; and beside the group a
+    // square that is clipped so itself. A press on the group, on the bar, and on each
+    // square is told.
+    let heard = |how: &str, x: f32, y: f32| {
+        let file = load(&format!(
+            r##"{{ "type": "Artboard", "width": 100, "height": 100, "children": [
+              {{ "type": "Event", "name": "group" }}, {{ "type": "Event", "name": "bar" }}, {{ "type": "Event", "name": "square" }}, {{ "type": "Event", "name": "alone" }},
+              {{ "type": "Shape", "name": "mask", "x": 50, "y": 50, "children": [ {{ "type": "Ellipse", "width": 40, "height": 40 }} ] }},
+              {{ "type": "Node", "name": "group", "children": [
+                {{ "type": "Clip", "source": "mask" {how} }},
+                {{ "type": "Shape", "name": "square", "x": 50, "y": 50, "children": [ {{ "type": "Rectangle", "width": 100, "height": 100 }}, {{ "type": "Fill", "color": "#ff0000" }} ] }},
+                {{ "type": "Node", "children": [
+                  {{ "type": "Shape", "name": "bar", "x": 50, "y": 50, "children": [ {{ "type": "Rectangle", "width": 100, "height": 10 }}, {{ "type": "Fill", "color": "#0000ff" }} ] }} ] }} ] }},
+              {{ "type": "Shape", "name": "alone", "x": 50, "y": 50, "children": [
+                {{ "type": "Clip", "source": "mask" {how} }}, {{ "type": "Rectangle", "width": 100, "height": 100 }}, {{ "type": "Fill", "color": "#00ff00" }} ] }},
+              {{ "type": "StateMachine", "name": "m", "children": [
+                {{ "type": "Layer", "children": [ {{ "type": "State", "name": "idle" }} ] }},
+                {{ "type": "Listener", "target": "alone", "event": "down", "emit": "alone" }},
+                {{ "type": "Listener", "target": "group", "event": "down", "emit": "group" }},
+                {{ "type": "Listener", "target": "bar", "event": "down", "emit": "bar" }},
+                {{ "type": "Listener", "target": "square", "event": "down", "emit": "square" }} ] }} ] }}"##
+        ));
+        let mut inst = play(&file);
+        drop(pixels(&mut inst));
+        inst.pointer(Pointer::Down, x, y);
+        inst.pointer(Pointer::Up, x, y);
+        inst.advance(0.0);
+        (inst.take_events(), inst.hit_test(x, y).is_some())
+    };
+    let all = ["alone", "group", "bar", "square"].map(String::from).to_vec();
+    // In the circle all of them hear it, and the editor picks something there. Beside the
+    // circle, where the square and the bar are and are not drawn, none does, and
+    // nothing is picked.
+    assert_eq!(heard("", 50.0, 50.0), (all.clone(), true));
+    assert_eq!(heard("", 90.0, 50.0), (vec![], false));
+    // Inverted, it is the other way about: the hole in the middle is not there to touch.
+    // (What is picked there is the circle itself, which is no part of the group.)
+    let inverted = r#", "invert": true"#;
+    assert_eq!(heard(inverted, 50.0, 50.0), (vec![], true));
+    assert_eq!(heard(inverted, 90.0, 50.0), (all, true));
+}
+
+#[test]
 fn an_opaque_target_keeps_the_pointer_from_what_is_under_it() {
     // `back` is 60 square at (10, 10); `front`, drawn after it, is 40 square at (50, 50):
     // they overlap from 50 to 70. Each reports a press, and `back` the pointer leaving it.

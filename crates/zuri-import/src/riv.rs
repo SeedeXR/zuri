@@ -164,6 +164,33 @@ struct Riv<'a> {
     names: BTreeMap<usize, String>,
     /// The objects that are in the document.
     made: BTreeSet<usize>,
+    /// For each ClippingShape that is on, the one Shape that what it names is or holds
+    /// (Zuri clips to one), or why there is none.
+    sources: BTreeMap<usize, std::result::Result<usize, &'static str>>,
+    /// The names of the Shapes that are in the document as a Shape (not as a group of
+    /// what they hold and themselves): what a Clip can be to.
+    whole: BTreeSet<String>,
+}
+
+/// Why a clipping is left out.
+// ponytail: a Clip is to one Shape. Clipping to several would be a Clip that takes more
+// than one source and cuts to what any of them covers; to a Shape that holds others, a
+// name of its own for the Shape inside the group that it comes in as.
+const NOT_ONE: &str = "clipping by what is not one Shape of the document (by several, or by one that holds others)";
+const NO_SHAPE: &str = "clipping by what has no Shape that shows (Rive draws nothing of what is clipped: it is drawn whole)";
+
+/// A vertex of a Rive path: where it is, its handle in, its handle out (both the point
+/// itself for a straight one) and its radius (not a number for one with handles).
+type Vertex = ([f64; 2], [f64; 2], [f64; 2], f64);
+
+/// Takes out of `o`, and of what it holds, the Clips to what is not in the document as
+/// a Shape (`whole` are the names of what is), and counts them.
+fn settle(o: &mut J, whole: &BTreeSet<String>, gone: &mut usize) {
+    let Some(children) = o.get_mut("children").and_then(J::as_array_mut) else { return };
+    let before = children.len();
+    children.retain(|child| child["type"] != "Clip" || child["source"].as_str().is_some_and(|source| whole.contains(source)));
+    *gone += before - children.len();
+    children.iter_mut().for_each(|child| settle(child, whole, gone));
 }
 
 /// What is done to a key's value on the way: nothing, radians to degrees, a move by so
@@ -284,14 +311,17 @@ impl Riv<'_> {
     fn keyed(&self, i: usize, property: &'static str) -> Option<(usize, &'static str, Turn)> {
         let from = &self.objects[i];
         let above = |i: usize| self.up[i].map(|up| (up, &self.objects[up]));
-        let sized = matches!(from.name(), "Rectangle" | "Ellipse" | "Polygon" | "Star");
+        let path = self.rounded(i).is_some();
+        let sized = matches!(from.name(), "Rectangle" | "Ellipse" | "Polygon" | "Star") && !path;
         // (A path that is not placed by its middle is put where its middle comes to be, by
         // its size and its turn: a key of any of those would move it another way.)
         if sized && (from.f("originX", 0.5), from.f("originY", 0.5)) != (0.5, 0.5) {
             return None;
         }
         let group = matches!(from.name(), "Node" | "Shape" | "RootBone" | "Solo" | "Bone");
-        let turned = group || sized || matches!(from.name(), "PointsPath" | "Triangle");
+        let turned = group || sized || path || matches!(from.name(), "PointsPath" | "Triangle");
+        // A stroke's trim is the stroke's own in Zuri.
+        let trim = |to: &'static str| above(i).filter(|stroke| stroke.1.name() == "Stroke").map(|stroke| (stroke.0, to, Turn::Same));
         // An artboard's own gradient is placed from the artboard's origin.
         let origin = || match above(i).and_then(|(paint, _)| above(paint)) {
             Some((_, board)) if board.name() == "Artboard" => {
@@ -314,6 +344,9 @@ impl Riv<'_> {
             ("LinearGradient", "endY") => ("y1", Turn::Moved(origin().1)),
             // (A gradient's own opacity is in the alpha of its stops.)
             ("GradientStop", "colorValue") => ("color", Turn::Color(above(i)?.1.f("opacity", 1.0))),
+            ("TrimPath", "start") => return trim("trimStart"),
+            ("TrimPath", "end") => return trim("trimEnd"),
+            ("TrimPath", "offset") => return trim("trimOffset"),
             // A paint's color is the paint's own in Zuri.
             ("SolidColor", "colorValue") => return Some((above(i)?.0, "color", Turn::Color(1.0))),
             // A point of a path is not an object of Zuri's: the path's outline is keyed.
@@ -690,6 +723,31 @@ impl Riv<'_> {
         inside.into_iter().rev().filter_map(|child| self.drawable(child, i)).collect()
     }
 
+    /// What `i` and all it holds are clipped to: a Clip for each ClippingShape it has
+    /// that is on, to the Shape that one names.
+    fn clips(&mut self, i: usize) -> Vec<J> {
+        let mut clips = Vec::new();
+        for clip in self.inside[i].clone() {
+            let source = match self.sources.get(&clip).copied() {
+                Some(Ok(shape)) => self.names.get(&shape).cloned().unwrap_or_default(),
+                Some(Err(why)) => {
+                    self.leave(why);
+                    continue;
+                }
+                // (No ClippingShape, or one that is off.)
+                None => continue,
+            };
+            let mut o = json!({ "type": "Clip", "source": source });
+            match self.objects[clip].u("fillRule", 0) {
+                0 => {}
+                1 => o["fillRule"] = json!("evenodd"),
+                _ => self.leave("the clockwise fill rule (the usual one is used)"),
+            }
+            clips.push(o);
+        }
+        clips
+    }
+
     /// The object `i`, which `under` holds, if it is drawn or holds what is.
     fn drawable(&mut self, i: usize, under: usize) -> Option<J> {
         let from = &self.objects[i];
@@ -701,11 +759,15 @@ impl Riv<'_> {
                 if kind == "Bone" {
                     put(&mut o, "x", num(self.objects[under].f("length", 0.0)), 0.0);
                 }
-                o.insert("children".into(), J::Array(self.drawn(i)));
+                let mut inside = self.drawn(i);
+                inside.extend(self.clips(i));
+                o.insert("children".into(), J::Array(inside));
                 Some(J::Object(o))
             }
             "Shape" => {
-                // What the Shape itself draws: one that is hidden draws nothing.
+                // What the Shape itself draws: one that is hidden draws nothing. It is there
+                // all the same, its outline with no paint: as in Rive, what is clipped to it
+                // is, and it takes the pointer.
                 let (mut o, hidden) = (Map::new(), from.u("drawableFlags", 0) & 1 != 0);
                 match from.u("blendModeValue", 3) {
                     3 => {}
@@ -714,10 +776,9 @@ impl Riv<'_> {
                         None => self.leave("a blend mode Zuri has no name for (additive)"),
                     },
                 }
-                // (Nothing of a hidden Shape's own is in the document, for a key to be of.)
-                let inside = if hidden { Vec::new() } else { self.inside[i].clone() };
+                let inside = self.inside[i].clone();
                 let mut children: Vec<J> = inside.iter().filter_map(|child| self.geometry(*child)).collect();
-                children.extend(inside.iter().filter_map(|child| self.paint(*child, (0.0, 0.0))));
+                children.extend(inside.iter().filter(|_| !hidden).filter_map(|child| self.paint(*child, (0.0, 0.0))));
                 o.insert("children".into(), J::Array(children));
                 // What a Shape holds that is drawn is under it (the Shape is before it in the
                 // file), and Zuri would draw it over: such a Shape is a group of those, then
@@ -726,16 +787,18 @@ impl Riv<'_> {
                 if !hidden {
                     self.stack.push(i);
                 }
-                let alone = below.is_empty() && !hidden;
+                let alone = below.is_empty();
                 let mut placed = self.placed(if alone { "Shape" } else { "Node" }, i, true);
                 if alone {
+                    self.whole.extend(self.names.get(&i).cloned());
                     placed.extend(o);
                 } else {
-                    if !hidden {
-                        o.insert("type".into(), json!("Shape"));
-                        below.push(J::Object(o));
-                    }
+                    o.insert("type".into(), json!("Shape"));
+                    below.push(J::Object(o));
                     placed.insert("children".into(), J::Array(below));
+                }
+                if let Some(J::Array(children)) = placed.get_mut("children") {
+                    children.extend(self.clips(i));
                 }
                 Some(J::Object(placed))
             }
@@ -747,7 +810,8 @@ impl Riv<'_> {
                 None
             }
             // (An artboard's events are with its animations, whatever group they are in.)
-            "Fill" | "Stroke" | "Event" | "OpenUrlEvent" | "AudioEvent" => None,
+            // (What a group is clipped to is with the group.)
+            "Fill" | "Stroke" | "Event" | "OpenUrlEvent" | "AudioEvent" | "ClippingShape" => None,
             // (Type 9 was the PathComposer of older files: every Shape has one, and it draws nothing.)
             "" if from.ty == 9 => None,
             _ => {
@@ -761,6 +825,7 @@ impl Riv<'_> {
     fn geometry(&mut self, i: usize) -> Option<J> {
         let from = &self.objects[i];
         let ty = match from.name() {
+            "Rectangle" if self.rounded(i).is_some() => "Path",
             ty @ ("Rectangle" | "Ellipse" | "Polygon" | "Star") => ty,
             "Triangle" | "PointsPath" => "Path",
             _ => return None,
@@ -783,6 +848,7 @@ impl Riv<'_> {
         let off = ((0.5 - from.f("originX", 0.5)) * w * from.f("scaleX", 1.0), (0.5 - from.f("originY", 0.5)) * h * from.f("scaleY", 1.0));
         let (sin, cos) = from.f("rotation", 0.0).sin_cos();
         match from.name() {
+            "Rectangle" if ty == "Path" => drop(o.insert("d".into(), json!(self.rounded(i).unwrap_or_default()))),
             "PointsPath" => {
                 let (d, inwards) = self.outline(i, &|_, _| None);
                 if inwards {
@@ -825,13 +891,28 @@ impl Riv<'_> {
         Some(J::Object(o))
     }
 
-    /// The outline of a Rive path of points, as path data: as `Path::buildPath` of
-    /// rive-runtime makes it. A cubic vertex has a handle each way; a straight one may
-    /// have its corner rounded.
+    /// The outline of the Rectangle `i`, where it has round corners and a stroke of its
+    /// Shape is trimmed: as Rive makes it, from before its first corner. (Zuri's own
+    /// rounded rectangle begins after that corner, and a trim is counted from where an
+    /// outline begins.) None for any other object.
+    fn rounded(&self, i: usize) -> Option<String> {
+        let from = &self.objects[i];
+        let radii = ["cornerRadiusTL", "cornerRadiusTR", "cornerRadiusBR", "cornerRadiusBL"]
+            .map(|corner| from.f(if from.u("linkCornerRadius", 1) != 0 { "cornerRadiusTL" } else { corner }, 0.0));
+        let trims = |paint: &usize| self.objects[*paint].name() == "Stroke" && self.inside[*paint].iter().any(|trim| self.objects[*trim].name() == "TrimPath");
+        if from.name() != "Rectangle" || radii == [0.0; 4] || !self.inside[self.up[i]?].iter().any(trims) {
+            return None;
+        }
+        let (w, h) = (from.f("width", 0.0), from.f("height", 0.0));
+        let (left, top) = (-from.f("originX", 0.5) * w, -from.f("originY", 0.5) * h);
+        let corners = [[left, top], [left + w, top], [left + w, top + h], [left, top + h]];
+        Some(Self::built(&[0, 1, 2, 3].map(|k| (corners[k], corners[k], corners[k], radii[k])), true))
+    }
+
+    /// The outline of a Rive path of points, as path data. A cubic vertex has a handle
+    /// each way; a straight one may have its corner rounded. And whether a corner of
+    /// it is rounded inwards.
     fn outline(&self, i: usize, over: &dyn Fn(usize, &str) -> Option<f64>) -> (String, bool) {
-        // Each vertex: where it is, its handle in, its handle out (both the point itself
-        // for a straight one) and its radius.
-        type Vertex = ([f64; 2], [f64; 2], [f64; 2], f64);
         let mut points: Vec<Vertex> = Vec::new();
         let mut inverted = false;
         for &child in &self.inside[i] {
@@ -849,10 +930,14 @@ impl Riv<'_> {
             });
             inverted |= points.last().is_some_and(|p| p.3 < 0.0);
         }
-        let closed = self.objects[i].u("isClosed", 0) != 0;
+        (Self::built(&points, self.objects[i].u("isClosed", 0) != 0), inverted)
+    }
+
+    /// The path data of the vertices `points`, as `Path::buildPath` of rive-runtime makes it.
+    fn built(points: &[Vertex], closed: bool) -> String {
         let count = points.len();
         if count < 2 {
-            return (String::new(), inverted);
+            return String::new();
         }
         let n = |v: f64| ((v * 1000.0).round() / 1000.0 + 0.0).to_string();
         let to = |p: [f64; 2]| format!("{} {}", n(p[0]), n(p[1]));
@@ -917,7 +1002,7 @@ impl Riv<'_> {
             }
             d += " Z";
         }
-        (d, inverted)
+        d
     }
 
     /// A Fill or Stroke of a Rive paint, with its color or gradient, which is placed
@@ -946,6 +1031,18 @@ impl Riv<'_> {
         for child in self.inside[i].clone() {
             let with = &self.objects[child];
             match with.name() {
+                // (Rive's trim is of nothing until it says where it ends; Zuri's of all.)
+                // ponytail: Zuri keeps a trim's start and end within 0 and 1, and Rive's may
+                // go beyond: a start and an end brought back into them with the offset, if
+                // a file has such.
+                "TrimPath" if ty == "Stroke" => {
+                    o.insert("trimStart".into(), num(with.f("start", 0.0)));
+                    o.insert("trimEnd".into(), num(with.f("end", 0.0)));
+                    put(&mut o, "trimOffset", num(with.f("offset", 0.0)), 0.0);
+                    if with.u("modeValue", 0) == 2 {
+                        o.insert("trimMode".into(), json!("synced"));
+                    }
+                }
                 "SolidColor" => {
                     // (A color the file does not give is Rive's grey.)
                     let color = if let Some(Val::Color(color)) = with.get("colorValue") { *color } else { 0xff74_7474 };
@@ -1143,11 +1240,27 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             // A Solo shows one of what it holds, and nothing where that is none of them.
             if objects[i].name() == "Solo" {
                 let shown = places.get(objects[i].u("activeComponentId", 0) as usize);
-                inside[i].retain(|child| Some(child) == shown || !matches!(objects[*child].name(), "Node" | "Shape" | "Solo" | "RootBone"));
+                for child in std::mem::take(&mut inside[i]) {
+                    if Some(&child) == shown || !matches!(objects[child].name(), "Node" | "Shape" | "Solo" | "RootBone") {
+                        inside[i].push(child);
+                    } else {
+                        up[child] = None;
+                    }
+                }
             }
         }
     }
-    let mut r = Riv { objects: &objects, inside, left: BTreeMap::new(), stack: Vec::new(), up, names: BTreeMap::new(), made: BTreeSet::new() };
+    let mut r = Riv {
+        objects: &objects,
+        inside,
+        left: BTreeMap::new(),
+        stack: Vec::new(),
+        up,
+        names: BTreeMap::new(),
+        made: BTreeSet::new(),
+        sources: BTreeMap::new(),
+        whole: BTreeSet::new(),
+    };
     let mut room = OUTLINES;
     if lost > 0 {
         r.left.insert("objects that nothing of their artboard holds".into(), lost);
@@ -1172,6 +1285,30 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         for name in places.iter().filter_map(|at| r.called(*at)).chain(machines.iter().cloned()).chain(layers).chain(["inputs".to_string()]) {
             *heard.entry(name).or_default() += 1;
         }
+        // What something is clipped to is found by name too: the one Shape that a
+        // ClippingShape names or that what it names holds. (How many Shapes each object
+        // holds, itself with them, and one of them: nothing is deeper than `DEEPEST`.)
+        let mut holds: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
+        // (A Shape with no path that shows is none, nor is one in what a Solo does not show.)
+        let shows = |path: &usize| {
+            matches!(objects[*path].name(), "Rectangle" | "Ellipse" | "Polygon" | "Star" | "Triangle" | "PointsPath")
+                && objects[*path].u("pathFlags", 0) & 1 == 0
+        };
+        for &shape in places.iter().filter(|at| objects[**at].name() == "Shape" && r.inside[**at].iter().any(shows)) {
+            for here in std::iter::successors(Some(shape), |at| r.up[*at]).take(2 * DEEPEST + 1) {
+                let held = holds.entry(here).or_default();
+                *held = (held.0 + 1, shape);
+            }
+        }
+        for &clip in places.iter().filter(|at| objects[**at].name() == "ClippingShape" && objects[**at].u("isVisible", 1) != 0) {
+            let source = match place_of(&objects[clip], "sourceId", places).and_then(|source| holds.get(&source)) {
+                Some((1, shape)) => Ok(*shape),
+                Some(_) => Err(NOT_ONE),
+                None => Err(NO_SHAPE),
+            };
+            r.sources.insert(clip, source);
+        }
+        let clipped: Vec<usize> = places.iter().filter_map(|at| r.sources.get(at)?.ok()).collect();
         // (Only what a Track will be of: keys of a kind that is not imported name nothing.)
         let keyed = anims.iter().flat_map(|anim| &anim.tracks).filter_map(|(object, key, frames)| {
             let to = object.zip(u16::try_from(*key).ok().and_then(property)).and_then(|(object, of)| r.keyed(object, of.0));
@@ -1181,7 +1318,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         let listened = parts.iter().flat_map(|part| &part.parts).flat_map(|listener| std::iter::once(listener).chain(&listener.parts));
         let listened = listened.filter(|of| objects[of.at].name().contains("Listener")).filter_map(|of| place_of(&objects[of.at], "targetId", places));
         let mut given = Names::default();
-        for to in keyed.chain(listened).collect::<Vec<_>>() {
+        for to in keyed.chain(listened).chain(clipped).collect::<Vec<_>>() {
             if !r.names.contains_key(&to) {
                 let (own, kind) = (r.called(to), objects[to].name());
                 let name =
@@ -1206,8 +1343,17 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         if !std::mem::take(&mut r.stack).windows(2).all(|pair| pair[0] > pair[1]) {
             r.leave("a stacking of shapes that goes across their groups (they are stacked group by group)");
         }
-        if origin != (0.0, 0.0) {
+        // (What all of an artboard is clipped to clips what is in it, not its own paints.)
+        let clips = r.clips(i);
+        if origin != (0.0, 0.0) || !clips.is_empty() {
+            drawn.extend(clips);
             drawn = vec![json!({ "type": "Node", "x": num(origin.0), "y": num(origin.1), "children": drawn })];
+        }
+        // A Clip was made before it was known whether its Shape is in the document.
+        let (whole, mut gone) = (std::mem::take(&mut r.whole), 0);
+        drawn.iter_mut().for_each(|o| settle(o, &whole, &mut gone));
+        if gone > 0 {
+            *r.left.entry(NOT_ONE.into()).or_default() += gone;
         }
         inside.extend(drawn);
         for (at, name) in &events {

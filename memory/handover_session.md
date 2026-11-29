@@ -5,6 +5,121 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-30 00:25:52 - Session 4 (continued): a Rive file's clipping and trim paths come in; a Clip cuts the pointer too
+
+**Found at the start of this unit.** 27eb907 (a Rive file's state machines come in)
+went to `main` while this was made: CI `success` on the three systems, the engines
+gate exit 0.
+
+**Why.** The todo's "Importer: `.riv`, what is left": the two things the files tried
+named most often as left out (13 clipping shapes in the car, 42 trim paths in the
+button), and Zuri has both.
+
+**Read first** (rive-runtime at the commit `riv_keys.rs` names): `clipping_shape.cpp`
+(a ClippingShape clips every drawable under its parent, to the paths of every Shape
+under the node it names, by its own fill rule; one that is not visible clips
+nothing; a Shape's raw path is used whatever its paints are);
+`path_composer.cpp` and `shape.cpp: isEmpty, canDeferPathUpdate` (a Shape that is
+hidden still makes its path where it is clipped to: only hidden paths are left
+out); `trim_path.cpp` (start and end shifted by the offset, swapped where the end
+is before the start, wrapped; modes 1 sequential and 2 synchronized; start and end
+are 0 unsaid, so a trim that says nothing draws nothing); `dash_path.cpp` (read,
+and left: below). And Zuri's `draw.rs` (a Clip's source is the outline of a Shape
+by where it is drawn, whatever paints it has; several Clips of one object all hold)
+and `geom.rs: trim` (the same swap and wrap, with start and end kept within 0..1).
+
+**Done** (`zuri-import/src/riv.rs`).
+- `Riv::clips`: a Clip for each ClippingShape of a group, a Shape or the artboard
+  (whose own paints are not clipped: what is in it goes into a group that is). The
+  Shape it is to is worked out before anything is drawn (`holds`: how many Shapes
+  each object holds, by going up from each Shape, which is at most `DEEPEST` up) and
+  named as what is keyed is.
+- A hidden Shape is in the document as its outline with no paint (every one, after
+  the review: see below), so what is clipped to it is.
+- `settle`: a Clip is made before its Shape is drawn, so before it is known whether
+  that is in the document as a Shape; those that are not are taken out after, and
+  counted.
+- A TrimPath of a stroke is the stroke's `trimStart`, `trimEnd`, `trimOffset`,
+  `trimMode`; its keys are the stroke's.
+
+**Decided.**
+- Clipping by a group of several Shapes is left out and said: Zuri's Clip has one
+  source, and several Clips cut to what all of them share, where Rive cuts to what
+  any covers.
+- A Shape that holds other things that are drawn is a group in the document (since
+  the first unit: Rive draws them under it), and a Clip cannot be to a group: left
+  out and said. Naming the inner Shape would do it; no file tried needs it.
+- Dashes are left: Rive's pattern runs on from one path of a Shape to the next and
+  its offset is where the first dash begins, Zuri's starts again at each path and
+  its offset shifts the pattern the other way. A straight mapping would be right
+  for a single open path only. In the todo.
+
+**Verified.** By eye: `off_road_car.riv`, all 13 of its clippings in: the glare on
+its windshield, which lay across the sky, is cut to the glass; nothing else moved.
+`electrified_button_simple.riv`, its 42 trims in and its 28 keyed offsets: the arcs
+round the button are stretches of their paths. Both build; the car's notes are down
+to its skins. Kept: `import.rs: a_rive_file_comes_in_with_its_clips_and_trims`,
+from bytes it writes, by pixels: a bar clipped to a hidden square (red in the
+square, nothing beside it, no green anywhere and none in the document); a clipping
+that is off; the even-odd rule; a square that is drawn as well; clipped to a group
+with one Shape; to one with two, with none, and to a Shape that holds a group or a
+Shape (not clipped, said, no Clip left in the document); the bar itself clipped
+rather than its group; all of an artboard clipped and its own paint not; a line
+trimmed to its middle half, the same shifted by half (its two ends), synced, a trim
+that says nothing (nothing drawn), a trim of a fill and keys of it (said), keys of a
+stroke's trim.
+Mutation checks: 21 one-line changes, all failing the test (four did not at first:
+`settle` not going down into groups, a key of a trim's start, a hidden Shape's
+paint being written, and a Clip on a Shape rather than a group). After the reviews:
+10 more over the importer and 3 over the runtime, all failing a test (two did not
+at first: a radius that is every corner's, and a rectangle with square corners
+under a trim).
+
+**Reviews.** Ponytail: four cuts, all taken (three one-line arms through a closure
+for a trim's keys; `std::iter::successors` for the way up from a Shape; a Shape's
+name from `names`, not read back out of the JSON; an `if let` in place of a clone).
+Code review (high): seven findings. Six fixed, one part of one refused.
+- A trimmed stroke on a rounded rectangle showed another stretch than Rive's: Rive's
+  outline begins before the first corner (`rectangle.cpp` with `Path::buildPath`: the
+  first vertex's corner is entered from the last edge), Zuri's `geom::rect` after it.
+  Such a rectangle under a trimmed stroke is now a Path made as Rive makes it
+  (`Riv::rounded`, through `built`, which `outline` now ends in); its size and
+  radius are then not keyed, and said. Checked for the others by reading both sides:
+  a rectangle with square corners, an ellipse, a polygon and a star begin at the same
+  point and go the same way in both.
+- A clipping was dropped, or kept whole, by Shapes Rive does not clip to: Shapes in
+  what a Solo does not show (now held by nothing: `up` is cleared with `inside`) and
+  Shapes whose paths are all hidden are not counted. Where what is named has no
+  Shape that shows, Rive draws nothing of what is clipped (`artboard.cpp:
+  emptyClipCount`, read); the importer draws it whole and says so in a note of its
+  own. Refused: leaving what is clipped out. A group that vanishes because of an id
+  that names nothing is a worse surprise than one that is whole and named.
+- A hidden Shape that is clipped to took the pointer where before it was nothing.
+  Read first: `Shape::hitTest` skips paths that are collapsed, not Shapes that are
+  hidden, so in Rive a hidden Shape does take the pointer. So the fix went the other
+  way: every hidden Shape comes in as its outline with no paint (not only those
+  clipped to), which is also less code (`own` and `clipping` are gone). The sources
+  of clippings that are off are no longer named.
+- (Pre-existing, in the runtime.) What a Clip cuts away could still be touched: Rive
+  does not hit there (`hitTestPoint` with `skipOnUnclipped`), and imported files now
+  reach it. `instance.rs: cut` answers for a Clip as it does for a Layout that
+  scrolls, an inverted one the other way about, and `hit_node` asks it before a
+  node's own outline. `features.rs: what_a_clip_cuts_away_is_not_there_to_touch`.
+  167 bytes of the lite build: 90,515 of the 91,000 tripwire. The even-odd rule is
+  not followed there (a `ponytail:` line says so, and `format.md`).
+- The guide said three things the code no longer does, and two dates were a day old.
+- `ponytail:` lines at `NOT_ONE` and at the trim.
+- These placeholders.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree. Lite wasm 90,515
+bytes brotli (was 90,348: the Clip in `cut`), under the 91,000 tripwire with 485 to
+spare, of which CI's own measure has taken up to 87; the default build 148,320, the
+editor's 205,870. The engines gate (from a worktree of the commit) and CI on the
+three systems run on the commit before it goes to `main`; what they said is at the
+top of the next entry.
+
+---
+
 ## 2026-11-29 22:44:26 - Session 4 (continued): a Rive file's state machines come in
 
 **Found at the start of this unit.** 4262174 (a Rive file's animations come in) went to

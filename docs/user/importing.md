@@ -197,8 +197,9 @@ What is imported:
 - Groups (Rive's Nodes) and Shapes, with their place, turn, scale, opacity and blend
   mode. What a Rive file has first is on top, and Zuri draws the last of a group last:
   the order is turned round. A Shape that holds other Shapes becomes a group of them
-  with itself on top, as Rive stacks them. A Shape or a path that is hidden is left
-  out.
+  with itself on top, as Rive stacks them. A Shape that is hidden comes in as its
+  outline with no paint: it draws nothing, and as in Rive it still takes the pointer
+  and clips what is clipped to it. A path that is hidden is left out.
 - Bones, as groups where they stand at rest: what is on a bone is where the design
   has it. A Solo shows the one of its groups that it names.
 - Rectangles (with their corner radius), ellipses, polygons, stars and triangles, each
@@ -208,6 +209,18 @@ What is imported:
 - Fills and strokes: solid colors, linear and radial gradients with their stops and
   opacity, the even-odd rule, a stroke's width, cap and join. A paint that is hidden
   is left out.
+- A stroke's trim path: where it starts and ends, how far it is shifted, and whether
+  the paths of the Shape are trimmed as one or each by itself. They are keyed on the
+  stroke (`trimStart`, `trimEnd`, `trimOffset`). Zuri's start and end are within
+  0 and 1: a trim that goes beyond them in a Rive file is cut there. A trim is
+  counted from where an outline begins, and a rectangle with round corners begins
+  before its first corner in Rive and after it in Zuri: under a trimmed stroke such
+  a rectangle comes in as a path that begins where Rive's does (with each corner's
+  own radius). Its size and radius are then not keyed, and the command says so.
+- Clipping shapes: the group or the Shape that has one is clipped, it and all in it,
+  to the Shape it names, or to the one Shape that shows in the group it names, with
+  the even-odd rule where the file says so. An artboard that has one has what is in
+  it clipped, and not its own paints. A clipping that is off is left out.
 
 - Animations, each with its frames a second, its length, how it loops and its speed.
   One with a work area is that stretch of itself. Keyed in them: the place, turn,
@@ -270,13 +283,19 @@ What is not imported: the command says which of these a file has ("not imported:
   numbers or colors (which of a Solo's groups shows, what is hidden, events), a bone's
   length, the ends of a round gradient, a gradient's own opacity, every key of a
   rectangle, ellipse, polygon or star that is not placed by its middle (its place is
-  worked out from its size and its turn), a triangle's size, what is keyed of a hidden
+  worked out from its size and its turn), a triangle's size, the paints of a hidden
   Shape; and eases that are not a cubic curve (elastic ones, curves of values), which
   go straight.
 - Skins and weights (a path bound to bones is drawn as its points are, unbent: a
-  bone comes in as a group, not as a bone of Zuri's); clipping shapes; constraints;
-  nested artboards; text; images and the other assets; layouts; meshes; trim paths,
-  dashes and feathers; draw rules (a shape drawn out of the order of the file).
+  bone comes in as a group, not as a bone of Zuri's); constraints; nested
+  artboards; text; images and the other assets; layouts; meshes; dashes and
+  feathers; a trim path on a fill; draw rules (a shape drawn out of the order of the
+  file).
+- Clipping by what is not one Shape of the document: by a group that holds several
+  Shapes that show (Zuri clips to one outline), or by a Shape that holds other things
+  that are drawn (which is a group in the document). What was to be clipped is drawn
+  whole, and the command says so. So it is where what is named has no Shape that
+  shows at all, which in Rive draws nothing of what is clipped: said as well.
 - A rectangle's corners of different radii (all are as its first), rounded corners on
   polygons and stars, corners rounded inwards, the clockwise fill rule, the additive
   blend mode, and a path inside a group that is inside a Shape.
@@ -294,8 +313,9 @@ The numbers of the format (which is which object, which is which property) are f
 the headers of Rive's own runtime, at the commit `crates/zuri-import/src/riv_keys.rs`
 names (`scripts/riv-keys.py` makes that table from a checkout of the runtime). Tried
 on four files of that runtime's tests, the largest of 93 shapes, some of them on
-bones: they come out as the pictures they are, but for the clipping and the skins
-the command names. Not compared with Rive's renderer pixel for pixel.
+bones: they come out as the pictures they are, but for the skins the command names
+(a path bound to bones is drawn unbent). Not compared with Rive's renderer pixel for
+pixel.
 
 The desktop editor opens a `.riv` with File > Open, as a new document, like a Lottie
 file.

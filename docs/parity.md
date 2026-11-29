@@ -7,7 +7,7 @@ The goal is every Rive feature. This table is the honest state of that goal.
 - **Planned** - not started. Nothing in this state should be assumed to work.
 
 Rive's feature list is taken from its public documentation as summarised in `research/`.
-Last updated 2026-11-29.
+Last updated 2026-11-30.
 
 ## Drawing
 
@@ -111,6 +111,6 @@ Last updated 2026-11-29.
 | Command line: build, dump, import, validate, info, render, bench, schema | Done | `scripts/verify.sh` |
 | Importers: SVG, OBJ, glTF / GLB, FBX | Partial | Limits in `docs/user/importing.md`. |
 | Importer: Lottie | Partial | A Lottie `.json`, or the first animation of a dotLottie archive (`.lottie`; `import.rs: a_dot_lottie_archive...`). Shape, solid, image and null layers, precompositions with their time (start, stretch, remap) and box, parenting, shapes, fills, strokes, gradients, trims, rounded corners (a rectangle's radius; written into a path), repeaters (a copy of the shapes for each), masks, alpha mattes, and every key as a Track (`import.rs: a_lottie_animation...`, two tests; `a_lottie_path_has_its_corners_rounded`, `a_lottie_repeater_draws_its_shapes_several_times`). No text, effects or luma mattes: `docs/user/importing.md`. |
-| Importer: `.riv` | Partial | The format's reader, what a file draws at rest (artboards, groups, bones as groups, shapes, paths, fills, strokes, gradients: `import.rs: a_rive_file_comes_in_with_its_shapes`) and its animations (keys of transforms, sizes, colors, gradients and path points, with holds and cubic eases: `a_rive_file_comes_in_with_its_animations`) and state machines (inputs as view-model Properties, layers, states, blends, transitions with their conditions, pointer listeners, events and cues: `a_rive_file_comes_in_with_its_state_machines`; `docs/user/importing.md`). Not yet: view models, bones, clipping, text, images, nested artboards. |
+| Importer: `.riv` | Partial | The format's reader, what a file draws at rest (artboards, groups, bones as groups, shapes, paths, fills, strokes, gradients: `import.rs: a_rive_file_comes_in_with_its_shapes`) and its animations (keys of transforms, sizes, colors, gradients and path points, with holds and cubic eases: `a_rive_file_comes_in_with_its_animations`) and state machines (inputs as view-model Properties, layers, states, blends, transitions with their conditions, pointer listeners, events and cues: `a_rive_file_comes_in_with_its_state_machines`; `docs/user/importing.md`). Clipping shapes as Clips and trim paths as a stroke's trim: `a_rive_file_comes_in_with_its_clips_and_trims`. Not yet: view models, bones as bones, text, images, nested artboards, constraints. |
 | Editor | Partial | Tauri + React + Tailwind app: stage drawn by the real runtime, hierarchy, schema-driven inspector, timeline with auto-key, state-machine graph with live preview, JSON source view, save / export. Verified in a browser; desktop file dialogs and importers are built but not exercised. No path-point editing, snapping, copy / paste or multi-artboard stage yet. See `apps/editor/README.md`. |
 | Collaboration, libraries, cloud | Planned | |

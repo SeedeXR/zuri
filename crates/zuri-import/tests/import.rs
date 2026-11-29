@@ -1082,9 +1082,9 @@ fn a_rive_file_comes_in_with_its_animations() {
     assert!(half[0].abs_diff(128) < 3 && half[1] == 0 && half[2].abs_diff(128) < 3 && notes.is_empty(), "{half:?} {notes:?}");
     assert!(source.contains(r#""target": "Fill""#) && source.contains(r#""property": "color""#), "{source}");
 
-    // Nothing of a hidden Shape is in the document, so its keys are of nothing: said, and
-    // the document is still one that builds. (Places 10 to 13: the Shape, its box, its
-    // paint, the paint's color.)
+    // A hidden Shape is in the document as its outline, with no paint: a key of its
+    // paint is of nothing, and said, and the document is still one that builds. (Places
+    // 10 to 13: the Shape, its box, its paint, the paint's color.)
     let mut unseen =
         vec![(3, vec![(parent, U(0)), (129, U(1))]), (7, vec![(parent, U(10)), (20, F(9.0))]), (20, vec![(parent, U(10))]), (18, vec![(parent, U(12))])];
     unseen.push(animation(vec![]));
@@ -1093,7 +1093,8 @@ fn a_rive_file_comes_in_with_its_animations() {
     unseen.extend(keyed(11, 20));
     unseen.push(key(0, 5.0, vec![]));
     let (source, notes) = scene(unseen);
-    assert_eq!((at(&source, 0.5, 20, 50), notes), (red, vec!["keys of Rectangle width".to_string(), "keys of SolidColor colorValue".to_string()]));
+    assert_eq!((at(&source, 0.5, 20, 50), notes), (red, vec!["keys of SolidColor colorValue".to_string()]));
+    assert!(source.contains(r#""property": "width""#), "{source}");
     // Ten thousand animations of one name are each given their own, and soon.
     let (source, _) = scene(vec![animation(vec![]); 10_000]);
     assert!(source.contains(r#""name": "move 10000""#));
@@ -1543,6 +1544,172 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     assert!(inst.take_events().is_empty());
     inst.advance(0.2);
     assert_eq!(inst.take_events(), ["ping"]);
+}
+
+#[test]
+fn a_rive_file_comes_in_with_its_clips_and_trims() {
+    use Rv::*;
+    let parent = 5;
+    // An artboard of 200 by 100. A Shape in `within` with a rectangle of `w` by 40 at
+    // (`x`, 50) in a color: four objects from the place `first`; `flags` are the Shape's.
+    let boxed = |first: u64, within: u64, x: f32, w: f32, color: u32, flags: u64| {
+        [
+            (3, vec![(parent, U(within)), (13, F(x)), (14, F(50.0)), (129, U(flags))]),
+            (7, vec![(parent, U(first)), (20, F(w)), (21, F(40.0))]),
+            (20, vec![(parent, U(first))]),
+            (18, vec![(parent, U(first + 2)), (37, C(color))]),
+        ]
+    };
+    let scene = |objects: Vec<(u64, Vec<(u64, Rv)>)>| {
+        let all = [vec![(1, vec![(7, F(200.0)), (8, F(100.0))])], objects].concat();
+        let (source, notes) = import_bytes("clipped.riv", &riv_bytes(7, &[], &all)).unwrap();
+        (render(&source, 200, 100, 0.0), source, notes)
+    };
+    let at = |px: &[u8], x: u32| pixel(px, 200, x, 50);
+    let (red, green, none) = ([255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 0, 0]);
+    let not_one = "clipping by what is not one Shape of the document (by several, or by one that holds others)";
+    let no_shape = "clipping by what has no Shape that shows (Rive draws nothing of what is clipped: it is drawn whole)";
+
+    // A group (place 1) that holds a red bar right across (2 to 5), clipped to a
+    // hidden square at 50 (6 to 9): the bar shows where the square is, and the square,
+    // which is hidden, not at all. `more` is what the clipping says of itself.
+    let clipped = |more: Vec<(u64, Rv)>| {
+        let mut objects = vec![(2, vec![(parent, U(0))])];
+        objects.extend(boxed(2, 1, 100.0, 200.0, 0xffff_0000, 0));
+        objects.extend(boxed(6, 0, 50.0, 40.0, 0xff00_ff00, 1));
+        objects.push((42, [vec![(parent, U(1)), (92, U(6))], more].concat()));
+        objects
+    };
+    let (px, source, notes) = scene(clipped(vec![]));
+    assert_eq!((at(&px, 50), at(&px, 25), at(&px, 150), notes.len()), (red, none, none, 0), "{source}");
+    assert!(!source.contains("00ff00"), "a hidden Shape that is clipped to has its outline and no paint: {source}");
+    // (One that is off clips nothing; the even-odd rule is said in Zuri's word.)
+    assert_eq!(at(&scene(clipped(vec![(94, B(false))])).0, 150), red);
+    assert!(scene(clipped(vec![(93, U(1))])).1.contains(r#""fillRule": "evenodd""#));
+    // A square that is not hidden is drawn as well as clipped to: here under the bar.
+    let mut seen = clipped(vec![]);
+    seen[5].1.pop();
+    seen.push((42, vec![(parent, U(6)), (92, U(6))]));
+    let (px, _, notes) = scene(seen);
+    assert_eq!((at(&px, 50), at(&px, 150), notes.len()), (red, none, 0));
+
+    // Clipped to a group that holds one Shape: to that Shape. To a group that holds two,
+    // or none, or to a Shape that holds a Shape (which is a group in the document):
+    // not clipped, and said.
+    let grouped = |held: &[u64]| {
+        let mut objects = vec![(2, vec![(parent, U(0))])];
+        objects.extend(boxed(2, 1, 100.0, 200.0, 0xffff_0000, 0));
+        objects.push((2, vec![(parent, U(0))]));
+        for (n, within) in held.iter().enumerate() {
+            objects.extend(boxed(7 + 4 * n as u64, *within, 50.0, 40.0, 0xff00_ff00, 1));
+        }
+        // (The bar itself is what is clipped here, not its group.)
+        objects.push((42, vec![(parent, U(2)), (92, U(6))]));
+        scene(objects)
+    };
+    let (px, _, notes) = grouped(&[6]);
+    assert_eq!((at(&px, 50), at(&px, 150), notes.len()), (red, none, 0));
+    for (held, why) in [(&[6, 6][..], not_one), (&[], no_shape), (&[6, 7], not_one)] {
+        let (px, source, notes) = grouped(held);
+        assert_eq!((at(&px, 150), notes, source.contains("Clip")), (red, vec![why.to_string()], false), "{held:?}");
+    }
+    // A Shape whose paths are all hidden is none (128: a path's flags): of two in the
+    // group, the one that shows is clipped to. Nor is one in what a Solo does not show
+    // (296: which of what it holds it shows): the bar is clipped to the square at 150.
+    let mut objects = vec![(2, vec![(parent, U(0))])];
+    objects.extend(boxed(2, 1, 100.0, 200.0, 0xffff_0000, 0));
+    objects.push((2, vec![(parent, U(0))]));
+    objects.extend(boxed(7, 6, 50.0, 40.0, 0xff00_ff00, 1));
+    objects.extend(boxed(11, 6, 150.0, 40.0, 0xff00_ff00, 1));
+    objects[11].1.push((128, U(1)));
+    objects.push((42, vec![(parent, U(1)), (92, U(6))]));
+    let (px, _, notes) = scene(objects);
+    assert_eq!((at(&px, 50), at(&px, 150), notes.len()), (red, none, 0));
+    let mut objects = vec![(2, vec![(parent, U(0))])];
+    objects.extend(boxed(2, 1, 100.0, 200.0, 0xffff_0000, 0));
+    objects.extend([(147, vec![(parent, U(0)), (296, U(12))]), (2, vec![(parent, U(6))])]);
+    objects.extend(boxed(8, 7, 50.0, 40.0, 0xff00_ff00, 1));
+    objects.push((2, vec![(parent, U(6))]));
+    objects.extend(boxed(13, 12, 150.0, 40.0, 0xff00_ff00, 1));
+    objects.push((42, vec![(parent, U(1)), (92, U(6))]));
+    let (px, _, notes) = scene(objects);
+    assert_eq!((at(&px, 50), at(&px, 150), notes.len()), (none, red, 0));
+    // (A Shape that holds a group or a Shape is a group in the document: the Clip that
+    // was made to it is taken out again.)
+    for held in [2, 3] {
+        let mut nested = vec![(2, vec![(parent, U(0))])];
+        nested.extend(boxed(2, 1, 100.0, 200.0, 0xffff_0000, 0));
+        nested.extend(boxed(6, 0, 50.0, 40.0, 0xff00_ff00, 0));
+        nested.extend([(held, vec![(parent, U(6))]), (42, vec![(parent, U(2)), (92, U(6))])]);
+        let (px, source, notes) = scene(nested);
+        assert_eq!((at(&px, 150), notes, source.contains("Clip")), (red, vec![not_one.to_string()], false));
+    }
+
+    // All of an artboard clipped: what is in it is, and its own paint is not.
+    let mut all = vec![(20, vec![(parent, U(0))]), (18, vec![(parent, U(1)), (37, C(0xff00_ff00))])];
+    all.extend(boxed(3, 0, 100.0, 200.0, 0xffff_0000, 0));
+    all.extend(boxed(7, 0, 50.0, 40.0, 0xff00_00ff, 1));
+    all.push((42, vec![(parent, U(0)), (92, U(7))]));
+    let (px, _, notes) = scene(all);
+    assert_eq!((at(&px, 50), at(&px, 150), notes.len()), (red, green, 0));
+
+    // A stroke along a line from 20 to 180, trimmed: the half of it from a quarter on
+    // (Rive's trim is of nothing until it says where it ends: a trim that says nothing
+    // draws nothing). A trim of a fill is said to be left, and so are keys of it; keys
+    // of a stroke's trim are the stroke's.
+    let lined = |trim: Vec<(u64, Rv)>, keyed: bool| {
+        let mut objects = vec![(3, vec![(parent, U(0))]), (16, vec![(parent, U(1))])];
+        objects.extend([20.0, 180.0].map(|x| (5, vec![(parent, U(2)), (24, F(x)), (25, F(50.0))])));
+        objects.extend([
+            (24, vec![(parent, U(1)), (47, F(8.0))]),
+            (18, vec![(parent, U(5)), (37, C(0xffff_0000))]),
+            (47, [vec![(parent, U(5))], trim].concat()),
+        ]);
+        objects.extend([(20, vec![(parent, U(1))]), (47, vec![(parent, U(8)), (115, F(1.0))])]);
+        objects.push((31, vec![]));
+        for trim in [7, 9].into_iter().filter(|_| keyed) {
+            objects.extend([(25, vec![(51, U(trim))]), (26, vec![(53, U(115))]), (30, vec![(70, F(0.75))])]);
+        }
+        if keyed {
+            objects.extend([(25, vec![(51, U(7))]), (26, vec![(53, U(114))]), (30, vec![(70, F(0.25))])]);
+        }
+        scene(objects)
+    };
+    let (px, source, notes) = lined(vec![(114, F(0.25)), (115, F(0.75)), (116, F(0.5)), (117, U(2))], true);
+    assert_eq!(notes, ["TrimPath", "keys of TrimPath end"]);
+    let keys = [r#""target": "Stroke""#, r#""property": "trimEnd""#, r#""property": "trimStart""#];
+    for wanted in [r#""trimStart": 0.25"#, r#""trimEnd": 0.75"#, r#""trimOffset": 0.5"#, r#""trimMode": "synced""#].into_iter().chain(keys) {
+        assert!(source.contains(wanted), "{wanted} in {source}");
+    }
+    // (Shifted by half the line, the half from a quarter on is the two ends of it.)
+    assert_eq!((at(&px, 30), at(&px, 100), at(&px, 170)), (red, none, red));
+    let (px, source, _) = lined(vec![(114, F(0.25)), (115, F(0.75))], true);
+    assert_eq!((at(&px, 30), at(&px, 100), at(&px, 170)), (none, red, none));
+    assert!(!source.contains("trimOffset") && !source.contains("trimMode"), "{source}");
+    // A rectangle with round corners under a trimmed stroke is a path that begins where
+    // Rive's does, before its first corner (Zuri's own begins after it, and a trim is
+    // counted from there): a pill of 100 by 40 at (100, 50), the first quarter of its
+    // outline, is its top left corner and half its top. Its size is then not keyed, and
+    // that is said; without the trim it is a Rectangle.
+    let pill = |trimmed: bool, radius: f32| {
+        let mut objects =
+            vec![(3, vec![(parent, U(0)), (13, F(100.0)), (14, F(50.0))]), (7, vec![(parent, U(1)), (20, F(100.0)), (21, F(40.0)), (31, F(radius))])];
+        objects.extend([(24, vec![(parent, U(1)), (47, F(6.0))]), (18, vec![(parent, U(3)), (37, C(0xffff_0000))])]);
+        objects.extend(trimmed.then(|| (47, vec![(parent, U(3)), (115, F(0.25))])));
+        objects.extend([(31, vec![]), (25, vec![(51, U(2))]), (26, vec![(53, U(20))]), (30, vec![(70, F(100.0))])]);
+        scene(objects)
+    };
+    let (px, source, notes) = pill(true, 20.0);
+    // (All four corners are round: one radius is every corner's unless the file says not.)
+    assert!(source.contains(r#""d": "M-50 0 C"#) && source.matches(" C").count() == 4 && !source.contains("Rectangle"), "{source}");
+    assert_eq!((pixel(&px, 200, 85, 30), pixel(&px, 200, 120, 30), notes), (red, none, vec!["keys of Rectangle width".to_string()]));
+    let (_, source, notes) = pill(false, 20.0);
+    assert!(source.contains(r#""type": "Rectangle""#) && source.contains(r#""radius": 20.0"#) && notes.is_empty(), "{source}");
+    // (With square corners it begins where Zuri's does, and is a Rectangle under a trim too.)
+    assert!(pill(true, 0.0).1.contains(r#""type": "Rectangle""#));
+
+    let (px, source, _) = lined(vec![], false);
+    assert!(at(&px, 100) == none && source.contains(r#""trimEnd": 0.0"#), "{source}");
 }
 
 #[test]
