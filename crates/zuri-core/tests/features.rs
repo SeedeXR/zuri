@@ -1593,6 +1593,154 @@ fn synced_trim_feather_offset_and_inner_feather() {
 }
 
 #[test]
+fn a_constraint_reads_and_puts_in_a_space() {
+    // `leader` is in `frame`, which is at (100, 50), turned a quarter and half as large again. Its
+    // own place there is (10, 0), turned 20 and twice the size: on the artboard that is (100, 65),
+    // turned 110, three times the size. `follower` is in `box`, at (200, 100) and as `boxed` says.
+    let source = |boxed: &str, own: &str, constraint: &str| {
+        format!(
+            r##"{{ "type": "Artboard", "width": 400, "height": 300, "children": [
+              {{ "type": "Node", "name": "frame", "x": 100, "y": 50, "rotation": 90, "scaleX": 1.5, "scaleY": 1.5, "children": [
+                {{ "type": "Shape", "name": "leader", "x": 10, "rotation": 20, "scaleX": 2, "scaleY": 2, "children": [ {{ "type": "Rectangle", "width": 40, "height": 20 }} ] }} ] }},
+              {{ "type": "Node", "name": "box", "x": 200, "y": 100, {boxed} "children": [
+                {{ "type": "Node", "name": "follower", {own} "children": [ {{ "type": "Constraint", "target": "leader", {constraint} }} ] }} ] }} ] }}"##
+        )
+    };
+    let scene = |boxed: &str, own: &str, constraint: &str| play(&load(&source(boxed, own, constraint)));
+    let world = |inst: &Instance, name: &str| inst.world_matrix(object(inst.file(), name)).unwrap();
+    let tenth = |v: f32| (v * 10.0).round() / 10.0;
+    let place = |boxed: &str, own: &str, constraint: &str| {
+        let m = world(&scene(boxed, own, &format!(r#""constrain": "translation", {constraint}"#)), "follower");
+        (tenth(m.tx), tenth(m.ty))
+    };
+    let turn = |boxed: &str, constraint: &str| {
+        let m = world(&scene(boxed, "", &format!(r#""constrain": "rotation", {constraint}"#)), "follower");
+        tenth(m.b.atan2(m.a).to_degrees())
+    };
+    let size = |boxed: &str, constraint: &str| {
+        let m = world(&scene(boxed, "", &format!(r#""constrain": "scale", {constraint}"#)), "follower");
+        tenth(m.a.hypot(m.b))
+    };
+    let (twice, turned) = (r#""scaleX": 2, "scaleY": 2,"#, r#""rotation": 30,"#);
+    let (inward, from_inside, limits_inside) = (r#""destSpace": "local""#, r#""sourceSpace": "local""#, r#""minMaxSpace": "local""#);
+
+    // Where the target is read: on the artboard, or its own place in its parent. Where the copy
+    // is put: on the artboard, or in the follower's parent (twice as large here: twice as far).
+    assert_eq!((place("", "", r#""strength": 1"#), place("", "", from_inside)), ((100., 65.), (10., 0.)));
+    assert_eq!((place(twice, "", inward), place(twice, "", &format!("{inward}, {from_inside}"))), ((400., 230.), (220., 100.)));
+    assert_eq!((turn("", r#""strength": 1"#), turn("", from_inside)), (110., 20.));
+    assert_eq!((turn(turned, inward), turn(turned, &format!("{inward}, {from_inside}"))), (140., 50.));
+    assert_eq!((size("", r#""strength": 1"#), size("", from_inside), size(twice, inward)), (3., 2., 6.));
+    // An `offset` put in the parent is along the parent's axes: 5 to the right of the copy in a
+    // box turned a quarter is 5 down on the artboard. Put on the artboard it is 5 to the right.
+    let quarter = r#""rotation": 90,"#;
+    let beside = |more: &str| place(quarter, r#""x": 5,"#, &format!(r#""offset": true, {from_inside}{more}"#));
+    assert_eq!((beside(r#", "destSpace": "local""#), beside("")), ((200., 115.), (15., 0.)));
+
+    // Where the limits are measured, when that is not where the copy is put. In the box (twice
+    // as large, at (200, 100)) the leader's place is (-50, -17.5): kept to 10 either way there
+    // is (-10, -10), which is (180, 80) on the artboard. Measured on the artboard it is (10, 10).
+    let kept = r#""min": -10, "max": 10"#;
+    assert_eq!((place(twice, "", &format!("{kept}, {limits_inside}")), place(twice, "", kept)), ((180., 80.), (10., 10.)));
+    // (Only the axis that is copied is kept in: the other is the follower's own, 7 down in the box.)
+    assert_eq!(place(twice, r#""y": 7,"#, &format!(r#"{kept}, {limits_inside}, "axis": "x""#)), (180., 114.));
+    // And the other way: put in the box at (100, 65), which is (400, 230) on the artboard, where it may be 300 at most.
+    assert_eq!(place(twice, "", &format!(r#"{inward}, "max": 300"#)), (300., 230.));
+    // A turn: 110 on the artboard is 80 in a box turned 30; no more than 45 there is 75 on the
+    // artboard. Put in the box as 110, it is 140 on the artboard, where it may be 120 at most.
+    assert_eq!((turn(turned, &format!(r#""max": 45, {limits_inside}"#)), turn(turned, &format!(r#"{inward}, "max": 120"#))), (75., 120.));
+    // A size: 3 on the artboard is 1.5 in a box twice as large; no more than 1 there is 2 on the
+    // artboard. Put in the box as 3, it is 6 on the artboard, where it may be 4 at most.
+    assert_eq!((size(twice, &format!(r#""max": 1, {limits_inside}"#)), size(twice, &format!(r#"{inward}, "max": 4"#))), (2., 4.));
+
+    // `transform` puts the follower at the leader's own place, or with `originX` / `originY` at
+    // that point of its box (40 by 20 about its place): a corner, the middle of its right
+    // edge. The turn and the size are the leader's either way.
+    // (`path` is a leader whose box is not about its place, but from it to (40, 20): with neither
+    // given the follower is at its place still, and with one given the other is the middle.)
+    let (rect, path) = (r#"{ "type": "Rectangle", "width": 40, "height": 20 }"#, r#"{ "type": "Path", "d": "M0 0 L40 0 L40 20 L0 20 Z" }"#);
+    let onto = |outline: &str, constraint: &str, point: (f32, f32)| {
+        let inst = play(&load(&source("", "", &format!(r#""constrain": "transform", {constraint}"#)).replace(rect, outline)));
+        let (m, want) = (world(&inst, "follower"), world(&inst, "leader").apply(zuri_core::geom::pt(point.0, point.1)));
+        ((tenth(m.tx), tenth(m.ty), tenth(m.b.atan2(m.a).to_degrees()), tenth(m.a.hypot(m.b))), (tenth(want.x), tenth(want.y), 110., 3.))
+    };
+    for (outline, constraint, point) in [
+        (rect, r#""originX": 0, "originY": 0"#, (-20., -10.)),
+        (rect, r#""originX": 1"#, (20., 0.)),
+        (rect, r#""originY": 1"#, (0., 10.)),
+        (path, r#""strength": 1"#, (0., 0.)),
+        (path, r#""originX": 1"#, (40., 10.)),
+    ] {
+        let (is, want) = onto(outline, constraint, point);
+        assert_eq!(is, want, "{constraint}");
+    }
+    assert_eq!(onto(rect, r#""strength": 1"#, (0., 0.)).0, (100., 65., 110., 3.));
+
+    // Which of the two it is, is what the document says: an animation of an origin that the
+    // document does not give moves nothing, and one of an origin that it gives is followed.
+    let keyed = |given: &str| {
+        let animated = source("", "", &format!(r#""constrain": "transform", "name": "pin"{given}"#)).replace(rect, path).replacen(
+            r#"{ "type": "Node", "name": "frame""#,
+            r#"{ "type": "Animation", "name": "slide", "duration": 60, "children": [ { "type": "Track", "target": "pin", "property": "originX", "children": [ { "type": "Key", "frame": 0, "value": 1 } ] } ] }, { "type": "Node", "name": "frame""#,
+            1,
+        );
+        let mut inst = play(&load(&animated));
+        inst.advance(0.1);
+        let (m, leader) = (world(&inst, "follower"), world(&inst, "leader"));
+        let (corner, edge) = (leader.apply(zuri_core::geom::pt(0., 0.)), leader.apply(zuri_core::geom::pt(40., 10.)));
+        ((tenth(m.tx), tenth(m.ty)), (tenth(corner.x), tenth(corner.y)), (tenth(edge.x), tenth(edge.y)))
+    };
+    let (not_given, given) = (keyed(""), keyed(r#", "originX": 0"#));
+    assert!(not_given.0 == not_given.1 && given.0 == given.2 && given.1 != given.2, "{not_given:?} {given:?}");
+
+    // Under a parent that is a mirror image a turn is the other way round: 110 on the artboard
+    // is -110 in a box flipped across, where no less than -45 is 45 on the artboard.
+    // (Read as the runtime reads a turn off a mirror image: `parts`.)
+    let flipped = |constraint: &str| tenth(world(&scene(r#""scaleX": -1,"#, "", &format!(r#""constrain": "rotation", {constraint}"#)), "follower").parts().0);
+    assert_eq!((flipped(r#""strength": 1"#), flipped(&format!(r#""min": -45, {limits_inside}"#))), (110., 45.));
+    // Under one that is twice as wide and no taller, a follower turned a quarter in it has its
+    // own width along the box's height: put there 3 wide, it is 3 wide on the artboard, which 4
+    // at most leaves alone (and its height, 6 there, comes to 4).
+    let wide = world(&scene(r#""scaleX": 2,"#, r#""rotation": 90,"#, &format!(r#""constrain": "scale", {inward}, "max": 4"#)), "follower");
+    assert_eq!((tenth(wide.a.hypot(wide.b)), tenth(wide.c.hypot(wide.d))), (3., 4.));
+    // With one axis copied, the limits are on that axis of the space they are measured in: in
+    // a box turned a quarter, its x is down the artboard. Copied to x 100 the follower is at
+    // (0, 100) in the box; no less than 20 along the box's x is (20, 100) there, (100, 120) on the artboard.
+    assert_eq!(place(quarter, "", &format!(r#""axis": "x", "min": 20, "max": 30, {limits_inside}"#)), (100., 120.));
+
+    // A target that comes later in the document, in a parent that a Constraint of its own has
+    // moved (100 to the right, here), is read where its own values put it in that parent.
+    let later = play(&load(
+        r#"{ "type": "Artboard", "width": 300, "height": 100, "children": [
+          { "type": "Node", "name": "anchor", "x": 100 },
+          { "type": "Node", "name": "panel", "children": [ { "type": "Constraint", "constrain": "translation", "target": "anchor" },
+            { "type": "Node", "name": "thumb", "children": [ { "type": "Constraint", "constrain": "translation", "target": "knob", "sourceSpace": "local", "destSpace": "local" } ] },
+            { "type": "Node", "name": "knob", "x": 10 } ] },
+          { "type": "Node", "name": "after", "children": [ { "type": "Constraint", "constrain": "translation", "target": "panel", "sourceSpace": "local" } ] } ] }"#,
+    ));
+    assert_eq!((world(&later, "thumb").tx, world(&later, "knob").tx), (110., 110.));
+    // (One that comes earlier is read where it is by now: `panel`'s own x is 0, and it is at 100.)
+    assert_eq!(world(&later, "after").tx, 100.);
+    // A Bone in a Bone starts at its parent's far end, also where a copy is put in its parent:
+    // `lower`, put at the place `mark` has in its own parent (5 along), starts 5 past the end of `upper`.
+    let boned = play(&load(
+        r#"{ "type": "Artboard", "width": 300, "height": 100, "children": [
+          { "type": "Node", "name": "mark", "x": 5 },
+          { "type": "Bone", "name": "upper", "x": 10, "y": 50, "length": 30, "children": [
+            { "type": "Bone", "name": "lower", "length": 20, "children": [
+              { "type": "Constraint", "constrain": "translation", "target": "mark", "sourceSpace": "local", "destSpace": "local" } ] } ] } ] }"#,
+    ));
+    assert_eq!((world(&boned, "lower").tx, world(&boned, "lower").ty), (45., 50.));
+
+    // A space is for a copy: a `distance` is kept on the artboard whatever is said of spaces.
+    let apart = |more: &str| {
+        let m = world(&scene(twice, "", &format!(r#""constrain": "distance", "distance": 10{more}"#)), "follower");
+        (tenth(m.tx), tenth(m.ty))
+    };
+    assert_eq!(apart(r#", "destSpace": "local", "sourceSpace": "local", "minMaxSpace": "local""#), apart(""));
+}
+
+#[test]
 fn constraints_copy_at_a_rate_and_keep_an_offset() {
     // `leader` is at (60, 20), turned 350 degrees (-10 the short way) and scaled 2 by 3.
     let follower = |own: &str, constraint: &str| {
@@ -1739,6 +1887,9 @@ fn constraints_make_an_object_follow_another() {
     assert_eq!(along(0.75, true), (110.0, 60.0, 90.0), "facing down the second leg");
     assert_eq!(along(0.75, false), (110.0, 60.0, 0.0));
     assert_eq!((along(1.0, false), along(1.25, false)), ((110.0, 110.0, 0.0), (60.0, 10.0, 0.0)), "1 is the end; past it wraps");
+    // With `offset` the follower is as far from its place on the track as its own x / y say.
+    let aside = r#""constrain": "followPath", "target": "track", "position": 0.25, "offset": true"#;
+    assert_eq!(at(r#""x": 5, "y": 7,"#, aside), (65.0, 17.0, 0.0));
 
     // Strength blends, and what is inside the constrained object is drawn where it went.
     let mut inst = play(&scene(r#""x": 20, "y": 100,"#, r#""constrain": "translation", "target": "leader""#));
@@ -2120,6 +2271,17 @@ fn bones_chain_from_end_to_end_and_ik_reaches_for_a_target() {
     assert!(sleeve != (25.0, 50.0) && ((sleeve.0 - 10.0).hypot(sleeve.1 - 50.0) - 15.0).abs() < 0.1, "still 15 along the upper bone: {sleeve:?}");
     assert!(pixels(&mut inst)(sleeve.0 as u32, sleeve.1 as u32)[3] > 0, "and is drawn there");
     assert!(!inst.advance(0.1), "a solved pose settles");
+    // With `invert` the elbow is on the other side of the line from the shoulder to the target, and the hand still there.
+    let side = |inst: &Instance| {
+        let (elbow, hand) = (at(inst, "lower"), at(inst, "hand"));
+        ((elbow.0 - 10.0) * (hand.1 - 50.0) - (elbow.1 - 50.0) * (hand.0 - 10.0)).signum()
+    };
+    let other = play(&arm("", &ik(2).replacen(r#""bones": 2,"#, r#""bones": 2, "invert": true,"#, 1), r#""x": 30, "y": 20"#));
+    assert!(
+        side(&other) == -side(&inst) && (at(&other, "hand").0 - 30.0).abs() < 0.5 && (at(&other, "hand").1 - 20.0).abs() < 0.5,
+        "{:?}",
+        at(&other, "lower")
+    );
     // Strength blends the pose in; at 0 the arm is as animated.
     inst.set_number("mix", 0.0);
     inst.advance(0.0);

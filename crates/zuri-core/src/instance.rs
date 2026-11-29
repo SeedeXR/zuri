@@ -1335,16 +1335,18 @@ impl Instance {
         if !schema::has_transform(n.ty) {
             return m;
         }
-        let along = if n.ty == t::BONE && ab.nodes[n.parent as usize].ty == t::BONE { self.f(n.parent, p::LENGTH) } else { 0.0 };
-        let (turn, slot) = (turned.get(i).copied().unwrap_or(0.0), self.slots.get(i).copied().unwrap_or_default());
+        let (turn, (dx, dy)) = (turned.get(i).copied().unwrap_or(0.0), self.nudge(ab, i));
         let i = i as u32;
-        m.mul(&Mat::trs(
-            self.f(i, p::X) + along + slot.0,
-            self.f(i, p::Y) + slot.1,
-            self.f(i, p::ROTATION) + turn,
-            self.f(i, p::SCALE_X),
-            self.f(i, p::SCALE_Y),
-        ))
+        m.mul(&Mat::trs(self.f(i, p::X) + dx, self.f(i, p::Y) + dy, self.f(i, p::ROTATION) + turn, self.f(i, p::SCALE_X), self.f(i, p::SCALE_Y)))
+    }
+
+    /// What its parent adds to a node's own `x` / `y`: a Bone's length for a Bone in it,
+    /// and the place a Layout gives it.
+    fn nudge(&self, ab: &Artboard, i: usize) -> (f32, f32) {
+        let n = &ab.nodes[i];
+        let along = if n.ty == t::BONE && ab.nodes.get(n.parent as usize).is_some_and(|up| up.ty == t::BONE) { self.f(n.parent, p::LENGTH) } else { 0.0 };
+        let slot = self.slots.get(i).copied().unwrap_or_default();
+        (along + slot.0, slot.1)
     }
 
     /// The `ik` Constraint `c` on bone `tip`: turn it and its parent bones (`bones` of them
@@ -1384,7 +1386,8 @@ impl Instance {
             let b = chain.get(k + 1).map_or(end, |next| start(self.world[next.0]));
             let (la, lb, reach) = (apart(a, b), apart(b, end), apart(a, goal));
             // Bend to the side the chain bends to now (clockwise when it is straight).
-            let side = if (b.x - a.x) * (end.y - b.y) - (b.y - a.y) * (end.x - b.x) < 0.0 { -1.0 } else { 1.0 };
+            // (Or, with `invert`, to the other.)
+            let side = if ((b.x - a.x) * (end.y - b.y) - (b.y - a.y) * (end.x - b.x) < 0.0) != (self.u(c, p::INVERT) != 0) { -1.0 } else { 1.0 };
             // What this bone points at now is `b`; a bone with no length has nothing to point with.
             if la > 1e-6 && reach > 1e-6 {
                 // The far end has to come to the target's distance: the angle between this
@@ -1420,24 +1423,69 @@ impl Instance {
     fn constrained(&self, c: u32, w: Mat) -> Mat {
         let strength = self.f(c, p::STRENGTH).clamp(0.0, 1.0);
         let Some(target) = self.node_ref(c, p::TARGET).filter(|_| strength > 0.0) else { return w };
-        let tw = self.world[target as usize];
+        let (ab, kind) = (self.def(), self.u(c, p::CONSTRAIN));
+        let node = ab.nodes[c as usize].parent;
+        // The spaces of a copy: the artboard's, or (`local`) the one a node's own `x`, `y`,
+        // `rotation` and scale are in: its parent's, from where the parent puts it (after
+        // a parent Bone's length, at the place a Layout gives it). What has no parent
+        // there (a file not made by the compiler) is in the artboard's. `up` is the
+        // object's and `down` the way into it (None for one squashed flat: nothing is
+        // inside it to speak of, so everything is the artboard's).
+        let local = |key: u16| kind <= 3 && self.u(c, key) != 0;
+        let frame = |n: u32| {
+            let (dx, dy) = self.nudge(ab, n as usize);
+            self.world.get(ab.nodes[n as usize].parent as usize).map_or(Mat::IDENTITY, |up| up.mul(&Mat { tx: dx, ty: dy, ..Mat::IDENTITY }))
+        };
+        let (up, down) = (frame(node), frame(node).invert());
+        let mut tw = self.world[target as usize];
+        if local(p::SOURCE_SPACE) {
+            // A target that comes later in the document has not been placed again in this
+            // pass, though its parent may have been: what it is within its parent is what
+            // its own values say.
+            tw = if target > node { self.local_matrix(target) } else { frame(target).invert().map_or(tw, |inside| inside.mul(&tw)) };
+        }
+        // Where the object is put: on the artboard as it is, or within its parent, which
+        // the result is brought out of again at the end.
+        let dest = down.filter(|_| local(p::DEST_SPACE));
+        let w = dest.map_or(w, |down| down.mul(&w));
+        // Where the limits are measured, when that is not where the object is put: the
+        // way there and the way back. On the way a turn is the other way round where the
+        // parent is a mirror image, and is further by the parent's own; and a length is
+        // as much longer as the way makes one that lies as it does.
+        let inward = local(p::MIN_MAX_SPACE);
+        let [there, back] = down.filter(|_| inward != dest.is_some()).map_or([Mat::IDENTITY; 2], |down| if inward { [down, up] } else { [up, down] });
+        let (shift, mirrored, _) = there.parts();
+        let flip = if mirrored < 0.0 { -1.0 } else { 1.0 };
+        let stretch = |x: f32, y: f32| {
+            let (len, (tx, ty)) = ((x * x + y * y).sqrt(), (there.a * x + there.c * y, there.b * x + there.d * y));
+            if len > 0.0 {
+                (tx * tx + ty * ty).sqrt() / len
+            } else {
+                1.0
+            }
+        };
         let ((rot, sx, sy), (trot, tsx, tsy)) = (w.parts(), tw.parts());
         let (mut place, mut turn, mut scale) = (None, None, None);
         // A copy takes one axis or both. What is copied is the target's value times
         // `factor`, and with `offset` the object's own value on top (its x / y and rotation
         // added, its size multiplied); the result stays within `min`..`max` (`max` wins if
         // they cross).
-        // ponytail: everything is in artboard space, and the own value is the object's
-        // property: under a turned or scaled parent an offset is not along the parent's
-        // axes, and what a Layout or a parent Bone adds to its place is not in it. Both
-        // are the `space` property that is still to come.
+        // ponytail: put on the artboard (`world`), an `offset` is the object's own
+        // property, without what a parent Bone or a Layout adds to its place; put `local`
+        // it is exact.
         let (axis, limit) = (self.u(c, p::AXIS), |v: f32| v.max(self.f(c, p::MIN)).min(self.f(c, p::MAX)));
         let take = |other: u32, target: f32, own: f32| if axis == other { own } else { target };
         let factor = || self.f(c, p::FACTOR);
-        let node = self.def().nodes[c as usize].parent;
         let own = |key: u16, none: f32| if self.u(c, p::OFFSET) != 0 { self.f(node, key) } else { none };
-        match self.u(c, p::CONSTRAIN) {
-            0 => place = Some((take(2, limit(tw.tx * factor() + own(p::X, 0.0)), w.tx), take(1, limit(tw.ty * factor() + own(p::Y, 0.0)), w.ty))),
+        match kind {
+            0 => {
+                // The limits are on the axes that are copied, where they are measured: an
+                // `axis` is one of the space it is used in.
+                let mut at = there.apply(pt(take(2, tw.tx * factor() + own(p::X, 0.0), w.tx), take(1, tw.ty * factor() + own(p::Y, 0.0), w.ty)));
+                (at.x, at.y) = (take(2, limit(at.x), at.x), take(1, limit(at.y), at.y));
+                at = back.apply(at);
+                place = Some((at.x, at.y));
+            }
             1 => {
                 // The target's turn as a number that goes on past 180, so that a rate and
                 // the limits see it turn steadily: what its matrix reads, by the whole
@@ -1445,18 +1493,31 @@ impl Instance {
                 // ponytail: an ancestor that spins, or a mirrored one, still makes it jump;
                 // that needs the turns of the whole chain counted.
                 let turns = ((self.f(target, p::ROTATION) - trot) / 360.0 + 0.5).floor();
-                turn = Some(limit((trot + turns * 360.0) * factor() + own(p::ROTATION, 0.0)));
+                turn = Some(flip * (limit(flip * ((trot + turns * 360.0) * factor() + own(p::ROTATION, 0.0)) + shift) - shift));
             }
             2 => {
                 // With `offset` the object's own size is multiplied in, and a mirrored
                 // object stays mirrored (a mirror is on x here: see `parts`). The limits
                 // are on the size, whichever way it faces.
                 let mirror = if own(p::SCALE_X, 1.0) * own(p::SCALE_Y, 1.0) < 0.0 { -1.0 } else { 1.0 };
-                let limited = |size: f32| limit(size.abs()).copysign(size);
+                let limited = |size: f32, k: f32| (limit(size.abs() * k) / k).copysign(size);
                 let (tsx, tsy) = (tsx * factor() * own(p::SCALE_X, 1.0).abs() * mirror, tsy * factor() * own(p::SCALE_Y, 1.0).abs());
-                scale = Some((take(2, limited(tsx), sx), take(1, limited(tsy), sy)));
+                scale = Some((take(2, limited(tsx, stretch(w.a, w.b)), sx), take(1, limited(tsy, stretch(w.c, w.d)), sy)));
             }
-            3 => (place, turn, scale) = (Some((tw.tx, tw.ty)), Some(trot), Some((tsx, tsy))),
+            3 => {
+                // Put at the target's own place, or (with `originX` / `originY`) at that
+                // point of its box: so far across and so far down it. Which of the two is
+                // what the document says, not what is keyed or bound later: an animation
+                // of one that the document does not give moves nothing.
+                let given = |key: u16| self.file.objects[ab.nodes[c as usize].obj as usize].get(key).is_some();
+                let mut at = pt(tw.tx, tw.ty);
+                if given(p::ORIGIN_X) || given(p::ORIGIN_Y) {
+                    if let Some(b) = geom::bounds(&self.contours(target, 0.25)) {
+                        at = tw.apply(pt(b[0] + (b[2] - b[0]) * self.f(c, p::ORIGIN_X), b[1] + (b[3] - b[1]) * self.f(c, p::ORIGIN_Y)));
+                    }
+                }
+                (place, turn, scale) = (Some((at.x, at.y)), Some(trot), Some((tsx, tsy)));
+            }
             4 => {
                 let (dx, dy) = (w.tx - tw.tx, w.ty - tw.ty);
                 let (len, d) = ((dx * dx + dy * dy).sqrt(), self.f(c, p::DISTANCE).max(0.0));
@@ -1472,7 +1533,8 @@ impl Instance {
                 let mut outline = self.contours(target, 0.25);
                 geom::transform_contours(&mut outline, &tw);
                 let Some((at, facing)) = geom::point_along(&outline, self.f(c, p::POSITION)) else { return w };
-                place = Some((at.x, at.y));
+                // (With `offset`, that far from the place on the path as its own x / y say.)
+                place = Some((at.x + own(p::X, 0.0), at.y + own(p::Y, 0.0)));
                 turn = (self.u(c, p::ORIENT) != 0).then_some(facing);
             }
         }
@@ -1490,6 +1552,9 @@ impl Instance {
             // The short way round, as a rotation of what is there.
             let (sin, cos) = geom::sin_cos(((geom::wrap(to - rot + 180.0, 360.0) - 180.0) * strength).to_radians());
             (m.a, m.b, m.c, m.d) = (cos * m.a - sin * m.b, sin * m.a + cos * m.b, cos * m.c - sin * m.d, sin * m.c + cos * m.d);
+        }
+        if dest.is_some() {
+            m = up.mul(&m);
         }
         m
     }

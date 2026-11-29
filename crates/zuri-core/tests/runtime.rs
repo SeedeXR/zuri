@@ -591,6 +591,36 @@ fn a_layout_sizes_itself_around_its_text() {
 }
 
 #[test]
+fn a_constraint_in_a_file_made_by_hand_does_not_panic() {
+    // The compiler puts a Constraint in something that has a place and points it at something
+    // that has one. A file made some other way may hang it on the artboard itself, or point
+    // it there: there is nothing around an artboard to be inside of, and nothing to crash on.
+    use zuri_core::format::Value;
+    use zuri_core::schema::{p, t};
+    let objects = json::compile(
+        r#"{ "zuri": 1, "children": [ { "type": "Artboard", "width": 20, "height": 20, "children": [
+          { "type": "Node", "name": "leader", "x": 5 },
+          { "type": "Node", "name": "follower", "children": [
+            { "type": "Constraint", "constrain": "translation", "target": "leader", "sourceSpace": "local", "destSpace": "local", "minMaxSpace": "local" } ] } ] } ] }"#,
+        &|_| unreachable!(),
+    )
+    .unwrap();
+    let (artboard, constraint) =
+        (objects.iter().position(|o| o.type_key == t::ARTBOARD).unwrap(), objects.iter().position(|o| o.type_key == t::CONSTRAINT).unwrap());
+    for key in [zuri_core::format::PARENT, p::TARGET] {
+        let mut odd = objects.clone();
+        let at = odd[constraint].props.iter().position(|(k, _)| *k == key).unwrap();
+        odd[constraint].props[at].1 = Value::Uint(artboard as u64);
+        if let Ok(file) = File::load(&format::write(&odd, 0).unwrap()) {
+            if let Ok(mut inst) = Instance::new(&file, 0) {
+                inst.advance(0.05);
+                frame(&mut inst, 20, 20);
+            }
+        }
+    }
+}
+
+#[test]
 fn hostile_files_error_instead_of_panicking() {
     let file = load("button.json");
     let good = format::write(&file.objects, 0).unwrap();

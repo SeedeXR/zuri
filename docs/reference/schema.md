@@ -345,7 +345,7 @@ Animates one property of one object through its Key children. Lives inside Anima
 
 ## Constraint
 
-Makes its parent follow another object: its position, rotation or scale, a distance from it, or a place along its outline. Applied after animation, in artboard space; several apply in order. Lives inside Node, Shape, Image, Text, NestedArtboard, Model, Bone, Layout.
+Makes its parent follow another object: its position, rotation or scale, a distance from it, or a place along its outline. Applied after animation; several apply in order. A copy is on the artboard unless `sourceSpace`, `destSpace` or `minMaxSpace` says `local`. Lives inside Node, Shape, Image, Text, NestedArtboard, Model, Bone, Layout.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
@@ -355,14 +355,20 @@ Makes its parent follow another object: its position, rotation or scale, a dista
 | `strength` | number | `1.0` | How much of the constraint applies, 0..1. Animate it to blend a constraint in and out. |
 | `axis` | `both` `x` `y` | `both` | `translation` and `scale` Constraints: the axis to take from the target. The other keeps its own value. |
 | `factor` | number | `1.0` | `translation`, `rotation` and `scale` Constraints (not `transform`): what is copied is multiplied by this. 0.5 follows at half the rate, -1 goes the other way. |
-| `offset` | boolean | `false` | `translation`, `rotation` and `scale` Constraints (not `transform`): the object's own `x` / `y` or `rotation` is added to what is copied, and its own scale multiplied in, so it sits that far from the target instead of on it. |
-| `min` | number | `-1000000000.0` | `translation`, `rotation` and `scale` Constraints: the least that what is copied may be, after `factor` and `offset`: a position in artboard units, a rotation in degrees, or a size (a mirrored target stays mirrored). Bind of a number: the least it writes, after `mul` and `add`. The default is far below anything in a scene, which is no limit. |
+| `offset` | boolean | `false` | `translation`, `rotation` and `scale` Constraints (not `transform`): the object's own `x` / `y` or `rotation` is added to what is copied, and its own scale multiplied in, so it sits that far from the target instead of on it. `followPath` Constraint: the object's own `x` / `y` is added to the place on the path. |
+| `min` | number | `-1000000000.0` | `translation`, `rotation` and `scale` Constraints: the least that what is copied may be, after `factor` and `offset`: a position, a rotation in degrees, or a size (a mirrored target stays mirrored), measured on the artboard or, with `minMaxSpace`, within the object's parent. Bind of a number: the least it writes, after `mul` and `add`. The default is far below anything in a scene, which is no limit. |
 | `max` | number | `1000000000.0` | `translation`, `rotation` and `scale` Constraints: the most that what is copied may be, after `factor` and `offset`. Bind of a number: the most it writes. The default is no limit (for a Bind, so is anything a billion or more from 0); if `min` is above `max`, `max` wins. |
+| `sourceSpace` | `world` `local` | `world` | `translation`, `rotation`, `scale` and `transform` Constraints: where the target is read. `world`: where it is on the artboard, with everything its parents do to it. `local`: its own place, turn and size within its parent. |
+| `destSpace` | `world` `local` | `world` | `translation`, `rotation`, `scale` and `transform` Constraints: where what is copied is put. `world`: on the artboard (the object ends up where the target is, whatever its own parent does). `local`: within the object's parent, as if written into its own `x`, `y`, `rotation` and scale (so `offset` and a parent that is turned or scaled go together; a Bone in a Bone still starts at its parent's far end, and a Layout's child at its place there). |
+| `minMaxSpace` | `world` `local` | `world` | `translation`, `rotation` and `scale` Constraints: where `min` and `max` are measured: on the artboard, or within the object's parent (a slider's thumb kept between the ends of a track that is itself turned). With one `axis` copied, the limits are on that axis of this space. |
+| `originX` | number | `0.5` | `transform` Constraint: which point of the target the object is put at, across the target's own box: 0 its left edge, 0.5 the middle, 1 its right edge. Given neither this nor `originY` in the document, it is the target's own position (keying or binding one that the document does not give changes nothing). |
+| `originY` | number | `0.5` | `transform` Constraint: which point of the target the object is put at, down the target's own box: 0 its top, 0.5 the middle, 1 its bottom. |
 | `distance` | number | `0.0` | The distance a `distance` Constraint keeps from its target, in artboard units. |
 | `limit` | `closer` `further` `exact` | `closer` | `distance` Constraint: stay no further than `distance` (`closer`), no nearer (`further`), or exactly at it. |
 | `position` | number | `0.0` | Gradient stop position, 0..1. `followPath` Constraint: where along the target's outline, 0..1 (it wraps, so it can be animated past 1). Text with `follow`: where along the outline the text sits. |
 | `orient` | boolean | `true` | `followPath` Constraint: turn to face along the path. |
 | `bones` | integer | `2.0` | `ik` Constraint: how many bones turn to reach the target, counting the bone the Constraint is on and then its parents. |
+| `invert` | boolean | `false` | `ik` Constraint: the chain bends the other way. |
 
 ## Bone
 
@@ -628,7 +634,7 @@ Writes a view-model Property into `property` of the parent object every frame (o
 | `property` | property-name |  | Name of the property to animate or bind. |
 | `mul` | number | `1.0` | Bind: multiply the source number by this before writing it. |
 | `add` | number | `0.0` | Bind: add this after multiplying. |
-| `min` | number | `-1000000000.0` | `translation`, `rotation` and `scale` Constraints: the least that what is copied may be, after `factor` and `offset`: a position in artboard units, a rotation in degrees, or a size (a mirrored target stays mirrored). Bind of a number: the least it writes, after `mul` and `add`. The default is far below anything in a scene, which is no limit. |
+| `min` | number | `-1000000000.0` | `translation`, `rotation` and `scale` Constraints: the least that what is copied may be, after `factor` and `offset`: a position, a rotation in degrees, or a size (a mirrored target stays mirrored), measured on the artboard or, with `minMaxSpace`, within the object's parent. Bind of a number: the least it writes, after `mul` and `add`. The default is far below anything in a scene, which is no limit. |
 | `max` | number | `1000000000.0` | `translation`, `rotation` and `scale` Constraints: the most that what is copied may be, after `factor` and `offset`. Bind of a number: the most it writes. The default is no limit (for a Bind, so is anything a billion or more from 0); if `min` is above `max`, `max` wins. |
 | `round` | `none` `nearest` `down` `up` | `none` | Bind of a number: make it a whole number after `mul`, `add` and the limits: the `nearest` one (a half goes away from 0), the next `down` or the next `up`. |
 | `into` | string |  | Bind inside a NestedArtboard: name of the nested artboard's view-model Property (of the same type) to write the source into, every frame. Triggers fire through. |

@@ -491,6 +491,27 @@ A **Constraint** child makes its parent follow another object, after animation h
   `{ "type": "Constraint", "constrain": "translation", "target": "leader", "factor": 2, "max": 100 }`
   goes twice as far as `leader` and stops at 100. A `transform` Constraint copies
   everything as it is and reads neither.
+- A copy (`translation`, `rotation`, `scale`, `transform`) is on the artboard unless it
+  says otherwise: the object ends up where its target is, whatever their parents do.
+  `"sourceSpace": "local"` reads the target's own place, turn and size within its
+  parent instead; `"destSpace": "local"` puts what is copied within the object's parent,
+  as if it were written into its own `x`, `y`, `rotation` and scale (two dials in
+  differently turned housings then turn alike, and an `offset` runs along the parent's
+  axes); `"minMaxSpace": "local"` measures `min` and `max` within the object's parent
+  (a thumb kept between the ends of a track that is itself turned or scaled). Each is
+  `world` by default, and they can be mixed: where the limits are measured somewhere
+  else than the copy is put, the value is taken there, kept in, and brought back, and
+  with one `axis` copied the limits are on that axis of the space they are measured
+  in. "Within its parent" is where an object's own `x` and `y` count from: a Bone in a
+  Bone still starts at its parent's far end, and a Layout's child at its place there.
+  The other kinds of Constraint are always on the artboard.
+- A `transform` Constraint puts the object at its target's own position; with `originX`
+  / `originY` (0 to 1) at that point of the target's box instead: `"originX": 0,
+  "originY": 0` is its top left corner, `1` and `1` its bottom right, and one given
+  alone leaves the other at the middle. Which of the two it is, the document says: an
+  origin that it gives can be keyed or bound, and one that it does not give is not
+  brought in by a key. A `followPath` Constraint with `"offset": true`
+  keeps the object as far from its place on the path as its own `x` / `y` say.
 - `strength` (0..1) blends the constraint in. It and `position` can be animated or bound,
   like any number: key `position` from 0 to 1 to send something along a path.
 - A **Bone** is a joint of a skeleton. It carries what is inside it, as a Node does, and a
@@ -500,7 +521,8 @@ A **Constraint** child makes its parent follow another object, after animation h
 - `"constrain": "ik"` on a Bone turns that bone and its parents (`bones` of them in all,
   2 by default) so that its far end reaches the `target`: put it on the forearm, point it
   at a hand target, and the elbow bends. Out of reach, the chain points straight at the
-  target. The elbow bends to the side it bends to in the animated pose, and the answer is
+  target. The elbow bends to the side it bends to in the animated pose (to the other
+  with `"invert": true`), and the answer is
   exact, so the same pose and target always give the same picture. A Bone can be faded
   (`opacity`), reordered (`order`), clipped and listened to like a Node.
   See [`examples/arm.json`](../../examples/arm.json).

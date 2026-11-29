@@ -5,6 +5,109 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 12:59:10 - Session 4 (continued): a Constraint's spaces
+
+**Found at the start of this unit.** 8a36558 (what a list's rows have; a setter that
+says no) was in CI and in the engines gate (from a worktree) while this was made.
+It went to `main`: CI `success` on the three systems (run 46249395379), the engines
+gate exit 0.
+
+**Why.** The Constraints item of the todo: "Missing: spaces (Rive has a source, a
+destination and a limit space, each World or Local; here all is artboard space)", and
+the note in `constrained` that said so too. Rive's pages on each constraint were read
+again (2026-11-29, through a fetch agent). What they say: Source Space, Destination
+Space and Min/Max Space are each "World or Local coordinates" (on Translation, Rotation
+and Scale; Transform has the first two), with no word on what the two mean; Transform
+has Origin X / Y ("the pivot used when copying the target's transform, as a percentage
+of the target's size"); IK has Invert Direction ("swap the angle used to solve the IK
+chain"); Follow Path has Offset ("move along the path, but from its current, offset
+position"). The Distance modes, Orient and Bone Count were here already.
+
+**Decided** (Rive's pages do not define the spaces, so these are Zuri's, written down
+in the schema and the format guide): `world` is the artboard, as everything was;
+`local` is within a parent: the target's parent for `sourceSpace`, the object's own
+for `destSpace` and `minMaxSpace`. Put `local`, a copy is as if written into the
+object's own `x`, `y`, `rotation` and scale. The three can be mixed; where the limits
+are measured somewhere else than the copy is put, the value goes there, is kept in,
+and comes back (a place through the parent's matrix, a turn less or plus the parent's
+turn, a size by the parent's size). Inferred, not read: that this is what Rive's
+runtime does; its source was not looked at.
+
+**Done** (`crates/zuri-core/src/instance.rs: constrained`, `reach`; schema keys 163 to
+168, permanent: `sourceSpace`, `destSpace`, `minMaxSpace`, `originX`, `originY`,
+`invert`; no ABI change, no host change).
+- `constrained` does what it did, in the space the copy is put in: the target's matrix
+  is brought into its parent for a `local` source; the object's own into its parent
+  for a `local` destination, and the result out again at the end. A parent squashed
+  flat has no inside: everything is the artboard's there.
+- Limits where they are measured (above). The translation's are on the axes that are
+  copied, as before.
+- `transform`: with `originX` / `originY` given (either), the object is put at that
+  point of the target's box (its outline's bounds), not at its position; with neither,
+  as before (a default of 0.5 would have moved every target whose box is not about its
+  place, so "given" is what counts, not the number).
+- `followPath` reads `offset`: the object's own `x` / `y` on top of its place on the path.
+- `ik` reads `invert`: the other elbow.
+- The spaces are read by the four kinds that copy and by no other.
+
+**Verified.** `features.rs: a_constraint_reads_and_puts_in_a_space`, by numbers worked
+out by hand before the run (a leader at (10, 0), turned 20, twice the size, in a frame
+at (100, 50) turned a quarter and 1.5 times the size: (100, 65), 110, 3 on the
+artboard; a follower in a box at (200, 100), twice the size or turned 30): each space
+alone and together for a place, a turn and a size; an offset along a turned parent's
+axes; limits measured in the box and on the artboard, both ways round, with one axis
+copied; the origin's corner, edge and default against the leader's own matrix; a
+`distance` that reads no space. All of it passed at the first run. `constraints_make...`:
+the offset on a path. `bones_chain...`: the other elbow, the hand still on the target.
+Mutation checks: 18 one-line changes; two survived a first round (spaces read by every
+kind; the origin applied when not given: a Rectangle's box is about its place, so a
+Path was needed to tell) and got checks.
+
+**Not done:** a sort of Constraints by what depends on what (document order, as
+before, and as Rive orders several on one object); a list following a path; the
+editor has no controls of its own for Constraints (they are written in the source view).
+
+**Reviews.** (The session ran out of its allowance between the two reviews and went on
+when it was back; the code review below is of the tree after the ponytail review's cuts.)
+Ponytail review, four cuts and a note, all taken: the way into the limit space as one
+pair of matrices, with the turn and the sizes read off it (`[there, back]`); the
+guards against a size of nothing that cannot be; `cornered` folded into `onto`; a
+`!= 0.0` on a `signum`; the Constraint type's description, which still said "in
+artboard space". Code review (high), nine findings, all fixed, each with a check that
+fails without it. (1) A file made by hand with a Constraint on the artboard itself, or
+pointed at it, made `constrained` index past the end and panic: what has no parent is
+in the artboard's space (`runtime.rs: a_constraint_in_a_file_made_by_hand_does_not_panic`,
+which builds the two files from the compiler's objects). (2) Under a mirrored parent a
+turn is the other way round: the limits elsewhere went the wrong way. (3) A local
+source read through two worlds was wrong for a target later in the document whose
+parent a Constraint had moved (the parent was placed again in this pass, the target
+not yet): such a target is read by its own values (`local_matrix`); an earlier one by
+where it is. (4) A size's limits elsewhere used the parent's x and y sizes, not the
+size along the object's own axes (wrong for an object turned in an unevenly scaled
+parent): `stretch`. (5) The origin was on as soon as a key or a Bind wrote it, and
+never off again: it is the document's to say. (6) One axis and limits elsewhere under
+a turned parent: decided and written down that the limits are on that axis of the
+space they are measured in (a test pins it). (7) "Within its parent" was the parent's
+matrix, not where the object's own `x` / `y` count from: `nudge` (a parent Bone's
+length, a Layout's slot), shared with `placed`. (8) The `min` doc said "in artboard
+units". (9) This entry described a tree it was not. Refused: nothing.
+
+**Mutation checks, in all:** 18 on the first form (two survived and got checks), 5 on
+the limits after the ponytail cut, 11 on the review's fixes (one survived: every target
+read by its own values; an earlier, constrained target is the check).
+
+**Size, as it ends.** Lite wasm 85,618 to 86,688 bytes brotli (1.1 KB: 0.6 before the
+reviews; the fixes are the rest). `LITE_LIMIT` 87,000. The day's units took 3.0 KB
+between them; 13.3 KB of the 100 are left.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (146 `ok` lines; lite
+wasm 86,688 bytes brotli under the 87,000 tripwire; the default build 140,981; the
+editor's 194,189). The engines gate (from a worktree of the commit) and CI on the
+three systems run on the commit before it goes to `main`; what they said is at the
+top of the next entry.
+
+---
+
 ## 2026-11-29 12:34:45 - Session 4 (continued): what a list's rows have, and a setter that says no
 
 **Found at the start of this unit.** fb1f0ea (the logo in Unity, a docs site) went to
