@@ -5,6 +5,93 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-30 01:44:24 - Session 4 (continued): a Rive file's images come in
+
+**Found at the start of this unit.** e8e17fa (a Rive file's bones and skins come in)
+went to `main` while this was made: CI `success` on the three systems, the engines
+gate exit 0.
+
+**Why.** The todo's "Importer: `.riv`, what is left": pictures. A file with a photo
+or a painted texture in it came in with a hole there.
+
+**Read first** (rive-runtime at the commit `riv_keys.rs` names): `image.cpp` (an Image
+draws its picture at the picture's own size, moved back by `originX`, `originY` of
+that size; it is hit by that box whatever its opacity), `backboard_importer.cpp`
+(an Image's `assetId` is a number among the file's assets, in the order of the
+file), `file.cpp` (which classes are assets: the generated headers say which derive
+from FileAsset), the generated headers of Image, ImageAsset, DrawableAsset (width,
+height), FileAsset and FileAssetContents (the bytes, which follow their asset).
+And three of the runtime's test files: `custom_image_name`, `image_listener_targets`
+(six Images of one picture, a listener on each, one meshed, one sliced, one hidden,
+one transparent), `hosted_image_file` (a picture that is not in the file).
+
+**Done** (`zuri-import/src/riv.rs`).
+- `Riv::picture` names the pictures that Images show and are in the file; they are
+  written before the artboards as ImageAssets, bytes in base64 as Lottie's are.
+- The Image arm of `drawable`, and `hold`, which is the end of the Shape arm made
+  to serve both: a drawable that holds others, or is not at its own place, is a
+  group of what it holds and then itself.
+- An Image is keyed and listened on as a group (`keyed`, `Riv::group`).
+
+**Decided.**
+- No picture is decoded: Zuri's host decodes, so the importer hands on the bytes. So
+  an Image that is not placed by its middle needs the size the file gives its asset;
+  where the file gives none it is put by its middle and that is said (as the Lottie
+  importer does).
+- A Zuri Image has no blend mode. One the file gives is said to be left (the build
+  refused it when I wrote it: found by the test building its document).
+- Meshes and slices are left and named: the picture is flat and whole.
+
+**Verified.** The three files: all build; `image_listener_targets` has its six
+Images (the hidden one a group), its picture once, and its six listeners, each on
+its Image; `hosted_image_file` says its picture is not in the file. Looked at
+(`zuri render` decodes PNG, which these are: I had written that it does not, without
+looking, and the review said so): `image_listener_targets`, 600 by 100, is four
+checkered squares of 100 side by side from the left, each by its middle where the
+file has it (at 50, 150, 250, 350; one in a group, one meshed and one sliced, both
+drawn flat), and nothing where the hidden one and the one with no opacity are. Kept: `import.rs:
+a_rive_file_comes_in_with_its_images`, from bytes it writes, each document built:
+a picture shown twice and in the document once, with its bytes and size; an Image
+by its left and bottom edge (a group, the picture half its size off); two pictures
+of one name; a size the file does not say; five ways an Image has no picture (not
+in the file, a font, none said, a number past the assets, no bytes) and a hidden
+one; what an Image holds under it; a key and a listener on an Image.
+Mutation checks: 16 one-line changes, all failing the test (four did not at first:
+a font with bytes taken for a picture, a picture with no bytes, an Image that
+names no asset taking the first, and the pictures' place in the document). After
+the reviews: 8 more, all failing a test (two did not at first: which pictures are
+counted as shown by nothing).
+
+**Reviews.** Ponytail: three cuts, all taken (the map's `entry` for a picture's name;
+an Image's origin read once; a test's `font`).
+Code review (high): eight findings, all fixed.
+- Every Image in a Solo was drawn, not the one it shows: the list of what a Solo
+  chooses among had four classes in it. It is now all it holds but what clips and
+  what constrains it, which is Rive's rule (`solo.cpp: isSoloSetMember`, read in the
+  first unit and not followed then).
+- (From the bones unit.) A bone in what a Solo does not show had where it stands
+  worked out from part of the way up: it is taken to stand as bound, like one a
+  constraint places.
+- An Image by its corner whose asset says one of its sizes was put right one way and
+  not the other, unsaid: the note is by side.
+- The classes that are assets were a list by hand beside a generated table: the
+  generator writes them (`riv_keys.rs: ASSETS`, which came out as the same eight).
+  An object of no known kind before the first artboard may be an asset, and the
+  numbers after it one out: said.
+- A picture that nothing drawn shows was dropped unsaid: said.
+- The handover said the pictures could not be looked at here. They can, and were
+  (above).
+- `ponytail:` lines for the three shortcuts (bytes right after their asset; a size
+  from the file, not from the picture; no blend mode).
+- These placeholders.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree. Lite wasm 90,515
+bytes brotli, as it was (the runtime is not touched). The engines gate (from a
+worktree of the commit) and CI on the three systems run on the commit before it
+goes to `main`; what they said is at the top of the next entry.
+
+---
+
 ## 2026-11-30 01:10:07 - Session 4 (continued): a Rive file's bones and skins come in
 
 **Found at the start of this unit.** c6cb922 (a Rive file's clipping and trims; a Clip

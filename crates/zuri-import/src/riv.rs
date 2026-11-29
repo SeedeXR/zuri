@@ -9,7 +9,7 @@
 //! names: `runtime_header.hpp`, `core/binary_reader.cpp`, `file.cpp`, `artboard.cpp`,
 //! `transform_component.cpp` and `shapes/*.cpp`.
 
-use crate::riv_keys::{PROPS, TYPES};
+use crate::riv_keys::{ASSETS, PROPS, TYPES};
 use crate::{lottie::num, svg::put};
 use serde_json::{json, Map, Value as J};
 use std::cell::Cell;
@@ -186,6 +186,11 @@ struct Riv<'a> {
     /// The name of a bone that stands still, where the artboard in hand has points that
     /// no bone holds, or holds in part: Zuri's share of a point is among its bones.
     still: Option<String>,
+    /// The file's assets, in its order: an Image names its picture by its number there.
+    assets: Vec<usize>,
+    /// The pictures that are in the document, each by the name it has there.
+    pictures: BTreeMap<usize, String>,
+    named: Names,
 }
 
 /// Why a clipping is left out.
@@ -348,7 +353,7 @@ impl Riv<'_> {
         if sized && (from.f("originX", 0.5), from.f("originY", 0.5)) != (0.5, 0.5) {
             return None;
         }
-        let group = matches!(from.name(), "Node" | "Shape" | "RootBone" | "Solo" | "Bone");
+        let group = matches!(from.name(), "Node" | "Shape" | "Image" | "RootBone" | "Solo" | "Bone");
         let turned = group || sized || path || matches!(from.name(), "PointsPath" | "Triangle");
         // A stroke's trim is the stroke's own in Zuri.
         let trim = |to: &'static str| above(i).filter(|stroke| stroke.1.name() == "Stroke").map(|stroke| (stroke.0, to, Turn::Same));
@@ -472,7 +477,7 @@ impl Riv<'_> {
     /// The name in the document of the group or Shape at `at`, if it is in the document:
     /// what a listener is on, and what it may bring to the pointer.
     fn group(&self, at: Option<usize>) -> Option<String> {
-        let at = at.filter(|at| self.made.contains(at) && matches!(self.objects[*at].name(), "Node" | "Shape" | "RootBone" | "Bone" | "Solo"))?;
+        let at = at.filter(|at| self.made.contains(at) && matches!(self.objects[*at].name(), "Node" | "Shape" | "Image" | "RootBone" | "Bone" | "Solo"))?;
         self.names.get(&at).cloned()
     }
 
@@ -754,6 +759,51 @@ impl Riv<'_> {
         inside.into_iter().rev().filter_map(|child| self.drawable(child, i)).collect()
     }
 
+    /// The name in the document of the picture that the asset `asset` is, if it is one
+    /// and the file has its bytes (they follow it).
+    fn picture(&mut self, asset: usize) -> Option<String> {
+        // ponytail: the bytes are looked for right after the asset, where every file seen
+        // has them: Rive takes them from wherever they are before the next asset.
+        let bytes = self.objects.get(asset + 1).filter(|contents| contents.name() == "FileAssetContents" && self.objects[asset].name() == "ImageAsset");
+        bytes.filter(|bytes| matches!(bytes.get("bytes"), Some(Val::Bytes(bytes)) if !bytes.is_empty()))?;
+        let wanted = self.called(asset).unwrap_or_else(|| "image".into());
+        Some(self.pictures.entry(asset).or_insert_with(|| self.named.give(&wanted, &|_| true)).clone())
+    }
+
+    /// What the drawable `i` is in the document. `own` is what it draws itself (a Shape
+    /// or an Image, by its type). What it holds that is drawn is under it in Rive (it
+    /// is before it in the file), and Zuri would draw that over it: so where it holds
+    /// any, or is `apart` from its own place, it is a group of those, then of itself.
+    /// `seen`: whether it is one of the drawables whose order is looked at.
+    fn hold(&mut self, i: usize, own: Option<(&str, Map<String, J>)>, apart: bool, seen: bool) -> J {
+        let mut below = self.drawn(i);
+        if seen {
+            self.stack.push(i);
+        }
+        let alone = own.as_ref().filter(|_| below.is_empty() && !apart).map(|own| own.0);
+        let mut placed = self.placed(alone.unwrap_or("Node"), i, true);
+        match own {
+            Some((ty, o)) if alone.is_some() => {
+                if ty == "Shape" {
+                    self.whole.extend(self.names.get(&i).cloned());
+                }
+                placed.extend(o);
+            }
+            own => {
+                below.extend(own.map(|(ty, mut o)| {
+                    o.insert("type".into(), json!(ty));
+                    J::Object(o)
+                }));
+                placed.insert("children".into(), J::Array(below));
+            }
+        }
+        let clips = self.clips(i);
+        if !clips.is_empty() {
+            placed.entry("children").or_insert_with(|| json!([])).as_array_mut().into_iter().for_each(|children| children.extend(clips.clone()));
+        }
+        J::Object(placed)
+    }
+
     /// What `i` and all it holds are clipped to: a Clip for each ClippingShape it has
     /// that is on, to the Shape that one names.
     fn clips(&mut self, i: usize) -> Vec<J> {
@@ -815,27 +865,38 @@ impl Riv<'_> {
                 let mut children: Vec<J> = inside.iter().filter_map(|child| self.geometry(*child)).collect();
                 children.extend(inside.iter().filter(|_| !hidden).filter_map(|child| self.paint(*child, (0.0, 0.0))));
                 o.insert("children".into(), J::Array(children));
-                // What a Shape holds that is drawn is under it (the Shape is before it in the
-                // file), and Zuri would draw it over: such a Shape is a group of those, then
-                // of itself.
-                let mut below = self.drawn(i);
-                if !hidden {
-                    self.stack.push(i);
+                Some(self.hold(i, Some(("Shape", o)), false, !hidden))
+            }
+            "Image" => {
+                // An Image that is hidden, or whose picture is not in the file, draws
+                // nothing: it is a group of what it holds.
+                let hidden = from.u("drawableFlags", 0) & 1 != 0;
+                let asset = from.get("assetId").and_then(|_| self.assets.get(from.u("assetId", 0) as usize)).copied();
+                let Some((asset, name)) = asset.filter(|_| !hidden).and_then(|asset| Some((asset, self.picture(asset)?))) else {
+                    if !hidden {
+                        self.leave("images whose picture is not in the file");
+                    }
+                    return Some(self.hold(i, None, false, false));
+                };
+                let mut o = Map::from_iter([("asset".to_string(), json!(name))]);
+                // ponytail: Zuri's Image has no blend mode: `blendMode` on Image in the schema.
+                if from.u("blendModeValue", 3) != 3 {
+                    self.leave("the blend mode of an image");
                 }
-                let alone = below.is_empty();
-                let mut placed = self.placed(if alone { "Shape" } else { "Node" }, i, true);
-                if alone {
-                    self.whole.extend(self.names.get(&i).cloned());
-                    placed.extend(o);
-                } else {
-                    o.insert("type".into(), json!("Shape"));
-                    below.push(J::Object(o));
-                    placed.insert("children".into(), J::Array(below));
+                // Rive puts a point of the picture (`originX`, `originY`: its middle unless
+                // said) where the Image is, and Zuri its middle: the picture is that far
+                // off, in a group that is where the Image is.
+                let origin = (from.f("originX", 0.5), from.f("originY", 0.5));
+                // ponytail: by the size the file says its picture has, which is what Rive's
+                // editor writes: the picture's own header would say it for every file.
+                let size = (self.objects[asset].f("width", 0.0), self.objects[asset].f("height", 0.0));
+                let off = ((0.5 - origin.0) * size.0, (0.5 - origin.1) * size.1);
+                if (origin.0 != 0.5 && size.0 == 0.0) || (origin.1 != 0.5 && size.1 == 0.0) {
+                    self.leave("an image whose size the file does not say (it is put by its middle)");
                 }
-                if let Some(J::Array(children)) = placed.get_mut("children") {
-                    children.extend(self.clips(i));
-                }
-                Some(J::Object(placed))
+                put(&mut o, "x", num(off.0), 0.0);
+                put(&mut o, "y", num(off.1), 0.0);
+                Some(self.hold(i, Some(("Image", o)), off != (0.0, 0.0), true))
             }
             // What a Shape is made of is taken by it, where the Shape holds it itself.
             "Rectangle" | "Ellipse" | "Polygon" | "Star" | "Triangle" | "PointsPath" => {
@@ -1032,11 +1093,10 @@ impl Riv<'_> {
         // ponytail: where a constraint places a bone, or what the bone is in, is not known
         // here, for constraints are not imported: such a bone is taken to stand as it was
         // bound. With constraints imported, where it stands would be worked out.
-        let placed: Vec<bool> = held
-            .iter()
-            .map(|bone| bone.is_some_and(|bone| std::iter::successors(Some(bone), |at| self.up[*at]).take(2 * DEEPEST + 1).any(|at| self.placed.contains(&at))))
-            .collect();
-        let turn = |((tendon, bone), placed): ((&&Obj, &Option<usize>), &bool)| match bone.filter(|_| !placed) {
+        let above = |bone: usize| std::iter::successors(Some(bone), |at| self.up[*at]).take(2 * DEEPEST + 1);
+        let placed: Vec<bool> = held.iter().map(|bone| bone.is_some_and(|bone| above(bone).any(|at| self.placed.contains(&at)))).collect();
+        // (Nor is it known where a bone stands that is in what a Solo does not show.)
+        let turn = |((tendon, bone), placed): ((&&Obj, &Option<usize>), &bool)| match bone.filter(|bone| !placed && above(*bone).last() == Some(places[0])) {
             Some(bone) => self.world(bone).mul(&mat(tendon).invert().unwrap_or(Mat::IDENTITY)),
             None => Mat::IDENTITY,
         };
@@ -1358,7 +1418,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
     // ponytail: once an artboard's animations begin, an unknown object is taken for one
     // of theirs (a key, a state), which has no place: rive-runtime asks the importers
     // that are open, and this is where they open.
-    let (mut boards, mut animated): (Vec<Vec<usize>>, bool) = (Vec::new(), false);
+    let (mut boards, mut animated, mut strangers): (Vec<Vec<usize>>, bool, usize) = (Vec::new(), false, 0);
     for (i, o) in objects.iter().enumerate() {
         let (name, takes) = class(o.ty).map_or(("", !animated), |c| (c.0, c.1 > 0));
         if name == "Artboard" {
@@ -1367,6 +1427,8 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             continue;
         }
         animated |= matches!(name, "LinearAnimation" | "StateMachine");
+        // (Before the artboards are the file's assets, which an Image names by number.)
+        strangers += usize::from(name.is_empty() && boards.is_empty());
         // (An input of a script has a place only where its owner has one: its parent is then not 0.)
         if let Some(places) = boards.last_mut().filter(|_| takes && !(name.starts_with("ScriptInput") && o.u("parentId", 0) == 0)) {
             places.push(i);
@@ -1401,7 +1463,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
                 return Err(Error(format!("this .riv has groups more than {DEEPEST} deep")));
             }
             reached += 1;
-            let (more, bone) = (if objects[i].name() == "Shape" { 2 } else { 1 }, objects[i].name().ends_with("Bone"));
+            let (more, bone) = (if matches!(objects[i].name(), "Shape" | "Image") { 2 } else { 1 }, objects[i].name().ends_with("Bone"));
             open.extend(inside[i].iter().map(|child| (*child, deep + more + usize::from(bone && objects[*child].name() == "RootBone"))));
         }
         lost += linked + 1 - reached;
@@ -1410,7 +1472,8 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             if objects[i].name() == "Solo" {
                 let shown = places.get(objects[i].u("activeComponentId", 0) as usize);
                 for child in std::mem::take(&mut inside[i]) {
-                    if Some(&child) == shown || !matches!(objects[child].name(), "Node" | "Shape" | "Solo" | "RootBone") {
+                    // (What clips it and what constrains it are not among what it chooses from.)
+                    if Some(&child) == shown || objects[child].name() == "ClippingShape" || objects[child].name().ends_with("Constraint") {
                         inside[i].push(child);
                     } else {
                         up[child] = None;
@@ -1434,6 +1497,9 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         placed: BTreeSet::new(),
         shares: SHARES,
         still: None,
+        assets: (0..objects.len()).filter(|at| ASSETS.contains(&objects[*at].ty)).collect(),
+        pictures: BTreeMap::new(),
+        named: Names::default(),
     };
     let mut room = OUTLINES;
     if lost > 0 {
@@ -1719,9 +1785,32 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
     }
     // What is not in an artboard at all, or in one and not in its tree: view models, assets.
     for o in &objects {
-        if matches!(o.name(), "ViewModel" | "ImageAsset" | "FontAsset" | "AudioAsset") {
+        if matches!(o.name(), "ViewModel" | "FontAsset" | "AudioAsset") {
             r.leave(o.name());
         }
+    }
+    // The pictures that an Image shows, before the artboards: each with its bytes as
+    // the file has them (a host decodes them), and its size where the file says it.
+    let picture = |(asset, name): (&usize, &String)| {
+        let mut o = json!({ "type": "ImageAsset", "name": name });
+        for side in ["width", "height"].into_iter().filter(|side| objects[*asset].f(side, 0.0) > 0.0) {
+            o[side] = num(objects[*asset].f(side, 0.0));
+        }
+        if let Some(Val::Bytes(bytes)) = objects[asset + 1].get("bytes") {
+            o["bytes"] = json!(zuri_core::json::base64_encode(bytes));
+        }
+        o
+    };
+    children.splice(0..0, r.pictures.iter().map(picture));
+    // (A picture with bytes that nothing drawn shows: of a hidden Image, or of what is left out.)
+    let stored =
+        |asset: &&usize| objects[**asset].name() == "ImageAsset" && objects.get(*asset + 1).is_some_and(|contents| contents.name() == "FileAssetContents");
+    let unseen = r.assets.iter().filter(stored).filter(|asset| !r.pictures.contains_key(asset)).count();
+    if unseen > 0 {
+        r.left.insert("pictures that nothing drawn shows".into(), unseen);
+    }
+    if strangers > 0 {
+        r.left.insert("objects of no known kind among the file's assets (an Image after them may show another picture than its own)".into(), strangers);
     }
     let notes = r.left.iter().map(|(what, count)| if *count > 1 { format!("{what} ({count})") } else { what.clone() }).collect();
     Ok((json!({ "zuri": 1, "children": children }), notes))

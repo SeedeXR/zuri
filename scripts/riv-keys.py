@@ -90,6 +90,10 @@ out += [f'    ({key}, "{name}", {place}),' for key, name, place in sorted(rows)]
 out += [
     "];",
     "",
+    "/// The type keys of what a file has as an asset (what derives from FileAsset): an",
+    "/// Image names its picture by its number among these, in the order of the file.",
+    "pub const ASSETS: &[u16] = &[" + ", ".join(str(key) for key, name, _ in sorted(rows) if derives(name, {"FileAsset"})) + "];",
+    "",
     "/// (property key, property, how its value is written: 0 a varuint, 1 a length and that",
     "/// many bytes (a string, or bytes), 2 a float of four bytes, 3 a color of four bytes, 4 a bool of one.)",
     "pub const PROPS: &[(u16, &str, u8)] = &[",

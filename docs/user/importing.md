@@ -204,7 +204,8 @@ What is imported:
   on, each with its length, which can be keyed as its turn and size can. What is on
   a bone is carried by it. (A root bone on a bone is in a group of its own there:
   Zuri's bone on a bone begins at the far end, and a root bone says where it is from
-  the near one.) A Solo shows the one of its groups that it names.
+  the near one.) A Solo shows the one of what it holds that it names (a group, a Shape, an Image), and
+  none of the others.
 - Paths bound to bones. A path's Skin, with the share of each of its points that
   each bone holds (a point's own, and each of its handles'), becomes a Skin for each
   bone, so the path bends as its bones are turned. Zuri shares a point among bones
@@ -224,6 +225,13 @@ What is imported:
 - Fills and strokes: solid colors, linear and radial gradients with their stops and
   opacity, the even-odd rule, a stroke's width, cap and join. A paint that is hidden
   is left out.
+- Images, each with the picture it shows: a picture that is in the file comes into
+  the document as an ImageAsset, with its bytes as the file has them (PNG, JPEG or
+  WebP: a host decodes them) and its size where the file says it, once however many
+  Images show it. An Image is placed, turned, sized, faded, keyed and listened on as
+  a group is. Rive puts a point of the picture where the Image is (its middle unless
+  the file says another) and Zuri its middle: an Image placed by another point is a
+  group there with the picture moved in it. What an Image holds is under it.
 - A stroke's trim path: where it starts and ends, how far it is shifted, and whether
   the paths of the Shape are trimmed as one or each by itself. They are keyed on the
   stroke (`trimStart`, `trimEnd`, `trimOffset`). Zuri's start and end are within
@@ -304,9 +312,16 @@ What is not imported: the command says which of these a file has ("not imported:
 - Constraints (a bone that a constraint places, or that is in what one places, is
   taken to stand as it stood when its paths were bound, which is said: so are the
   bones above one with an IK constraint, as many as it reaches); nested
-  artboards; text; images and the other assets; layouts; meshes; dashes and
+  artboards; text; fonts, sounds and the other assets; layouts; dashes and
   feathers; a trim path on a fill; draw rules (a shape drawn out of the order of the
   file).
+- Of images: one whose picture is not in the file (it is hosted elsewhere), which
+  draws nothing; a mesh that bends a picture and the slices that stretch one (the
+  picture is drawn whole and flat); a blend mode; how it is fitted and sampled; and
+  where a picture is to be put by another point than its middle and the file does
+  not say how large it is, which is by its middle. An Image that is hidden is a group
+  of what it holds. A picture that nothing drawn shows is not brought in, and that is
+  said.
 - A rounded corner of a path that bones bend is rounded as it stands in the design,
   and its curve is carried by the bones of its corner: Rive rounds it again as it
   bends. A key of such a rounding is left out and said.

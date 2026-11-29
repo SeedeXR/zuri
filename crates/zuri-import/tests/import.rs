@@ -1810,11 +1810,13 @@ fn a_rive_file_comes_in_with_its_bones_and_skins() {
 
     // A tendon to what is no bone holds nothing; one to a bone that is not in the
     // document (in a Solo that does not show it: places 18 to 20) has its Skin taken
-    // out again, which is said: the document builds.
+    // out again, which is said: the document builds. (Where such a bone stands is not
+    // worked out, for what it is in is not there: it is taken to stand as bound, and
+    // the points it holds are as the file has them.)
     let lost = vec![
         (147, vec![(parent, U(0))]),
         (2, vec![(parent, U(18))]),
-        (41, vec![(parent, U(19))]),
+        (41, vec![(parent, U(19)), (13, F(7.0))]),
         (44, vec![(parent, U(13)), (95, U(20))]),
         (44, vec![(parent, U(13)), (95, U(3))]),
     ];
@@ -1926,6 +1928,129 @@ fn a_rive_file_comes_in_with_its_bones_and_skins() {
     };
     assert_eq!(many(2000), (250, vec![]));
     assert_eq!(many(17_000), (0, vec!["paths bound to bones past what a file may have of shares (they stand as in the design)".to_string()]));
+}
+
+#[test]
+fn a_rive_file_comes_in_with_its_images() {
+    use serde_json::{json, Value};
+    use Rv::*;
+    let parent = 5;
+    // A file's assets, which an Image names by number: a picture of 40 by 20 with its
+    // bytes after it (0); a font, with its bytes (1); a picture of the same name that is
+    // not in the file (2); one whose size the file does not say (3); and one whose
+    // bytes are none (4); one of which the file says how wide it is and not how tall (5).
+    // Then an artboard with `drawn`. (The pictures that nothing drawn shows are said:
+    // looked at once below, and left out of what `scene` gives.)
+    let scene = |drawn: Vec<(u64, Vec<(u64, Rv)>)>| {
+        let mut objects = vec![(23, vec![])];
+        objects.extend([(105, vec![(203, S("pic")), (208, F(40.0)), (207, F(20.0))]), (106, vec![(212, S("abcd"))])]);
+        objects.extend([(141, vec![(203, S("face"))]), (106, vec![(212, S("font"))])]);
+        objects.extend([(105, vec![(203, S("pic"))]), (105, vec![(203, S("pic"))]), (106, vec![(212, S("efgh"))])]);
+        objects.extend([(105, vec![]), (106, vec![(212, S(""))])]);
+        objects.extend([(105, vec![(203, S("wide")), (208, F(40.0))]), (106, vec![(212, S("ijkl"))])]);
+        objects.push((1, vec![(7, F(200.0)), (8, F(100.0))]));
+        objects.extend(drawn);
+        let (source, notes) = import_bytes("pictures.riv", &riv_bytes(7, &[], &objects)).unwrap();
+        zuri_import::build(&source, &assets()).unwrap();
+        let document: Value = serde_json::from_str(&source).unwrap();
+        // (The pictures are before the artboards.)
+        assert_eq!(document["children"].as_array().unwrap().last().unwrap()["type"], "Artboard");
+        let (assets, artboard): (Vec<Value>, Vec<Value>) = document["children"].as_array().unwrap().iter().cloned().partition(|of| of["type"] != "Artboard");
+        let notes: Vec<String> = notes.into_iter().filter(|note| !note.starts_with("pictures that nothing drawn shows")).collect();
+        (assets, artboard[0]["children"].clone(), notes)
+    };
+    let image = |more: Vec<(u64, Rv)>| (100, [vec![(parent, U(0))], more].concat());
+
+    // A picture is in the document once, with its bytes as the file has them and its
+    // size, however many Images show it; the Image is where the file has it, by the
+    // picture's middle.
+    let (assets, drawn, notes) = scene(vec![image(vec![(206, U(0)), (13, F(50.0)), (14, F(60.0)), (23, U(24))]), image(vec![(206, U(0))])]);
+    assert_eq!(assets, [json!({ "type": "ImageAsset", "name": "pic", "width": 40.0, "height": 20.0, "bytes": "YWJjZA==" })]);
+    assert_eq!(drawn, json!([{ "type": "Image", "asset": "pic" }, { "type": "Image", "asset": "pic", "x": 50.0, "y": 60.0 }]));
+    // (Zuri's Image has no blend mode: one that the file gives it is said to be left.)
+    assert_eq!(notes, ["FontAsset", "the blend mode of an image"]);
+    // Placed by its left edge (380: `originX`), the picture's middle is half its width
+    // on: it is in a group that is where the Image is, and has the Image's name.
+    let (_, drawn, _) = scene(vec![image(vec![(206, U(0)), (4, S("left")), (13, F(50.0)), (380, F(0.0)), (381, F(1.0))])]);
+    assert_eq!(drawn, json!([{ "type": "Node", "name": "left", "x": 50.0, "children": [{ "type": "Image", "asset": "pic", "x": 20.0, "y": -10.0 }] }]));
+    // A second picture of one name has a number after it. Where the file does not say
+    // its size, an Image that is not placed by its middle is put by it, and that is said.
+    let (assets, drawn, notes) = scene(vec![image(vec![(206, U(3)), (380, F(0.0))]), image(vec![(206, U(0))])]);
+    assert_eq!(
+        assets,
+        [
+            json!({ "type": "ImageAsset", "name": "pic", "bytes": "YWJjZA==" , "width": 40.0, "height": 20.0 }),
+            json!({ "type": "ImageAsset", "name": "pic 2", "bytes": "ZWZnaA==" })
+        ]
+    );
+    assert_eq!(drawn, json!([{ "type": "Image", "asset": "pic" }, { "type": "Image", "asset": "pic 2" }]));
+    assert_eq!(notes, ["FontAsset", "an image whose size the file does not say (it is put by its middle)"]);
+
+    // An Image of a picture that is not in the file, of what is no picture (a font, though
+    // it has bytes), of none (which is not the first), of a number the file has no
+    // asset for, or of a picture with no bytes, draws nothing, and that is said; one that
+    // is hidden draws nothing either. Each is a group of what it holds, and no picture
+    // is in the document for them.
+    let none = vec![
+        image(vec![(206, U(2))]),
+        image(vec![(206, U(1))]),
+        image(vec![]),
+        image(vec![(206, U(9))]),
+        image(vec![(206, U(4))]),
+        image(vec![(206, U(0)), (129, U(1))]),
+    ];
+    let (assets, drawn, notes) = scene(none);
+    assert_eq!(
+        (assets.len(), drawn, notes),
+        (
+            0,
+            Value::Array(vec![json!({ "type": "Node", "children": [] }); 6]),
+            vec!["FontAsset".to_string(), "images whose picture is not in the file (5)".to_string()]
+        )
+    );
+
+    // By its corner, where the file says how wide its picture is and not how tall: across
+    // it is put right, down it is put by its middle, and that is said.
+    let (_, drawn, notes) = scene(vec![image(vec![(206, U(5)), (380, F(0.0)), (381, F(0.0))])]);
+    assert_eq!(drawn, json!([{ "type": "Node", "children": [{ "type": "Image", "asset": "wide", "x": 20.0 }] }]));
+    assert_eq!(notes, ["FontAsset", "an image whose size the file does not say (it is put by its middle)"]);
+
+    // A Solo shows one of the Images it holds (296: the second, which has the third
+    // place), as it shows one of its groups.
+    let chosen = vec![(147, vec![(parent, U(0)), (296, U(3))]), (100, vec![(parent, U(1)), (206, U(0))]), (100, vec![(parent, U(1)), (206, U(3))])];
+    let (assets, drawn, _) = scene(chosen);
+    assert_eq!((assets.len(), &drawn[0]["children"]), (1, &json!([{ "type": "Image", "asset": "pic" }])));
+
+    // A picture with bytes that nothing drawn shows is said (here the first, whose one
+    // Image is hidden: not the second, which is shown, nor the third, which is not in
+    // the file); and so is an object of no known kind among the assets, which may be
+    // one: the numbers after it would then be one out.
+    let mut unseen =
+        vec![(23, vec![]), (9999, vec![]), (105, vec![]), (106, vec![(212, S("abcd"))]), (105, vec![]), (106, vec![(212, S("efgh"))]), (105, vec![])];
+    unseen.extend([(1, vec![]), (100, vec![(parent, U(0)), (206, U(0)), (129, U(1))]), (100, vec![(parent, U(0)), (206, U(1))])]);
+    let notes = import_bytes("unseen.riv", &riv_bytes(7, &[], &unseen)).unwrap().1;
+    let said =
+        ["objects of no known kind among the file's assets (an Image after them may show another picture than its own)", "pictures that nothing drawn shows"];
+    assert_eq!(notes, said);
+
+    // What an Image holds is under it, as with a Shape: a group of that, then the picture.
+    let held = vec![image(vec![(206, U(0)), (13, F(5.0))]), (2, vec![(parent, U(1)), (4, S("under"))])];
+    let (_, drawn, _) = scene(held);
+    assert_eq!(
+        drawn,
+        json!([{ "type": "Node", "x": 5.0, "children": [{ "type": "Node", "name": "under", "children": [] }, { "type": "Image", "asset": "pic" }] }])
+    );
+
+    // An Image is keyed as a group is, and a pointer can be listened for on it.
+    let mut lively = vec![image(vec![(206, U(0)), (4, S("badge"))])];
+    lively.extend([(31, vec![]), (25, vec![(51, U(1))]), (26, vec![(53, U(13))]), (30, vec![(70, F(9.0))]), (26, vec![(53, U(18))]), (30, vec![(70, F(0.5))])]);
+    lively.extend([(53, vec![]), (59, vec![(138, S("on"))]), (57, vec![]), (63, vec![]), (114, vec![(224, U(1)), (225, U(2))]), (117, vec![(227, U(0))])]);
+    let (_, drawn, notes) = scene(lively);
+    let text = drawn.to_string();
+    for wanted in [r#""target":"badge""#, r#""property":"x""#, r#""property":"opacity""#, r#""type":"Listener""#] {
+        assert!(text.contains(wanted), "{wanted} in {text}");
+    }
+    assert_eq!(notes, ["FontAsset"]);
 }
 
 #[test]
