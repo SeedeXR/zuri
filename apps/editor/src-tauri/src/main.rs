@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use tauri::ipc::Response;
 
-/// What the open dialogs offer (`src/io/files.ts`, `src/io/assets.ts`). SVG, 3D and Lottie files go through `import_file`.
-const READABLE: &[&str] = &["json", "zur", "lottie", "png", "jpg", "jpeg", "webp", "ttf", "otf", "wav", "mp3", "ogg", "m4a"];
+/// What the open dialogs offer (`src/io/files.ts`, `src/io/assets.ts`). SVG, 3D, Lottie and Rive files go through `import_file`.
+const READABLE: &[&str] = &["json", "zur", "lottie", "riv", "png", "jpg", "jpeg", "webp", "ttf", "otf", "wav", "mp3", "ogg", "m4a"];
 
 /// Paths arrive from the webview, so they are only used when their extension is one the
 /// editor's dialogs offer: a page that got compromised cannot read keys or write scripts.
@@ -42,7 +42,7 @@ fn write_text(path: String, text: String) -> Result<(), String> {
 /// document; with it, what of a Lottie file was not imported.
 #[tauri::command]
 fn import_file(path: String) -> Result<(String, Vec<String>), String> {
-    allow(&path, &["svg", "obj", "gltf", "glb", "fbx", "json", "lottie"])?;
+    allow(&path, &["svg", "obj", "gltf", "glb", "fbx", "json", "lottie", "riv"])?;
     zuri_import::import_with_notes(Path::new(&path)).map_err(|e| e.to_string())
 }
 

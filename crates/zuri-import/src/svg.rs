@@ -32,7 +32,7 @@ fn num(v: f32, zoom: f32) -> J {
 }
 
 /// A property, left out where it is at rest.
-fn put(o: &mut Map<String, J>, key: &str, value: J, rest: f64) {
+pub(crate) fn put(o: &mut Map<String, J>, key: &str, value: J, rest: f64) {
     if value != json!(rest) {
         o.insert(key.into(), value);
     }

@@ -116,6 +116,7 @@ try {
   // (A Lottie animation is told from a document, and in a browser the reason it is not opened is said.)
   const lottie = new TextEncoder().encode('{ "w": 10, "h": 10, "layers": [] }');
   out.lottie = await openBytes('wave.json', lottie, null).then(() => 'opened', (why: Error) => why.message);
+  out.rive = await openBytes('hero.RIV', new Uint8Array(), null).then(() => 'opened', (why: Error) => why.message);
   await openBytes('sound.zur', new Uint8Array(await response.arrayBuffer()), null);
   await frames(5);
   out.opened = { title: document.title, pad: pixel(100, 100) };

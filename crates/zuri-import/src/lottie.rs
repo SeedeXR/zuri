@@ -30,7 +30,7 @@ fn nums(v: &J) -> Vec<f64> {
 }
 
 /// To three decimals, which is finer than a pixel shows and keeps the source readable.
-fn num(v: f64) -> J {
+pub(crate) fn num(v: f64) -> J {
     // (Nothing added to nothing below nothing is nothing: no "-0.0".)
     json!((v * 1000.0).round() / 1000.0 + 0.0)
 }

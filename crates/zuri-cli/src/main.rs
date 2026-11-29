@@ -22,7 +22,7 @@ COMMANDS
   new <out.json>                 Write a starter scene to edit
   build <src.json> [-o out.zur]  Compile JSON source into a .zur file
   dump <file.zur> [-o out.json]  Turn a .zur file back into JSON source
-  import <file> [-o out.json]    Convert SVG, Lottie (.json, .lottie), OBJ, glTF/GLB or FBX into JSON source
+  import <file> [-o out.json]    Convert SVG, Lottie (.json, .lottie), Rive (.riv), OBJ, glTF/GLB or FBX into JSON source
   validate <file>                Check a .zur or JSON file; exit 1 if it is broken
   info <file>                    List artboards, animations, state machines, properties
   render <file> -o out.png       Render a frame (or --frames N for a numbered sequence)

@@ -5,6 +5,111 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 21:10:45 - Session 4 (continued): `zuri import` reads Rive files, as they stand
+
+**Found at the start of this unit.** 38a17ba (skin weights worked out at build time) was
+in CI and in the engines gate while this was made, and went to `main`: CI `success`
+on the three systems, the engines gate exit 0.
+
+**Why.** The todo's "Importer: `.riv`". Zuri is an alternative to Rive; a way in for
+the files people already have is the first thing they will ask for.
+
+**Read first** (through the web-fetch agent and a shallow, sparse clone of
+github.com/rive-app/rive-runtime, MIT, at commit aa5f224b796e, into the session's
+scratchpad): Rive's page on the format (rive.app/docs/runtimes/advanced-topic/format);
+`runtime_header.hpp`, `core/binary_reader.cpp` and the field types (how a number, a
+string, a color and a bool are written); `file.cpp` and the importers (what takes a
+place in an artboard's list of objects, which is what an id counts; that an object
+the runtime cannot make still holds its place); `artboard.cpp: sortDrawOrder` (the
+first drawable of a file is drawn last, on top); `transform_component.cpp` (turn,
+then place, then size: as Zuri's); `shapes/*.cpp` (where a rectangle's, an
+ellipse's, a polygon's, a star's and a triangle's points are from its origin;
+`Path::buildPath` with its rounded corners; how the three kinds of cubic vertex
+place their handles); the paints; and the generated headers for every type key,
+property key and default.
+
+**Done.**
+- `zuri-import/src/riv_keys.rs` (generated): 301 classes the runtime can make, each
+  with whether it takes a place in an artboard's list and whether it has a parent
+  there; 681 properties, each with its name and how it is written. Made by
+  `scripts/riv-keys.py` from a checkout of rive-runtime (the review asked for the
+  generator to be in the repository: it was two scratch scripts).
+- `zuri-import/src/riv.rs`: `read` (the header, the file's own table of newer
+  properties, then objects as a type and properties to a 0), and the mapping: an
+  artboard, Nodes, bones and Solos as groups, Shapes with their geometry and paints,
+  as the importing guide lists. What is left out is counted by kind and said.
+- `.riv` in `zuri import`'s help, the MCP tool, the guides, and the editor's Open.
+
+**Two things the sources did not say and the files did.** An object of type 9 follows
+every Shape in the four files tried: the PathComposer of older exports, which the
+runtime now has no class for (9 is an abstract class today). It still takes a place:
+with it left out of the count, every id after the first Shape pointed one object
+too early, and a picture of 93 shapes came out as its background. So the table has
+only the classes `makeCoreInstance` can make, and anything else holds a place. And
+some names have their own length written into them as a first character (`\x0c`
+before "PASTED: Path"): control characters at the start of a name are dropped.
+
+**Verified.** By eye, on four files of rive-runtime's tests (kept in
+`target/scratch/riv/samples`, not committed): `two_artboards.riv`, `shapetest.riv`,
+`juice.riv` (17 shapes: a glass of juice with a face and a straw) and
+`off_road_car.riv` (93 shapes: a car on a hill, a duck on its roof); the last two
+were rendered and looked at, and are the pictures their names say, with their
+gradients, rounded corners and stacking. Kept: `import.rs:
+a_rive_file_comes_in_with_its_shapes`, from bytes it writes itself: the order of two
+boxes; an unknown object and one of type 9 keeping their places; a property the
+file says the kind of; a group turned, sized and faded with an ellipse placed by its
+edge; a rectangle turned and placed by its edge; paths of straight and cubic points,
+a rounded corner worked out by hand (I had its handles on the wrong side at first:
+the importer was right), a radius cut to half a side; paints, gradients, the grey of
+a color left out; two artboards of one name; four refusals; every prefix and every
+byte turned over. Mutation checks: 25 one-line changes, all failing the test (one
+missed at first: a turned path placed by its edge, which got its own picture). After
+the reviews: 36 more over what they changed (blend modes, stars, polygons and
+triangles, which had no case and got one; then each fix below), all failing the test
+once the nested Shape was moved so that both it and what covers it show.
+
+**Reviews.** Ponytail: ten cuts, all taken (`Val` is `zuri_core::format::Value`,
+with a bool kept as 0 or 1; `num` is Lottie's and `put` is SVG's, both now
+`pub(crate)`; colors through `format_color`, so an opaque one is `#rrggbb` as the
+other importers write it; the blend names as one list counted from 14; two matches
+that named what they matched; the tests' `import_bytes`, `pixel` and raw strings).
+Code review (high): ten findings, all fixed.
+- A file of 200,000 groups, each in the last, overflowed the stack (and one of 3,000
+  wrote a document that could not be read back): what an artboard holds is walked
+  with a list, and more than 50 deep is refused.
+- Shapes on bones were dropped with only "RootBone" said (5 of the car's 93: its
+  door): a RootBone, a Bone (at the end of the bone it is on) and a Solo (the one it
+  shows) are groups. A path's Skin is now said.
+- Hidden Shapes (`drawableFlags`) and hidden paths (`pathFlags`) were drawn.
+- A Shape in a Shape was drawn over it: such a Shape is now a group of what it
+  holds, then itself.
+- A path in a group in a Shape was dropped unsaid: said.
+- An artboard's own gradient was not placed from the artboard's origin.
+- An object before its parent, or a Component with no `parentId` (the artboard's),
+  was dropped: parents are found once every place is known, and what is in nothing
+  of its artboard is said.
+- An unnamed object in a paint made an empty note.
+- The generator of the table: `scripts/riv-keys.py`.
+- Rive added to the crate's docs, AGENTS.md's map, `memory/architecture.md`, the
+  editor's `READABLE` comment and the MCP tool's text.
+And two of what its cap cut: a number too large for a design (above 1e15) is as if
+not given, so a product of two cannot leave Zuri's numbers; the test's own helper.
+Found while fixing, not by a reviewer: Rive stacks an artboard's Shapes by the order
+of the file whichever group they are in, and Zuri by group. A file written group by
+group is the same either way (the four tried are); one that is not is now said to
+be, and the todo has it.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree, at the second run:
+the first failed the editor's browser test, which reads the words a Lottie file opened
+in the browser is refused with, and I had changed them to fit a Rive file too. The
+message now says which of the two it is, and the test asks for both. Lite wasm 90,348
+bytes brotli (the runtime is not touched: the importer is authoring only), the
+default build 148,533, the editor's 205,957. The engines gate (from a worktree of the
+commit) and CI on the three systems run on the commit before it goes to `main`; what
+they said is at the top of the next entry.
+
+---
+
 ## 2026-11-29 20:15:34 - Session 4 (continued): skin weights worked out at build time
 
 **Found at the start of this unit.** 982c420 (a list wraps at a width) was in CI and in

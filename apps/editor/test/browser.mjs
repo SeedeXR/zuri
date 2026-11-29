@@ -19,7 +19,7 @@ check(r.booted.title === 'Untitled.json · Zuri' && same(r.booted.types, ['Artbo
 check(same(r.booted.fill, [0x1b, 0x1d, 0x27, 255]) && r.booted.beside === 0, 'the stage draws the artboard, and nothing beside it');
 check(same(r.layout.types, ['Artboard', 'Fill', 'Layout']) && same(r.layout.listed, ['gap', 'paddingLeft', 'wrap']), 'the Layout button adds a Layout, and the inspector lists its properties from the schema');
 check(same(r.undone, ['Artboard', 'Fill']), 'Undo takes it out again');
-check(r.lottie.startsWith('this is a Lottie animation'), `a Lottie file is told from a document: ${r.lottie}`);
+check(r.lottie.startsWith('this is a Lottie animation') && r.rive.startsWith('this is a Rive file'), `a Lottie file is told from a document, and a Rive file by its name: ${r.lottie} / ${r.rive}`);
 check(r.opened.title === 'sound.json · Zuri' && same(r.opened.pad, [0x4f, 0x7c, 0xff, 255]), 'a .zur file opens and is drawn');
 check(same(r.previewed.events, ['tapped', 'tapped']), 'the preview plays the state machine: a tap on the pad reports its event, a tap beside it none');
 check(same(r.previewed.started, [[60, 0.8], [60, 0.8]]), 'and starts the event\'s sound at its volume, once per tap');

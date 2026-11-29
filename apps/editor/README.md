@@ -44,8 +44,8 @@ cd apps/editor/src-tauri && cargo build
 ```
 
 In a browser, Open uses a file input and Save / Export download a file. Importing SVG and
-3D models, opening a Lottie animation (File > Open on its `.json` or `.lottie`: it is imported as a
-new document), shader translation and the full build (`@path` assets) need the desktop
+3D models, opening a Lottie animation or a Rive file (File > Open on its `.json`, `.lottie` or
+`.riv`: it is imported as a new document), shader translation and the full build (`@path` assets) need the desktop
 app, and the UI says so.
 
 App icons are generated from the brand logo:

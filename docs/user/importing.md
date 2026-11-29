@@ -6,6 +6,7 @@ build. The editor's Assets tab calls the same code.
 ```bash
 zuri import logo.svg  -o logo.json      # an Artboard of Shapes, in Nodes for the SVG's groups
 zuri import wave.json                   # a Lottie animation -> wave.zuri.json: its layers, and an Animation of its keys
+zuri import hero.riv  -o hero.json      # a Rive file: its artboards, with their groups, shapes and paints
 zuri import robot.glb -o robot.json     # a MeshAsset + an Artboard showing it, with a turntable animation
 zuri build robot.json                   # -> robot.zur
 ```
@@ -181,6 +182,64 @@ lottie-web's source and are tested against numbers worked out from it, and the f
 files have not been compared again since. How a precomposition's start, pace and time remap fall on the
 timeline was measured in lottie-web with small files made for it, and the tests hold
 the importer to those numbers.
+
+## Rive
+
+A Rive file (`.riv`, version 7 of its runtime format) becomes a Zuri document with each of
+its artboards, as they stand in the design. This is the start of the importer: what a
+file draws at rest comes in, and what it does does not yet.
+
+What is imported:
+
+- Artboards, with their size, their background paints and whether they clip (a Rive
+  artboard does not unless it says so). Two artboards of one name are told apart
+  (`Main`, `Main 2`).
+- Groups (Rive's Nodes) and Shapes, with their place, turn, scale, opacity and blend
+  mode. What a Rive file has first is on top, and Zuri draws the last of a group last:
+  the order is turned round. A Shape that holds other Shapes becomes a group of them
+  with itself on top, as Rive stacks them. A Shape or a path that is hidden is left
+  out.
+- Bones, as groups where they stand at rest: what is on a bone is where the design
+  has it. A Solo shows the one of its groups that it names.
+- Rectangles (with their corner radius), ellipses, polygons, stars and triangles, each
+  placed by the point of its box that the file says; and paths of points: straight
+  points, points with handles, and corners rounded by a radius, as Rive's runtime
+  draws them.
+- Fills and strokes: solid colors, linear and radial gradients with their stops and
+  opacity, the even-odd rule, a stroke's width, cap and join. A paint that is hidden
+  is left out.
+
+What is not imported: the command says which of these a file has ("not imported: ...";
+`notes` with `--json` and from the MCP tool).
+
+- Animations and state machines, with their inputs, listeners and events; view models
+  and data binding.
+- Skins and weights (a path bound to bones is drawn as its points are, unbent: a
+  bone comes in as a group, not as a bone of Zuri's); clipping shapes; constraints;
+  nested artboards; text; images and the other assets; layouts; meshes; trim paths,
+  dashes and feathers; draw rules (a shape drawn out of the order of the file).
+- A rectangle's corners of different radii (all are as its first), rounded corners on
+  polygons and stars, corners rounded inwards, the clockwise fill rule, the additive
+  blend mode, and a path inside a group that is inside a Shape.
+- A stacking that goes across groups. Rive stacks every Shape of an artboard by where
+  it is in the file, whichever group it is in; Zuri draws a group at a time. A file
+  written group by group, as Rive's editor writes them, comes out the same; one that
+  is not is said to be.
+
+A file whose groups are more than 50 deep, counting what its Shapes hold, is refused:
+its document could not be read back.
+
+A file from a newer Rive than this importer knows may have objects it has no name
+for: they are counted in what is left out, and what is around them still comes in.
+The numbers of the format (which is which object, which is which property) are from
+the headers of Rive's own runtime, at the commit `crates/zuri-import/src/riv_keys.rs`
+names (`scripts/riv-keys.py` makes that table from a checkout of the runtime). Tried
+on four files of that runtime's tests, the largest of 93 shapes, some of them on
+bones: they come out as the pictures they are, but for the clipping and the skins
+the command names. Not compared with Rive's renderer pixel for pixel.
+
+The desktop editor opens a `.riv` with File > Open, as a new document, like a Lottie
+file.
 
 ## Images and fonts
 

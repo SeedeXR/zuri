@@ -26,6 +26,14 @@ fn pixel(px: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {
     px[((y * w + x) * 4) as usize..][..4].try_into().unwrap()
 }
 
+/// What `zuri import` makes of a file of these bytes, called `name`.
+fn import_bytes(name: &str, bytes: &[u8]) -> Result<(String, Vec<String>), String> {
+    let path = std::env::temp_dir().join("zuri-import-test").join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, bytes).unwrap();
+    zuri_import::import_with_notes(&path).map_err(|e| e.to_string())
+}
+
 #[test]
 fn fbx_glb_and_obj_agree() {
     let read = |name: &str| std::fs::read(assets().join(name)).unwrap();
@@ -661,6 +669,344 @@ fn a_lottie_repeater_draws_its_shapes_several_times() {
     assert_eq!(drawn(skewed, 0.0, &[]).1, ["a repeater that sizes its copies unevenly and turns them (each is turned after it is sized)"]);
 }
 
+/// A value of a `.riv` property, as a test writes it.
+#[derive(Clone)]
+enum Rv {
+    U(u64),
+    S(&'static str),
+    F(f32),
+    C(u32),
+    B(bool),
+}
+
+/// The bytes of a `.riv` of format 7: `listed` are the properties it says the kind of
+/// itself (key, kind), then each object as its type and its properties.
+fn riv_bytes(major: u64, listed: &[(u64, u8)], objects: &[(u64, Vec<(u64, Rv)>)]) -> Vec<u8> {
+    fn varuint(out: &mut Vec<u8>, mut v: u64) {
+        while v >= 0x80 {
+            out.push(v as u8 | 0x80);
+            v >>= 7;
+        }
+        out.push(v as u8);
+    }
+    let mut out = b"RIVE".to_vec();
+    for v in [major, 0, 2026] {
+        varuint(&mut out, v);
+    }
+    listed.iter().for_each(|(key, _)| varuint(&mut out, *key));
+    out.push(0);
+    for four in listed.chunks(4) {
+        let word = four.iter().enumerate().fold(0u32, |word, (n, (_, kind))| word | u32::from(*kind) << (2 * n));
+        out.extend(word.to_le_bytes());
+    }
+    for (ty, props) in objects {
+        varuint(&mut out, *ty);
+        for (key, value) in props {
+            varuint(&mut out, *key);
+            match value {
+                Rv::U(v) => varuint(&mut out, *v),
+                Rv::S(text) => {
+                    varuint(&mut out, text.len() as u64);
+                    out.extend(text.bytes());
+                }
+                Rv::F(v) => out.extend(v.to_le_bytes()),
+                Rv::C(v) => out.extend(v.to_le_bytes()),
+                Rv::B(v) => out.push(*v as u8),
+            }
+        }
+        out.push(0);
+    }
+    out
+}
+
+#[test]
+fn a_rive_file_comes_in_with_its_shapes() {
+    use Rv::*;
+    // The numbers of the format (crates/zuri-import/src/riv_keys.rs): types, then properties.
+    const ARTBOARD: u64 = 1;
+    const NODE: u64 = 2;
+    const SHAPE: u64 = 3;
+    const ELLIPSE: u64 = 4;
+    const STRAIGHT: u64 = 5;
+    const DETACHED: u64 = 6;
+    const RECTANGLE: u64 = 7;
+    const POINTS_PATH: u64 = 16;
+    const RADIAL: u64 = 17;
+    const SOLID: u64 = 18;
+    const STOP: u64 = 19;
+    const FILL: u64 = 20;
+    const LINEAR: u64 = 22;
+    const STROKE: u64 = 24;
+    const ANIMATION: u64 = 31;
+    let (name, parent, width, height) = (4, 5, 7, 8);
+    let (x, y, rotation, scale_x, opacity) = (13, 14, 15, 16, 18);
+    let (path_w, path_h, origin_x) = (20, 21, 123);
+    let (vx, vy, radius, closed) = (24, 25, 26, 32);
+    let import = |bytes: &[u8]| import_bytes("scene.riv", bytes);
+    let artboard = |called: &'static str| (ARTBOARD, vec![(name, S(called)), (width, F(200.0)), (height, F(100.0))]);
+    // A Shape at (`at`, 50) in the artboard, with a rectangle of 40 by 20 in a colour: four
+    // objects, so four places in the artboard's list.
+    let boxed = |first: u64, at: f32, color: u32| {
+        vec![
+            (SHAPE, vec![(parent, U(0)), (x, F(at)), (y, F(50.0))]),
+            (RECTANGLE, vec![(parent, U(first)), (path_w, F(40.0)), (path_h, F(20.0))]),
+            (FILL, vec![(parent, U(first))]),
+            (SOLID, vec![(parent, U(first + 2)), (37, C(color))]),
+        ]
+    };
+    let scene = |objects: Vec<(u64, Vec<(u64, Rv)>)>| {
+        let (source, notes) = import(&riv_bytes(7, &[], &objects)).unwrap();
+        (render(&source, 200, 100, 0.0), source, notes)
+    };
+    let at = |px: &[u8], x: u32, y: u32| pixel(px, 200, x, y);
+    let (red, blue, none) = ([255, 0, 0, 255], [0, 0, 255, 255], [0, 0, 0, 0]);
+
+    // An artboard with a red box at 60 and a blue one at 80, which the file has second:
+    // the first of a file is on top. An artboard does not cut off unless it says so.
+    let mut two = vec![(23, vec![]), artboard("Main")];
+    two.extend(boxed(1, 60.0, 0xffff_0000));
+    two.extend(boxed(5, 80.0, 0xff00_00ff));
+    two.push((ANIMATION, vec![(55, S("idle"))]));
+    let (px, source, notes) = scene(two);
+    assert_eq!([at(&px, 45, 50), at(&px, 70, 50), at(&px, 95, 50), at(&px, 110, 50), at(&px, 60, 30)], [red, red, blue, none, none]);
+    assert!(source.contains(r#""name": "Main""#) && source.contains(r#""clip": false"#), "{source}");
+    assert_eq!(notes, ["LinearAnimation"]);
+
+    // An object of a kind that is not known keeps its place in the list, so that the ids
+    // after it still say what they said; a property the file says the kind of is read
+    // past. (Type 9 is what every Shape of an older file has, and is not spoken of.)
+    let mut odd = vec![artboard("Main"), (9, vec![(parent, U(0))]), (9999, vec![(parent, U(0)), (60000, F(1.5)), (60001, S("skipped"))])];
+    odd.extend(boxed(3, 60.0, 0xffff_0000));
+    let (source, notes) = import(&riv_bytes(7, &[(60000, 2), (60001, 1)], &odd)).unwrap();
+    assert_eq!(at(&render(&source, 200, 100, 0.0), 60, 50), red);
+    assert_eq!(notes, ["objects of a kind this importer has no name for (9999)"]);
+    let unsaid = import(&riv_bytes(7, &[], &[artboard("Main"), (9999, vec![(60000, F(1.5))])])).unwrap_err();
+    assert!(unsaid.contains("property (60000)"), "{unsaid}");
+
+    // A group that is turned a quarter (in radians), twice as wide and half faded, with
+    // an ellipse in it that is placed by its left edge (`originX` 0): 40 by 20 from the
+    // group's own place becomes 20 across and 80 down from (100, 10).
+    let grouped = vec![
+        artboard("Main"),
+        (NODE, vec![(parent, U(0)), (x, F(100.0)), (y, F(10.0)), (rotation, F(std::f32::consts::FRAC_PI_2)), (scale_x, F(2.0)), (opacity, F(0.5))]),
+        (SHAPE, vec![(parent, U(1))]),
+        (ELLIPSE, vec![(parent, U(2)), (path_w, F(40.0)), (path_h, F(20.0)), (origin_x, F(0.0))]),
+        (FILL, vec![(parent, U(2))]),
+        (SOLID, vec![(parent, U(4)), (37, C(0xffff_0000))]),
+    ];
+    let (px, source, _) = scene(grouped);
+    assert!(source.contains(r#""rotation": 90.0"#) && source.contains(r#""scaleX": 2.0"#) && source.contains(r#""opacity": 0.5"#), "{source}");
+    let faint = |c: [u8; 4]| c[0] == 255 && (120..136).contains(&c[3]);
+    assert!(faint(at(&px, 100, 50)) && faint(at(&px, 100, 85)) && at(&px, 100, 95) == none && at(&px, 115, 50) == none, "{:?}", at(&px, 100, 50));
+
+    // (A path that is turned as well: its middle is that far off the way it is turned. A
+    // rectangle of 40 by 20 from its left edge, turned a quarter at (100, 50), goes down from there.)
+    let turned = vec![
+        artboard("Main"),
+        (SHAPE, vec![(parent, U(0)), (x, F(100.0)), (y, F(50.0))]),
+        (RECTANGLE, vec![(parent, U(1)), (path_w, F(40.0)), (path_h, F(20.0)), (origin_x, F(0.0)), (rotation, F(std::f32::consts::FRAC_PI_2))]),
+        (FILL, vec![(parent, U(1))]),
+        (SOLID, vec![(parent, U(3)), (37, C(0xffff_0000))]),
+    ];
+    let px = scene(turned).0;
+    assert_eq!([at(&px, 100, 55), at(&px, 100, 85), at(&px, 125, 50), at(&px, 100, 45)], [red, red, none, none]);
+
+    // A path of points: straight ones and one with handles (given by a turn and a
+    // distance each way), closed; and a corner rounded by 10, which a right angle makes
+    // a quarter of a circle of (each handle 5.523 on from where the corner is entered or left).
+    let pathed = |vertices: Vec<(u64, Vec<(u64, Rv)>)>, shut: bool| {
+        let mut objects = vec![artboard("Main"), (SHAPE, vec![(parent, U(0))]), (POINTS_PATH, vec![(parent, U(1)), (closed, B(shut))])];
+        objects.extend(vertices);
+        scene(objects).1
+    };
+    let straight = |px: f32, py: f32, r: f32| (STRAIGHT, vec![(parent, U(2)), (vx, F(px)), (vy, F(py)), (radius, F(r))]);
+    let curved = (DETACHED, vec![(parent, U(2)), (vx, F(50.0)), (vy, F(50.0)), (84, F(std::f32::consts::PI)), (85, F(10.0)), (86, F(0.0)), (87, F(20.0))]);
+    let d = pathed(vec![straight(0.0, 0.0, 0.0), curved, straight(100.0, 0.0, 0.0)], true);
+    assert!(d.contains(r#""d": "M0 0 C0 0 40 50 50 50 C70 50 100 0 100 0 Z""#), "{d}");
+    let d = pathed(vec![straight(0.0, 0.0, 0.0), straight(50.0, 0.0, 10.0), straight(50.0, 50.0, 0.0)], false);
+    assert!(d.contains(r#""d": "M0 0 L40 0 C45.523 0 50 4.477 50 10 L50 50""#), "{d}");
+    // (A radius of more than half a side is half the side.)
+    let d = pathed(vec![straight(0.0, 0.0, 0.0), straight(10.0, 0.0, 50.0), straight(10.0, 40.0, 0.0)], false);
+    assert!(d.contains(r#""d": "M0 0 L5 0 C7.761 0 10 2.239 10 5 L10 40""#), "{d}");
+
+    // Paints: an even-odd Fill, one that is hidden (left out), a Stroke with its width, cap
+    // and join, and gradients: a line of two stops at half its strength, and a round one
+    // as wide as from its start to its end.
+    let painted = vec![
+        artboard("Main"),
+        (SHAPE, vec![(parent, U(0))]),
+        (RECTANGLE, vec![(parent, U(1)), (path_w, F(40.0)), (path_h, F(20.0)), (31, F(4.0))]),
+        (FILL, vec![(parent, U(1)), (40, U(1))]),
+        (LINEAR, vec![(parent, U(3)), (42, F(-20.0)), (34, F(20.0)), (46, F(0.5))]),
+        (STOP, vec![(parent, U(4)), (38, C(0xffff_0000))]),
+        (STOP, vec![(parent, U(4)), (38, C(0xff00_00ff)), (39, F(1.0))]),
+        (FILL, vec![(parent, U(1)), (41, B(false))]),
+        (STROKE, vec![(parent, U(1)), (47, F(3.0)), (48, U(1)), (49, U(2))]),
+        (RADIAL, vec![(parent, U(8)), (34, F(3.0)), (35, F(4.0))]),
+    ];
+    let source = scene(painted).1;
+    for wanted in [
+        r#""fillRule": "evenodd""#,
+        r#""radius": 4.0"#,
+        r#""type": "LinearGradient""#,
+        r#""x0": -20.0"#,
+        r#""x1": 20.0"#,
+        r##""color": "#ff000080""##,
+        r##""color": "#0000ff80""##,
+        r#""position": 1.0"#,
+        r#""thickness": 3.0"#,
+        r#""cap": "round""#,
+        r#""join": "bevel""#,
+        r#""type": "RadialGradient""#,
+        r#""radius": 5.0"#,
+    ] {
+        assert!(source.contains(wanted), "{wanted} in {source}");
+    }
+    assert_eq!(source.matches(r#""type": "Fill""#).count(), 1);
+    // (A colour the file leaves out is Rive's grey.)
+    let grey = scene(vec![artboard("Main"), (FILL, vec![(parent, U(0))]), (SOLID, vec![(parent, U(1))])]).1;
+    assert!(grey.contains(r##""color": "#747474""##), "{grey}");
+
+    // A star of four points and a polygon with as many as Rive gives one unsaid (their
+    // first point is at the top in both, and a star's inner radius is a part of the outer
+    // in both), with a rounding that is said to be left; a triangle is its three corners.
+    let (_, source, notes) = scene(vec![
+        artboard("Main"),
+        (SHAPE, vec![(parent, U(0))]),
+        (52, vec![(parent, U(1)), (path_w, F(40.0)), (path_h, F(20.0)), (125, U(4)), (127, F(0.25))]),
+        (51, vec![(parent, U(1)), (path_w, F(40.0)), (path_h, F(20.0)), (126, F(2.0))]),
+        (8, vec![(parent, U(1)), (path_w, F(40.0)), (path_h, F(20.0))]),
+    ]);
+    for wanted in
+        [r#""type": "Star""#, r#""points": 4"#, r#""innerRadius": 0.25"#, r#""type": "Polygon""#, r#""points": 5"#, r#""d": "M0 -10 L20 10 L-20 10 Z""#]
+    {
+        assert!(source.contains(wanted), "{wanted} in {source}");
+    }
+    assert_eq!(notes, ["rounded corners on polygons and stars"]);
+
+    // A Shape's blend mode by Zuri's name (24 is multiply, 14 the first Zuri has); additive
+    // (12), which Zuri has not, is said.
+    for (mode, wanted, said) in [(24, Some("multiply"), 0), (14, Some("screen"), 0), (28, Some("luminosity"), 0), (12, None, 1), (29, None, 1)] {
+        let (_, source, notes) = scene(vec![artboard("Main"), (SHAPE, vec![(parent, U(0)), (23, U(mode))])]);
+        let got = source.split_once(r#""blendMode": ""#).map(|(_, rest)| rest.split('"').next().unwrap());
+        assert_eq!((got, notes.len()), (wanted, said), "{mode}: {notes:?}");
+    }
+
+    // A Shape that is hidden (the first bit of its flags) is not drawn, nor is a path
+    // that is: Rive draws neither.
+    let pair = |second: u32| {
+        let mut objects = vec![artboard("Main")];
+        objects.extend(boxed(1, 60.0, 0xffff_0000));
+        objects.extend(boxed(5, second as f32, 0xff00_00ff));
+        objects
+    };
+    let mut hidden = pair(140);
+    hidden[1].1.push((129, U(1)));
+    hidden[6].1.push((128, U(1)));
+    let (px, _, notes) = scene(hidden);
+    assert_eq!((at(&px, 60, 50), at(&px, 140, 50), notes.len()), (none, none, 0));
+
+    // A Shape in a Shape is under it, as it is after it in the file: Zuri would draw what
+    // a Shape holds over it, so the two become a group. A hidden Shape still shows what
+    // it holds.
+    let mut nested = pair(0);
+    nested[5].1 = vec![(parent, U(1)), (x, F(30.0))];
+    let (px, _, notes) = scene(nested.clone());
+    assert_eq!((at(&px, 75, 50), at(&px, 100, 50), notes.len()), (red, blue, 0));
+    nested[1].1.push((129, U(1)));
+    assert_eq!(at(&scene(nested).0, 75, 50), blue);
+    // Shapes that are stacked across their groups (the red one is first in the file, so
+    // on top, and the blue one is in a group that is before it) are said to be.
+    let mut across = vec![artboard("Main"), (NODE, vec![(parent, U(0))])];
+    across.extend(boxed(2, 60.0, 0xffff_0000));
+    across.extend(boxed(6, 60.0, 0xff00_00ff));
+    across[6].1[0] = (parent, U(1));
+    let notes = scene(across).2;
+    assert!(notes.len() == 1 && notes[0].starts_with("a stacking of shapes"), "{notes:?}");
+    // A path in a group in a Shape is not drawn, and that is said.
+    let grouped = vec![artboard("Main"), (SHAPE, vec![(parent, U(0))]), (NODE, vec![(parent, U(1))]), (RECTANGLE, vec![(parent, U(2)), (path_w, F(40.0))])];
+    assert_eq!(scene(grouped).2, ["paths in a group inside a Shape"]);
+    // What a paint holds that has no name is said by its number.
+    let odd = vec![artboard("Main"), (FILL, vec![(parent, U(0))]), (9999, vec![(parent, U(1))])];
+    assert_eq!(scene(odd).2, ["objects of a kind this importer has no name for (9999)"]);
+
+    // An artboard's own paint is placed from its origin, as what is in it is: a gradient
+    // from 100 left of the middle to 100 right of it goes from edge to edge.
+    let mut middle = vec![(ARTBOARD, vec![(width, F(200.0)), (height, F(100.0)), (11, F(0.5)), (12, F(0.5))])];
+    middle.extend([(FILL, vec![(parent, U(0))]), (LINEAR, vec![(parent, U(1)), (42, F(-100.0)), (34, F(100.0))])]);
+    middle.extend([(STOP, vec![(parent, U(2)), (38, C(0xffff_0000))]), (STOP, vec![(parent, U(2)), (38, C(0xff00_00ff)), (39, F(1.0))])]);
+    middle.extend(boxed(5, 0.0, 0xff00_ff00));
+    let (px, source, _) = scene(middle);
+    assert!(source.contains(r#""x0": 0.0"#) && source.contains(r#""x1": 200.0"#) && source.contains(r#""y0": 50.0"#), "{source}");
+    assert!(at(&px, 2, 20)[0] > 240 && at(&px, 197, 20)[2] > 240, "{:?} {:?}", at(&px, 2, 20), at(&px, 197, 20));
+    assert_eq!(at(&px, 100, 95), [0, 255, 0, 255]);
+
+    // A file may have an object before what holds it, and a Shape that does not say
+    // what holds it is the artboard's own.
+    let late = vec![
+        artboard("Main"),
+        (RECTANGLE, vec![(parent, U(2)), (path_w, F(40.0)), (path_h, F(20.0))]),
+        (SHAPE, vec![(x, F(60.0)), (y, F(50.0))]),
+        (FILL, vec![(parent, U(2))]),
+        (SOLID, vec![(parent, U(3)), (37, C(0xffff_0000))]),
+    ];
+    let (px, _, notes) = scene(late);
+    assert_eq!((at(&px, 60, 50), notes.len()), (red, 0));
+    // What says it is in an object the artboard has not is said to be in none; a number
+    // too large to be one of a design is as if it were not given.
+    let astray = vec![artboard("Main"), (NODE, vec![(parent, U(99))]), (NODE, vec![(parent, U(0)), (rotation, F(f32::MAX)), (x, F(f32::INFINITY))])];
+    assert_eq!(scene(astray).2, ["objects that nothing of their artboard holds"]);
+
+    // A bone is a group: a root bone where it says, a bone at the end of the one it is
+    // on. A box on a bone that is on a root bone 40 long at 60 is at 100.
+    let mut boned = vec![artboard("Main"), (41, vec![(parent, U(0)), (x, F(60.0)), (y, F(50.0)), (89, F(40.0))]), (40, vec![(parent, U(1))])];
+    boned.extend(boxed(3, 0.0, 0xffff_0000));
+    boned[3].1 = vec![(parent, U(2))];
+    let (px, _, notes) = scene(boned);
+    assert_eq!((at(&px, 100, 50), at(&px, 60, 50), notes.len()), (red, none, 0));
+    // A Solo shows the one of its groups that it names (296: here the blue box, which
+    // has the sixth place), and none of the others.
+    let mut solo = vec![artboard("Main"), (147, vec![(parent, U(0)), (296, U(6))])];
+    solo.extend(boxed(2, 60.0, 0xffff_0000));
+    solo.extend(boxed(6, 140.0, 0xff00_00ff));
+    (solo[2].1[0], solo[6].1[0]) = ((parent, U(1)), (parent, U(1)));
+    let (px, _, notes) = scene(solo);
+    assert_eq!((at(&px, 60, 50), at(&px, 140, 50), notes.len()), (none, blue, 0));
+
+    // Groups as deep as a document can be read back come in (46 of them here, with the
+    // Shape and its paint in the last), and deeper ones are refused: nothing overflows.
+    let deep = |groups: u64| {
+        let mut objects = vec![artboard("Main")];
+        objects.extend((0..groups).map(|within| (NODE, vec![(parent, U(within))])));
+        objects.extend(boxed(groups + 1, 60.0, 0xffff_0000));
+        objects[groups as usize + 1].1[0] = (parent, U(groups));
+        riv_bytes(7, &[], &objects)
+    };
+    assert_eq!(at(&render(&import(&deep(46)).unwrap().0, 200, 100, 0.0), 60, 50), red);
+    assert!(import(&deep(47)).unwrap_err().contains("deep"));
+    assert!(import(&deep(100_000)).unwrap_err().contains("deep"));
+
+    // Two artboards of one name are told apart; what is not an artboard's is left out.
+    let twice = scene(vec![artboard("Main"), artboard("Main")]).1;
+    assert!(twice.contains(r#""name": "Main""#) && twice.contains(r#""name": "Main 2""#), "{twice}");
+
+    // What is no Rive file, of another version, with no artboard, or cut short, is refused
+    // and said: no bytes of it panic.
+    assert!(import(b"RIVX\x07\x00\x00\x00").unwrap_err().contains("not a Rive file"));
+    assert!(import(&riv_bytes(6, &[], &[artboard("Main")])).unwrap_err().contains("version 6"));
+    assert!(import(&riv_bytes(7, &[], &[(23, vec![])])).unwrap_err().contains("no artboard"));
+    let mut whole = vec![artboard("Main")];
+    whole.extend(boxed(1, 60.0, 0xffff_0000));
+    let whole = riv_bytes(7, &[(60000, 2)], &whole);
+    for cut in 0..whole.len() {
+        let _ = import(&whole[..cut]);
+        let mut changed = whole.clone();
+        changed[cut] ^= 0xff;
+        let _ = import(&changed);
+    }
+    assert!(import(&whole[..whole.len() - 3]).unwrap_err().contains("cut short"));
+}
+
 #[test]
 fn a_dot_lottie_archive_is_its_first_animation() {
     use lot::*;
@@ -697,12 +1043,7 @@ fn a_dot_lottie_archive_is_its_first_animation() {
         );
         out
     };
-    let import = |archive: &[u8]| {
-        let path = std::env::temp_dir().join("zuri-import-test").join("packed.lottie");
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, archive).unwrap();
-        zuri_import::import_with_notes(&path).map_err(|e| e.to_string())
-    };
+    let import = |archive: &[u8]| import_bytes("packed.lottie", archive);
     // An animation that is a square of `size` and the picture `named` (four bytes of it).
     let animation = |size: f64, u: &str, p: &str| {
         let picture = json!({ "ty": 2, "refId": "pic", "ip": 0, "op": 60, "ks": ks([0.0, 0.0]) });

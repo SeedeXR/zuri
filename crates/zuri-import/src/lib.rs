@@ -4,6 +4,8 @@
 pub mod font;
 mod lottie;
 mod mesh;
+mod riv;
+mod riv_keys;
 mod shader;
 mod svg;
 mod zip;
@@ -24,12 +26,13 @@ use zuri_core::{Error, Result};
 ///   Model with a looping turntable animation.
 /// - `.json` is a Lottie animation: an Artboard of its layers and an Animation of its keys.
 /// - `.lottie` is a dotLottie archive: the animation it starts with, as a Lottie animation.
+/// - `.riv` is a Rive file: each of its artboards, as it stands at rest.
 pub fn import_file(path: &Path) -> Result<String> {
     import_with_notes(path).map(|(source, _)| source)
 }
 
-/// `import_file`, and what of the file was not imported (a Lottie file's: the other
-/// importers' limits are those in `docs/user/importing.md`).
+/// `import_file`, and what of the file was not imported (a Lottie or a Rive file's: the
+/// other importers' limits are those in `docs/user/importing.md`).
 pub fn import_with_notes(path: &Path) -> Result<(String, Vec<String>)> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("imported").to_string();
@@ -50,10 +53,14 @@ pub fn import_with_notes(path: &Path) -> Result<(String, Vec<String>)> {
             let (doc, notes) = if ext == "lottie" { dot_lottie(&bytes, &name)? } else { lottie::lottie(&bytes, &name, &beside)? };
             return Ok((serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n", notes));
         }
+        "riv" => {
+            let (doc, notes) = riv::riv(&bytes)?;
+            return Ok((serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n", notes));
+        }
         "obj" => mesh::obj(&String::from_utf8_lossy(&bytes), dir)?,
         "gltf" | "glb" => mesh::gltf(&bytes, dir)?,
         "fbx" => mesh::fbx(&bytes)?,
-        _ => return Err(Error(format!("cannot import \".{ext}\" files. Supported: svg, json (Lottie), lottie, obj, gltf, glb, fbx"))),
+        _ => return Err(Error(format!("cannot import \".{ext}\" files. Supported: svg, json (Lottie), lottie, riv, obj, gltf, glb, fbx"))),
     };
     let doc = json!({ "zuri": 1, "children": [
         { "type": "MeshAsset", "name": name, "bytes": zuri_core::json::base64_encode(&mesh.to_bytes()) },
