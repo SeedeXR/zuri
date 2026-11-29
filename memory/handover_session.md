@@ -5,6 +5,115 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 11:16:18 - Session 4 (continued): a list that is let go of
+
+**Found at the start of this unit.** d585129 (a Text keeps to its box) went to `main`.
+CI run 46232555827: Linux and Windows `success`; macOS failed the first time in the
+React browser check ("the page produced no result": headless Chrome ran its two
+minutes out on that page, after the web checks before it had passed on the same
+runner), and `success` on a rerun of that job with nothing changed. Observed once;
+the cause is not known (inferred: the runner, since nothing in the commit is in that
+page's path and the same commit passed). The engines gate: exit 0.
+
+**Why.** The todo's Layout item had "no momentum, no snapping, no scroll bar"; Rive's
+scroll constraint has physics, snap and a scroll percent (docs read 2026-11-29).
+
+**Done** (schema keys 160 `momentum`, 161 `snap`, 162 `scrollProgress`, permanent; all
+in `crates/zuri-core/src/instance.rs`; no ABI change, no host change).
+- `momentum` (seconds, 0 by default: as before). While a Layout is held, `step` keeps
+  how fast it is going (`pace`: half what it was, half what this step did; turned back,
+  this step alone). Let go of, where it comes to rest is `scrolled + speed * momentum`,
+  kept within what it can go, and each step covers `dt / (momentum + dt)` of what is
+  left (no `exp`: the lite build has no math library for it; never overshoots, any
+  step). Under 0.05 of a unit away it is there, and the scene settles.
+- `snap`: the rest is the nearest child's start (`starts`, written when a Layout
+  places its children, from where its content starts: along the flow, or the line's
+  top in one that wraps; infinite for what no Layout places, which is no stop), also
+  after a press that only stopped it. Without `momentum` it takes `GLIDE` (0.1 s).
+- What is going (`glide`: the Layout, its rest, where it was put last) is let be as
+  soon as anything else moves it or says where it is: the wheel, a key, a Bind, a
+  host through a Property (`scrolled` is not where it was put, or `scrollProgress` is
+  not what was written). A press on it stops it, also a press that holds a Layout
+  inside it. Its rest is no further than it can go by then (content that got shorter).
+- While something is going, the pointer that let go of it is heard at every advance
+  where it is (`rolled`, as after the wheel; `going` looks into what is nested): what
+  comes under it is entered, what leaves is left. A touch that has left is not there.
+- `scrollProgress`: `scrolled / far`, written with `scrolled` wherever the content is
+  moved (`scroll_to`), so a Property bound to it has it in the same step. Set (keyed,
+  bound, by a host through a Property), it says where: `lay_out` sees that it is not
+  what it wrote last (`part`) and takes it, leaving it as it was said where that is
+  from 0 to 1 (written back as `gone / far` it differs in the last bit for about one
+  value in eight, and what set it would set it again at every step). A Layout whose
+  `scrollProgress` is bound one way or keyed is not moved by hand, as with `scrolled`.
+- `lay_out`: how far a Layout has gone is taken, kept in range and taken off its
+  children's places once, after the rounds (it was done in each, against what the
+  first round made of the content: see the reviews).
+- `examples/pages.json`: four cards that snap, a bar bound to `scrollProgress`.
+
+**Verified.** `features.rs: a_layout_let_go_of_goes_on_and_snaps` (by numbers worked
+out by hand: 4 gone at 15 a second with 0.5 goes to 11.5, and is at 7.75 after half a
+second; the ends; turned back; held still; each snap stop; a child with another
+origin, an `absolute` one, lines; press, wheel, another list's press; both
+properties set and read) and, in `a_layout_that_is_being_keyed...`, one still going
+when a state begins to key it, by `scrolled` and by `scrollProgress`. In Chromium
+(`browser.mjs`, the web player's own pointer events and ticks): `[56, 75.2, 420]`
+units right after the release, a frame on, and at rest, with the bar white to there
+and dark after. Mutation checks: 25 one-line changes before the reviews; five
+survived a first round: one line was not needed (`active = true`: a `set` already
+keeps the scene going), one showed a better rule (a list that snaps goes to a child
+after any press, not only one that moved it), and three got checks. After the
+reviews, 21 more for their fixes; seven survived a first round and got checks or
+sharper ones (two of my test scenes did not say what I meant: a row appended inside
+another row, and a value that does come back from the round trip; one more showed
+that a release that sets nothing going must set nothing: no glide to where it is).
+
+**Size.** Lite wasm 83,717 to 84,965 bytes brotli here (1.2 KB: 1.0 before the
+reviews' fixes). `LITE_LIMIT` 84,000 to 85,500. Seen while choosing it: the same commit
+measures differently on CI (d585129: 83,717 here; 83,804 on two of the three systems,
+83,728 on the third; which is which was not read), so a limit needs about 100 bytes
+of room over the local figure.
+
+**Not done:** a spring at the ends; a snap after the wheel; the size of a scroll
+bar's thumb; a scroll index; a carousel that goes round; two Layouts that scroll the
+same way going on at once (one at a time each way: the second let go of stops the
+first where it is). A flick wholly between two advances has no speed (the speed is
+taken at each step). A Property bound one way onto `scrollProgress` with a value
+outside 0 to 1, or onto a Layout where everything fits, is written back in range at
+every step and so never settles: as `scrolled` bound one way out of range always
+did (not new; in the todo).
+
+**Reviews.** Code review (high): seven findings in the code, all fixed, each with a
+check. (1) A `scrollProgress` bound one way or keyed was written back a bit off and
+set again for good: left as said. (2) A list still going went back to where it was
+going after a host or a Bind set it somewhere else: let be when moved by anything
+else. (3) With content that got shorter it never arrived: its rest is kept to what it
+can go. (4) A child with no box, or one no longer placed, gave `snap` a wrong stop:
+`starts` is cleared, measured from the content's start, and only what is placed
+counts; no child, no stop. (5) What went on under a still pointer kept its hover:
+heard at every advance while something is going. (6) A press on a list inside one
+that is going did not stop it: every Layout the press is on is stopped. (7), there
+before this change: a Layout whose content takes its size in the second round of
+`lay_out` was kept to what the first round made of it (a list of wrapping rows could
+not be scrolled past the first round's figure): taken once, after the rounds. Its two
+notes (placeholders in this entry, the untracked example) are this commit's.
+Ponytail review: the dead `drag = [None; 2]` after the `take`s; the snap as `min_by`
+over starts measured from the content (no `first`); `filter(|_| dt > 0.0)`; `take`
+and `let ... else` for the glide; `dragged` given a step in place of a second loop;
+one `source` in the test with the Bind both ways. All taken. Refused: nothing.
+
+**The owner, during this unit (2026-11-29).** The npm hardening item (disallow tokens,
+revoke the first publish's token) is dropped: "we have enabled trusted publishing via
+github, this is irrelevant". The todo item is closed as dropped and
+`docs/dev/publishing.md` says the step is one npm offers and this project has not
+taken. Next, also the owner's: the Unity package icon and a docs site in the brand.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (143 `ok` lines; lite
+wasm 84,965 bytes brotli under the 85,500 tripwire; the default build 139,330; the
+editor's 192,252). The engines gate and CI on the three systems run on the commit
+before it goes to `main`; what they said is at the top of the next entry.
+
+---
+
 ## 2026-11-29 09:13:51 - Session 4 (continued): a Text keeps to its box
 
 **Found at the start of this unit.** 4a6c9d1 (the Bind's converters) went to `main`: CI

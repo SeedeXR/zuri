@@ -1,0 +1,23 @@
+{
+  "zuri": 1,
+  "children": [
+    {
+      "type": "Artboard", "name": "Pages", "width": 240, "height": 160,
+      "children": [
+        { "type": "Fill", "color": "#11131a" },
+        { "type": "ViewModel", "name": "vm", "children": [ { "type": "Property", "name": "progress", "valueType": "number" } ] },
+        { "type": "Layout", "name": "pages", "x": 20, "y": 20, "width": 200, "height": 100, "gap": 10, "scroll": true, "snap": true, "momentum": 0.3, "children": [
+          { "type": "Bind", "source": "progress", "property": "scrollProgress", "direction": "twoWay" },
+          { "type": "Layout", "width": 200, "height": 100, "radius": 14, "children": [ { "type": "Fill", "color": "#4f7cff" } ] },
+          { "type": "Layout", "width": 200, "height": 100, "radius": 14, "children": [ { "type": "Fill", "color": "#7a5cff" } ] },
+          { "type": "Layout", "width": 200, "height": 100, "radius": 14, "children": [ { "type": "Fill", "color": "#22a37a" } ] },
+          { "type": "Layout", "width": 200, "height": 100, "radius": 14, "children": [ { "type": "Fill", "color": "#d9534f" } ] } ] },
+        { "type": "Shape", "x": 20, "y": 134, "children": [
+          { "type": "Path", "d": "M0 0 L200 0 L200 6 L0 6 Z" }, { "type": "Fill", "color": "#262a3a" } ] },
+        { "type": "Shape", "name": "bar", "x": 20, "y": 134, "children": [
+          { "type": "Bind", "source": "progress", "property": "scaleX" },
+          { "type": "Path", "d": "M0 0 L200 0 L200 6 L0 6 Z" }, { "type": "Fill", "color": "#ffffff" } ] }
+      ]
+    }
+  ]
+}

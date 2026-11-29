@@ -48,9 +48,10 @@ tag is on, after this workflow's own build and tests and not the full gate: tag 
 what is on `main`. To hold it tighter, protect `v*` tags with a ruleset, or give the
 workflow a GitHub environment with reviewers and name it at npm.
 
-Once a release has gone out this way: package > Settings > Publishing access > "Require
-two-factor authentication and disallow tokens", and revoke the tokens that were made for
-publishing. The workflow goes on working; a leaked token cannot publish.
+npm offers one step further, which this project has not taken (the owner's decision,
+2026-11-29: trusted publishing is how it publishes, and that is enough): package >
+Settings > Publishing access > "Require two-factor authentication and disallow tokens",
+and revoking the tokens that were made for publishing. The workflow would go on working.
 
 Needs: npm 11.5.1 or later and Node 22.14 or later (the workflow installs them), a
 GitHub-hosted runner, and `repository.url` in each `package.json` naming this repository.

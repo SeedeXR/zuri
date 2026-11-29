@@ -10,6 +10,7 @@
 <canvas id="link" style="width: 240px; height: 120px"></canvas>
 <canvas id="shy" style="width: 240px; height: 120px"></canvas>
 <canvas id="list" style="width: 240px; height: 200px"></canvas>
+<canvas id="pages" style="width: 240px; height: 160px"></canvas>
 <zuri-player src="../../../examples/dist/hello.zur" style="width: 400px; height: 300px"></zuri-player>
 <pre id="result"></pre>
 <script type="module">
@@ -121,6 +122,27 @@
     out.wheelPixels = [1, 2].map((deltaMode) => wheelPixels(new WheelEvent('wheel', { deltaX: 1, deltaY: 2, deltaMode }), 300, 100));
     if (ratio) Object.defineProperty(window, 'devicePixelRatio', ratio);
     else delete window.devicePixelRatio;
+
+    // Pages (examples/pages.json): four cards 210 apart in a row that snaps and has
+    // `momentum`. Taken 60 to the left in three frames and let go of, it goes on by
+    // itself: 56 gone and doing about 1000 a second, it would stop near 360, so it comes
+    // to rest at the third card, 420 of the 630 it can go. A bar bound to how far that
+    // is fills to there (to 153 across).
+    const pages = await create('pages', 'pages.zur');
+    await frames(2);
+    const sheet = pages.canvas.getBoundingClientRect();
+    const hand = (type, x) => pages.canvas.dispatchEvent(new PointerEvent(type, { pointerType: 'mouse', pointerId: 3, clientX: sheet.left + x, clientY: sheet.top + 60, bubbles: true }));
+    hand('pointerdown', 200);
+    for (const x of [180, 160, 140]) {
+      hand('pointermove', x);
+      await frames(1);
+    }
+    hand('pointerup', 140);
+    out.pages = [pages.instance.getNumber('progress') * 630];
+    await frames(1);
+    out.pages.push(pages.instance.getNumber('progress') * 630);
+    await frames(180);
+    out.pages.push(pages.instance.getNumber('progress') * 630, pixel(pages.canvas, 140, 137), pixel(pages.canvas, 170, 137));
 
     // Shader paint: WebGL2 draws it, the runtime composites it in order and clipped.
     const shader = await create('shader', 'shader.zur');

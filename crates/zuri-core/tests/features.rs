@@ -2653,6 +2653,290 @@ fn layouts_scroll_what_does_not_fit() {
 }
 
 #[test]
+fn a_layout_let_go_of_goes_on_and_snaps() {
+    // The list of `layouts_scroll_what_does_not_fit`: 55 to scroll, its rows starting 25
+    // apart. `pos` is how far it has gone and `part` what part of the way that is.
+    let row = r##"{ "type": "Shape", "children": [ { "type": "Rectangle", "width": 50, "height": 20 }, { "type": "Fill", "color": "#00ff00" } ] }"##;
+    let source = |list: &str| {
+        format!(
+            r##"{{ "type": "Artboard", "width": 80, "height": 120, "children": [
+              {{ "type": "ViewModel", "name": "vm", "children": [ {{ "type": "Property", "name": "pos", "valueType": "number" }}, {{ "type": "Property", "name": "part", "valueType": "number" }} ] }},
+              {{ "type": "Layout", "name": "list", "x": 10, "y": 10, "width": 60, "height": 50, "padding": 5, "gap": 5, "flow": "column", "scroll": true, {list} "children": [
+                {{ "type": "Bind", "source": "pos", "property": "scrolled", "direction": "twoWay" }},
+                {{ "type": "Bind", "source": "part", "property": "scrollProgress", "direction": "twoWay" }}, {row}, {row}, {row}, {row} ] }} ] }}"##
+        )
+    };
+    // Pressed at 50 and taken up to `to` in two steps of a tenth of a second, then let go
+    // of: 8 of the way are the threshold, and the speed is half the last step's and a
+    // quarter of the one before.
+    let flick_on = |inst: &mut Instance, to: [f32; 2]| {
+        inst.pointer(Pointer::Down, 30.0, 50.0);
+        inst.advance(0.0);
+        for y in to {
+            inst.pointer(Pointer::Move, 30.0, y);
+            inst.advance(0.1);
+        }
+        inst.pointer(Pointer::Up, 30.0, to[1]);
+    };
+    let flick_in = |file: &Arc<File>, to: [f32; 2]| {
+        let mut inst = play(file);
+        drop(pixels(&mut inst)); // drawn once: the pointer is placed by the last view
+        flick_on(&mut inst, to);
+        inst
+    };
+    let flick = |list: &str, to: [f32; 2]| flick_in(&load(&source(list)), to);
+    let pos = |inst: &Instance| inst.number("pos").unwrap();
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+    // The rest of the way, in steps of a second: where it stops, and that the scene then settles.
+    let rest = |inst: &mut Instance| {
+        let steps = (0..40).take_while(|_| inst.advance(1.0)).count();
+        (pos(inst), steps < 40)
+    };
+
+    // As it always was: let go of, it stays, and the scene settles.
+    let mut inst = flick("", [40.0, 38.0]);
+    assert!(pos(&inst) == 4.0 && !inst.advance(0.5) && pos(&inst) == 4.0 && inst.number("part") == Some(4.0 / 55.0));
+    // With `momentum` it goes on: it was doing 10 and then 20 a second, 15 by the rule,
+    // which in half a second is 7.5 more; half of that is covered in the first half second.
+    let mut inst = flick(r#""momentum": 0.5,"#, [40.0, 38.0]);
+    assert!(inst.advance(0.5) && near(pos(&inst), 7.75), "{}", pos(&inst));
+    // (What part of the way that is, is known in the same step: a scroll bar is not a frame late.)
+    assert_eq!(inst.number("part"), Some(pos(&inst) / 55.0));
+    assert_eq!(rest(&mut inst), (11.5, true));
+    // No further than it can go, the other way as well, and not at all where it was held still before it was let go.
+    assert_eq!(rest(&mut flick(r#""momentum": 0.5,"#, [30.0, 10.0])), (55.0, true));
+    let mut back = flick(r#""momentum": 0.5,"#, [30.0, 34.0]);
+    assert!(pos(&back) == 8.0 && rest(&mut back) == (0.0, true));
+    let mut held = flick(r#""momentum": 0.5,"#, [40.0, 38.0]);
+    held.pointer(Pointer::Down, 30.0, 38.0);
+    for _ in 0..12 {
+        held.pointer(Pointer::Move, 30.0, 28.0);
+        held.advance(0.1);
+    }
+    held.pointer(Pointer::Up, 30.0, 28.0);
+    assert!(pos(&held) == 6.0 && (rest(&mut held).0 - 6.0).abs() < 0.01, "{}", pos(&held));
+
+    // With `snap` it comes to rest where a row starts (0, 25, 50, and 55 for the last, which
+    // is as far as it goes): the nearest to where it was let go, or with `momentum` to
+    // where it would have stopped.
+    let snap = r#""snap": true,"#;
+    assert_eq!(rest(&mut flick(snap, [40.0, 30.0])), (0.0, true));
+    let mut inst = flick(snap, [40.0, 28.0]);
+    assert!(pos(&inst) == 14.0 && inst.advance(0.1) && near(pos(&inst), 19.5), "{}", pos(&inst));
+    assert_eq!(rest(&mut inst), (25.0, true));
+    assert_eq!(rest(&mut flick(r#""snap": true, "momentum": 0.5,"#, [40.0, 30.0])), (50.0, true));
+    assert_eq!(rest(&mut flick(r#""snap": true, "momentum": 0.5,"#, [40.0, 20.0])), (55.0, true));
+
+    // Where a row starts is what counts, not where its own origin is (the second has its
+    // at its corner, the others in their middle); one that takes no room there is not stopped at;
+    // and in a Layout that wraps the lines are what it stops at.
+    let round = r##"{ "type": "Shape", "children": [ { "type": "Path", "d": "M0 0 L50 0 L50 20 L0 20 Z" }, { "type": "Fill", "color": "#00ff00" } ] }"##;
+    let floats = row.replacen('{', r#"{ "absolute": true, "y": 14, "#, 1);
+    let second = source(snap).replacen(&format!("{row}, {row}"), &format!("{row}, {round}"), 1);
+    let first = source(snap).replacen(row, &format!("{floats}, {row}"), 1);
+    let lines = source(snap).replace(r#""flow": "column","#, r#""wrap": true,"#);
+    // (Nor is one with nothing in it, which a Layout does not place.)
+    let empty = source(snap).replacen(row, &format!(r#"{{ "type": "Node" }}, {row}"#), 1);
+    for source in [second, first, lines, empty] {
+        assert_eq!(rest(&mut flick_in(&load(&source), [40.0, 28.0])), (25.0, true), "{source}");
+    }
+
+    // (What is not placed adds no stop at the end either: with a last row taller than the box, 60,
+    // the list can go 95 and its last stop is where that row starts, 75.)
+    let ends = source(r#""snap": true, "momentum": 0.5,"#).replacen(row, &format!("{floats}, {row}"), 1);
+    let last = ends.rfind(row).unwrap();
+    let ends = format!("{}{}{}", &ends[..last], row.replace(r#""height": 20"#, r#""height": 60"#), &ends[last + row.len()..]);
+    assert_eq!(rest(&mut flick_in(&load(&ends), [30.0, 10.0])), (75.0, true));
+    // (Nor does one that was placed and no longer is: a fifth row, after the tall one, taken out of the flow.)
+    let leaves = row.replacen(r#"{ "type": "Rectangle""#, r#"{ "type": "Bind", "source": "lift", "property": "absolute" }, { "type": "Rectangle""#, 1);
+    let was = ends.replacen(&format!("{floats}, "), "", 1);
+    let was = format!("{}, {leaves} ] }} ] }}", was.trim_end().strip_suffix("] } ] }").unwrap()).replacen(
+        r#"{ "type": "Property", "name": "pos""#,
+        r#"{ "type": "Property", "name": "lift", "valueType": "number" }, { "type": "Property", "name": "pos""#,
+        1,
+    );
+    let mut inst = play(&load(&was));
+    drop(pixels(&mut inst));
+    inst.advance(0.0);
+    let far = |inst: &mut Instance| {
+        for to in [999.0, 0.0] {
+            inst.set_number("pos", to);
+            inst.advance(0.0);
+            inst.advance(0.0);
+            if to > 0.0 {
+                return pos(inst);
+            }
+        }
+        0.0
+    };
+    assert_eq!(far(&mut inst), 120.0);
+    inst.set_number("lift", 1.0);
+    inst.advance(0.0);
+    assert_eq!(far(&mut inst), 95.0);
+    flick_on(&mut inst, [30.0, 10.0]);
+    assert_eq!(rest(&mut inst), (75.0, true));
+    // A Layout with nothing placed in it has no stop to go to: it stays where it is let go (here its padding is all there is to scroll, 10).
+    let bare = load(
+        r#"{ "type": "Artboard", "width": 80, "height": 120, "children": [
+        { "type": "Layout", "name": "list", "x": 10, "y": 10, "width": 60, "height": 50, "padding": 30, "flow": "column", "scroll": true, "snap": true } ] }"#,
+    );
+    let mut inst = flick_in(&bare, [40.0, 36.0]);
+    for _ in 0..5 {
+        inst.advance(1.0);
+    }
+    assert_eq!(inst.property(object(inst.file(), "list"), p::SCROLLED), Some(6.0));
+
+    // A press on it while it is still going stops it there, and so does the wheel.
+    let mut inst = flick(r#""momentum": 0.5,"#, [40.0, 38.0]);
+    inst.advance(0.5);
+    inst.pointer(Pointer::Down, 30.0, 30.0);
+    inst.advance(0.5);
+    assert!(near(pos(&inst), 7.75), "{}", pos(&inst));
+    inst.pointer(Pointer::Up, 30.0, 30.0);
+    assert!(near(rest(&mut inst).0, 7.75));
+    // (The speed it had is not the next press's: taken 12 further with no time gone by, it stays there.)
+    for (kind, y) in [(Pointer::Down, 50.0), (Pointer::Move, 30.0), (Pointer::Up, 30.0)] {
+        inst.pointer(kind, 30.0, y);
+        inst.advance(0.0);
+    }
+    assert!(near(rest(&mut inst).0, 19.75), "{}", pos(&inst));
+    // One that snaps and was stopped so goes to a row all the same when it is let go of.
+    let mut inst = flick(r#""snap": true, "momentum": 0.5,"#, [40.0, 20.0]);
+    inst.advance(0.1);
+    inst.pointer(Pointer::Down, 30.0, 30.0);
+    inst.advance(1.0);
+    let stopped = pos(&inst);
+    inst.pointer(Pointer::Up, 30.0, 30.0);
+    assert!(stopped > 26.0 && stopped < 37.0 && rest(&mut inst) == (25.0, true), "{stopped}");
+    let mut inst = flick(r#""momentum": 0.5,"#, [40.0, 38.0]);
+    inst.advance(0.5);
+    assert!(inst.wheel(30.0, 30.0, 0.0, 10.0) && near(rest(&mut inst).0, 17.75), "{}", pos(&inst));
+
+    // A press on another list leaves it going.
+    let other = source(r#""momentum": 0.5,"#).replace(r#""width": 80, "height": 120,"#, r#""width": 160, "height": 120,"#).replacen(
+        r#"{ "type": "Layout", "name": "list","#,
+        &format!(r#"{{ "type": "Layout", "x": 90, "y": 10, "height": 50, "flow": "column", "scroll": true, "children": [ {row}, {row}, {row} ] }}, {{ "type": "Layout", "name": "list","#),
+        1,
+    );
+    let mut inst = flick_in(&load(&other), [40.0, 38.0]);
+    inst.pointer(Pointer::Down, 110.0, 30.0);
+    assert_eq!(rest(&mut inst), (11.5, true));
+
+    // So does a press on a list inside it that scrolls the same way (the first row, here),
+    // though that is the one the press holds.
+    let inner = format!(r#"{{ "type": "Layout", "width": 50, "height": 20, "flow": "column", "scroll": true, "children": [ {row}, {row} ] }}"#);
+    let mut inst = flick_in(&load(&source(r#""momentum": 0.5,"#).replacen(row, &inner, 1)), [40.0, 38.0]);
+    inst.pointer(Pointer::Down, 30.0, 25.0);
+    assert_eq!(rest(&mut inst), (4.0, true));
+    // Set somewhere else while it is still going, it stays there: it does not go back to where it was going.
+    let mut inst = flick(r#""momentum": 0.5,"#, [30.0, 10.0]);
+    inst.advance(0.1);
+    inst.set_number("pos", 2.0);
+    assert_eq!(rest(&mut inst), (2.0, true));
+    // And where its content gets shorter meanwhile, it goes no further than it can by then
+    // (the first row's height is bound: at 5 there are 40 to scroll, and never more than all of the way).
+    let bound = row.replacen(r#""height": 20 }"#, r#""height": 20, "children": [ { "type": "Bind", "source": "tall", "property": "height" } ] }"#, 1);
+    let shorter = source(r#""momentum": 0.5,"#).replacen(row, &bound, 1).replacen(
+        r#"{ "type": "Property", "name": "pos""#,
+        r#"{ "type": "Property", "name": "tall", "valueType": "number", "value": 20 }, { "type": "Property", "name": "pos""#,
+        1,
+    );
+    let mut inst = flick_in(&load(&shorter), [30.0, 10.0]);
+    inst.advance(0.1);
+    inst.set_number("tall", 5.0);
+    let most = (0..40).map(|_| (inst.advance(0.1), inst.number("part").unwrap()).1).fold(0.0, f32::max);
+    assert_eq!((pos(&inst), most, inst.advance(0.1)), (40.0, 1.0, false));
+    // What it brings under a pointer that stays where it was let go is entered, and what
+    // it takes away is left: let go at 30 the pointer is on the second row, which then goes
+    // on up from under it.
+    let heard = source(r#""momentum": 0.5,"#)
+        .replacen(&format!("{row}, {row}"), &format!(r#"{row}, {}"#, row.replacen('{', r#"{ "name": "second", "#, 1)), 1)
+        .replacen(
+            r#"{ "type": "Layout", "name": "list""#,
+            r#"{ "type": "Event", "name": "over" }, { "type": "Event", "name": "out" }, { "type": "Layout", "name": "list""#,
+            1,
+        );
+    let machine = r#", { "type": "StateMachine", "children": [ { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+        { "type": "Listener", "target": "second", "event": "enter", "emit": "over" }, { "type": "Listener", "target": "second", "event": "exit", "emit": "out" },
+        { "type": "Listener", "target": "second", "event": "move", "emit": "moved" } ] } ] }"#;
+    let heard = format!("{}{machine}", heard.trim_end().strip_suffix("] }").unwrap()).replacen(
+        r#"{ "type": "Event", "name": "over" }"#,
+        r#"{ "type": "Event", "name": "over" }, { "type": "Event", "name": "moved" }"#,
+        1,
+    );
+    // (In a nested artboard as well: the pointer is the instance's that the host holds.)
+    let nested = load(&format!(
+        r#"{{ "type": "Artboard", "width": 80, "height": 120, "children": [ {{ "type": "NestedArtboard", "artboard": "Inner" }} ] }}, {}"#,
+        heard.replacen(r#"{ "type": "Artboard","#, r#"{ "type": "Artboard", "name": "Inner","#, 1)
+    ));
+    let mut inst = flick_in(&nested, [40.0, 30.0]);
+    inst.take_events();
+    for _ in 0..10 {
+        inst.advance(1.0);
+    }
+    assert_eq!(inst.take_events().last().map(String::as_str), Some("out"));
+    let heard = load(&heard);
+    let mut inst = flick_in(&heard, [40.0, 30.0]);
+    assert!(inst.take_events().iter().any(|event| event == "over"));
+    // (Not at the first step alone: it is still under the pointer then, and to it the pointer moves.)
+    inst.advance(0.05);
+    assert_eq!(inst.take_events(), ["moved"]);
+    assert_eq!((rest(&mut inst), inst.take_events().last().map(String::as_str)), ((39.5, true), Some("out")));
+    // Once it has come to rest that is over: what is put under the pointer by something else is not entered
+    // (as before), and a press that sets nothing going is followed by nothing.
+    inst.set_number("pos", 12.0);
+    inst.advance(0.1);
+    inst.advance(0.1);
+    assert!(inst.take_events().is_empty());
+    let mut inst = play(&heard);
+    drop(pixels(&mut inst));
+    inst.pointer(Pointer::Down, 30.0, 50.0);
+    inst.pointer(Pointer::Up, 30.0, 50.0);
+    inst.take_events();
+    inst.advance(0.1);
+    assert!(inst.take_events().is_empty());
+
+    // `scrollProgress` says what `scrolled` says, and either can be set.
+    let mut inst = play(&load(&source("")));
+    for (name, set, want) in
+        [("pos", 27.5, (27.5, 0.5)), ("part", 1.0, (55.0, 1.0)), ("part", 0.2, (11.0, 0.2)), ("part", 7.0, (55.0, 1.0)), ("pos", 0.0, (0.0, 0.0))]
+    {
+        inst.set_number(name, set);
+        inst.advance(0.0);
+        inst.advance(0.0);
+        assert_eq!((pos(&inst), inst.number("part").unwrap()), want, "{name} set to {set}");
+    }
+    // A Layout whose `scrollProgress` a Property says is not moved by hand, as with `scrolled`.
+    let led = load(&source("").replacen(r#""scrollProgress", "direction": "twoWay""#, r#""scrollProgress""#, 1));
+    let mut inst = play(&led);
+    drop(pixels(&mut inst));
+    inst.pointer(Pointer::Down, 30.0, 50.0);
+    inst.pointer(Pointer::Move, 30.0, 20.0);
+    inst.advance(0.0);
+    assert!(pos(&inst) == 0.0 && !inst.wheel(30.0, 30.0, 0.0, 10.0));
+    // What it is told stays as it was said (written back as a part of 55 it would come
+    // out a little different, and be set again at every step): the scene settles.
+    inst.pointer(Pointer::Up, 30.0, 20.0);
+    let said = (1..1000).map(|n| n as f32 / 1000.0).find(|part| part * 55.0 / 55.0 != *part).unwrap();
+    inst.set_number("part", said);
+    inst.advance(0.0);
+    inst.advance(0.0);
+    assert_eq!((inst.advance(0.0), inst.property(object(inst.file(), "list"), p::SCROLL_PROGRESS)), (false, Some(said)));
+    assert!(near(pos(&inst), said * 55.0));
+
+    // A Layout that takes its size in a second round (rows that wrap once the list has
+    // stretched them: one line 20 tall at first, four after) can go as far as it then has to: 30.
+    let wrapped = load(&format!(
+        r#"{{ "type": "Artboard", "width": 80, "height": 120, "children": [
+          {{ "type": "Layout", "name": "list", "width": 60, "height": 50, "flow": "column", "alignItems": "stretch", "scroll": true, "scrolled": 20, "children": [
+            {{ "type": "Layout", "wrap": true, "children": [ {row}, {row}, {row}, {row} ] }} ] }} ] }}"#
+    ));
+    let mut inst = play(&wrapped);
+    inst.advance(0.0);
+    assert_eq!(inst.property(object(inst.file(), "list"), p::SCROLLED), Some(20.0));
+}
+
+#[test]
 fn the_scene_has_one_pointer_and_one_button() {
     // A square at (20, 20) to (60, 60) that reports a click on it, the pointer coming
     // onto it and leaving it; the artboard reports every release.
@@ -3006,12 +3290,11 @@ fn a_layout_that_is_being_keyed_is_not_scrolled_by_hand() {
     // A list of one tall row, and an animation that keys where it is scrolled to. In the
     // state `free` nothing keys it; in `led`, which a trigger goes to, `lead` does; and
     // `mixed`, which another goes to in a second's cross-fade, blends `other` and `lead`.
-    let file = load(
-        r##"{ "type": "Artboard", "width": 100, "height": 100, "children": [
+    let source = r##"{ "type": "Artboard", "width": 100, "height": 100, "children": [
           { "type": "ViewModel", "name": "vm", "children": [ { "type": "Property", "name": "go", "valueType": "trigger" },
             { "type": "Property", "name": "on", "valueType": "trigger" }, { "type": "Property", "name": "mix", "valueType": "number" } ] },
           { "type": "Event", "name": "clicked" },
-          { "type": "Layout", "name": "list", "width": 100, "height": 50, "flow": "column", "scroll": true, "children": [
+          { "type": "Layout", "name": "list", "width": 100, "height": 50, "flow": "column", "scroll": true, "momentum": 0.5, "children": [
             { "type": "Shape", "name": "row", "children": [ { "type": "Rectangle", "width": 100, "height": 200 }, { "type": "Fill", "color": "#ffffff" } ] } ] },
           { "type": "Animation", "name": "lead", "duration": 60, "children": [ { "type": "Track", "target": "list", "property": "scrolled", "children": [ { "type": "Key", "frame": 0, "value": 30 } ] } ] },
           { "type": "Animation", "name": "other", "duration": 60, "children": [ { "type": "Track", "target": "row", "property": "opacity", "children": [ { "type": "Key", "frame": 0, "value": 1 } ] } ] },
@@ -3020,24 +3303,43 @@ fn a_layout_that_is_being_keyed_is_not_scrolled_by_hand() {
             { "type": "State", "name": "led", "animation": "lead", "children": [ { "type": "Transition", "to": "mixed", "blend": 1, "children": [ { "type": "Condition", "input": "on" } ] } ] },
             { "type": "State", "name": "mixed", "kind": "blend", "input": "mix", "children": [
               { "type": "BlendAnimation", "animation": "other", "value": 0 }, { "type": "BlendAnimation", "animation": "lead", "value": 1 } ] } ] },
-            { "type": "Listener", "target": "row", "event": "click", "emit": "clicked" } ] } ] }"##,
-    );
+            { "type": "Listener", "target": "row", "event": "click", "emit": "clicked" } ] } ] }"##;
+    let file = load(source);
     let mut inst = play(&file);
     drop(pixels(&mut inst));
     let scrolled = |inst: &Instance| inst.property(object(inst.file(), "list"), p::SCROLLED).unwrap();
     // What a press that goes 20 up the list and is let go comes to: where the list is, and what was heard.
-    let dragged = |inst: &mut Instance| {
+    // (`over`: how long the move takes.)
+    let dragged = |inst: &mut Instance, over: f32| {
         for (kind, y) in [(Pointer::Down, 40.0), (Pointer::Move, 20.0), (Pointer::Up, 20.0)] {
             inst.pointer(kind, 50.0, y);
-            inst.advance(0.0);
+            inst.advance(if kind == Pointer::Move { over } else { 0.0 });
         }
         (scrolled(inst), inst.take_events().len())
     };
-    assert_eq!((inst.wheel(50.0, 25.0, 0.0, 10.0), dragged(&mut inst)), (true, (22.0, 0)), "by hand: the wheel's 10, and the drag's 12 beyond its 8");
+    assert_eq!((inst.wheel(50.0, 25.0, 0.0, 10.0), dragged(&mut inst, 0.0)), (true, (22.0, 0)), "by hand: the wheel's 10, and the drag's 12 beyond its 8");
     // Led, it is where its keys say: the wheel is the host's, and the press is a click on the row.
     inst.fire("go");
     inst.advance(0.1);
-    assert_eq!((scrolled(&inst), inst.wheel(50.0, 25.0, 0.0, 10.0), dragged(&mut inst)), (30.0, false, (30.0, 1)));
+    assert_eq!((scrolled(&inst), inst.wheel(50.0, 25.0, 0.0, 10.0), dragged(&mut inst, 0.0)), (30.0, false, (30.0, 1)));
+    // (So is one whose `scrollProgress` is keyed: a fifth of the 150 it can go is the same 30.
+    // And one that was let go of and is still going when it begins to be led goes no further by itself.)
+    let by_part = load(&source.replace(
+        r#""property": "scrolled", "children": [ { "type": "Key", "frame": 0, "value": 30 }"#,
+        r#""property": "scrollProgress", "children": [ { "type": "Key", "frame": 0, "value": 0.2 }"#,
+    ));
+    for file in [&file, &by_part] {
+        let mut led = play(file);
+        drop(pixels(&mut led));
+        dragged(&mut led, 0.1);
+        led.advance(0.1);
+        let going = scrolled(&led);
+        led.fire("go");
+        led.advance(0.1);
+        led.advance(0.1);
+        assert!(going > 12.0 && going < 30.0, "{going}");
+        assert_eq!((scrolled(&led), led.wheel(50.0, 25.0, 0.0, 10.0), dragged(&mut led, 0.0)), (30.0, false, (30.0, 1)));
+    }
     // And while the state that leads it is still fading out. Then the blend: with `lead`
     // at no weight nothing keys the list, and with any it is led again.
     inst.fire("on");

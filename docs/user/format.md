@@ -166,6 +166,19 @@ and can paint its own box:
   sideways inside a list that scrolls down: a press on the strip holds both, and each
   follows the pointer its own way. What is scrolled out of the box cannot be pressed,
   rows that are NestedArtboards included.
+- Let go of, the content stops where it is, unless the Layout says otherwise.
+  `"momentum": 0.5` lets it go on the way it was going and slow to rest (the number is
+  in seconds: it goes as far again as its speed would take it in that long, and covers
+  about two thirds of what is left in each such time; 0.5 is like a phone's list). It
+  stops at either end. `"snap": true` brings it to rest with a child at the Layout's
+  start: the child nearest to where it was let go, or with `momentum` to where it
+  would have stopped (pages, a carousel). A press on it while it is still going stops
+  it, and so does the wheel (which leaves a Layout that snaps where it turned it to);
+  set somewhere else meanwhile (a key, a Bind, the host), it is there. What it brings
+  under a mouse that stays where it let go is entered, and what it takes away is left.
+  `scrollProgress` says what `scrolled` says as a part of the way, from 0 to 1: bind
+  it for a scroll bar or a page indicator, or set it. See
+  [`examples/pages.json`](../../examples/pages.json).
 - A tap is not a scroll, and a scroll is not a tap. The content stays where it is
   until the pointer has gone further than the drag threshold along the Layout (8 pixels
   of the surface until the host sets it; see the host guides), and from there
