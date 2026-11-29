@@ -9,6 +9,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 FEATURES="zuri-core/json,zuri-core/text,zuri-ffi/json"
+# On a Mac whose display has gone to sleep the sound output stands still, and what waits
+# for a sound to end waits for good (seen 2026-11-29: `afplay` of 60 ms did not return).
+# Wake the display as a key would, and keep it awake for as long as this runs.
+if command -v caffeinate >/dev/null; then
+    caffeinate -u -t 1
+    caffeinate -d -w $$ &
+fi
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 
 step "format: code is rustfmt-clean"

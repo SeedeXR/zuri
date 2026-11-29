@@ -106,6 +106,11 @@ fn subset_fonts(objects: &mut [zuri_core::format::RawObject]) {
         // (With what a Bind may set a number off with, and fill a text with.)
         bound.push_str("0123456789.-, ");
     }
+    // A text that is cut short ends in an ellipsis, or in full stops.
+    // (Or may come to be: `overflow` can be keyed and bound.)
+    if objects.iter().any(|o| o.uint(p::OVERFLOW) == Some(3) || o.uint(p::PROPERTY) == Some(p::OVERFLOW as u64)) {
+        bound.push_str("\u{2026}.");
+    }
     for i in 0..objects.len() {
         let o = &objects[i];
         let (t::FONT_ASSET, Some(listed), Some(font)) = (o.type_key, o.str(p::GLYPHS), o.bytes(p::BYTES)) else { continue };

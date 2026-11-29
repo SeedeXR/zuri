@@ -75,6 +75,19 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   and a second line runs beside the first at the same places along the path (so on a
   tight curve its letters crowd or spread). Mirrored, the text stays on its side of the
   line. See [`examples/badge.json`](../../examples/badge.json).
+- **A Text's box.** With a `width` its lines wrap and `align` works within it; with
+  `"noWrap": true` they are not broken. With a `height` as well it has a box:
+  `verticalAlign` (`top`, `middle`, `bottom`) says where the lines are in it, and
+  `overflow` what becomes of what does not fit: `visible` (it runs out of the box),
+  `hidden` (the lines that do not fit whole are left out; the first always stays),
+  `clipped` (cut off at the box: below only, when it has no `width`), `ellipsis` (as
+  `hidden`, and the last line ends in an ellipsis: the font's, or three full stops, in
+  the size of what they follow; every line too wide for the box is cut short the same
+  way, so a `noWrap` title with a `width` ends in one) and `fit` (set smaller, all of
+  it, until it is in the box). `letterSpacing` puts more room between the letters of a
+  line (none after its last; a Run can have its own), `paragraphSpacing` after each
+  line that a newline ends. In a Layout a Text with a `height` takes that much room,
+  and one that is `clipped` no more than its `width` across.
 - A **Text** in one style has `text`, `asset`, `size` and `weight`. For several styles,
   give it **Run** children, each with its own `text`, `size` and `weight`:
 

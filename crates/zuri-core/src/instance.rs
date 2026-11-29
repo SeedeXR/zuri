@@ -2207,12 +2207,23 @@ impl Instance {
                 text: self.s(*run, p::TEXT),
                 size: self.f(*run, p::SIZE),
                 weight: self.f(*run, p::WEIGHT),
+                spacing: self.f(*run, p::LETTER_SPACING),
             }
         };
         let spans: Vec<_> = runs.iter().map(span).collect();
+        let frame = crate::text::Frame {
+            width: self.f(text, p::WIDTH),
+            height: self.f(text, p::HEIGHT),
+            align: self.u(text, p::ALIGN),
+            vertical: self.u(text, p::VERTICAL_ALIGN),
+            line_height: self.f(text, p::LINE_HEIGHT),
+            paragraph: self.f(text, p::PARAGRAPH_SPACING),
+            overflow: self.u(text, p::OVERFLOW),
+            nowrap: self.u(text, p::NO_WRAP) != 0,
+        };
         // Flat, unless it follows a Shape (and only a Shape: a file could name anything).
         let Some(shape) = self.node_ref(text, p::FOLLOW).filter(|shape| self.def().nodes[*shape as usize].ty == t::SHAPE) else {
-            return crate::text::layout(&spans, self.f(text, p::WIDTH), self.u(text, p::ALIGN), self.f(text, p::LINE_HEIGHT), None);
+            return crate::text::layout(&spans, frame, None);
         };
         // Text on a path: the Shape's outline, seen from where the Text is. With no
         // outline to stand on (a Shape scaled to nothing), there is no text.
@@ -2221,8 +2232,8 @@ impl Instance {
         let (position, round) = (self.f(text, p::POSITION), length > 0.0 && outline.iter().all(|c| c.closed));
         let start = if round { geom::wrap(position, 1.0) } else { position } * length;
         let along = |d: f32| geom::point_at(&outline, if round { geom::wrap(start + d, length) } else { start + d }).filter(|_| start + d >= 0.0 || round);
-        // No box to wrap in: `align` sets the text from, about or up to `position`.
-        crate::text::layout(&spans, 0.0, self.u(text, p::ALIGN), self.f(text, p::LINE_HEIGHT), Some(&along))
+        // No box to wrap in or keep to: `align` sets the text from, about or up to `position`.
+        crate::text::layout(&spans, crate::text::Frame { width: 0.0, height: 0.0, ..frame }, Some(&along))
     }
 
     /// The outline of `shape` in the space of Text `text`, and its length. None when

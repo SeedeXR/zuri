@@ -5,6 +5,76 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 09:13:51 - Session 4 (continued): a Text keeps to its box
+
+**Found at the start of this unit.** 4a6c9d1 (the Bind's converters) went to `main`: CI
+`success` on the three systems (run 46211431611), and the engines gate exit 0.
+
+**Why.** Rive's text (rive.app/docs/editor/text/text-overview, read 2026-11-29 through
+a fetch agent) has sizing (auto width, auto height, fixed size), overflow (visible,
+hidden, clipped, ellipsis, fit), alignment across and down, wrap or not, paragraph
+spacing, and spacing in a style. Zuri's Text had a `width` to wrap in and nothing more.
+
+**Done** (`crates/zuri-core/src/text.rs`: `layout` takes a `Frame`; `schema.rs` keys 155
+to 159, permanent; `draw.rs` for `clipped`; default build only: the lite build has no
+text). A Text may have a `height`; `verticalAlign`; `overflow`: `hidden` leaves out the
+lines that do not fit whole (the first always stays), `clipped` clips to the box when
+drawn, `ellipsis` is `hidden` with the last line cut short to end in the font's
+ellipsis or three full stops (also a line too wide: a `noWrap` title), `fit` sets all
+of it smaller, by ten halvings, until it is in the box; `noWrap`; `letterSpacing` (a
+Run's own too); `paragraphSpacing`. Its box in a Layout is as tall as its `height`, and for a
+`clipped` one no wider than its `width`. A text on a line that is not straight has no
+box: what it says of one is not looked at, and it is not clipped. A font cut down with
+`glyphs` keeps the ellipsis and the full stop where a text is cut short, or where
+`overflow` is keyed or bound (it may come to be).
+
+**Verified.** All tests as before, the text goldens among them (nothing moved for a
+text that says none of this). `runtime.rs: text_keeps_to_its_box`, by where the ink
+is: each overflow in a box 62 tall; a line that is not broken, and one cut short;
+the middle and the bottom of a taller box (40 and 80 further down); two gaps of 5 in
+three letters; 10 after a paragraph, once for one that wraps; no height, no cutting; a
+box shorter than a line; `fit` across; the room a Layout gives; a text on a path
+unchanged (`text_follows...`: its box by `bounds`, and drawn the same when it says
+`clipped`). `import.rs: a_font_with_glyphs...` for the ellipsis in a subset font, also
+with `overflow` bound. Mutation checks: 19 one-line changes before the reviews, each
+failing a test in the end (six survived a first round and got checks); 13 after them,
+one for each fix (the exact-fit one passed at first because the test's text was one
+line: `\\n` in a raw string is not a newline; corrected, and then it failed as it
+should).
+
+**Not done:** Rive's "fit" that keeps the baseline, the break modes, trimming the top
+and bottom of the box to the letters, text modifiers, text input.
+
+**Reviews.** Code review (high) found nine things, all fixed, each with a check:
+the editor's selection box of a Text with a `height` was drawn as if it were a sized
+shape (`handles.ts`: `sized` leaves Text out); a text on a path was clipped to a box it
+does not have; a box exactly as tall as its lines lost the last one to rounding
+(`SLACK`, 1e-3, in every comparison against the box); `ellipsis` did nothing with a
+height and no width; only the last line got one, not every line too wide; the dots
+were in the last Run's font, not that of what they follow; letter spacing was added
+after a line's last letter (so a right-aligned line sat short of the edge) and was
+left out of a path text's chord; a `clipped` text took its full width in a Layout; a
+subset font lost its ellipsis when `overflow` was keyed or bound. Ponytail review:
+`set` returns two things, not a struct; a `Glyph` alias for the five-part tuple; one
+ellipsis loop; `clips += 1` in place of a flag; `vertical * 0.5` for a match; no
+`Default` for `Frame` (one caller); the path check moved to the path test; the
+unwrapped paragraph pair dropped. Refused: nothing.
+
+**Found on the way: a sleeping display stalls the sound tests.** `verify.sh` failed in
+the browser tests ("waited in vain for that sound to end") at HEAD too. Measured: with
+the display asleep `afplay` of a 60 ms sound did not return; after `caffeinate -u -t 3`
+it did, and the browser tests passed. Both gate scripts now wake the display and hold
+it awake while they run (`caffeinate -u -t 1; caffeinate -d -w $$ &`, macOS only).
+Inferred, not measured: that CoreAudio's output device is what sleeps with the display.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (142 `ok` lines; lite
+wasm 83,717 bytes brotli, under the 84,000 tripwire: the lite build has no text; the
+default build 138,243, about 1.5 KB more for the box; the editor's 190,660). The
+engines gate and CI on the three systems run on the commit before it goes to `main`;
+what they said is at the top of the next entry.
+
+---
+
 ## 2026-11-29 04:15:08 - Session 4 (continued): a Bind finishes its text, and can take its time
 
 **Why.** The parity row "Converters" said "No string operations (pad, trim, remove

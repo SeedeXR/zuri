@@ -187,6 +187,115 @@ fn text_lays_out_binds_and_animates_weight() {
 }
 
 #[test]
+fn text_keeps_to_its_box() {
+    // A text at (20, 20) on an artboard of 300 by 200, in size 20: `how` is the rest of the Text.
+    let ink = |how: &str, text: &str| {
+        let file = compile(&format!(
+            r##"{{ "zuri": 1, "children": [ {{ "type": "FontAsset", "name": "Outfit", "bytes": "@assets/Outfit.ttf" }},
+              {{ "type": "Artboard", "width": 300, "height": 200, "children": [
+                {{ "type": "Text", "asset": "Outfit", "text": "{text}", "size": 20, "x": 20, "y": 20, {how} "children": [ {{ "type": "Fill", "color": "#ffffff" }} ] }} ] }} ] }}"##
+        ));
+        let mut inst = Instance::new(&file, 0).unwrap();
+        inst.advance(0.0);
+        let px = frame(&mut inst, 300, 200);
+        // Where there is ink, from the Text's corner: [left, top, right, bottom], and how much of it.
+        let inked: Vec<(i32, i32)> =
+            (0..200).flat_map(|y| (0..300).map(move |x| (x, y))).filter(|(x, y)| px[((y * 300 + x) * 4 + 3) as usize] > 0x80).collect();
+        let reach = |of: fn(&(i32, i32)) -> i32| (inked.iter().map(of).min().unwrap_or(0) - 20, inked.iter().map(of).max().unwrap_or(0) - 20);
+        let ((left, right), (top, bottom)) = (reach(|at| at.0), reach(|at| at.1));
+        ([left, top, right, bottom], inked.len())
+    };
+    let words = "one two three four five six seven eight";
+    // In a box 100 wide the words take several lines, well below 50; 24 a line.
+    let (whole, all) = ink(r#""width": 100,"#, words);
+    assert!(whole[2] <= 100 && whole[3] > 90, "{whole:?}");
+    // In a box 62 tall: `hidden` leaves out the lines that do not fit whole (two stay);
+    // `clipped` cuts the third off at the box; `ellipsis` is `hidden` with the last
+    // line ending in one; `fit` sets it all smaller until it is all in the box.
+    let boxed = |overflow: &str| ink(&format!(r#""width": 100, "height": 62, "overflow": "{overflow}","#), words);
+    let (visible, hidden, clipped, ellipsis, fit) = (boxed("visible"), boxed("hidden"), boxed("clipped"), boxed("ellipsis"), boxed("fit"));
+    assert_eq!(visible, (whole, all));
+    assert!(hidden.0[3] < 48 && hidden.1 < all / 2, "{hidden:?}");
+    assert!((60..=62).contains(&clipped.0[3]) && clipped.1 > hidden.1 && clipped.1 < all, "{clipped:?} {hidden:?}");
+    assert!(ellipsis.0[3] < 48 && ellipsis.0[2] <= 100 && ellipsis.1 != hidden.1, "{ellipsis:?} {hidden:?}");
+    assert!(fit.0[3] <= 62 && fit.0[2] <= 100 && fit.1 > hidden.1 / 2 && fit.0[3] > 45, "{fit:?}");
+    // A line that is not broken runs out of its box, unless it ends in an ellipsis there.
+    let (long, short) = (ink(r#""width": 100, "noWrap": true,"#, words), ink(r#""width": 100, "noWrap": true, "overflow": "ellipsis","#, words));
+    assert!(long.0[2] > 200 && long.0[3] < 24 && (80..=100).contains(&short.0[2]), "{long:?} {short:?}");
+    // Where the lines are in a box taller than they are: 80 further down at its bottom, 40 in its middle.
+    let down = |more: &str| ink(&format!(r#""height": 104, {more}"#), "one").0[1];
+    assert_eq!([down(r#""verticalAlign": "middle","#) - down(""), down(r#""verticalAlign": "bottom","#) - down("")], [40, 80]);
+    // More room after each letter (two gaps in three letters), and after a paragraph.
+    let (tight, loose) = (ink("", "one").0, ink(r#""letterSpacing": 5,"#, "one").0);
+    assert_eq!((loose[2] - tight[2], loose[0] - tight[0]), (10, 0));
+    // (After a paragraph, and not after each of its lines.)
+    let (near, far) = (ink(r#""width": 100,"#, "one two three four\\none").0, ink(r#""width": 100, "paragraphSpacing": 10,"#, "one two three four\\none").0);
+    assert_eq!(far[3] - near[3], 10);
+    // A box with no height leaves nothing out; one too short for a line keeps its first; and
+    // a line that is not broken is set smaller until it is no wider than the box.
+    assert_eq!(ink(r#""width": 100, "overflow": "hidden","#, words), (whole, all));
+    assert!(ink(r#""width": 100, "height": 10, "overflow": "hidden","#, words).1 > 100);
+    let narrow = ink(r#""width": 100, "height": 62, "noWrap": true, "overflow": "fit","#, words).0;
+    assert!((90..=100).contains(&narrow[2]) && narrow[3] < 10, "{narrow:?}");
+    // Its box is what a Layout gives it room for: with a height, that.
+    let after = |how: &str| {
+        let file = compile(&format!(
+            r##"{{ "zuri": 1, "children": [ {{ "type": "FontAsset", "name": "Outfit", "bytes": "@assets/Outfit.ttf" }},
+              {{ "type": "Artboard", "width": 300, "height": 200, "children": [ {{ "type": "Layout", "flow": "column", "children": [
+                {{ "type": "Text", "asset": "Outfit", "text": "one", "size": 20, {how} "children": [ {{ "type": "Fill", "color": "#ffffff" }} ] }},
+                {{ "type": "Shape", "name": "after", "children": [ {{ "type": "Rectangle", "width": 10, "height": 10 }} ] }} ] }} ] }} ] }}"##
+        ));
+        let mut inst = Instance::new(&file, 0).unwrap();
+        inst.advance(0.0);
+        let obj = inst.file().objects.iter().position(|o| o.str(zuri_core::schema::p::NAME) == Some("after")).unwrap() as u32;
+        inst.bounds(obj).unwrap()[1]
+    };
+    assert_eq!([after(""), after(r#""height": 80,"#)], [24.0, 80.0]);
+    // What is cut off at the box takes no room beyond it: in a row, what comes after a text 30 wide is 30 along.
+    let beside = |how: &str| {
+        let file = compile(&format!(
+            r##"{{ "zuri": 1, "children": [ {{ "type": "FontAsset", "name": "Outfit", "bytes": "@assets/Outfit.ttf" }},
+              {{ "type": "Artboard", "width": 300, "height": 200, "children": [ {{ "type": "Layout", "flow": "row", "children": [
+                {{ "type": "Text", "asset": "Outfit", "text": "one two three", "size": 20, "width": 30, "height": 24, "noWrap": true, {how} "children": [ {{ "type": "Fill", "color": "#ffffff" }} ] }},
+                {{ "type": "Shape", "name": "after", "children": [ {{ "type": "Rectangle", "width": 10, "height": 10 }} ] }} ] }} ] }} ] }}"##
+        ));
+        let mut inst = Instance::new(&file, 0).unwrap();
+        inst.advance(0.0);
+        let obj = inst.file().objects.iter().position(|o| o.str(zuri_core::schema::p::NAME) == Some("after")).unwrap() as u32;
+        inst.bounds(obj).unwrap()[0]
+    };
+    assert!(beside("") > 100.0 && beside(r#""overflow": "clipped","#) == 30.0, "{} {}", beside(""), beside(r#""overflow": "clipped","#));
+    // A box just as tall as its lines holds them all: three of 19.2 in one written as 57.6.
+    let exact = |how: &str| {
+        let file = compile(&format!(
+            r##"{{ "zuri": 1, "children": [ {{ "type": "FontAsset", "name": "Outfit", "bytes": "@assets/Outfit.ttf" }},
+              {{ "type": "Artboard", "width": 300, "height": 200, "children": [
+                {{ "type": "Text", "asset": "Outfit", "text": "one\ntwo\nsix", "size": 16, {how} "children": [ {{ "type": "Fill", "color": "#ffffff" }} ] }} ] }} ] }}"##
+        ));
+        let mut inst = Instance::new(&file, 0).unwrap();
+        inst.advance(0.0);
+        frame(&mut inst, 300, 200)
+    };
+    assert!(exact("") == exact(r#""height": 57.6, "overflow": "hidden","#) && exact("") == exact(r#""height": 57.6, "overflow": "fit","#));
+    // With a height and no width, what is left out shows by an ellipsis all the same, and
+    // what is cut off is cut off below only.
+    let (tall, short, dotted, sliced) = (
+        ink("", "one\\none"),
+        ink(r#""height": 30, "overflow": "hidden","#, "one\\none"),
+        ink(r#""height": 30, "overflow": "ellipsis","#, "one\\none"),
+        ink(r#""height": 38, "overflow": "clipped","#, "one\\none"),
+    );
+    assert!(short.1 * 2 == tall.1 && dotted.1 > short.1 && dotted.0[2] > short.0[2] && dotted.0[3] == short.0[3], "{tall:?} {short:?} {dotted:?}");
+    assert!((36..=38).contains(&sliced.0[3]) && sliced.0[2] == tall.0[2] && sliced.1 > short.1 && sliced.1 < tall.1, "{sliced:?}");
+    // Every line too wide for the box ends in an ellipsis, not the last alone.
+    let both = ink(r#""width": 100, "noWrap": true, "overflow": "ellipsis","#, "one two three four five\\nsix");
+    assert!((80..=100).contains(&both.0[2]) && both.0[3] > 30, "{both:?}");
+    // The room after the last letter of a line is not the line's: set to the right, it ends where it did.
+    let right = |how: &str| ink(&format!(r#""width": 100, "align": "right", {how}"#), "one").0;
+    assert_eq!((right(r#""letterSpacing": 5,"#)[2], right("")[0] - right(r#""letterSpacing": 5,"#)[0]), (right("")[2], 10));
+}
+
+#[test]
 fn text_runs_are_one_text_in_several_styles() {
     // `plain` is one text; `rich` says the same in Runs (`runs`), painted by `paints`.
     let source = |rich: &str, paints: &str, runs: &str| {
@@ -247,6 +356,11 @@ fn text_runs_are_one_text_in_several_styles() {
     let big = r##"{ "type": "Run", "name": "big", "text": "world", "size": 40 }"##;
     let tall = size(&play(&scene("", &format!("{}, {big}", run("Hello ", "")))), "rich");
     assert!(tall[3] > line + 10.0 && tall[2] > whole[2] + 20.0, "{tall:?}");
+
+    // A line cut short inside a Run ends in an ellipsis of that Run's size, whatever came after it.
+    let cut = |runs: &str| frame(&mut play(&scene(r#""width": 100, "noWrap": true, "overflow": "ellipsis","#, runs)), 300, 140);
+    let small = r##"{ "type": "Run", "text": " and more", "size": 8 }"##;
+    assert!(cut(&run("Hello wide world", "")) == cut(&format!("{}, {small}", run("Hello wide world", ""))));
 
     // A Run's text can be bound and its size animated; the Text is laid out again around it.
     let bound = run("world", r#", "children": [ { "type": "Bind", "source": "who", "property": "text" } ]"#);
@@ -353,6 +467,10 @@ fn text_follows_the_outline_of_a_shape() {
     let centered = at(r#", "position": 0.5, "align": "center""#);
     assert!(((centered[0] + centered[2]) / 2.0 - 130.0).abs() < 1.0, "{centered:?}");
     assert!((at(r#", "position": 0.5, "align": "right""#)[2] - 130.0).abs() < 1.5);
+    // A text on a line has no box: what it says of one is not looked at, and nothing of it is cut off.
+    assert_eq!(at(r#", "width": 30, "height": 100, "verticalAlign": "bottom", "overflow": "ellipsis""#), bent);
+    let drawn = |more: &str| frame(&mut play(&scene("M0 0 L200 0", more, "")), 300, 300);
+    assert!(drawn("") == drawn(r#", "width": 30, "height": 10, "overflow": "clipped""#));
     // Letters that fall off the end of an open path are not drawn; round a closed one they go on.
     let short = bounds(&play(&scene("M0 0 L30 0", "", "")), "bent");
     assert!(size(short).0 < size(flat).0 * 0.6 && short[2] <= 60.0, "{short:?}");

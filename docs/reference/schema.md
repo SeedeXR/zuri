@@ -251,8 +251,14 @@ Text set in a FontAsset, painted by its Fill/Stroke children. `width` > 0 wraps 
 | `asset` | reference |  | The ImageAsset, FontAsset, MeshAsset or ShaderAsset this object uses, or the AudioAsset an Event plays. |
 | `size` | number | `16.0` | Font size in artboard units. |
 | `width` | number | `0.0` | Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds. |
+| `height` | number | `0.0` | Height in artboard units. |
 | `align` | `left` `center` `right` | `left` | Horizontal text alignment. |
+| `verticalAlign` | `top` `middle` `bottom` | `top` | Text with a `height`: where its lines are in the box. |
+| `overflow` | `visible` `hidden` `clipped` `ellipsis` `fit` | `visible` | Text with a `height`: what becomes of what does not fit its box. `hidden` leaves out the lines that do not fit; `clipped` cuts the text off at the box; `ellipsis` leaves the lines out and ends the last one in an ellipsis (as it does a line too wide for the box); `fit` sets the text smaller until it fits. |
+| `noWrap` | boolean | `false` | Text with a `width`: its lines are not broken to fit (the width is still what `align` and `overflow` work within). |
 | `lineHeight` | number | `1.2000000476837158` | Line height as a multiple of the font size. |
+| `letterSpacing` | number | `0.0` | Text or Run: more room after each letter but the last of a line, in artboard units (less, with a negative number). |
+| `paragraphSpacing` | number | `0.0` | Text: more room after each line that a newline ends, in artboard units. |
 | `weight` | number | `400.0` | Font weight (100..900) for variable fonts; ignored by static fonts. Animatable. |
 | `follow` | reference |  | Text: a Shape whose outline the text is set along, its baseline on the line, each letter turned to it. `position` says where along the outline (0..1) the text starts (or is centered, or ends: `align`), and can be animated. A closed outline wraps; letters past the end of an open one are not drawn. |
 | `position` | number | `0.0` | Gradient stop position, 0..1. `followPath` Constraint: where along the target's outline, 0..1 (it wraps, so it can be animated past 1). Text with `follow`: where along the outline the text sits. |
@@ -396,6 +402,7 @@ A stretch of a Text in its own style. A Text with Runs shows them one after anot
 | `asset` | reference |  | The ImageAsset, FontAsset, MeshAsset or ShaderAsset this object uses, or the AudioAsset an Event plays. |
 | `size` | number | `16.0` | Font size in artboard units. |
 | `weight` | number | `400.0` | Font weight (100..900) for variable fonts; ignored by static fonts. Animatable. |
+| `letterSpacing` | number | `0.0` | Text or Run: more room after each letter but the last of a line, in artboard units (less, with a negative number). |
 
 ## Layout
 

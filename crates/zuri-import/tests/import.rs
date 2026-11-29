@@ -728,6 +728,32 @@ fn a_font_with_glyphs_is_subset_and_draws_the_same() {
         render(&source, 300, 80, 0.0)
     };
     assert!(ink(&finished("")) > 300 && finished("") == finished(r#", "glyphs": """#));
+    // And the ellipsis that a text which is cut short ends in.
+    let cut = |glyphs: &str| {
+        render(
+            &scene(glyphs, "Zuri fónts é", 400).replace(r#""size": 40,"#, r#""size": 40, "width": 120, "noWrap": true, "overflow": "ellipsis","#),
+            300,
+            80,
+            0.0,
+        )
+    };
+    assert!(cut("") != render(&scene("", "Zuri fónts é", 400), 300, 80, 0.0) && cut("") == cut(r#", "glyphs": """#));
+    // (Also when it is cut short only once something says so: here a Bind, from the first frame.)
+    let later = |glyphs: &str| {
+        let source = scene(glyphs, "Zuri fónts é", 400)
+            .replace(r#""size": 40,"#, r#""size": 40, "width": 120, "noWrap": true,"#)
+            .replacen(
+                r##"{ "type": "Fill", "color": "#ffffff" } ] }"##,
+                r##"{ "type": "Fill", "color": "#ffffff" }, { "type": "Bind", "source": "how", "property": "overflow" } ] }"##,
+                1,
+            )
+            .replace(
+                r#"{ "type": "ViewModel", "children": ["#,
+                r#"{ "type": "ViewModel", "children": [ { "type": "Property", "name": "how", "valueType": "number", "value": 3 },"#,
+            );
+        render(&source, 300, 80, 0.0)
+    };
+    assert!(later("") == cut("") && later("") == later(r#", "glyphs": """#));
     // Text set at run time shows only what was kept: listing a character in `glyphs` keeps it.
     let shown = |glyphs: &str| {
         let source = scene(glyphs, "", 400).replace(

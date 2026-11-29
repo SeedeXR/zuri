@@ -115,6 +115,16 @@ impl Instance {
                 if own.is_empty() && plain.is_empty() {
                     plain.push(n);
                 }
+                // `clipped`: what does not fit its box is cut off there (across too, where
+                // it has a width). A text on a line that is not straight has no box.
+                let ((w, h), far) = (self.box_size(n), 1e6);
+                let flat = self.node_ref(n, p::FOLLOW).is_none_or(|shape| ab.nodes[shape as usize].ty != t::SHAPE);
+                if self.u(n, p::OVERFLOW) == 2 && h > 0.0 && flat {
+                    let (x0, x1) = if w > 0.0 { (0.0, w) } else { (-far, far) };
+                    let frame = [pt(x0, 0.0), pt(x1, 0.0), pt(x1, h), pt(x0, h)].map(|corner| m.apply(corner));
+                    r.push_clip(&[Contour { pts: frame.to_vec(), closed: true }], false);
+                    clips += 1;
+                }
                 self.paint_shape(ab, &plain, n, r, px, &m, opacity);
                 for run in own {
                     self.paint_shape(ab, &[run], run, r, px, &m, opacity);
