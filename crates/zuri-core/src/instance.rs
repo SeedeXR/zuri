@@ -1096,21 +1096,21 @@ impl Instance {
         if !ab.layouts.is_empty() {
             self.lay_out(ab);
         }
-        // ponytail: with constraints, a second pass applies them in document order. A target
-        // that comes later in the document is read as the first pass left it (before its own
-        // constraints, and before its parents' moved it); sort by dependency if that matters.
+        // With Constraints, a second pass applies them, each node after what it follows
+        // (`Artboard::order`); what follows each other in a ring reads the first pass.
         // A skinned Path's outline follows its bones: Constraints that read it in the second
         // pass, and the next draw, work it out afresh.
         for skin in &ab.skins {
             self.geo[skin.path as usize] = None;
         }
         // What `ik` Constraints turn each bone by, in degrees (only the second pass has any).
-        let mut turned = if ab.constrained { vec![0.0; ab.nodes.len()] } else { Vec::new() };
-        for pass in 0..=u8::from(ab.constrained) {
-            for (i, n) in ab.nodes.iter().enumerate() {
+        let mut turned = vec![0.0; ab.order.len()];
+        for pass in 0..=usize::from(!ab.order.is_empty()) {
+            for at in 0..ab.nodes.len() {
+                let i = if pass == 1 { ab.order[at] as usize } else { at };
                 self.world[i] = self.placed(ab, i, &turned);
                 if pass == 1 {
-                    for &c in n.children.iter().filter(|c| ab.nodes[**c as usize].ty == t::CONSTRAINT) {
+                    for &c in ab.nodes[i].children.iter().filter(|c| ab.nodes[**c as usize].ty == t::CONSTRAINT) {
                         match self.u(c, p::CONSTRAIN) {
                             6 => self.reach(ab, c, i, &mut turned),
                             _ => self.world[i] = self.constrained(c, self.world[i]),
@@ -1479,9 +1479,13 @@ impl Instance {
         for &(bone, by) in &chain {
             turned[bone] -= by * (1.0 - strength);
         }
-        // Pose everything from the chain's first bone to its last, with the other
-        // Constraints that had already been applied there.
-        for i in chain[0].0..=tip {
+        // Pose again everything that was placed from the chain's first bone on (what the
+        // chain carries is among it, wherever the document has it), in the order it was
+        // placed, with the other Constraints that had already been applied there.
+        // ponytail: as many as were placed since, for each chain: chains times nodes in
+        // a file made to do that. Keep what each chain carries if a real scene is slow.
+        for &i in &ab.order[ab.rank[chain[0].0] as usize..=ab.rank[tip] as usize] {
+            let i = i as usize;
             self.world[i] = self.placed(ab, i, turned);
             for &other in ab.nodes[i].children.iter().take_while(|o| **o != c) {
                 if ab.nodes[other as usize].ty == t::CONSTRAINT && self.u(other, p::CONSTRAIN) != 6 {
@@ -1509,10 +1513,14 @@ impl Instance {
         let (up, down) = (self.frame(ab, node), self.frame(ab, node).invert());
         let mut tw = self.world[target as usize];
         if local(p::SOURCE_SPACE) {
-            // A target that comes later in the document has not been placed again in this
-            // pass, though its parent may have been: what it is within its parent is what
-            // its own values say.
-            tw = if target > node { self.local_matrix(target) } else { self.frame(ab, target).invert().map_or(tw, |inside| inside.mul(&tw)) };
+            // A target that has not been placed again in this pass (the two follow each
+            // other in a ring), though its parent may have been: what it is within its
+            // parent is what its own values say.
+            tw = if ab.rank[target as usize] > ab.rank[node as usize] {
+                self.local_matrix(target)
+            } else {
+                self.frame(ab, target).invert().map_or(tw, |inside| inside.mul(&tw))
+            };
         }
         // Where the object is put: on the artboard as it is, or within its parent, which
         // the result is brought out of again at the end.

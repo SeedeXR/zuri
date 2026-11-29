@@ -1674,6 +1674,178 @@ fn synced_trim_feather_offset_and_inner_feather() {
 }
 
 #[test]
+fn constraints_are_worked_out_after_what_they_follow() {
+    let scene = |children: &str| play(&load(&format!(r#"{{ "type": "Artboard", "width": 300, "height": 200, "children": [ {children} ] }}"#)));
+    let at = |inst: &Instance, name: &str| {
+        let m = inst.world_matrix(object(inst.file(), name)).unwrap();
+        ((m.tx * 10.0).round() / 10.0, (m.ty * 10.0).round() / 10.0)
+    };
+    let turn = |inst: &Instance, name: &str| {
+        let m = inst.world_matrix(object(inst.file(), name)).unwrap();
+        (m.b.atan2(m.a).to_degrees() * 10.0).round() / 10.0
+    };
+    // A Node named `name` at `x` that follows `target`; `more` is the rest of its Constraint.
+    let follower = |name: &str, x: f32, target: &str, more: &str| {
+        format!(
+            r#"{{ "type": "Node", "name": "{name}", "x": {x}, "children": [ {{ "type": "Constraint", "constrain": "translation", "target": "{target}" {more} }} ] }}"#
+        )
+    };
+
+    // `a` follows `b`, which follows `c`, and the document has them the other way round:
+    // `a` is where `c` is, not where `b` would be without its Constraint.
+    let chain = scene(&format!(r#"{}, {}, {{ "type": "Node", "name": "c", "x": 100, "y": 40 }}"#, follower("a", 0.0, "b", ""), follower("b", 10.0, "c", "")));
+    assert_eq!((at(&chain, "a"), at(&chain, "b")), ((100., 40.), (100., 40.)));
+    // What is followed is in a group that a Constraint of its own moves, further on in
+    // the document: it is read where the group has brought it.
+    let grouped = scene(&format!(
+        r#"{}, {{ "type": "Node", "name": "c", "x": 100 }},
+          {{ "type": "Node", "name": "group", "children": [ {{ "type": "Constraint", "constrain": "translation", "target": "c" }}, {{ "type": "Node", "name": "kid", "x": 10 }} ] }}"#,
+        follower("a", 0.0, "kid", "")
+    ));
+    assert_eq!((at(&grouped, "a"), at(&grouped, "kid")), ((110., 0.), (110., 0.)));
+    // Read within its parent, such a one is where its own Constraint has put it there
+    // (50 along), not where its own `x` says (10).
+    let inside = scene(&format!(
+        r#"{}, {{ "type": "Node", "name": "c", "x": 50 }}, {{ "type": "Node", "name": "group", "children": [ {} ] }}"#,
+        follower("a", 0.0, "kid", r#", "sourceSpace": "local""#),
+        follower("kid", 10.0, "c", "")
+    ));
+    assert_eq!(at(&inside, "a"), (50., 0.));
+
+    // Two that follow each other: the ring is cut at the one that is asked for first,
+    // here the one the document has first. That one is read as it is without its
+    // Constraint (at 5), and then follows what followed it. Three in a ring, and one that follows itself, are
+    // no more trouble.
+    let ring = scene(&format!("{}, {}", follower("a", 5.0, "b", ""), follower("b", 20.0, "a", "")));
+    assert_eq!((at(&ring, "a"), at(&ring, "b")), ((5., 0.), (5., 0.)));
+    let three = scene(&format!("{}, {}, {}", follower("a", 5.0, "b", ""), follower("b", 20.0, "c", ""), follower("c", 40.0, "a", "")));
+    assert_eq!((at(&three, "a"), at(&three, "b"), at(&three, "c")), ((5., 0.), (5., 0.), (5., 0.)));
+    assert_eq!(at(&scene(&follower("a", 5.0, "a", "")), "a"), (5., 0.));
+    // One that follows what is inside it goes to where that was, and takes it along:
+    // what is inside is still where its parent has it.
+    let own = scene(
+        r#"{ "type": "Node", "name": "outer", "children": [ { "type": "Constraint", "constrain": "translation", "target": "inner" },
+            { "type": "Node", "name": "inner", "x": 10, "children": [ { "type": "Constraint", "constrain": "translation", "target": "c" } ] } ] },
+          { "type": "Node", "name": "c", "x": 100 }"#,
+    );
+    assert_eq!((at(&own, "outer"), at(&own, "inner")), ((10., 0.), (100., 0.)));
+    let held = scene(
+        r#"{ "type": "Node", "name": "outer", "children": [ { "type": "Constraint", "constrain": "translation", "target": "inner" },
+            { "type": "Node", "name": "inner", "x": 10 } ] }"#,
+    );
+    assert_eq!((at(&held, "outer"), at(&held, "inner")), ((10., 0.), (20., 0.)));
+
+    // A bone that an `ik` Constraint turns is read once the chain is solved: `aim`, which
+    // the document has first, turns with `upper`. And so is what such a bone carries:
+    // `near` is where `badge` ends up, 20 along `upper` as it is turned, not as it was.
+    let arm = |first: &str| {
+        scene(&format!(
+            r#"{first},
+              {{ "type": "Bone", "name": "upper", "x": 50, "y": 100, "length": 40, "children": [
+                {{ "type": "Bone", "name": "lower", "length": 40, "children": [ {{ "type": "Constraint", "constrain": "ik", "target": "goal" }} ] }},
+                {{ "type": "Node", "name": "badge", "x": 20 }} ] }},
+              {{ "type": "Node", "name": "goal", "x": 90, "y": 60 }}"#
+        ))
+    };
+    let aimed = arm(r#"{ "type": "Node", "name": "aim", "children": [ { "type": "Constraint", "constrain": "rotation", "target": "upper" } ] }"#);
+    assert!(turn(&aimed, "upper").abs() > 5.0, "the chain is bent to its goal: {}", turn(&aimed, "upper"));
+    assert_eq!(turn(&aimed, "aim"), turn(&aimed, "upper"));
+    let carried = arm(&follower("near", 0.0, "badge", ""));
+    let upper = carried.world_matrix(object(carried.file(), "upper")).unwrap();
+    let along = (((upper.tx + upper.a * 20.0) * 10.0).round() / 10.0, ((upper.ty + upper.b * 20.0) * 10.0).round() / 10.0);
+    assert_eq!((at(&carried, "badge"), at(&carried, "near")), (along, along));
+    // (Only an `ik` Constraint makes a chain: a bone that follows what its parent bone
+    // carries reads it where the parent's own Constraint has brought it.)
+    let plain = scene(
+        r#"{ "type": "Node", "name": "c", "x": 100 },
+          { "type": "Bone", "name": "upper", "length": 40, "children": [ { "type": "Node", "name": "badge", "x": 30 },
+            { "type": "Constraint", "constrain": "translation", "target": "c" },
+            { "type": "Bone", "name": "lower", "length": 40, "children": [ { "type": "Constraint", "constrain": "translation", "target": "badge" } ] } ] }"#,
+    );
+    assert_eq!((at(&plain, "badge"), at(&plain, "lower")), ((130., 0.), (130., 0.)));
+    // `by` along a bone, on the artboard.
+    let far = |inst: &Instance, bone: &str, by: f32| {
+        let m = inst.world_matrix(object(inst.file(), bone)).unwrap();
+        (((m.tx + m.a * by) * 10.0).round() / 10.0, ((m.ty + m.b * by) * 10.0).round() / 10.0)
+    };
+    // Two chains that turn one bone go in the order of the document, and the bone
+    // carries both arms wherever it ends up: each starts at its far end, and the arm
+    // the document has last is the one that reaches its hand.
+    let arms = scene(
+        r#"{ "type": "Bone", "name": "torso", "x": 100, "y": 100, "length": 40, "children": [
+            { "type": "Bone", "name": "armL", "length": 30, "children": [ { "type": "Constraint", "constrain": "ik", "target": "handL" } ] },
+            { "type": "Bone", "name": "armR", "length": 30, "children": [ { "type": "Constraint", "constrain": "ik", "target": "handR" } ] } ] },
+          { "type": "Node", "name": "handL", "x": 120, "y": 150 }, { "type": "Node", "name": "handR", "x": 150, "y": 60 }"#,
+    );
+    assert_eq!((at(&arms, "armL"), at(&arms, "armR")), (far(&arms, "torso", 40.0), far(&arms, "torso", 40.0)));
+    assert_eq!(far(&arms, "armR", 30.0), (150., 60.));
+    // A bone that has a chain of its own to solve waits for the chain that moves where
+    // it starts or what it aims at: `spur`, on `shoulder`, and `probe`, which the
+    // document has first and which aims at `elbow`, each point at their goals once the
+    // arm of three is bent to its own.
+    let limbs = |first: &str| {
+        scene(&format!(
+            r#"{first} {{ "type": "Bone", "name": "shoulder", "x": 50, "y": 100, "length": 40, "children": [
+                {{ "type": "Bone", "name": "spur", "x": -20, "length": 30, "children": [ {{ "type": "Constraint", "constrain": "ik", "bones": 1, "target": "mark" }} ] }},
+                {{ "type": "Bone", "name": "elbow", "length": 40, "children": [
+                  {{ "type": "Bone", "name": "wrist", "length": 20, "children": [ {{ "type": "Constraint", "constrain": "ik", "bones": 3, "target": "goal" }} ] }} ] }} ] }},
+              {{ "type": "Node", "name": "goal", "x": 120, "y": 60 }}, {{ "type": "Node", "name": "mark", "x": 20, "y": 180 }}"#
+        ))
+    };
+    let probe = r#"{ "type": "Bone", "name": "probe", "x": 10, "y": 10, "length": 30, "children": [ { "type": "Constraint", "constrain": "ik", "bones": 1, "target": "elbow" } ] },"#;
+    let points_at = |inst: &Instance, bone: &str, goal: &str| {
+        let ((x, y), (gx, gy)) = (at(inst, bone), at(inst, goal));
+        let reached = far(inst, bone, (gx - x).hypot(gy - y));
+        (reached.0 - gx).abs() < 0.11 && (reached.1 - gy).abs() < 0.11
+    };
+    let (alone, probed) = (limbs(""), limbs(probe));
+    assert!(turn(&alone, "shoulder").abs() > 5.0 && far(&alone, "wrist", 20.0) == (120., 60.), "{}", turn(&alone, "shoulder"));
+    assert!(points_at(&alone, "spur", "mark"), "{:?}", at(&alone, "spur"));
+    assert!(points_at(&probed, "spur", "mark") && points_at(&probed, "probe", "elbow"), "{:?} {:?}", at(&probed, "spur"), at(&probed, "elbow"));
+    // What a chain carries is carried also where it was placed before the chain was
+    // solved: here the goal follows `badge` a little, so `badge` is placed first.
+    let ringed = scene(
+        r#"{ "type": "Bone", "name": "upper", "x": 50, "y": 100, "length": 40, "children": [
+            { "type": "Bone", "name": "lower", "length": 40, "children": [ { "type": "Constraint", "constrain": "ik", "target": "goal" } ] },
+            { "type": "Node", "name": "badge", "x": 20 } ] },
+          { "type": "Node", "name": "goal", "x": 90, "y": 60, "children": [ { "type": "Constraint", "constrain": "translation", "target": "badge", "strength": 0.2 } ] }"#,
+    );
+    assert!(turn(&ringed, "upper").abs() > 5.0 && at(&ringed, "badge") == far(&ringed, "upper", 20.0), "{:?}", at(&ringed, "badge"));
+    // An outline that bones bend is read once they are posed: `rider`, at the end of
+    // a rope that `arm` holds, is where the arm's goal is, also when something before
+    // them all follows it (`first`), and when the rope itself is moved (`moved`: its
+    // Path is placed again before it is read).
+    let rope = |first: &str, moved: &str| {
+        scene(&format!(
+            r#"{first} {{ "type": "Node", "name": "anchor", "x": 100, "y": 30 }},
+              {{ "type": "Bone", "name": "arm", "x": 50, "y": 100, "length": 80, "children": [ {{ "type": "Constraint", "constrain": "ik", "bones": 1, "target": "goal" }} ] }},
+              {{ "type": "Shape", "name": "rope", "children": [ {moved} {{ "type": "Path", "d": "M 50 100 L 130 100", "children": [ {{ "type": "Skin", "target": "arm" }} ] }} ] }},
+              {{ "type": "Node", "name": "rider", "children": [ {{ "type": "Constraint", "constrain": "followPath", "target": "rope", "position": 1 }} ] }},
+              {{ "type": "Node", "name": "goal", "x": 50, "y": 20 }}"#
+        ))
+    };
+    let f = format!("{},", follower("f", 0.0, "rider", ""));
+    let moved = r#"{ "type": "Constraint", "constrain": "translation", "target": "anchor" },"#;
+    for (first, moved) in [("", ""), (f.as_str(), ""), ("", moved), (f.as_str(), moved)] {
+        assert_eq!(at(&rope(first, moved), "rider"), (50., 20.), "{first} {moved}");
+    }
+    assert_eq!(at(&rope(&f, moved), "f"), (50., 20.));
+    // A ring is cut at the one that is asked for first: with `f` before them following
+    // `b`, that is `b`, and `a` reads it as it is without its Constraint (at 20).
+    let entered = scene(&format!("{}, {}, {}", follower("f", 0.0, "b", ""), follower("a", 5.0, "b", ""), follower("b", 20.0, "a", "")));
+    assert_eq!((at(&entered, "f"), at(&entered, "a"), at(&entered, "b")), ((20., 0.), (20., 0.), (20., 0.)));
+    // One of a ring that is read within its parent before it is placed is where its own
+    // values put it there: `thumb`, 10 along in a `panel` that has gone 100 to the right.
+    let local = scene(
+        r#"{ "type": "Node", "name": "anchor", "x": 100 },
+          { "type": "Node", "name": "panel", "children": [ { "type": "Constraint", "constrain": "translation", "target": "anchor" },
+            { "type": "Node", "name": "thumb", "x": 10, "children": [ { "type": "Constraint", "constrain": "translation", "target": "knob", "strength": 0 } ] },
+            { "type": "Node", "name": "knob", "children": [ { "type": "Constraint", "constrain": "translation", "target": "thumb", "sourceSpace": "local", "destSpace": "local" } ] } ] }"#,
+    );
+    assert_eq!((at(&local, "thumb"), at(&local, "knob")), ((110., 0.), (110., 0.)));
+}
+
+#[test]
 fn a_constraint_reads_and_puts_in_a_space() {
     // `leader` is in `frame`, which is at (100, 50), turned a quarter and half as large again. Its
     // own place there is (10, 0), turned 20 and twice the size: on the artboard that is (100, 65),
@@ -1789,8 +1961,9 @@ fn a_constraint_reads_and_puts_in_a_space() {
     // (0, 100) in the box; no less than 20 along the box's x is (20, 100) there, (100, 120) on the artboard.
     assert_eq!(place(quarter, "", &format!(r#""axis": "x", "min": 20, "max": 30, {limits_inside}"#)), (100., 120.));
 
-    // A target that comes later in the document, in a parent that a Constraint of its own has
-    // moved (100 to the right, here), is read where its own values put it in that parent.
+    // A target that comes later in the document is placed first all the same: in a parent that
+    // a Constraint of its own has moved (100 to the right, here), it is read where it is in
+    // that parent. (One that cannot be placed first, in a ring: `constraints_are_worked_out...`.)
     let later = play(&load(
         r#"{ "type": "Artboard", "width": 300, "height": 100, "children": [
           { "type": "Node", "name": "anchor", "x": 100 },

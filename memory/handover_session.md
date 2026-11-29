@@ -5,6 +5,104 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 16:04:07 - Session 4 (continued): Constraints in the order they depend in
+
+(Written at 16:04, stopped by a usage limit at 16:20 before its code review, taken up
+again and finished later the same day.)
+
+**Found at the start of this unit.** 19cc320 (text modifiers) was in CI and in the
+engines gate while this was made, and went to `main`: CI `success` on the three
+systems, the engines gate exit 0.
+
+**Why.** The todo's Constraints item: "Missing: dependency-sorted evaluation (a target
+that comes later in the document is read as the first pass left it)". The editor lets
+a hierarchy be put in any order, so a follower above its target in the document is
+the common case, not the odd one. Rive's page (constraints-overview, read again today)
+says only that several constraints on one object "apply from top to bottom"; of a
+target that is itself constrained it says nothing.
+
+**Done.** `file.rs: order` works out, once at load, the order an artboard's second
+pass goes in (`Artboard::order`, and `rank`, where each node is in it; both empty
+without Constraints: they replace the `constrained` flag). A node comes after its
+parent (always: a child placed before its parent would stay where the parent was);
+after what its Constraints follow, and the Paths of that (an outline may be what is
+read); a Path after the bones of its Skins; and each after the `ik` chain that turns
+any of those, or that turns its parent (what a chain's bone carries is not where it
+will be until the chain is solved). Two chains that turn one bone do not wait on each
+other: they go in the document's order, and the later has the last word, as it had.
+It is a walk with a stack of its own (a deep file cannot overflow the call stack), in
+the document's order where nothing says otherwise. `instance.rs: update_world` goes
+through `order` in its second pass; `constrained` asks `rank`, not the place in the
+document, whether a target read within its parent has been placed in this pass; and
+`reach`, once a chain is solved, poses again everything that was placed since the
+chain's first bone, in the order it was placed (it went by the place in the
+document, which was the same thing while the pass did).
+
+**Rings.** Two that follow each other, or one that follows what is inside it, have no
+right order. The ring is cut at the one the walk reaches first: what follows that one
+is placed reading it as the first pass left it. That is the first of them in the
+document, unless something before them follows another of them (said so in the guide;
+a cut that does not depend on who follows the ring from outside wants the rings found
+first, and is in the todo).
+
+**Changed for files that worked before.** Where two objects follow each other, which
+of them reads the other's first-pass place has changed: it was the first in the
+document, it is now the other. Nothing else that was right before comes out
+differently: every test that was there passes as it was, and the review's four scenes
+that had come out differently from 19cc320 come out as they did there, or right
+where they were wrong there.
+
+**Verified.** `features.rs: constraints_are_worked_out_after_what_they_follow`: a chain
+of three written backwards; a target in a group that a later Constraint moves; the
+same read within its parent; rings of two and three and one that follows itself; one
+that follows what is inside it (the inside stays where its parent has it); a Node
+that turns with a bone an `ik` chain turns; one that follows what such a bone
+carries, checked against the bone as it is turned; a bone that follows what its
+parent bone carries, with no `ik` about; two arms on one torso; a bone with a chain
+of its own on a bone of another chain, and one that aims at such a bone; what a
+chain carries placed before the chain in a ring; a rider on a rope that a bone
+bends, with a follower before it and with the rope itself moved; a ring entered from
+outside; and one of a ring read within its parent. Mutation checks: 18 one-line
+changes, all failing the test. Five were missed on the way, each time because
+something else in the scene put things right (another object asking for the chain
+first; and, once `reach` posed again by the order of placing, that by itself mends
+whatever is not a chain of its own): each got a scene where nothing else does.
+
+**Size.** Lite wasm 89,131 to 90,119 bytes brotli (1.0 KB, by `node scripts/build.mjs`:
+0.7 for the walk, which was 1.1 as first written with iterator chains, and 0.3 for
+what the review added to it). `LITE_LIMIT` 89,500 to 90,500. 9.9 of the 100 KB are
+left. The default build 146,814 to 148,033, the editor's 201,708 to 202,569.
+
+**Reviews.** Ponytail review: two shortenings, both taken (the field's comment points
+at `order`'s; one `pop` after the `match`, which made the lite build 53 bytes
+smaller). Code review (high; the first run was stopped unread when the usage limit
+came, and it was run again on the same tree): six findings, the first four seen by
+the reviewer in probes against this tree and 19cc320. Fixed, each with a check. (1)
+Two `ik` chains that share a bone: `solved` keeps one chain to a bone, so the first
+arm waited on the second, and its `reach` then left the second arm off the bone. A
+bone that a chain has together with its parent no longer waits on what turns the
+parent (`linked`), so such chains go in the document's order, and (2) `reach` poses
+again by the order of placing, not from the first bone's place in the document to
+the tip's: what a chain carries and was placed before it (in a ring) is carried. (3)
+A follower along a skinned Path could read the outline before its bones were posed:
+a Path waits for the bones of its Skins, and a follower for the Paths of what it
+follows. (5) The ring branch of `sourceSpace: local` had no test: it has one, and the
+comment at the older test says what happens now. (6) The size line and the tripwire
+were not from the gate's own build: they are. Said, not changed: (4) where a ring is
+cut depends on where the walk enters it, not on the document alone as the comments
+and the guide said. They now say what happens, and a test holds it; cutting it at
+the same object whoever follows the ring from outside needs the rings found before
+the walk (Tarjan's way), which is size for a scene that has no right answer: in the
+todo.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (149 `ok` lines; lite
+wasm 90,119 bytes brotli under the 90,500 tripwire; the default build 148,033; the
+editor's 202,569). The engines gate (from a worktree of the commit) and CI on the
+three systems run on the commit before it goes to `main`; what they said is at the
+top of the next entry.
+
+---
+
 ## 2026-11-29 15:33:03 - Session 4 (continued): text modifiers
 
 **Found at the start of this unit.** 8ff45c8 (a list in a grid; a handle follows where

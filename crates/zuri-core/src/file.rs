@@ -215,8 +215,10 @@ pub struct Artboard {
     pub events: Vec<String>,
     /// NestedArtboard nodes that point at an artboard, in node order.
     pub nests: Vec<Nest>,
-    /// Some node has a Constraint: world transforms take a second pass.
-    pub constrained: bool,
+    /// The order world transforms take their second pass in where some node has a
+    /// Constraint (see `order`), and where each node is in it. Both empty without Constraints.
+    pub order: Vec<u32>,
+    pub rank: Vec<u32>,
     pub skins: Vec<Skin>,
     /// The Text nodes that are set along a Shape's outline (`follow`).
     pub bent: Vec<u32>,
@@ -325,6 +327,95 @@ fn u(o: &RawObject, key: u16) -> u32 {
     o.uint(key).map_or(schema::default(key) as u32, |v| v as u32)
 }
 
+/// The order an artboard's Constraints are worked out in (`Artboard::order`), and where
+/// each node is in it. A node comes after its parent, always; after what its
+/// Constraints follow, with the Paths of that (an outline may be what is followed);
+/// after the bones its Skins bind it to; and after the `ik` chain that turns any of
+/// those, or that turns its parent. Chains that turn one bone go in the order of the
+/// document. Where it goes round in a ring (two that follow each other, one that
+/// follows what is inside it), the ring is cut at the one that was asked for first:
+/// what it follows is placed reading it as it is before its Constraints. That is the
+/// one the document has first, unless something before the ring follows another of it.
+// ponytail: a node that cannot be placed yet (something above it is waiting on what
+// asked for it) is walked up from again each time it is asked for, and every Constraint
+// asks for each Path of what it follows: depth times asks, and followers times Paths,
+// in a file made to do that. Remember what was asked if a real file is slow to load.
+fn order(ab: &Artboard, objects: &[RawObject], children: &[Vec<u32>]) -> (Vec<u32>, Vec<u32>) {
+    let (nodes, n) = (&ab.nodes, ab.nodes.len());
+    // Per bone: the bone whose `ik` Constraint turns it (that bone itself, and its parent
+    // bones; of several, the last in the document), and whether one chain has both it
+    // and its parent.
+    let (mut solved, mut linked) = (vec![NONE; n], vec![false; n]);
+    for node in nodes.iter().filter(|node| node.ty == t::CONSTRAINT) {
+        let o = &objects[node.obj as usize];
+        let (mut up, mut below) = (node.parent, NONE);
+        for _ in 0..if u(o, p::CONSTRAIN) == 6 { u(o, p::BONES) } else { 0 } {
+            if up == NONE || nodes[up as usize].ty != t::BONE {
+                break;
+            }
+            solved[up as usize] = node.parent;
+            if below != NONE {
+                linked[below as usize] = true;
+            }
+            (below, up) = (up, nodes[up as usize].parent);
+        }
+    }
+    // 0: not placed yet; 1: open, waiting on what it follows; 2: placed; 3: waiting on its parent.
+    let (mut state, mut order, mut rank, mut stack) = (vec![0u8; n], Vec::new(), vec![0; n], Vec::new());
+    for root in 0..n as u32 {
+        stack.push(root);
+        while let Some(&i) = stack.last() {
+            let (at, parent) = (i as usize, nodes[i as usize].parent);
+            match (state[at], if parent == NONE { 2 } else { state[parent as usize] }) {
+                (0, 0) => {
+                    state[at] = 3;
+                    stack.push(parent);
+                    continue;
+                }
+                (0 | 3, 2) => {
+                    state[at] = 1;
+                    let mut ask = |d: u32| {
+                        if d != NONE && state[d as usize] == 0 {
+                            stack.push(d);
+                        }
+                    };
+                    // After what turns its parent: not for a bone that a chain has with its
+                    // parent (that chain waits on this bone, or is another arm's).
+                    if parent != NONE && !linked[at] {
+                        ask(solved[parent as usize]);
+                    }
+                    // After what its Constraints follow and the bones of its Skins, and what turns those.
+                    for &k in &children[nodes[at].obj as usize] {
+                        let o = &objects[k as usize];
+                        let follows = o.type_key == t::CONSTRAINT;
+                        let Some(&target) = o.uint(p::TARGET).and_then(|target| ab.local.get(&(target as u32))) else { continue };
+                        if follows || o.type_key == t::SKIN {
+                            // (And after the Paths of what is followed: an outline may be what is read.)
+                            for &g in &nodes[target as usize].children {
+                                if follows && nodes[g as usize].ty == t::PATH {
+                                    ask(g);
+                                }
+                            }
+                            ask(target);
+                            ask(solved[target as usize]);
+                        }
+                    }
+                    continue;
+                }
+                (1, _) => {
+                    (state[at], rank[at]) = (2, order.len() as u32);
+                    order.push(i);
+                }
+                // Placed by now; or not to be placed yet: at its own turn, then.
+                (2, _) => {}
+                _ => state[at] = 0,
+            }
+            stack.pop();
+        }
+    }
+    (order, rank)
+}
+
 fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab: u32) -> Result<Artboard> {
     let o = |i: u32| &objects[i as usize];
     let kids = |i: u32, ty: u16| children[i as usize].iter().copied().filter(move |c| objects[*c as usize].type_key == ty);
@@ -339,7 +430,8 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         binds: Vec::new(),
         events: kids(ab, t::EVENT_NODE).filter_map(|e| o(e).str(p::NAME)).map(String::from).collect(),
         nests: Vec::new(),
-        constrained: false,
+        order: Vec::new(),
+        rank: Vec::new(),
         skins: Vec::new(),
         bent: Vec::new(),
         layouts: Vec::new(),
@@ -367,13 +459,15 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             }
         }
         out.local.insert(i, idx);
-        out.constrained |= o(i).type_key == t::CONSTRAINT;
         if o(i).type_key == t::CONSTRAINT && o(i).uint(p::CONSTRAIN) == Some(6) && out.nodes[parent as usize].ty != t::BONE {
             bail!("{}: an `ik` Constraint goes inside the Bone whose far end should reach the target", describe(objects, i as usize));
         }
         out.nodes.push(NodeDef { ty: o(i).type_key, obj: i, parent, children: Vec::new(), draws: Vec::new() });
     }
 
+    if out.nodes.iter().any(|n| n.ty == t::CONSTRAINT) {
+        (out.order, out.rank) = order(&out, objects, children);
+    }
     out.layouts = (0..out.nodes.len() as u32).filter(|n| out.nodes[*n as usize].ty == t::LAYOUT).collect();
     out.bent = (0..out.nodes.len() as u32).filter(|n| o(out.nodes[*n as usize].obj).uint(p::FOLLOW).is_some()).collect();
 

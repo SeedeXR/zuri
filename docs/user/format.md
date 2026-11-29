@@ -626,9 +626,16 @@ A **Constraint** child makes its parent follow another object, after animation h
   adds beyond the weights. Without `weights` the bone holds every point alike. The path fits its bones in the pose the document's own values describe
   (`x`, `y`, `rotation`, `length`, before Constraints, animation and Binds), so draw it
   over the bones as they are written. See [`examples/tail.json`](../../examples/tail.json).
-- Several constraints on one object apply in order. A constraint reads its target as it
-  is once the objects before it in the document have been constrained; a target later in
-  the document is read before its own constraints.
+- Several constraints on one object apply in order. An object is constrained after what
+  it follows, wherever the two are in the document: a constraint reads its target where
+  the target's own constraints, and those of the groups it is in, have brought it (a
+  bone that an `ik` constraint turns, what such a bone carries, and an outline that
+  bones bend, once those chains are solved). Two `ik` chains that turn the same bone go
+  in the order of the document: the later one has the last word. Two objects that
+  follow each other, or one that follows what is inside it, make a ring, which has no
+  right order: it is cut at the one that is reached first (the first of them in the
+  document, unless something before them follows another of them), and what follows
+  that one reads it as it is before its own constraints.
 
 ## Components (nested artboards)
 
