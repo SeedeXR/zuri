@@ -88,8 +88,13 @@ What is imported:
 - A transform is a Node at the position, turned, scaled and faded, with a Node inside
   that takes the anchor off: key either.
 - Rectangles, ellipses, stars, polygons and paths, in groups with their transforms. A
-  path that is keyed morphs (its `d` is keyed). Corners rounded from outside are a
-  rectangle's `radius`.
+  path that is keyed morphs (its `d` is keyed). Corners rounded from outside (a
+  Round Corners modifier) are a rectangle's `radius`, and on a path they are written
+  into the path: each corner (a point with no handles) becomes two points with a curve
+  between them, as lottie-web draws it, no further along a side than its middle. A
+  radius that is keyed keys the path, with a key more where the radius comes to half
+  of a side (the corners stop there). A rounding that rounds nothing (a radius of 0,
+  a path with no corners) leaves the path as it is.
 - Fills and strokes: color and opacity (as the color's alpha), fill rule, width, caps,
   joins, a dash and a gap, linear and round gradients with their opacity stops. A style
   paints the shapes before it in its group, and the first style is on top. A trim path
@@ -119,7 +124,9 @@ What is not imported: the command says which of these a file has ("not imported:
 - The easing of a time remap (the time goes evenly from key to key); skew; a motion
   path's curve (the way from key to key is straight).
 - Modifiers other than trims and rounded corners (repeaters, merges); rounded corners on
-  stars, polygons and paths; a trim on a fill, or on some only of the shapes a stroke
+  stars and polygons; keys on the rounding of a path that is keyed itself (it is as
+  round as at the first), and a point of such a path that is a corner at some keys
+  only (it is not rounded); a trim on a fill, or on some only of the shapes a stroke
   paints (all are trimmed); a star's roundness and keys on its radii; keys on a
   gradient's colors or on a round gradient's size; a dash pattern beyond one dash and
   gap.

@@ -413,6 +413,94 @@ fn a_lottie_animation_comes_in_with_its_layers_and_keys() {
 }
 
 #[test]
+fn a_lottie_path_has_its_corners_rounded() {
+    use lot::*;
+    // A square of 40 about the middle of its layer (at 100, 100), as a path that `r` rounds the corners of.
+    let (square, large) =
+        (corners(&[[-20.0, -20.0], [20.0, -20.0], [20.0, 20.0], [-20.0, 20.0]]), corners(&[[-40.0, -40.0], [40.0, -40.0], [40.0, 40.0], [-40.0, 40.0]]));
+    let round = |ks: Value, r: Value| {
+        imported("round.json", json!([]), json!([layer([100.0, 100.0], json!([{ "ty": "sh", "ks": ks }, { "ty": "rd", "r": r }, fill(RED)]))]))
+    };
+    let red = |source: &str, seconds: f32, x: usize, y: usize| render(source, 200, 200, seconds)[(y * 200 + x) * 4..][..4] == [255, 0, 0, 255];
+
+    // Each corner becomes two points, 8 along each side, with a handle back toward the
+    // corner (0.5519 of the way: 4.415); the sides between are straight still.
+    let (source, notes) = round(v(square.clone()), v(8));
+    assert!(notes.is_empty(), "{notes:?}");
+    assert!(source.contains(r#""d": "M-20 -12 C-20 -16.415 -16.415 -20 -12 -20 C-12 -20 12 -20 12 -20 C16.415 -20 20 -16.415 20 -12 "#), "{source}");
+    // Drawn: nothing in the very corner, and red a little way in, where a corner of 8 has come to.
+    assert!(!red(&source, 0.0, 81, 81) && red(&source, 0.0, 84, 84) && red(&source, 0.0, 100, 81));
+    assert!(red(&round(v(square.clone()), v(0)).0, 0.0, 81, 81));
+    // A radius of more than half a side is half the side: the square of 40 is a circle of 20.
+    let (all, _) = round(v(square.clone()), v(100));
+    assert!(all.contains(r#""d": "M-20 0 C-20 -11.038 -11.038 -20 0 -20 C0 -20 0 -20 0 -20 "#), "{all}");
+    assert!(!red(&all, 0.0, 84, 84) && red(&all, 0.0, 100, 81));
+
+    // An open path keeps its ends, and a point with a handle is no corner: only the corner between is rounded.
+    let open = json!({ "c": false, "v": [[0, 0], [40, 0], [40, 40], [0, 40]], "i": [[0, 0], [0, 0], [0, -5], [0, 0]], "o": [[0, 0], [0, 0], [0, 0], [0, 0]] });
+    let (source, notes) = round(v(open), v(8));
+    assert!(
+        source.contains(r#""d": "M0 0 C0 0 32 0 32 0 C36.415 0 40 3.585 40 8 C40 8 40 35 40 40 C40 40 0 40 0 40""#) && notes.is_empty(),
+        "{source} {notes:?}"
+    );
+
+    // A radius that is keyed keys the path: square at frame 0, round at 30, with the radius's easing.
+    let (source, notes) = round(v(square.clone()), keyed((0.0, json!([0])), (30.0, json!([8])), Some([0.3, 0.0, 0.7, 1.0])));
+    assert!(notes.is_empty() && source.contains(r#""property": "d""#) && source.contains(r#""easeX1": 0.3"#), "{source} {notes:?}");
+    assert!(source.contains(r#""textValue": "M-20 -20 C-20 -20 -20 -20 -20 -20 "#) && source.contains(r#""textValue": "M-20 -12 C-20 -16.415 "#), "{source}");
+    assert!(red(&source, 0.0, 81, 81) && !red(&source, 1.0, 81, 81) && red(&source, 1.0, 84, 84));
+    // Where the radius comes to half a side on its way, the corners stop: the path has
+    // a key there (from 0 to 100 in 30 frames, at 20, frame 6: the circle), and is the
+    // circle from then on. With an easing that starts slowly, that is later.
+    let frames_of = |source: &str| {
+        let doc: Value = serde_json::from_str(source).unwrap();
+        let mut found = Vec::new();
+        let mut walk = vec![&doc];
+        while let Some(node) = walk.pop() {
+            walk.extend(node["children"].as_array().into_iter().flatten());
+            if node["type"] == "Key" {
+                found.push((node["frame"].as_f64().unwrap(), node["textValue"].as_str().unwrap_or("").to_string()));
+            }
+        }
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        found
+    };
+    let circle = "M-20 0 C-20 -11.038 -11.038 -20 0 -20 ";
+    let (source, notes) = round(v(square.clone()), keyed((0.0, json!([0])), (30.0, json!([100])), None));
+    let keys = frames_of(&source);
+    assert_eq!((keys.iter().map(|k| k.0).collect::<Vec<_>>(), notes.len()), (vec![0.0, 6.0, 30.0], 0), "{source}");
+    assert!(keys[1].1.starts_with(circle) && keys[2].1.starts_with(circle) && !keys[0].1.starts_with(circle), "{keys:?}");
+    assert!(red(&source, 0.1, 84, 84) && !red(&source, 0.2, 84, 84) && !red(&source, 0.6, 84, 84));
+    let slow = frames_of(&round(v(square.clone()), keyed((0.0, json!([0])), (30.0, json!([100])), Some([0.6, 0.0, 0.8, 0.4]))).0);
+    assert!(slow.len() == 3 && slow[1].0 > 8.0 && slow[1].0 < 29.0 && slow[1].1.starts_with(circle), "{slow:?}");
+    // What rounds nothing changes nothing: a radius of 0, and a path with no corner.
+    let plain = r#""d": "M-20 -20 C-20 -20 20 -20 20 -20 C20 -20 20 20 20 20 C20 20 -20 20 -20 20 C-20 20 -20 -20 -20 -20 Z""#;
+    assert!(round(v(square.clone()), v(0)).0.contains(plain));
+    let mut curved = square.clone();
+    curved["i"] = json!([[0, 5], [-5, 0], [0, -5], [5, 0]]);
+    let (source, notes) = round(v(curved), keyed((0.0, json!([0])), (30.0, json!([8])), None));
+    assert!(!source.contains(r#""property": "d""#) && notes.is_empty(), "{source}");
+    // A path that is keyed is rounded at each of its keys.
+    let grows = keyed((0.0, json!([square.clone()])), (30.0, json!([large.clone()])), None);
+    let (source, notes) = round(grows.clone(), v(8));
+    assert!(notes.is_empty() && source.contains(r#""textValue": "M-20 -12 C"#) && source.contains(r#""textValue": "M-40 -32 C"#), "{source} {notes:?}");
+    assert!(!red(&source, 1.0, 61, 61) && red(&source, 1.0, 64, 64));
+
+    // What is said and not done: both keyed (as round as at the first key); a point that
+    // is a corner at some keys only (left as it is); a star.
+    let (source, notes) = round(grows, keyed((0.0, json!([8])), (30.0, json!([2])), None));
+    assert!(source.contains(r#""textValue": "M-40 -32 C"#), "{source}");
+    assert_eq!(notes, ["keys on the rounding of the corners of a path that is keyed itself (it is as round as at the first)"]);
+    let mut bent = square.clone();
+    bent["o"][0] = json!([5, 0]);
+    let (source, notes) = round(keyed((0.0, json!([square.clone()])), (30.0, json!([bent])), None), v(8));
+    assert!(source.contains(r#""d": "M-20 -20 C-20 -20 12 -20 12 -20 "#), "{source}");
+    assert_eq!(notes, ["rounded corners on a point of a path that is a corner at some keys only (it is not rounded)"]);
+    let star = json!([{ "ty": "sr", "sy": 1, "p": v([0, 0]), "pt": v(5), "or": v(15), "ir": v(6), "r": v(0) }, { "ty": "rd", "r": v(3) }, fill(RED)]);
+    assert_eq!(imported("round.json", json!([]), json!([layer([100.0, 100.0], star)])).1, ["rounded corners on stars and polygons"]);
+}
+
+#[test]
 fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     use lot::*;
     let is = |px: &[u8], x: u32, y: u32| pixel(px, 200, x, y).map(|c| (c > 127) as u8);

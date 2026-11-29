@@ -5,6 +5,85 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 16:58:31 - Session 4 (continued): a Lottie path's corners are rounded; chains that share a bone
+
+**Found at the start of this unit.** aed6553 (Constraints are worked out after what
+they follow) was in CI and in the engines gate while this was made, and went to
+`main`: CI `success` on the three systems, the engines gate exit 0.
+
+**Why.** The todo's Lottie item: "rounded corners on paths". An importer's work costs
+the runtime nothing, and the lite build has 9.9 KB of its 100 left.
+
+**Done** (`zuri-import/src/lottie.rs: rounded`, `bezier`). A Lottie Round Corners
+modifier on a path is written into the path's `d`. The rule is lottie-web's
+(`player/js/utils/shapes/RoundCornersModifier.js` and `roundCorner = 0.5519` in
+`utils/common.js`, fetched and read today, both whole): a point is a corner where
+both its handles lie on it; two points take its place, each the radius from it along
+the side to its neighbour and no further than half that side, each with a handle
+back toward the corner, 0.5519 of the way; the ends of an open path stay. A radius
+that is keyed keys the path, at the radius's keys and with their easing, and with a
+key more where the radius comes to half of a side (`stopped`: the points move in a
+straight line with the radius until a side's middle stops them, so between such
+keys the morph is what lottie-web draws). A path that is keyed is rounded at each
+key; which points are corners is asked of all its keys, so that the keys keep the
+same commands and can morph. A rounding that rounds nothing leaves the path alone.
+
+**Also done, in the runtime, from this unit's code review** (it read aed6553's
+ordering with this tree). `file.rs: order`: a chain whose bone an earlier chain
+turns too waits for that chain (`before`), so the two go in the document's order
+whoever asks for them first; and what stands on a bone, or follows or aims at one,
+waits for the chains of every bone that a chain has together with it, on upwards
+(`turns`): a second arm on the torso moves the first arm once more. `instance.rs:
+reach` poses again only what the chain carries of what was placed before it; what
+merely follows is left as it was read, so a hand still reaches a goal that is one of
+a ring.
+
+**Not done, and said by the importer** (two new notes; the old one now names stars
+and polygons alone): both keyed (as round as at the radius's first key); a point
+that is a corner at some keys only (not rounded).
+
+**Verified.** `import.rs: a_lottie_path_has_its_corners_rounded`: the `d` of a square
+of 40 rounded by 8, worked out by hand from the rule, and the pixels in and by its
+corner; a radius of 100 (a circle of 20); an open path with a point that has a handle;
+a keyed radius (its two `d`s, its easing, the corner at 0 and at 1 s); one keyed from
+0 to 100 (keys at 0, 6 and 30, the circle from 6 on; later with an easing that starts
+slowly); a radius of 0 and a path without corners (untouched); a keyed path; the
+three notes. Mutation checks: 17 one-line changes, all failing the test (an 18th
+showed a filter in `stopped` to be doing nothing: it is gone). Not done: a comparison
+with lottie-web in pixels (the rule was taken from its source; the page that compared
+the two is not kept, see the todo).
+`features.rs: constraints_are_worked_out_after_what_they_follow`, more: the two arms
+with something the torso carries written first, with something that turns with the
+torso before it, and with a second idle `ik` on the later arm (the later arm reaches
+each time); a bone that aims at the first arm and one that stands on it; a hand whose
+goal is one of a ring. Mutation checks on the ordering, all again: 19, all failing
+the test.
+
+**Size.** Lite wasm 90,119 to 90,248 bytes brotli (0.1 KB, by `node scripts/build.mjs`).
+`LITE_LIMIT` stays 90,500. The default build 148,224, the editor's 202,794.
+
+**Reviews.** Ponytail review: two shortenings, both taken (a comparison for a closure,
+a slice compared with four zeros). Code review (high), seven findings; four are about
+aed6553's ordering, found by probes. Fixed, each with a check. (1) Two chains on one
+bone went out of the document's order once anything asked for the bone's last chain
+first: `before`. (2) A chain that aims at, or stands on, a bone that another chain
+has with its parent was solved before a later chain moved that bone: `turns`. (4) A
+hand missed a goal that is in a ring, because `reach` posed again everything placed
+since the chain's first bone, followers too: it poses again what the chain carries.
+(3) A keyed Lottie radius that goes past half a side morphed evenly between its keys
+where lottie-web stops the corners: a key where it gets there. (5) A rounding that
+rounds nothing rewrote the path (eight points for four at a radius of 0, a Track of
+keys all alike): left alone. (6) The shortcut for a path keyed along with its
+rounding has its `ponytail:` comment. (7) The placeholders.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (149 `ok` lines; lite
+wasm 90,248 bytes brotli under the 90,500 tripwire; the default build 148,224; the
+editor's 202,794). The engines gate (from a worktree of the commit) and CI on the
+three systems run on the commit before it goes to `main`; what they said is at the
+top of the next entry.
+
+---
+
 ## 2026-11-29 16:04:07 - Session 4 (continued): Constraints in the order they depend in
 
 (Written at 16:04, stopped by a usage limit at 16:20 before its code review, taken up

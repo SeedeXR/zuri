@@ -631,7 +631,8 @@ A **Constraint** child makes its parent follow another object, after animation h
   the target's own constraints, and those of the groups it is in, have brought it (a
   bone that an `ik` constraint turns, what such a bone carries, and an outline that
   bones bend, once those chains are solved). Two `ik` chains that turn the same bone go
-  in the order of the document: the later one has the last word. Two objects that
+  in the order of the document: the later one has the last word, and what stands on
+  such a bone or aims at it waits for both. Two objects that
   follow each other, or one that follows what is inside it, make a ring, which has no
   right order: it is cut at the one that is reached first (the first of them in the
   document, unless something before them follows another of them), and what follows

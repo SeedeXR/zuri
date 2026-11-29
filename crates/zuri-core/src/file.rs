@@ -331,8 +331,8 @@ fn u(o: &RawObject, key: u16) -> u32 {
 /// each node is in it. A node comes after its parent, always; after what its
 /// Constraints follow, with the Paths of that (an outline may be what is followed);
 /// after the bones its Skins bind it to; and after the `ik` chain that turns any of
-/// those, or that turns its parent. Chains that turn one bone go in the order of the
-/// document. Where it goes round in a ring (two that follow each other, one that
+/// those, or that turns its parent (or a bone that a chain has together with that
+/// one, on upwards). Chains that turn one bone go in the order of the document. Where it goes round in a ring (two that follow each other, one that
 /// follows what is inside it), the ring is cut at the one that was asked for first:
 /// what it follows is placed reading it as it is before its Constraints. That is the
 /// one the document has first, unless something before the ring follows another of it.
@@ -343,15 +343,22 @@ fn u(o: &RawObject, key: u16) -> u32 {
 fn order(ab: &Artboard, objects: &[RawObject], children: &[Vec<u32>]) -> (Vec<u32>, Vec<u32>) {
     let (nodes, n) = (&ab.nodes, ab.nodes.len());
     // Per bone: the bone whose `ik` Constraint turns it (that bone itself, and its parent
-    // bones; of several, the last in the document), and whether one chain has both it
-    // and its parent.
-    let (mut solved, mut linked) = (vec![NONE; n], vec![false; n]);
+    // bones; of several, the last in the document); whether one chain has both it and
+    // its parent; and, for a bone whose chain turns a bone that a chain before it in the
+    // document turns too, that chain's bone.
+    // ponytail: one chain before it is remembered. Three chains that overlap in different
+    // bones may leave two of them out of the document's order when something asks for
+    // the last one early; keep a list a bone if a rig does that.
+    let (mut solved, mut linked, mut before) = (vec![NONE; n], vec![false; n], vec![NONE; n]);
     for node in nodes.iter().filter(|node| node.ty == t::CONSTRAINT) {
         let o = &objects[node.obj as usize];
         let (mut up, mut below) = (node.parent, NONE);
         for _ in 0..if u(o, p::CONSTRAIN) == 6 { u(o, p::BONES) } else { 0 } {
             if up == NONE || nodes[up as usize].ty != t::BONE {
                 break;
+            }
+            if solved[up as usize] != NONE && solved[up as usize] != node.parent {
+                before[node.parent as usize] = solved[up as usize];
             }
             solved[up as usize] = node.parent;
             if below != NONE {
@@ -360,8 +367,16 @@ fn order(ab: &Artboard, objects: &[RawObject], children: &[Vec<u32>]) -> (Vec<u3
             (below, up) = (up, nodes[up as usize].parent);
         }
     }
+    // What turns `x`: its chain, and those of the bones a chain has it with, on upwards.
+    let turns = |mut x: u32, wants: &mut Vec<u32>| loop {
+        wants.push(solved[x as usize]);
+        if !linked[x as usize] {
+            break;
+        }
+        x = nodes[x as usize].parent;
+    };
     // 0: not placed yet; 1: open, waiting on what it follows; 2: placed; 3: waiting on its parent.
-    let (mut state, mut order, mut rank, mut stack) = (vec![0u8; n], Vec::new(), vec![0; n], Vec::new());
+    let (mut state, mut order, mut rank, mut stack, mut wants) = (vec![0u8; n], Vec::new(), vec![0; n], Vec::new(), Vec::new());
     for root in 0..n as u32 {
         stack.push(root);
         while let Some(&i) = stack.last() {
@@ -374,15 +389,12 @@ fn order(ab: &Artboard, objects: &[RawObject], children: &[Vec<u32>]) -> (Vec<u3
                 }
                 (0 | 3, 2) => {
                     state[at] = 1;
-                    let mut ask = |d: u32| {
-                        if d != NONE && state[d as usize] == 0 {
-                            stack.push(d);
-                        }
-                    };
-                    // After what turns its parent: not for a bone that a chain has with its
-                    // parent (that chain waits on this bone, or is another arm's).
+                    // After the chain before its own; and after what turns its parent: not
+                    // for a bone that a chain has with its parent (that chain waits on
+                    // this bone, or is another arm's).
+                    wants.push(before[at]);
                     if parent != NONE && !linked[at] {
-                        ask(solved[parent as usize]);
+                        turns(parent, &mut wants);
                     }
                     // After what its Constraints follow and the bones of its Skins, and what turns those.
                     for &k in &children[nodes[at].obj as usize] {
@@ -393,11 +405,16 @@ fn order(ab: &Artboard, objects: &[RawObject], children: &[Vec<u32>]) -> (Vec<u3
                             // (And after the Paths of what is followed: an outline may be what is read.)
                             for &g in &nodes[target as usize].children {
                                 if follows && nodes[g as usize].ty == t::PATH {
-                                    ask(g);
+                                    wants.push(g);
                                 }
                             }
-                            ask(target);
-                            ask(solved[target as usize]);
+                            wants.push(target);
+                            turns(target, &mut wants);
+                        }
+                    }
+                    for d in wants.drain(..) {
+                        if d != NONE && state[d as usize] == 0 {
+                            stack.push(d);
                         }
                     }
                     continue;

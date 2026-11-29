@@ -1771,14 +1771,46 @@ fn constraints_are_worked_out_after_what_they_follow() {
     // Two chains that turn one bone go in the order of the document, and the bone
     // carries both arms wherever it ends up: each starts at its far end, and the arm
     // the document has last is the one that reaches its hand.
-    let arms = scene(
-        r#"{ "type": "Bone", "name": "torso", "x": 100, "y": 100, "length": 40, "children": [
-            { "type": "Bone", "name": "armL", "length": 30, "children": [ { "type": "Constraint", "constrain": "ik", "target": "handL" } ] },
-            { "type": "Bone", "name": "armR", "length": 30, "children": [ { "type": "Constraint", "constrain": "ik", "target": "handR" } ] } ] },
-          { "type": "Node", "name": "handL", "x": 120, "y": 150 }, { "type": "Node", "name": "handR", "x": 150, "y": 60 }"#,
+    let arms = |first: &str, body: &str, on_left: &str, on_right: &str| {
+        scene(&format!(
+            r#"{first} {{ "type": "Bone", "name": "torso", "x": 100, "y": 100, "length": 40, "children": [ {body}
+                {{ "type": "Bone", "name": "armL", "length": 30, "children": [ {{ "type": "Constraint", "constrain": "ik", "target": "handL" }} {on_left} ] }},
+                {{ "type": "Bone", "name": "armR", "length": 30, "children": [ {{ "type": "Constraint", "constrain": "ik", "target": "handR" }} {on_right} ] }} ] }},
+              {{ "type": "Node", "name": "handL", "x": 120, "y": 150 }}, {{ "type": "Node", "name": "handR", "x": 150, "y": 60 }}, {{ "type": "Node", "name": "mark", "x": 20, "y": 180 }}"#
+        ))
+    };
+    // (Whatever else is about: something the torso carries, written first; something
+    // that turns with the torso, before it in the document; a second Constraint of the
+    // same kind on the later arm, which does nothing.)
+    let idle = r#", { "type": "Constraint", "constrain": "ik", "target": "handR", "strength": 0 }"#;
+    let turning = r#"{ "type": "Node", "name": "dial", "children": [ { "type": "Constraint", "constrain": "rotation", "target": "torso" } ] },"#;
+    let body = r#"{ "type": "Node", "name": "body" },"#;
+    for (first, body, on_right) in [("", "", ""), ("", body, ""), (turning, "", ""), ("", body, idle)] {
+        let arms = arms(first, body, "", on_right);
+        assert_eq!((at(&arms, "armL"), at(&arms, "armR")), (far(&arms, "torso", 40.0), far(&arms, "torso", 40.0)), "{first} {body}");
+        assert_eq!(far(&arms, "armR", 30.0), (150., 60.), "{first} {body}");
+    }
+    // A bone with a chain of its own that aims at such an arm, or stands on it, waits
+    // for both arms: the second moves the first once more.
+    let points_at = |inst: &Instance, bone: &str, goal: &str| {
+        let ((x, y), (gx, gy)) = (at(inst, bone), at(inst, goal));
+        let reached = far(inst, bone, (gx - x).hypot(gy - y));
+        (reached.0 - gx).abs() < 0.11 && (reached.1 - gy).abs() < 0.11
+    };
+    let aimed = arms(
+        r#"{ "type": "Bone", "name": "probe", "x": 10, "y": 10, "length": 30, "children": [ { "type": "Constraint", "constrain": "ik", "bones": 1, "target": "armL" } ] },"#,
+        "",
+        "",
+        "",
     );
-    assert_eq!((at(&arms, "armL"), at(&arms, "armR")), (far(&arms, "torso", 40.0), far(&arms, "torso", 40.0)));
-    assert_eq!(far(&arms, "armR", 30.0), (150., 60.));
+    assert!(points_at(&aimed, "probe", "armL"), "{:?} {:?}", far(&aimed, "probe", 30.0), at(&aimed, "armL"));
+    let spurred = arms(
+        "",
+        "",
+        r#", { "type": "Bone", "name": "spur", "x": -10, "length": 30, "children": [ { "type": "Constraint", "constrain": "ik", "bones": 1, "target": "mark" } ] }"#,
+        "",
+    );
+    assert!(points_at(&spurred, "spur", "mark"), "{:?}", far(&spurred, "spur", 30.0));
     // A bone that has a chain of its own to solve waits for the chain that moves where
     // it starts or what it aims at: `spur`, on `shoulder`, and `probe`, which the
     // document has first and which aims at `elbow`, each point at their goals once the
@@ -1793,11 +1825,6 @@ fn constraints_are_worked_out_after_what_they_follow() {
         ))
     };
     let probe = r#"{ "type": "Bone", "name": "probe", "x": 10, "y": 10, "length": 30, "children": [ { "type": "Constraint", "constrain": "ik", "bones": 1, "target": "elbow" } ] },"#;
-    let points_at = |inst: &Instance, bone: &str, goal: &str| {
-        let ((x, y), (gx, gy)) = (at(inst, bone), at(inst, goal));
-        let reached = far(inst, bone, (gx - x).hypot(gy - y));
-        (reached.0 - gx).abs() < 0.11 && (reached.1 - gy).abs() < 0.11
-    };
     let (alone, probed) = (limbs(""), limbs(probe));
     assert!(turn(&alone, "shoulder").abs() > 5.0 && far(&alone, "wrist", 20.0) == (120., 60.), "{}", turn(&alone, "shoulder"));
     assert!(points_at(&alone, "spur", "mark"), "{:?}", at(&alone, "spur"));
@@ -1811,6 +1838,15 @@ fn constraints_are_worked_out_after_what_they_follow() {
           { "type": "Node", "name": "goal", "x": 90, "y": 60, "children": [ { "type": "Constraint", "constrain": "translation", "target": "badge", "strength": 0.2 } ] }"#,
     );
     assert!(turn(&ringed, "upper").abs() > 5.0 && at(&ringed, "badge") == far(&ringed, "upper", 20.0), "{:?}", at(&ringed, "badge"));
+    // What only follows is not moved again once a chain is solved for it: a hand
+    // reaches its goal also where the goal is one of two that follow each other.
+    let goals = scene(
+        r#"{ "type": "Bone", "name": "upper", "x": 50, "y": 100, "length": 40, "children": [
+            { "type": "Bone", "name": "lower", "length": 40, "children": [ { "type": "Constraint", "constrain": "ik", "target": "a" } ] } ] },
+          { "type": "Node", "name": "a", "x": 90, "y": 60, "children": [ { "type": "Constraint", "constrain": "translation", "target": "b", "strength": 0.5 } ] },
+          { "type": "Node", "name": "b", "x": 130, "y": 100, "children": [ { "type": "Constraint", "constrain": "translation", "target": "a", "strength": 0.5 } ] }"#,
+    );
+    assert_eq!((far(&goals, "lower", 40.0), at(&goals, "a")), ((100., 70.), (100., 70.)));
     // An outline that bones bend is read once they are posed: `rider`, at the end of
     // a rope that `arm` holds, is where the arm's goal is, also when something before
     // them all follows it (`first`), and when the rope itself is moved (`moved`: its

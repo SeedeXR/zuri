@@ -1479,13 +1479,23 @@ impl Instance {
         for &(bone, by) in &chain {
             turned[bone] -= by * (1.0 - strength);
         }
-        // Pose again everything that was placed from the chain's first bone on (what the
-        // chain carries is among it, wherever the document has it), in the order it was
-        // placed, with the other Constraints that had already been applied there.
-        // ponytail: as many as were placed since, for each chain: chains times nodes in
-        // a file made to do that. Keep what each chain carries if a real scene is slow.
+        // Pose again what the chain carries of what has been placed by now (its own
+        // bones, and what was placed before it: another chain's bones on a bone they
+        // share, something in a ring with its goal), in the order it was placed, with
+        // the other Constraints that had already been applied there. What only follows
+        // is left where it was: it was read as it was.
+        // ponytail: looked for among all that was placed since the chain's first bone,
+        // each by going up from it: chains times nodes times depth in a file made to do
+        // that. Keep what each chain carries if a real scene is slow.
         for &i in &ab.order[ab.rank[chain[0].0] as usize..=ab.rank[tip] as usize] {
-            let i = i as usize;
+            let (i, mut up) = (i as usize, i as usize);
+            // (A parent comes before its child in the document.)
+            while up > chain[0].0 {
+                up = ab.nodes[up].parent as usize;
+            }
+            if up != chain[0].0 {
+                continue;
+            }
             self.world[i] = self.placed(ab, i, turned);
             for &other in ab.nodes[i].children.iter().take_while(|o| **o != c) {
                 if ab.nodes[other as usize].ty == t::CONSTRAINT && self.u(other, p::CONSTRAIN) != 6 {

@@ -234,6 +234,64 @@ fn path(b: &[f64], closed: bool, flip: bool) -> String {
     d + if closed { " Z" } else { "" }
 }
 
+/// The numbers of a bezier with its corners rounded by `radius`, as lottie-web does it
+/// (its RoundCornersModifier, read 2026-11-29): where `corners` says a point is one
+/// (both its handles lie on it), two points take its place, each `radius` from it
+/// along the side to its neighbour and no further than the middle of that side, with a
+/// handle back toward the corner, 0.5519 of the way. (The ends of an open path are no
+/// corners.)
+fn rounded(b: &[f64], radius: f64, corners: &[bool]) -> Vec<f64> {
+    let points = b.as_chunks::<6>().0;
+    let (len, mut out) = (points.len(), Vec::new());
+    for (n, p) in points.iter().enumerate() {
+        if corners.get(n) != Some(&true) {
+            out.extend(p);
+            continue;
+        }
+        // Toward the point before, and then toward the one after.
+        for (side, first) in [(points[(n + len - 1) % len], true), (points[(n + 1) % len], false)] {
+            let (dx, dy) = (side[0] - p[0], side[1] - p[1]);
+            let apart = dx.hypot(dy);
+            let part = if apart > 0.0 { (apart / 2.0).min(radius) / apart } else { 0.0 };
+            let (x, y) = (p[0] + dx * part, p[1] + dy * part);
+            let back = [(p[0] - x) * 0.5519, (p[1] - y) * 0.5519];
+            out.extend(if first { [x, y, 0.0, 0.0, back[0], back[1]] } else { [x, y, back[0], back[1], 0.0, 0.0] });
+        }
+    }
+    out
+}
+
+/// The keys of a number with a key more wherever, between two of them, the number
+/// comes to one of `stops`: the curve from the one to the other is cut there.
+// ponytail: where the number goes past a stop and comes back between two keys (a
+// curve that swings past its ends), one of the crossings gets the key.
+fn stopped(keys: &[Kf], stops: &[f64]) -> Vec<Kf> {
+    let value = |k: &Kf| k.s.first().copied().unwrap_or(0.0);
+    let mut out = Vec::new();
+    for pair in keys.windows(2) {
+        let a = value(&pair[0]);
+        // The frame at which it is at `stop`: on the side of the first key before it.
+        // (One it does not come to between the two is found at an end of the way, where a key is.)
+        let frame = |stop: &f64| {
+            let half = |(lo, hi): (f64, f64), _| {
+                let mid = (lo + hi) / 2.0;
+                if (value(&at(keys, mid, mid)) < *stop) == (a < *stop) {
+                    (mid, hi)
+                } else {
+                    (lo, mid)
+                }
+            };
+            (0..40).fold((pair[0].t, pair[1].t), half).1
+        };
+        let mut cuts: Vec<f64> = stops.iter().map(frame).chain([pair[0].t, pair[1].t]).collect();
+        cuts.sort_by(f64::total_cmp);
+        cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+        out.extend(cuts.windows(2).map(|cut| at(keys, cut[0], cut[1])));
+    }
+    out.extend(keys.last().cloned());
+    out
+}
+
 /// What changes a Lottie shape from after it in its list: the first trim and the first
 /// rounding of corners there, or else those that change the group it is in.
 #[derive(Clone, Copy, Default)]
@@ -450,10 +508,10 @@ impl Lottie<'_> {
                         .insert("a star's roundness, and keys on how many points it has or on its radii (the inner one stays the same part of the outer)");
                 }
             }
-            _ => self.bezier(&mut o, hint, &item["ks"], item["closed"] == true, false, time),
+            _ => self.bezier(&mut o, hint, &item["ks"], item["closed"] == true, false, round, time),
         }
-        if round.is_some() && !matches!(ty, "rc" | "el") {
-            self.notes.insert("rounded corners on stars, polygons and paths");
+        if round.is_some() && ty == "sr" {
+            self.notes.insert("rounded corners on stars and polygons");
         }
         J::Object(o)
     }
@@ -461,10 +519,45 @@ impl Lottie<'_> {
     /// The `d` of a Path from a Lottie bezier property. One that is keyed morphs: Zuri
     /// keys the path data itself. `upright`: it is to go round the way that counts as
     /// more than nothing (it is turned if it goes the other way at its first key).
-    fn bezier(&mut self, o: &mut Obj, hint: &str, prop: &J, closed: bool, upright: bool, time: &Time) {
-        let keys = keys_as(prop, &flat);
+    /// `round`: a Lottie rounding of corners, done to the path here. Where its radius
+    /// is keyed and the path is not, the path is keyed at the radius's keys.
+    #[allow(clippy::too_many_arguments)]
+    fn bezier(&mut self, o: &mut Obj, hint: &str, prop: &J, closed: bool, upright: bool, round: Option<&J>, time: &Time) {
+        let mut keys = keys_as(prop, &flat);
         let first = frames(prop).first().map_or(&prop["k"], |_| &value(frames(prop), 0)[0]);
         let closed = closed || first["c"] == true || first["c"] == 1;
+        if let Some(round) = round {
+            let radii = self.keys(&round["r"]);
+            let radius = |k: &Kf| k.s.first().copied().unwrap_or(0.0);
+            // A corner at every key (the keys of a path that morphs have to stay alike),
+            // and not an end of an open path.
+            let (points, handles) = (keys[0].s.len() / 6, |k: &Kf, n: usize| k.s.get(n * 6 + 2..n * 6 + 6).is_some_and(|handles| *handles == [0.0; 4]));
+            let corner = |k: &Kf, n: usize| handles(k, n) && (closed || n > 0 && n + 1 < points);
+            let corners: Vec<bool> = (0..points).map(|n| keys.iter().all(|k| corner(k, n))).collect();
+            if corners.iter().enumerate().any(|(n, always)| !always && keys.iter().any(|k| corner(k, n))) {
+                self.notes.insert("rounded corners on a point of a path that is a corner at some keys only (it is not rounded)");
+            }
+            // (Where nothing is rounded the path is left as it is written.)
+            let any = corners.contains(&true) && radii.iter().any(|r| radius(r) != 0.0);
+            if any && keys.len() == 1 {
+                // The radius is keyed: so is the path, at its keys. Between two keys the
+                // new points go evenly with the radius until the middle of a side stops
+                // them: a key more where the radius comes to half of a side.
+                let side = |n: usize, to: usize| (keys[0].s[to * 6] - keys[0].s[n * 6]).hypot(keys[0].s[to * 6 + 1] - keys[0].s[n * 6 + 1]) / 2.0;
+                let halves: Vec<f64> =
+                    (0..points).filter(|n| corners[*n]).flat_map(|n| [side(n, (n + points - 1) % points), side(n, (n + 1) % points)]).collect();
+                keys = stopped(&radii, &halves).iter().map(|r| Kf { s: rounded(&keys[0].s, radius(r), &corners), ..r.clone() }).collect();
+            } else if any {
+                // ponytail: a path that is keyed is rounded at each of its keys by the
+                // first radius, and morphs between them (lottie-web rounds the morphed
+                // path at every frame). Keys at both properties' frames, each rounded by
+                // the radius there, if a file needs a rounding keyed on a keyed path.
+                if radii.len() > 1 {
+                    self.notes.insert("keys on the rounding of the corners of a path that is keyed itself (it is as round as at the first)");
+                }
+                keys.iter_mut().for_each(|k| k.s = rounded(&k.s, radius(&radii[0]), &corners));
+            }
+        }
         let corners = keys[0].s.as_chunks::<6>().0;
         let area: f64 = (0..corners.len()).map(|n| (corners[n], corners[(n + 1) % corners.len()])).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum();
         let d = |k: &Kf| path(&k.s, closed, upright && area < 0.0);
@@ -688,7 +781,7 @@ impl Lottie<'_> {
             let mut paths: Vec<J> = Vec::new();
             for mask in masks {
                 let mut path = obj("Path");
-                self.bezier(&mut path, mask["nm"].as_str().unwrap_or("mask"), &mask["pt"], true, !evenodd, time);
+                self.bezier(&mut path, mask["nm"].as_str().unwrap_or("mask"), &mask["pt"], true, !evenodd, None, time);
                 paths.push(J::Object(path));
             }
             // (A hole is all but the mask: what is in one path and not in the other.)
