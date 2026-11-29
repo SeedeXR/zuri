@@ -7,6 +7,8 @@
 <canvas id="text" style="width: 400px; height: 200px"></canvas>
 <canvas id="model" style="width: 200px; height: 200px"></canvas>
 <canvas id="sound" style="width: 200px; height: 200px"></canvas>
+<canvas id="link" style="width: 240px; height: 120px"></canvas>
+<canvas id="shy" style="width: 240px; height: 120px"></canvas>
 <canvas id="list" style="width: 240px; height: 200px"></canvas>
 <zuri-player src="../../../examples/dist/hello.zur" style="width: 400px; height: 300px"></zuri-player>
 <pre id="result"></pre>
@@ -184,6 +186,35 @@
     sound.muted = false;
     await tap(2);
     out.sounds = { heard: [...heard], started: [...started] };
+    // An event that asks for an address: the player opens it only when told it may, and
+    // only a page's (the right button's `mailto:` is reported and not opened).
+    const opened = [];
+    const open = window.open;
+    window.open = (...args) => (opened.push(args), null);
+    const asked = [];
+    const click = async (player, x) => {
+      const box = player.canvas.getBoundingClientRect();
+      for (const type of ['pointerdown', 'pointerup']) player.canvas.dispatchEvent(new PointerEvent(type, { clientX: box.left + x, clientY: box.top + 60, bubbles: true }));
+      await frames(3);
+    };
+    const link = await create('link', 'link.zur', { openUrls: true, onEvent: (name, event) => asked.push([name, event.url, event.target]) });
+    const shy = await create('shy', 'link.zur');
+    await frames(3);
+    await click(link, 60);
+    await click(link, 180);
+    await click(shy, 60);
+    // The element: its `open-urls` attribute is that permission.
+    const told = document.createElement('zuri-player');
+    told.setAttribute('open-urls', '');
+    told.setAttribute('src', dist + 'link.zur');
+    told.style.cssText = 'width: 240px; height: 120px';
+    document.body.append(told);
+    await new Promise((done) => told.addEventListener('load', done, { once: true }));
+    players.push(told.player);
+    await frames(3);
+    await click(told.player, 60);
+    window.open = open;
+    out.links = { asked, opened };
     // A sound outlives the player that started it: destroying one does not close the output.
     sound.destroy();
     players.splice(players.indexOf(sound), 1);

@@ -20,6 +20,10 @@ public:
 	UFUNCTION()
 	void HandleZuriSound(USoundWave* Sound, float Volume) { Sounds.Emplace(Sound, Volume); }
 
+	UFUNCTION()
+	void HandleZuriUrl(FName EventName, const FString& Url) { Urls.Emplace(EventName, Url); }
+
 	TArray<FName> Events;
+	TArray<TPair<FName, FString>> Urls;
 	TArray<TPair<USoundWave*, float>> Sounds;
 };

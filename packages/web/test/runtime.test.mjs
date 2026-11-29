@@ -160,7 +160,9 @@ test('seek, property read-back and layer states', () => {
 });
 
 test('state machine, pointer input, data binding and events', () => {
-  const inst = editor.load(editor.compile(read('examples/button.json').toString())).instantiate();
+  // (The button, with an address on its event: what an event asks to have opened is in its report.)
+  const linked = read('examples/button.json').toString().replace('"name": "clicked"', '"name": "clicked", "url": "https://example.org/a", "urlTarget": "top"');
+  const inst = editor.load(editor.compile(linked)).instantiate();
   inst.play();
   assert.deepEqual(inst.stateMachines, ['Button']);
   assert.deepEqual(inst.properties.map((p) => p.type), ['boolean', 'boolean', 'number', 'color', 'trigger']);
@@ -177,8 +179,9 @@ test('state machine, pointer input, data binding and events', () => {
   inst.pointer('up', 160, 80);
   assert.equal(inst.getNumber('clicks'), 1);
   for (let i = 0; i < 60; i++) inst.advance(1 / 60);
-  assert.deepEqual(inst.events(), ['clicked']);
+  assert.deepEqual(inst.reports(), [{ name: 'clicked', sound: null, volume: 1, url: 'https://example.org/a', target: 'top' }]);
   assert.deepEqual(inst.events(), []);
+
   assertMatchesGolden('button_checked', inst.render(320, 160), 320, 160);
 
   inst.setColor('accent', '#ff3366');

@@ -559,6 +559,13 @@ bool FZuriKeysTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("a repeat of a key that is not down here is left to Slate"), SlateWidget->OnKeyChar(Geometry, CharacterEvent(TEXT('a'), true)).IsEventHandled());
 	TestTrue(TEXT("neither was counted"), Counts() == FIntPoint(12, 12));
 
+	// "h" reports an event that asks for an address: the instance says which.
+	UZuriTestEventSink* Asked = NewObject<UZuriTestEventSink>();
+	Instance->OnZuriUrl.AddDynamic(Asked, &UZuriTestEventSink::HandleZuriUrl);
+	TestTrue(TEXT("the key is heard"), Instance->Key(TEXT("h"), true));
+	Instance->Advance(1.0f / 60.0f);
+	TestTrue(TEXT("the address the event asks for"), Asked->Urls.Num() == 1 && Asked->Urls[0].Key == FName(TEXT("help")) && Asked->Urls[0].Value == TEXT("https://example.org/help"));
+
 	// The same for a key with a name: Enter, held on a button.
 	UZuriWidget* ButtonWidget = NewObject<UZuriWidget>();
 	ButtonWidget->File = Button->GetFile();

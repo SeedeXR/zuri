@@ -102,6 +102,7 @@ public class Example : MonoBehaviour
 | Unscaled Time | Advance with `Time.unscaledDeltaTime`. |
 | On Event | Invoked with the name of each event the artboard emits. |
 | Muted | Do not play the sounds of the artboard's events. |
+| Open Urls | Open the address of an event that has a `url` with `Application.OpenURL`, in play mode: http and https only. Off unless set. With the wrappers: `ZuriInstance.TryGetEventUrl(index, out url)`. |
 | Audio Source | What plays those sounds. Left empty, one is added to the object when the first sound plays. |
 
 Settings are read when the player starts. After changing them from code, call

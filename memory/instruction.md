@@ -69,7 +69,7 @@ The JSON twin, validation, CLI schema output and the editor inspector pick it up
 5. Add an example or extend one, and a runtime test with a golden.
 
 ### Add a C ABI function
-1. Implement in `crates/zuri-ffi/src/lib.rs` (`#[no_mangle] pub unsafe extern "C" fn zuri_...`, wrapped in `guard`).
+1. Implement in `crates/zuri-ffi/src/lib.rs` (`#[no_mangle] pub unsafe extern "C" fn zuri_...`, wrapped in `guard`; a getter that only reads the file and cannot panic, as the three `zuri_instance_event_*` are, need not be).
 2. Declare it in `include/zuri.h` (the sync test fails until you do).
 3. Exercise it in `tests/smoke.c`.
 4. Expose it in `packages/web/src/index.ts`, `integrations/unity/Runtime/ZuriNative.cs`

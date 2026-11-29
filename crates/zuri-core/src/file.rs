@@ -267,6 +267,17 @@ impl File {
         Some((asset as u32, f(e, p::VOLUME).clamp(0.0, 1.0)))
     }
 
+    /// The address Event `event` asks the host to open when it is reported, and where
+    /// (0 a new tab, 1 the same one, 2 the frame around, 3 the whole window). Only an
+    /// address made of what an address may be made of: one with a space, a quote or
+    /// anything else in it is none (a host hands it to a browser, some by a command line).
+    pub fn event_url(&self, event: u32) -> Option<(&str, u32)> {
+        let e = self.objects.get(event as usize).filter(|e| e.type_key == t::EVENT_NODE)?;
+        let of_an_address = |b: u8| b.is_ascii_alphanumeric() || b"-._~:/?#[]@!$&()*+,;=%".contains(&b);
+        let url = e.str(p::URL).filter(|url| !url.is_empty() && url.bytes().all(of_an_address))?;
+        Some((url, e.uint(p::URL_TARGET).filter(|target| *target < 4).unwrap_or(0) as u32))
+    }
+
     /// Give the runtime the decoded pixels of an ImageAsset (straight-alpha RGBA8).
     pub fn set_image(&self, asset: u32, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
         if self.objects.get(asset as usize).map(|o| o.type_key) != Some(t::IMAGE_ASSET) {

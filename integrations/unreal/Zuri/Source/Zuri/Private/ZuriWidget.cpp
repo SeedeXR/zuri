@@ -16,6 +16,7 @@ UZuriInstance* UZuriWidget::GetInstance()
 			Instance->SetFit(Fit);
 			Instance->SetAlignment(Alignment);
 			Instance->bMuted = bMuted;
+			Instance->bOpenUrls = bOpenUrls;
 			// An empty name plays the default, which a new instance is already doing.
 			Instance->Play(PlayName);
 		}

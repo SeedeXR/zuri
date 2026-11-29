@@ -44,6 +44,8 @@ check(same(r.shaderOutsideCard, [0x0e, 0x10, 0x16, 255]), 'the shader is clipped
 check(same(r.shaderDotOnTop.slice(0, 3), [255, 255, 255]), 'vector content still draws over the shader');
 check(r.textInk > 1000 && r.textInkLonger > r.textInk + 500, 'text renders and follows its bound string');
 check(r.modelCentre[3] === 255, 'the 3D model renders');
+check(same(r.links.asked, [['site', 'https://example.org/', 'blank'], ['mail', 'mailto:hello@example.org', 'self']]), `an event says what address it asks for: ${JSON.stringify(r.links.asked)}`);
+check(same(r.links.opened, [['https://example.org/', '_blank', 'noopener'], ['https://example.org/', '_blank', 'noopener']]), `the player opens a page's address where it was told it may (by its option, and by the element's attribute), and nothing else: ${JSON.stringify(r.links.opened)}`);
 check(same(r.soundAssets, [2690]), 'the file hands over its sound');
 check(same(r.soundBeforeTouch, [1, 0]), 'before anyone has touched the page an event is reported and its sound is not played');
 check(same(r.sounds.heard, ['tapped', 'tapped', 'tapped', 'tapped']), 'each tap reports the event');

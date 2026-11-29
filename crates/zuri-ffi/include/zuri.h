@@ -191,6 +191,12 @@ size_t zuri_instance_event_name(const ZuriInstance *inst, uint32_t index, char *
 /* The audio asset the index-th polled event plays, and how loud (0..1) in *out_volume
  * (which may be NULL). UINT32_MAX when the event has no sound. */
 uint32_t zuri_instance_event_sound(const ZuriInstance *inst, uint32_t index, float *out_volume);
+/* The address the index-th polled event asks the host to open (its length is returned, as
+ * for a name: 0 when the event has none), and in *out_target (which may be NULL) where a
+ * browser opens it: 0 a new tab, 1 the same one, 2 the frame around, 3 the whole window.
+ * The runtime opens nothing: a host does, where it was told it may, and should open only
+ * what it would let a file open (the web player: http and https). */
+size_t zuri_instance_event_url(const ZuriInstance *inst, uint32_t index, char *buf, size_t cap, uint32_t *out_target);
 
 /* ---- rendering ---- */
 bool zuri_instance_render(ZuriInstance *inst, uint8_t *rgba, uint32_t width, uint32_t height, uint32_t fit, uint32_t background, bool premultiplied);

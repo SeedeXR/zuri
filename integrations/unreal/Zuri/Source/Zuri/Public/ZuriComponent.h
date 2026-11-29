@@ -46,6 +46,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zuri")
 	bool bMuted = false;
 
+	/** Whether an event's address is opened: see UZuriInstance::bOpenUrls, which this starts the instance with. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zuri")
+	bool bOpenUrls = false;
+
 	/** Size of the texture in pixels. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Zuri", meta = (ClampMin = 1, ClampMax = 16384))
 	FIntPoint TextureSize = FIntPoint(512, 512);

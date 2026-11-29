@@ -27,7 +27,7 @@ export interface UseZuri {
  * Create a player on a canvas. The player is created once per canvas and `src` /
  * `artboard` / `play` / `fit` / `align` / `background` (a `src` URL is compared by its
  * address, bytes by identity: keep the same array between renders); changing `onEvent`
- * does not recreate it.
+ * or `openUrls` does not recreate it, and is what holds from then on.
  */
 export function useZuri(options: PlayerOptions): UseZuri {
   const [canvas, canvasRef] = useState<HTMLCanvasElement | null>(null);
@@ -43,7 +43,7 @@ export function useZuri(options: PlayerOptions): UseZuri {
     if (!canvas) return;
     let cancelled = false;
     let created: ZuriPlayer | undefined;
-    ZuriPlayer.create(canvas, { ...latest.current, onEvent: (name) => latest.current.onEvent?.(name) }).then(
+    ZuriPlayer.create(canvas, { ...latest.current, onEvent: (name, event) => latest.current.onEvent?.(name, event), get openUrls() { return latest.current.openUrls; } }).then(
       (player) => {
         if (cancelled) return player.destroy();
         created = player;

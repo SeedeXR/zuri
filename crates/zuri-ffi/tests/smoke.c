@@ -106,6 +106,11 @@ int main(int argc, char **argv) {
     float volume = 0;
     CHECK(zuri_instance_event_sound(inst, 0, &volume) == sound && volume == 0.5f);
     CHECK(zuri_instance_event_sound(inst, 0, NULL) == sound && zuri_instance_event_sound(inst, 1, &volume) == UINT32_MAX);
+    /* And an address to open, in the same tab: the host is told, and opens it or not. */
+    char url[32] = {0};
+    uint32_t where = 9;
+    CHECK(zuri_instance_event_url(inst, 0, url, sizeof url, &where) == 21 && !strcmp(url, "https://example.org/a") && where == 1);
+    CHECK(zuri_instance_event_url(inst, 0, NULL, 0, NULL) == 21 && zuri_instance_event_url(inst, 1, url, sizeof url, &where) == 0 && where == 1);
     CHECK(zuri_instance_poll_events(inst) == 0);
     CHECK(zuri_instance_event_sound(inst, 0, &volume) == UINT32_MAX);
 

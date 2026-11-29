@@ -5,6 +5,78 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 03:55:51 - Session 4 (continued): an Event can ask for an address to be opened
+
+**Why this one.** The parity table had "No event properties or Open URL". Rive's guide
+(rive.app/docs/editor/events/overview and /runtimes/web/rive-events, read 2026-11-29
+through a fetch agent) says there are three kinds of events (Open URL, Audio, General)
+and that custom properties on General events are "deprecated": "Use Data Binding
+instead". So the properties are not built (Zuri has data binding), and the URL is.
+
+**Done.** An Event may have a `url` and a `urlTarget` (`blank`, `self`, `parent`, `top`;
+schema keys 146 and 147, permanent). The runtime opens nothing: `File::event_url`, and
+`zuri_instance_event_url(inst, index, buf, cap, &target)` in the C interface (an
+addition; the version stays 3). Every host opens an address only where it was told it
+may, off unless set, and only `http` and `https`:
+- web: `reports()` gives `url` and `target` (type `Report`), `onEvent(name, event)`,
+  and the player's `openUrls` (`window.open(url, '_' + target, 'noopener')`);
+- Unity: `ZuriInstance.TryGetEventUrl`, `ZuriPlayer.OpenUrls` (`Application.OpenURL`);
+- Unreal: `OnZuriUrl(EventName, Url)`, `bOpenUrls` (`FPlatformProcess::LaunchURL`);
+- CLI: `zuri info` says what an event opens.
+`examples/link.json` (new): a button that asks for a page and one that asks for a
+`mailto:`, which hosts report and do not open.
+
+**Verified.** Core `features.rs: an_event_names_the_sound_the_host_plays` (the address
+and target, none for an event without or with a cleared one); `smoke.c` through the C
+interface; web `runtime.test.mjs` (the report) and `browser.mjs` in Chromium with
+`window.open` replaced (a player told it may opens the page's address in a new tab
+and not the `mailto:`; one not told opens nothing); the Unity wrapper in the .NET
+harness (`link:` checks, on the keys fixture, which now has an Event with an address
+on the key "h"); Unreal `Zuri.Keys` (the delegate reports it; opening is off).
+Mutation checks, each failing a test: the player without its permission; without its
+scheme rule; a fixed target; the core's target; an address that is empty.
+**Not tested:** that Unity and Unreal do open an address when told to (it would open
+the machine's browser), and that Unreal's widget and component hand `bOpenUrls` on.
+
+**Reviews.** Code review (`code-review`, high), ten findings. Fixed:
+- **Unreal on Windows hands the address to the browser's command line unescaped**
+  (the reviewer read `LaunchWebURL` in the local UE 5.8 source): an address with a
+  quote and a space could add switches. The runtime now reports an address only if it
+  is made of what an address may be made of (letters, digits, `-._~:/?#[]@!$&()*+,;=%`):
+  one rule for the three hosts, in `File::event_url`. A target that is none is a new tab.
+- React: `openUrls` changed after the player was made did nothing. The wrapper hands the
+  player a getter, as it does for `onEvent` (checked in its browser test: off, a
+  press opens nothing; set, the same player opens the page).
+- New JavaScript with a wasm build from before this (the version is still 3) threw at
+  the first event: `reports()` asks only where the function is there.
+- `<zuri-player>` had no way to give the permission: the attribute `open-urls`
+  (checked in the browser test). Unreal's widget and component have `bOpenUrls` for
+  the instances they make, as they have `bMuted`.
+- Two doc comments that I had put a new member between; the C recipe in
+  `memory/instruction.md` now says which getters need no `guard`.
+Refused: opening only after a press or a key, or no more than so often. A host that
+is told it may open addresses trusts the file, as with Rive's
+`automaticallyHandleEvents`; the format guide and the web guide now say that an event
+can be reported without a click, and that the permission is for files one trusts.
+Ponytail review (a read-only agent): eight findings, all taken (one loop for sounds and
+addresses in Unity and in Unreal; `TryGetEventUrl` without the target, which only the
+web uses; the tests on the instances they already had; a slogan said five times, once).
+It was asked three things and said: keep `urlTarget` (only the file can say `self` for
+a banner in a frame, and adding the out-parameter later would break the C signature);
+`Report` is the least it can be; the scheme rule stays in the hosts (a host must still
+be told of a `mailto:` it does not open).
+Mutation checks after the reviews, each failing a test: the address rule gone, looser
+in its marks, looser to any printable; the target's range; the React getter; the
+element's attribute; the report's address.
+
+**Gates.** On the final tree: `bash scripts/verify.sh` exit 0 (lite 82,017 bytes
+brotli, 305 more than before the address and its rule, under the 83,000 tripwire);
+`bash scripts/verify-engines.sh` exit 0 (Unity 19 EditMode, 6 PlayMode in gamma and in
+linear; Unreal's build and 9 of 9 automation tests, `Zuri.Keys` among them with the
+address).
+
+---
+
 ## 2026-11-29 03:20:17 - Session 4 (continued): the wheel and the pointer; a keyed list is not scrolled by hand
 
 **Two follow-ups of the pointer work** (todo, "Follow-ups from the code reviews of

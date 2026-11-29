@@ -3458,6 +3458,30 @@ fn an_event_names_the_sound_the_host_plays() {
     assert_eq!((with_volume(f32::NAN), with_volume(7.0), with_volume(-1.0)), (Some(1.0), Some(1.0), Some(0.0)));
     // Not an Event, and not a sound: nothing to play.
     assert_eq!((file.event_sound(click), file.event_sound(u32::MAX)), (None, None));
+    // An Event can ask for an address to be opened, and say where: the host is told with
+    // the report. One whose address is empty asks for none.
+    let linked = src
+        .replace(r#""name": "quiet""#, r#""name": "quiet", "url": "https://example.org/a", "urlTarget": "top""#)
+        .replace(r#""name": "tapped""#, r#""name": "tapped", "url": """#);
+    let file = File::load(&format::write(&json::compile(&linked, &|_| unreachable!()).unwrap(), 0).unwrap()).unwrap();
+    assert_eq!(["quiet", "tapped", "click"].map(|name| file.event_url(object(&file, name))), [Some(("https://example.org/a", 3)), None, None]);
+    // Nor does one that is not made as an address is (it could be more than an address to what opens it):
+    // a quote and a space, a line's end, a letter that is not plain. And a target that is none is a new tab.
+    let asks = |url: &str, target: u64| {
+        let mut objects = json::compile(&linked, &|_| unreachable!()).unwrap();
+        let quiet = objects.iter().position(|o| o.str(p::NAME) == Some("quiet")).unwrap();
+        for (key, value) in &mut objects[quiet].props {
+            match *key {
+                p::URL => *value = format::Value::Bytes(url.as_bytes().to_vec()),
+                p::URL_TARGET => *value = format::Value::Uint(target),
+                _ => {}
+            }
+        }
+        File::from_objects(objects).ok().and_then(|file| file.event_url(quiet as u32).map(|(url, target)| (url.to_string(), target)))
+    };
+    assert_eq!(asks("https://example.org/a?b=1&c=%20#d", 9), Some(("https://example.org/a?b=1&c=%20#d".into(), 0)));
+    let odd = ["https://a.example/\" --switch \"", "https://a.example/\"x", "https://a.example/'x", "https://a.example/\n", "https://ä.example/"];
+    assert_eq!(odd.map(|url| asks(url, 0)), [None, None, None, None, None]);
     let wrong = json::compile(&src.replace(r#""asset": "click""#, r#""asset": "picture""#), &|_| unreachable!()).unwrap_err().0;
     assert!(wrong.contains("AudioAsset"), "{wrong}");
 }

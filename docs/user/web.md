@@ -54,7 +54,8 @@ moved; `inst.canScroll` says whether it is worth listening.
 | `background` | Color behind the artboard (default transparent) |
 | `maxPixelRatio` | Cap on `devicePixelRatio` (default 2) |
 | `wasm` | A different runtime build or location |
-| `onEvent` | Called with each emitted event name |
+| `onEvent` | Called with each emitted event's name and its report (`{ name, sound, volume, url, target }`) |
+| `openUrls` | Open the address of an event that has a `url` (`http` and `https` only), where its `urlTarget` says. Default `false`. Set it for files you trust: an event can be reported without a click. On `<zuri-player>` it is the attribute `open-urls` |
 
 Methods: `play()`, `pause()`, `resize()`, `destroy()`; fields: `instance`, `file`, `playing`,
 `muted`.

@@ -28,7 +28,7 @@ const loads: ZuriPlayer[] = [];
 const heard: string[] = [];
 const errors: string[] = [];
 let handedDead = 0;
-let set!: { src: (v: string) => void; label: (v: string) => void; fit: (v: Fit) => void; shown: (v: boolean) => void; late: (v: boolean) => void; hookSrc: (v: string) => void };
+let set!: { src: (v: string) => void; label: (v: string) => void; fit: (v: Fit) => void; shown: (v: boolean) => void; late: (v: boolean) => void; hookSrc: (v: string) => void; open: (v: boolean) => void };
 let hook!: ReturnType<typeof useZuri>;
 
 function App() {
@@ -38,10 +38,11 @@ function App() {
   const [shown, setShown] = useState(true);
   const [late, setLate] = useState(false);
   const [hookSrc, setHookSrc] = useState('/hello.zur');
-  set = { src: setSrc, label: setLabel, fit: setFit, shown: setShown, late: setLate, hookSrc: setHookSrc };
+  const [open, setOpen] = useState(false);
+  set = { src: setSrc, label: setLabel, fit: setFit, shown: setShown, late: setLate, hookSrc: setHookSrc, open: setOpen };
   // A URL made anew on every render, and a canvas that is not there at first.
   // (Headless browsers may have no display to drive requestAnimationFrame: the checks tick the players.)
-  hook = useZuri({ src: new URL(hookSrc, location.href), maxPixelRatio: 1, autoplay: false });
+  hook = useZuri({ src: new URL(hookSrc, location.href), maxPixelRatio: 1, autoplay: false, openUrls: open });
   const { player } = hook;
   // What a component does with the player: it must never be handed one that is gone.
   useEffect(() => {
@@ -78,9 +79,9 @@ const frames = async (player: ZuriPlayer, n: number) => {
   }
 };
 const pixel = (canvas: HTMLCanvasElement, x: number, y: number) => [...canvas.getContext('2d')!.getImageData(x, y, 1, 1).data];
-const click = (canvas: HTMLCanvasElement) => {
+const click = (canvas: HTMLCanvasElement, x = 160, y = 80) => {
   const rect = canvas.getBoundingClientRect();
-  for (const type of ['pointermove', 'pointerdown', 'pointerup']) canvas.dispatchEvent(new PointerEvent(type, { clientX: rect.left + 160, clientY: rect.top + 80, bubbles: true }));
+  for (const type of ['pointermove', 'pointerdown', 'pointerup']) canvas.dispatchEvent(new PointerEvent(type, { clientX: rect.left + x, clientY: rect.top + y, bubbles: true }));
 };
 
 try {
@@ -136,6 +137,24 @@ try {
   set.shown(false);
   await step();
   out.unmounted = { gone: dead.has(loads[1]), canvases: document.querySelectorAll('canvas').length, players: players() };
+
+  // `openUrls` is what it is now, not what it was when the player was made: a file whose
+  // left button asks for a page (drawn to fit 400 by 300, the button about (100, 150)),
+  // pressed before the page says it may open addresses, and after.
+  const opened: unknown[][] = [];
+  window.open = (...args) => (opened.push(args), null);
+  set.hookSrc('/link.zur');
+  await until(() => made.length >= 6 && hook.player !== null && !dead.has(hook.player), 'the hook loading the link');
+  const linked = hook.player!;
+  await frames(linked, 3);
+  click(linked.canvas, 100, 150);
+  await frames(linked, 3);
+  const before = opened.length;
+  set.open(true);
+  await step();
+  click(linked.canvas, 100, 150);
+  await frames(linked, 3);
+  out.links = { before, opened, same: hook.player === linked };
 
   // A file that is not there is an error, once; and the page is left with nothing alive.
   set.src('/missing.zur');

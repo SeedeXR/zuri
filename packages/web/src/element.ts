@@ -3,14 +3,15 @@
  *
  *     import '@seedexr/zuri/element';
  *
- * Attributes: `src`, `artboard`, `play`, `fit`, `align`, `background`. Emits a `zuri-event`
+ * Attributes: `src`, `artboard`, `play`, `fit`, `align`, `background`, and `open-urls` (the
+ * player's `openUrls`: there or not). Emits a `zuri-event`
  * CustomEvent (detail = event name) for each event the artboard reports. The underlying
  * player is available as `element.player` once the `load` event has fired.
  */
 import { type Alignment, type Fit, ZuriPlayer } from './index.js';
 
 export class ZuriPlayerElement extends HTMLElement {
-  static observedAttributes = ['src', 'artboard', 'play', 'fit', 'align', 'background'];
+  static observedAttributes = ['src', 'artboard', 'play', 'fit', 'align', 'background', 'open-urls'];
   player?: ZuriPlayer;
   private canvas = document.createElement('canvas');
   private generation = 0;
@@ -48,6 +49,7 @@ export class ZuriPlayerElement extends HTMLElement {
         fit: (this.getAttribute('fit') as Fit | null) ?? undefined,
         align: (this.getAttribute('align') as Alignment | null) ?? undefined,
         background: this.getAttribute('background') ?? undefined,
+        openUrls: this.hasAttribute('open-urls'),
         onEvent: (name) => this.dispatchEvent(new CustomEvent('zuri-event', { detail: name, bubbles: true })),
       });
       // An attribute changed (or the element left the page) while this was loading.

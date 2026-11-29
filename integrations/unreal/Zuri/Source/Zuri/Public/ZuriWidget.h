@@ -52,6 +52,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zuri")
 	bool bMuted = false;
 
+	/** Whether an event's address is opened: see UZuriInstance::bOpenUrls, which this starts each instance with. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zuri")
+	bool bOpenUrls = false;
+
 	/** Called for each event the artboard's state machine emits. */
 	UPROPERTY(BlueprintAssignable, Category = "Zuri")
 	FOnZuriEvent OnZuriEvent;

@@ -1,0 +1,23 @@
+{
+  "zuri": 1,
+  "children": [
+    {
+      "type": "Artboard", "name": "Link", "width": 240, "height": 120,
+      "children": [
+        { "type": "Fill", "color": "#11131a" },
+        { "type": "Event", "name": "site", "url": "https://example.org/", "urlTarget": "blank" },
+        { "type": "Event", "name": "mail", "url": "mailto:hello@example.org", "urlTarget": "self" },
+        { "type": "Shape", "name": "left", "x": 60, "y": 60, "children": [
+          { "type": "Rectangle", "width": 100, "height": 60, "radius": 12 },
+          { "type": "Fill", "color": "#4f7cff" } ] },
+        { "type": "Shape", "name": "right", "x": 180, "y": 60, "children": [
+          { "type": "Rectangle", "width": 100, "height": 60, "radius": 12 },
+          { "type": "Fill", "color": "#7af0c8" } ] },
+        { "type": "StateMachine", "name": "Link", "children": [
+          { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+          { "type": "Listener", "target": "left", "event": "click", "emit": "site" },
+          { "type": "Listener", "target": "right", "event": "click", "emit": "mail" } ] }
+      ]
+    }
+  ]
+}

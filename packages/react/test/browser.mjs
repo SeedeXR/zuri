@@ -21,6 +21,7 @@ check(r.hook.drawn === 255 && r.hook.error === null && same(r.hook.players, [2, 
 check(same(r.hookReloaded.players, [4, 2]) && r.hookReloaded.current && r.hookReloaded.handedDead === 0, 'a new src replaces the player; one overtaken while loading is destroyed; no effect is handed a destroyed one');
 check(r.refit.sameCanvas && r.refit.drawn === 255 && r.refit.oldGone && same(r.refit.players, [5, 2]), 'a new fit makes a new player on the same canvas and destroys the old one');
 check(r.unmounted.gone && r.unmounted.canvases === 1 && same(r.unmounted.players, [5, 1]), 'unmounting <Zuri> destroys its player and leaves the rest running');
+check(r.links.before === 0 && same(r.links.opened, [['https://example.org/', '_blank', 'noopener']]) && r.links.same, `openUrls set after the player was made is what holds, with the same player: ${JSON.stringify(r.links)}`);
 check(r.end.errors.length === 1 && r.end.errors[0].includes('(404)'), 'a file that is not there is reported through onError, once');
 check(r.end.alive === 0 && r.end.handedDead === 0, 'unmounting the app leaves no player alive');
 console.log('react browser checks passed');

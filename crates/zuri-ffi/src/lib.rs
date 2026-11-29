@@ -526,6 +526,18 @@ pub unsafe extern "C" fn zuri_instance_event_sound(inst: *const ZuriInstance, in
     sound.map_or(u32::MAX, |s| s.0)
 }
 
+/// The address the `index`-th polled event asks the host to open, written to `buf` (its
+/// length is returned: 0 for an event without one), and where a browser opens it in
+/// `*out_target` (see `File::event_url`).
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_event_url(inst: *const ZuriInstance, index: u32, buf: *mut u8, cap: usize, out_target: *mut u32) -> usize {
+    let Some((url, target)) = inst.as_ref().and_then(|i| i.inst.file().event_url(*i.events.get(index as usize)?)) else { return 0 };
+    if !out_target.is_null() {
+        *out_target = target;
+    }
+    str_out(url, buf, cap)
+}
+
 // ---- rendering ---------------------------------------------------------------------
 
 unsafe fn render(inst: *mut ZuriInstance, rgba: *mut u8, width: u32, height: u32, view: Mat, background: u32, premultiplied: bool) -> bool {

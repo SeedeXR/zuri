@@ -76,6 +76,9 @@ namespace Zuri
         [SerializeField, Tooltip("Do not play the sounds of the artboard's events.")]
         bool muted;
 
+        [SerializeField, Tooltip("Open the address of an event that has a url (http and https only), in play mode.")]
+        bool openUrls;
+
         [SerializeField, Tooltip("Plays the sounds of the artboard's events. Left empty, one is added to this object when the first sound plays.")]
         AudioSource audioSource;
 
@@ -105,6 +108,17 @@ namespace Zuri
 
         /// <summary>Invoked with the name of each event the artboard emits.</summary>
         public UnityEvent<string> OnEvent => onEvent;
+
+        /// <summary>
+        /// Whether the address of an event that has one (an Event with a <c>url</c>) is opened with
+        /// <c>Application.OpenURL</c> when it is reported, in play mode: http and https only. Off
+        /// unless set.
+        /// </summary>
+        public bool OpenUrls
+        {
+            get => openUrls;
+            set => openUrls = value;
+        }
 
         /// <summary>
         /// Keeps the sounds of the artboard's events quiet. An event that names a sound plays it in
@@ -198,12 +212,17 @@ namespace Zuri
                 Render();
             }
             _instance.PollEvents(_events);
-            // Sounds first: a handler below may stop the player.
-            for (int i = 0; i < _events.Count && Application.isPlaying && !muted; i++)
+            // Sounds and addresses first: a handler below may stop the player. (Of addresses
+            // only the web's two schemes: a file is not let open anything else.)
+            for (int i = 0; i < _events.Count && Application.isPlaying; i++)
             {
-                if (_instance.TryGetEventSound(i, out uint sound, out float volume))
+                if (!muted && _instance.TryGetEventSound(i, out uint sound, out float volume))
                 {
                     PlaySound(sound, volume);
+                }
+                if (openUrls && _instance.TryGetEventUrl(i, out string url) && (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
+                {
+                    Application.OpenURL(url);
                 }
             }
             for (int i = 0; i < _events.Count; i++)

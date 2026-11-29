@@ -30,7 +30,9 @@ if (zuri_instance_advance(inst, dt))                  /* false: nothing changed 
     zuri_instance_render(inst, pixels, width, height, ZURI_FIT_CONTAIN, 0, false);
 uint32_t n = zuri_instance_poll_events(inst);          /* then zuri_instance_event_name(inst, i, ...) */
 /* An event may have a sound for the host to play: zuri_instance_event_sound(inst, i, &volume)
- * gives the audio asset, zuri_file_sound_bytes its encoded bytes (decode them once, at load). */
+ * gives the audio asset, zuri_file_sound_bytes its encoded bytes (decode them once, at load).
+ * And an address it asks the host to open: zuri_instance_event_url(inst, i, buf, cap, &target).
+ * Open it only where the host was told it may, and only what a file may be let open. */
 /* The fit argument takes an alignment too: ZURI_FIT_COVER | ZURI_ALIGN_TOP_LEFT. */
 /* zuri_instance_key reports a key (named as the web's KeyboardEvent.key) to the scene. */
 /* zuri_instance_property_count / _name list properties, _option_count / _name an enum's Options:

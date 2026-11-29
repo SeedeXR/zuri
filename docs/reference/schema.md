@@ -570,13 +570,15 @@ Turns a pointer event on `target`, a key, or a change of a view-model Property, 
 
 ## Event
 
-A named signal reported to the host application. With an `asset` (an AudioAsset) the host also plays that sound each time the event is reported. Lives inside Artboard.
+A named signal reported to the host application. With an `asset` (an AudioAsset) the host also plays that sound each time the event is reported; with a `url` it is asked to open that address. Lives inside Artboard.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `asset` | reference |  | The ImageAsset, FontAsset, MeshAsset or ShaderAsset this object uses, or the AudioAsset an Event plays. |
 | `volume` | number | `1.0` | Event with a sound: how loud the host plays it, 0..1. |
+| `url` | string |  | Event: an address the host is asked to open each time the event is reported (a host opens one only where it was told it may). Letters, digits and the marks of an address only: a space is `%20`. |
+| `urlTarget` | `blank` `self` `parent` `top` | `blank` | Event with a `url`: where a browser opens it. `blank` is a new tab. |
 
 ## ViewModel
 

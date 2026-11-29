@@ -509,6 +509,18 @@ namespace Zuri
             return sound != ZuriNative.None;
         }
 
+        /// <summary>
+        /// The address that event <paramref name="index"/> of the last <see cref="PollEvents"/> asks
+        /// to have opened. Returns false for an event without one. The runtime opens nothing: see
+        /// <c>ZuriPlayer.OpenUrls</c>.
+        /// </summary>
+        public bool TryGetEventUrl(int index, out string url)
+        {
+            url = ZuriNative.ReadName(ZuriNative.EventUrl, Ptr, unchecked((uint)index));
+            GC.KeepAlive(this);
+            return url.Length > 0;
+        }
+
         // ---- object properties ----
 
         /// <summary>

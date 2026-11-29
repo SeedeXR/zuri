@@ -18,6 +18,7 @@ void UZuriComponent::BeginPlay()
 	if (Instance)
 	{
 		Instance->bMuted = bMuted;
+		Instance->bOpenUrls = bOpenUrls;
 		Instance->Play(PlayName);
 	}
 }

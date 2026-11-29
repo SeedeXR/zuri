@@ -66,7 +66,7 @@ Last updated 2026-11-29.
 | Listeners: pointer enter, exit, down, up, click, move | Done | `runtime.rs` |
 | Opaque Target (a target that keeps the pointer from what is under it) | Done | `opaque` on anything drawn (a group, a NestedArtboard's box): Listeners, nested artboards and scrolling under it (`features.rs: an_opaque_target...`). Rive's capture phase and `stopPropagation` on a Listener: not there |
 | Listeners: keyboard, focus, gamepad, text input | Partial | `keyDown` / `keyUp` Listeners, fed by the host (`zuri_instance_key`; the web player forwards the focused canvas's keys) (`features.rs: key_listeners...`). No focus management, gamepad or text input. |
-| Events reported to the host | Partial | Named events, with an optional sound (row "Audio"). No event properties or Open URL. |
+| Events reported to the host | Done | Named events, with an optional sound (row "Audio") and an optional address to open (`url`, `urlTarget`; the host opens it only where it was told it may: `features.rs: an_event_names...`, `smoke.c`, web `runtime.test.mjs`, the Unity harness, Unreal `Zuri.Keys`). Rive's custom properties on an event are not there and are not planned: Rive's own guide calls them deprecated in favour of data binding (rive.app/docs/editor/events/overview, read 2026-11-29), which Zuri has. |
 
 ## Data binding
 

@@ -540,20 +540,22 @@ export class Instance {
     return this.reports().map((event) => event.name);
   }
 
-  /**
-   * The events emitted since the last call (this or `events`), each with the sound it
-   * plays: the id of an audio asset (see `ZuriFile.sounds`), or null, and how loud, 0..1.
-   */
-  reports(): { name: string; sound: number | null; volume: number }[] {
+  /** The events emitted since the last call (this or `events`), each with what it asks of the host. */
+  reports(): Report[] {
     const { x } = this;
     const count = x.zuri_instance_poll_events(this.handle);
     const out = x.zuri_alloc(4);
     const list = Array.from({ length: count }, (_, i) => {
       const sound = x.zuri_instance_event_sound(this.handle, i, out) >>> 0;
+      const volume = sound === 0xffffffff ? 1 : new Float32Array(x.memory.buffer, out, 1)[0];
+      // (A build of the runtime from before events had addresses has no such function.)
+      const url = x.zuri_instance_event_url ? this.runtime.string((b, c) => x.zuri_instance_event_url(this.handle, i, b, c, out)) : '';
       return {
         name: this.runtime.string((b, c) => x.zuri_instance_event_name(this.handle, i, b, c)),
         sound: sound === 0xffffffff ? null : sound,
-        volume: sound === 0xffffffff ? 1 : new Float32Array(x.memory.buffer, out, 1)[0],
+        volume,
+        url: url || null,
+        target: URL_TARGETS[url ? new Uint32Array(x.memory.buffer, out, 1)[0] : 0] ?? 'blank',
       };
     });
     x.zuri_free(out, 4);
@@ -705,6 +707,21 @@ export class ShaderHost {
   }
 }
 
+const URL_TARGETS = ['blank', 'self', 'parent', 'top'] as const;
+
+/** An event the scene reported, with what it asks of the host. */
+export interface Report {
+  name: string;
+  /** The sound it plays: the id of an audio asset (see `ZuriFile.sounds`), or null. */
+  sound: number | null;
+  /** How loud, 0..1. */
+  volume: number;
+  /** The address it asks to have opened, or null. The runtime opens nothing. */
+  url: string | null;
+  /** Where a browser opens it: a new tab (`blank`), this one, the frame around, or the whole window. */
+  target: (typeof URL_TARGETS)[number];
+}
+
 export interface PlayerOptions {
   /** URL of a `.zur` file, or its bytes. */
   src: string | URL | Bytes;
@@ -723,8 +740,13 @@ export interface PlayerOptions {
   maxPixelRatio?: number;
   /** Custom wasm build or location. */
   wasm?: WasmSource;
-  /** Called for each event the artboard emits. */
-  onEvent?: (name: string) => void;
+  /** Called for each event the artboard emits, with its name and what it asks for (a sound, an address). */
+  onEvent?: (name: string, event: Report) => void;
+  /**
+   * Open the address of an event that has one, where the event says (a new tab unless it
+   * says otherwise). Only `http:` and `https:` addresses. Default false.
+   */
+  openUrls?: boolean;
 }
 
 // Sound goes out through one AudioContext for the page, shared by every player and
@@ -986,9 +1008,10 @@ export class ZuriPlayer {
       this.shaders.update(instance);
     }
     // Always drain, so events do not pile up in the runtime when nobody listens.
-    for (const { name, sound, volume } of instance.reports()) {
-      if (sound !== null && !this.muted) this.sounds.play(sound, volume);
-      options.onEvent?.(name);
+    for (const event of instance.reports()) {
+      if (event.sound !== null && !this.muted) this.sounds.play(event.sound, event.volume);
+      if (options.openUrls && event.url && /^https?:\/\//i.test(event.url)) window.open(event.url, `_${event.target}`, 'noopener');
+      options.onEvent?.(event.name, event);
     }
   }
 

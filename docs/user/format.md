@@ -386,6 +386,20 @@ Unreal's importer). Each host can be muted. WAV is the one format all three play
 An AudioAsset is embedded whole, so keep sounds short. See
 [`examples/sound.json`](../../examples/sound.json).
 
+**An address to open.** An Event with a `url` asks the host to open it each time it is
+reported: `{ "type": "Event", "name": "more", "url": "https://example.org/more", "urlTarget": "blank" }`
+(`urlTarget`, for a browser: `blank`, a new tab, which it is unless said; `self`;
+`parent`; `top`). The runtime opens nothing: it tells the host, and a host opens the
+address only where it was told it may (the web player's `openUrls`, Unity's
+`ZuriPlayer.OpenUrls`, Unreal's `bOpenUrls`: all off unless set), and then only an
+`http` or `https` address. A file does not send anyone anywhere by itself; a host
+that was told it may trusts the file to: an Event is reported whenever the scene says
+so (a Cue on a loop too), with or without a click. An address is made of letters,
+digits and the marks of an address (`-._~:/?#[]@!$&()*+,;=%`): one with a space or a
+quote in it is not reported as one (write a space as `%20`). See
+[`examples/link.json`](../../examples/link.json): its left button asks for a page,
+its right one for a `mailto:`, which a host reports and does not open.
+
 A font is embedded whole unless its FontAsset has `glyphs`. With it, the build keeps only
 the glyphs for the characters the document's own texts use, plus the characters listed:
 `{ "type": "FontAsset", "name": "Outfit", "bytes": "@assets/Outfit.ttf", "glyphs": "0123456789" }`

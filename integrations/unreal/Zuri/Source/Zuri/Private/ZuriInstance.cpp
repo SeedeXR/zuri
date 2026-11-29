@@ -149,6 +149,7 @@ bool UZuriInstance::Advance(float DeltaSeconds)
 	const uint32 EventCount = zuri_instance_poll_events(Handle.Get());
 	const TArray<FString> Events = Zuri::ReadNames(Handle.Get(), EventCount, zuri_instance_event_name);
 	TArray<TPair<USoundWave*, float>, TInlineAllocator<4>> Played;
+	TArray<TPair<FName, FString>, TInlineAllocator<2>> Asked;
 	for (uint32 Index = 0; Index < EventCount; ++Index)
 	{
 		float Volume = 1.0f;
@@ -156,6 +157,11 @@ bool UZuriInstance::Advance(float DeltaSeconds)
 		if (USoundWave* Sound = Sounds.FindRef(zuri_instance_event_sound(Handle.Get(), Index, &Volume)))
 		{
 			Played.Emplace(Sound, Volume);
+		}
+		const FString Url = Zuri::ReadString([&](char* Buffer, size_t Capacity) { return zuri_instance_event_url(Handle.Get(), Index, Buffer, Capacity, nullptr); });
+		if (!Url.IsEmpty())
+		{
+			Asked.Emplace(FName(*Events[Index]), Url);
 		}
 	}
 
@@ -172,6 +178,15 @@ bool UZuriInstance::Advance(float DeltaSeconds)
 	for (const FString& Event : Events)
 	{
 		OnZuriEvent.Broadcast(FName(*Event));
+	}
+	for (const TPair<FName, FString>& Url : Asked)
+	{
+		// (Only the web's two schemes: a file is not let launch anything else.)
+		if (bOpenUrls && World && World->IsGameWorld() && (Url.Value.StartsWith(TEXT("https://")) || Url.Value.StartsWith(TEXT("http://"))))
+		{
+			FPlatformProcess::LaunchURL(*Url.Value, nullptr, nullptr);
+		}
+		OnZuriUrl.Broadcast(Url.Key, Url.Value);
 	}
 	return bChanged;
 }

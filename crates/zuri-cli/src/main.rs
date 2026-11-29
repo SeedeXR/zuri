@@ -291,7 +291,9 @@ fn info(path: &str, as_json: bool) -> Result<String> {
             let name = o.str(p::NAME).unwrap_or("");
             let sound = file.event_sound(e as u32).map(|(asset, volume)| (file.objects[asset as usize].str(p::NAME).unwrap_or(""), volume));
             text += &sound.map_or(format!("  event \"{name}\"\n"), |(asset, volume)| format!("  event \"{name}\": plays \"{asset}\" at volume {volume}\n"));
-            events.push(serde_json::json!({ "name": name, "sound": sound.map(|s| s.0), "volume": sound.map(|s| s.1) }));
+            let url = file.event_url(e as u32).map(|(url, _)| url);
+            text += &url.map_or(String::new(), |url| format!("    opens {url}\n"));
+            events.push(serde_json::json!({ "name": name, "sound": sound.map(|s| s.0), "volume": sound.map(|s| s.1), "url": url }));
         }
         artboards.push(
             serde_json::json!({ "name": ab.name, "width": w, "height": h, "animations": anims, "stateMachines": machines, "properties": props, "events": events }),

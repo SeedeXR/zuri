@@ -79,6 +79,7 @@ struct FZuriProperty
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnZuriEvent, FName, EventName);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnZuriSound, USoundWave*, Sound, float, Volume);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnZuriUrl, FName, EventName, const FString&, Url);
 
 /** Releases a runtime instance handle. */
 struct FZuriInstanceDeleter
@@ -309,6 +310,17 @@ public:
 	 */
 	UPROPERTY(BlueprintAssignable, Category = "Zuri")
 	FOnZuriSound OnZuriSound;
+
+	/**
+	 * Whether Advance opens the address of an event that has one (an Event with a `url`) in the system's
+	 * browser, in a game world: http and https only. Off unless set.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Zuri")
+	bool bOpenUrls = false;
+
+	/** Broadcast from Advance, after OnZuriEvent, for each event that asks for an address to be opened, opened or not. */
+	UPROPERTY(BlueprintAssignable, Category = "Zuri")
+	FOnZuriUrl OnZuriUrl;
 
 	/** Names of the events OnZuriEvent can report: the artboard's own and those of artboards nested in it. */
 	UFUNCTION(BlueprintPure, Category = "Zuri")

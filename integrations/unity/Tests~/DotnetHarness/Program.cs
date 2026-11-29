@@ -16,9 +16,9 @@ namespace Zuri.Harness
 
         static int Main(string[] args)
         {
-            if (args.Length != 4)
+            if (args.Length != 5)
             {
-                Console.Error.WriteLine("usage: DotnetHarness <button.zur> <enum.zur> <sound.zur> <scroll.zur>");
+                Console.Error.WriteLine("usage: DotnetHarness <button.zur> <enum.zur> <sound.zur> <scroll.zur> <keys.zur>");
                 return 2;
             }
             try
@@ -28,6 +28,7 @@ namespace Zuri.Harness
                 Enums(File.ReadAllBytes(args[1]));
                 Sounds(File.ReadAllBytes(args[2]));
                 Scrolls(File.ReadAllBytes(args[3]));
+                Links(File.ReadAllBytes(args[4]));
                 KeptAlive();
             }
             catch (Exception e)
@@ -206,6 +207,23 @@ namespace Zuri.Harness
                 // The scene has one pointer and one button: a host with several says which each event is of.
                 string taken = string.Join(" ", instance.Pointer(ZuriPointerEvent.Down, 40f, 40f, 7), instance.Pointer(ZuriPointerEvent.Down, 40f, 40f, 8), instance.Pointer(ZuriPointerEvent.Down, 40f, 40f, 7, 2), instance.Pointer(ZuriPointerEvent.Exit, 0f, 0f, 7), instance.Pointer(ZuriPointerEvent.Down, 40f, 40f, 8));
                 Check(taken == "True False False True True", "pointer: a press, a pointer beside it, another button, the pressing pointer leaving, the other pressing: " + taken);
+            }
+        }
+
+        // The keys fixture: the key "h" reports `help`, which asks for an address.
+        static void Links(byte[] zur)
+        {
+            using (ZuriFile file = ZuriFile.Load(zur))
+            using (ZuriInstance instance = file.CreateInstance())
+            {
+                instance.Autoplay();
+                instance.Advance(0f);
+                var events = new List<string>();
+                Check(instance.Key("h", true), "link: the key is heard");
+                instance.Advance(1f / 60f);
+                Check(instance.PollEvents(events) == 1 && events[0] == "help", "link: the event is reported: " + string.Join(", ", events));
+                Check(instance.TryGetEventUrl(0, out string url) && url == "https://example.org/help", "link: it asks for " + url);
+                Check(!instance.TryGetEventUrl(1, out url) && url == "" && !instance.TryGetEventUrl(-1, out url), "link: an event that was not reported asks for none");
             }
         }
 

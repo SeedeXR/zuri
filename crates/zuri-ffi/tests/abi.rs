@@ -51,7 +51,7 @@ fn a_c_program_can_drive_the_runtime() {
     let event = r#"{ "type": "Event", "name": "clicked""#;
     assert!(src.contains(event));
     let src = src.replacen(r#""children": ["#, r#""children": [ { "type": "AudioAsset", "name": "click", "bytes": "UklGRg==" },"#, 1);
-    let src = src.replace(event, &format!(r#"{event}, "asset": "click", "volume": 0.5"#));
+    let src = src.replace(event, &format!(r#"{event}, "asset": "click", "volume": 0.5, "url": "https://example.org/a", "urlTarget": "self""#));
     let objects = zuri_core::json::compile(&src, &|_| unreachable!()).unwrap();
     let zur = target.join("abi-smoke.zur");
     std::fs::write(&zur, zuri_core::format::write(&objects, 0).unwrap()).unwrap();

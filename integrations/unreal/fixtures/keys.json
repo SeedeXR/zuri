@@ -8,7 +8,9 @@
           { "type": "Property", "name": "downs", "valueType": "number", "value": 0 },
           { "type": "Property", "name": "ups", "valueType": "number", "value": 0 }
         ] },
+        { "type": "Event", "name": "help", "url": "https://example.org/help", "urlTarget": "self" },
         { "type": "StateMachine", "name": "Keys", "children": [
+          { "type": "Listener", "event": "keyDown", "key": "h", "emit": "help" },
           { "type": "Listener", "event": "keyDown", "key": "a", "input": "downs", "action": "add", "value": 1 },
           { "type": "Listener", "event": "keyUp", "key": "a", "input": "ups", "action": "add", "value": 1 },
           { "type": "Listener", "event": "keyDown", "key": " ", "input": "downs", "action": "add", "value": 10 },
