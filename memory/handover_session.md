@@ -5,6 +5,80 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 20:15:34 - Session 4 (continued): skin weights worked out at build time
+
+**Found at the start of this unit.** 982c420 (a list wraps at a width) was in CI and in
+the engines gate while this was made, and went to `main`: CI `success` on the three
+systems, the engines gate exit 0.
+
+**Why.** The todo's skinning item: "automatic weights (a build step that fills in
+`weights` from the distance to each bone)". A Skin wanted a number for every point of
+its Path, written by hand: 26 of them a bone in `examples/tail.json`.
+
+**Done** (`json.rs: auto_weights`, called at the end of `compile`; the schema's doc
+for `weights`; no key; in the runtime only that the pose a Path is bound in is made
+by a function of its own, `Instance::rest`, which the compiler asks for too). A Skin
+with `"weights": "auto"` gets its numbers when source is compiled. The file is loaded
+once with those Skins holding everything; an instance of each artboard that has one,
+put in the pose its Paths are bound in (the document's own values, before
+Constraints), says where the bones and the Paths are; and a point's weight for a
+bone is one over the square of its distance to the bone's line (from where the bone
+starts to its far end), over the sum of that for the Path's Skins: the weights of a
+point come to 1. A Path's Skins are all `auto` or none is: beside one written by
+hand it is an error, because the numbers are shares. Written to three decimals. A
+Skin with no bone yet gets none; a Path nowhere near any bone is shared evenly. The
+source keeps `auto`; the built file has numbers, which a loader checks as any.
+
+**Decided.** At compile time and in the core's JSON compiler (not the importer's
+build step alone), so that the editor's preview, which compiles in the browser, shows
+what `zuri build` writes. By distance, squared: the simplest rule that gives a
+point beside a bone to that bone and shares a joint; its ceiling (a bone near a
+point across a gap holds it a little) is the `ponytail:` comment.
+
+**Verified.** `features.rs: skinned_paths_bend_with_their_bones`: the strip's weights
+worked out by hand (0.99, 0.5, 0.01 and the mirror); the same strip written 5 to the
+left in a Path 5 to the right; the strip bent, within a unit of the hand-weighted
+one; one `auto` Skin alone, and with no bone; beside a hand-written one and beside
+one with no weights (refused); with an `ik` Constraint on the lower bone (the same
+weights); with an artboard beside it that cannot be made by itself; a Path at 1e20
+(even shares); two Paths each with their own; a curve (five weights). Mutation
+checks: 8 one-line changes on the first form and 6 on what the reviews changed, all
+failing the test. By
+hand: `examples/tail.json` with its four Skins set to `auto`, built and rendered
+beside the original at 0.3 and 0.8 s: 0.26 % and 0.12 % of the pixels differ, and
+`zuri dump` of the built file shows the numbers (the copy of the example was not
+kept).
+
+**Size.** By `node scripts/build.mjs`: lite wasm 90,431 to 90,348 bytes brotli (the
+bind pose as a function of its own came out 83 bytes smaller), the default build
+148,444 to 148,533, the editor's, which has the compiler, 203,035 to 205,957.
+
+**Reviews.** Ponytail review: six points, all taken: one list in place of two maps
+and a third loop (which also takes the sums out of a hash map's order: the built
+bytes are the same from run to run), a search for what the loop is already on, a
+tuple made to be taken apart, `geom` named once, and a block of the test that held
+the loader's refusal of `auto`, which this unit does not touch. Code review (high),
+six findings; the first reproduced by the reviewer with a built CLI. Fixed, each with
+a check. (1) The weights were measured where Constraints had put the bones, and a
+Path is bound before them: with an `ik` on the lower bone the far end of the strip
+came out half the wrong bone's. Measured in the bind pose (`Instance::rest`). (2) An
+`auto` Skin beside a hand-written one came out all 1, and the guide's "copy them to
+adjust one" led there: a Path that mixes them is refused, and the guide says to copy
+all of a Path's. (3) Every artboard of the document was instantiated, so one that
+cannot stand by itself stopped the build: only those with an `auto` Skin are. (5)
+A Path far beyond any bone wrote `NaN`: an even share. (4) Of 982c420: the
+thousandth of slack in a list's wrap is less than the sums are off by in a line some
+16,000 units long: said in a `ponytail:` comment there, not changed (it would cost
+bytes in the lite build for lists no one makes). (6) The placeholders.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (149 `ok` lines; lite
+wasm 90,348 bytes brotli under the 91,000 tripwire; the default build 148,533; the
+editor's 205,957). The engines gate (from a worktree of the commit) and CI on the
+three systems run on the commit before it goes to `main`; what they said is at the
+top of the next entry.
+
+---
+
 ## 2026-11-29 19:39:55 - Session 4 (continued): a list wraps at a width
 
 (Written at 19:39, stopped by a usage limit before its code review, taken up again

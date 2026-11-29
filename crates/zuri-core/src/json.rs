@@ -297,7 +297,74 @@ pub fn compile(src: &str, load: Loader) -> Result<Vec<RawObject>> {
     for o in &mut c.out {
         o.props.sort_by_key(|(k, _)| *k);
     }
+    auto_weights(&mut c.out)?;
     Ok(c.out)
+}
+
+/// A Skin with `"weights": "auto"` gets its numbers here: each point of the Path is held
+/// by its bones the more the nearer they are, where the document's own values put them
+/// (the pose the path is bound in). A bone is the line from where it starts to its far
+/// end; a point's weight for a bone goes as one over the square of how far it is from
+/// that line, and the weights of a point come to 1 over the Path's Skins: which are
+/// then all `auto`, or it is an error (the numbers are a share, and one written by
+/// hand beside them is no part of the sharing).
+// ponytail: by distance alone, so a point is also held a little by a bone that lies
+// near it across a gap (an arm beside the body). Weights that spread along the
+// outline, or a `falloff` to say how fast they drop, if a rig needs one.
+fn auto_weights(objects: &mut [RawObject]) -> Result<()> {
+    use crate::geom::{parse_svg_path, pt, P};
+    let autos: Vec<usize> = (0..objects.len()).filter(|&i| objects[i].type_key == t::SKIN && objects[i].str(p::WEIGHTS) == Some("auto")).collect();
+    if autos.is_empty() {
+        return Ok(());
+    }
+    let paths: HashSet<usize> = autos.iter().filter_map(|&skin| objects[skin].parent()).collect();
+    if let Some(mixed) =
+        (0..objects.len()).find(|&i| objects[i].type_key == t::SKIN && !autos.contains(&i) && objects[i].parent().is_some_and(|path| paths.contains(&path)))
+    {
+        let path = objects[mixed].parent().and_then(|path| objects[path].str(p::NAME)).unwrap_or("");
+        bail!("Path \"{path}\": its Skins are all `\"weights\": \"auto\"` or none of them is (`auto` shares each point out among them: to write one by hand, copy the numbers of all of them from `zuri dump`)");
+    }
+    // Where things are: the file with those Skins holding every point alike, each
+    // artboard that has one as its document says (before Constraints: as it is bound).
+    autos.iter().for_each(|&i| objects[i].props.retain(|(k, _)| *k != p::WEIGHTS));
+    let file = crate::File::from_objects(objects.to_vec())?;
+    let mut insts = Vec::new();
+    for (ab, def) in file.artboards.iter().enumerate().filter(|(_, def)| paths.iter().any(|path| def.local.contains_key(&(*path as u32)))) {
+        let mut inst = crate::Instance::new(&file, ab)?;
+        inst.rest(def);
+        insts.push(inst);
+    }
+    let world = |obj: usize| insts.iter().find_map(|inst| inst.world_matrix(obj as u32));
+    // Each Skin with its Path, and its bone as a line on the artboard. (One with no bone
+    // yet holds nothing, and gets no weights.)
+    let mut lines: Vec<(usize, usize, P, P)> = Vec::new();
+    for &skin in &autos {
+        let (Some(path), Some(bone)) = (objects[skin].parent(), objects[skin].uint(p::TARGET).map(|bone| bone as usize)) else { continue };
+        let Some(at) = world(bone) else { continue };
+        lines.push((skin, path, at.apply(pt(0.0, 0.0)), at.apply(pt(objects[bone].float(p::LENGTH).unwrap_or(0.0), 0.0))));
+    }
+    for line in &lines {
+        let (Some(at), Ok(mut d)) = (world(line.1), parse_svg_path(objects[line.1].str(p::D).unwrap_or(""))) else { continue };
+        let weight = |point: &mut P| {
+            let point = at.apply(*point);
+            // How near a bone is: one over the square of the way to its line (and a
+            // little, so that a point on the line is not held without end).
+            let near = |&(_, _, a, b): &(usize, usize, P, P)| {
+                let (dx, dy, px, py) = (b.x - a.x, b.y - a.y, point.x - a.x, point.y - a.y);
+                let along = if dx == 0.0 && dy == 0.0 { 0.0 } else { ((px * dx + py * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0) };
+                1.0 / ((px - dx * along).powi(2) + (py - dy * along).powi(2) + 1e-3)
+            };
+            let beside = || lines.iter().filter(|other| other.1 == line.1);
+            let all: f32 = beside().map(near).sum();
+            // (So far off that no bone is near, or nowhere at all: an even share.)
+            let share = if all > 0.0 { near(line) / all } else { 1.0 / beside().count() as f32 };
+            ((share * 1000.0).round() / 1000.0).to_string()
+        };
+        let text: Vec<String> = d.iter_mut().flat_map(|el| el.points().into_iter().flatten()).map(weight).collect();
+        objects[line.0].props.push((p::WEIGHTS, Value::Bytes(text.join(" ").into_bytes())));
+        objects[line.0].props.sort_by_key(|(k, _)| *k);
+    }
+    Ok(())
 }
 
 /// What is wrong with a Bind or a Track driving `prop` of an object of type `ty`, if

@@ -399,7 +399,7 @@ Binds its parent Path to a Bone, so that the outline bends when the bone moves: 
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `target` | reference |  | Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. |
-| `weights` | string |  | Skin: how firmly the bone holds each point of the Path, from 0 to 1, as numbers separated by spaces: one per point, in the order of the path data. A line (`M`, `L`, `H`, `V`) has one point; every curve has three, its two handles and then its end (`C`; `S`, `Q` and `T` each become one such curve, an arc `A` one per quarter turn). A point goes with its bones in proportion to their weights. Without `weights` the bone holds every point alike. |
+| `weights` | string |  | Skin: how firmly the bone holds each point of the Path, from 0 to 1, as numbers separated by spaces: one per point, in the order of the path data. A line (`M`, `L`, `H`, `V`) has one point; every curve has three, its two handles and then its end (`C`; `S`, `Q` and `T` each become one such curve, an arc `A` one per quarter turn). A point goes with its bones in proportion to their weights. Without `weights` the bone holds every point alike. `auto`, in the source: the numbers are worked out when the file is built, each point held by the Path's Skins, which are then all `auto`, the more the nearer their bones are to it (as the document's own values place them, before Constraints). |
 
 ## Run
 

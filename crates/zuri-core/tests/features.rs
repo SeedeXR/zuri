@@ -2763,6 +2763,64 @@ fn skinned_paths_bend_with_their_bones() {
     assert!(refused(d, r#"{ "type": "Skin", "weights": "1 2 x" }"#).contains("from 0 to 1"));
     assert_eq!(refused(d, r#"{ "type": "Skin", "weights": "1 1 1 1 1 1" }"#), "", "not bound yet");
 
+    // `"weights": "auto"` is worked out when the source is compiled: a point is held by
+    // each bone the more the nearer the bone's line is. The strip's ends are 5 from their
+    // own bone and about 50 from the other's nearest end (99 to 1), its middle 5 from both.
+    let weights_of = |source: &str| {
+        let objects = json::compile(&format!(r#"{{ "zuri": 1, "children": [ {source} ] }}"#), &|_| unreachable!()).unwrap();
+        let skins = objects.iter().filter(|o| o.type_key == zuri_core::schema::t::SKIN);
+        skins.map(|o| o.str(zuri_core::schema::p::WEIGHTS).unwrap_or("none").to_string()).collect::<Vec<_>>()
+    };
+    let autos = format!("{}, {}", skin("upper", "auto"), skin("lower", "auto"));
+    assert_eq!(weights_of(&strip(d, &autos)), ["0.99 0.5 0.01 0.01 0.5 0.99", "0.01 0.5 0.99 0.99 0.5 0.01"]);
+    // (Where the Path is, is where its points are: the same strip written 5 to the left in a Path 5 to the right.)
+    let moved = strip("M5 55 L55 55 L105 55 L105 65 L55 65 L5 65 Z", &autos).replace(r#""name": "outline", "x": -5"#, r#""name": "outline", "x": 0"#);
+    assert_eq!(weights_of(&moved), weights_of(&strip(d, &autos)));
+    // And the strip bends as it does with weights written by hand, to within what 0.99 is short of 1.
+    let mut bent = play(&load(&strip(d, &autos)));
+    bent.advance(1.0);
+    let b = bounds(&bent);
+    assert!((b[0] - 10.0).abs() < 1.0 && (b[1] - 55.0).abs() < 1.0 && (b[2] - 65.0).abs() < 1.0 && (b[3] - 110.0).abs() < 1.0, "{b:?}");
+    // One `auto` Skin alone holds every point wholly, and one with no bone yet has no
+    // weights. Beside one written by hand, or one with none, `auto` is refused: its
+    // numbers are shares, and the other's are no part of the sharing.
+    assert_eq!(weights_of(&strip(d, &skin("lower", "auto"))), ["1 1 1 1 1 1"]);
+    assert_eq!(weights_of(&strip(d, r#"{ "type": "Skin", "weights": "auto" }"#)), ["none"]);
+    for other in [skin("upper", "1 0.5 0 0 0.5 1"), r#"{ "type": "Skin", "target": "upper" }"#.to_string()] {
+        let mixed = format!(r#"{{ "zuri": 1, "children": [ {} ] }}"#, strip(d, &format!("{other}, {}", skin("lower", "auto"))));
+        let why = json::compile(&mixed, &|_| unreachable!()).unwrap_err().0;
+        assert!(why.contains(r#"Path "outline": its Skins are all"#), "{why}");
+    }
+    // The pose is the one the Path is bound in, before Constraints: with the lower bone
+    // made to reach for a hand under the elbow, the weights are what they were.
+    let reaching = strip(d, &autos)
+        .replace(
+            r#""name": "lower", "length": 50"#,
+            r#""name": "lower", "length": 50, "children": [ { "type": "Constraint", "constrain": "ik", "target": "hand" } ]"#,
+        )
+        .replace(r#"{ "type": "Shape", "name": "strip""#, r#"{ "type": "Node", "name": "hand", "x": 60, "y": 110 }, { "type": "Shape", "name": "strip""#);
+    assert!(reaching.contains("ik") && reaching.contains("hand"));
+    assert_eq!(weights_of(&reaching), weights_of(&strip(d, &autos)));
+    // (Only the artboards that have such a Skin are looked at: one beside them that could
+    // not be made by itself, a list of 5000, does not stop the build.)
+    let beside = format!(
+        r#"{}, {{ "type": "Artboard", "name": "Many", "children": [ {{ "type": "NestedArtboard", "name": "rows", "artboard": "Dot", "count": 5000 }} ] }}, {{ "type": "Artboard", "name": "Dot" }}"#,
+        strip(d, &autos)
+    );
+    assert_eq!(weights_of(&beside).len(), 2);
+    // (A Path so far off that no bone is near is shared out evenly.)
+    let far = strip(d, &autos).replace(r#""name": "outline", "x": -5"#, r#""name": "outline", "x": 1e20"#);
+    assert_eq!(weights_of(&far), ["0.5 0.5 0.5 0.5 0.5 0.5"; 2]);
+    // (A Path's points are shared out among its own Skins, not those of the Path beside it.)
+    let second = format!(
+        r##"{{ "type": "Path", "d": "M10 70 L110 70 L110 75 Z", "children": [ {} ] }}, {{ "type": "Fill", "color": "#ff0000" }}"##,
+        skin("lower", "auto")
+    );
+    let two = strip(d, &autos).replace(r##"{ "type": "Fill", "color": "#ff0000" }"##, &second);
+    assert_eq!(weights_of(&two), ["0.99 0.5 0.01 0.01 0.5 0.99", "0.01 0.5 0.99 0.99 0.5 0.01", "1 1 1"]);
+    // (A curve has three points, and each gets its weight: its two handles and its end.)
+    let curved = weights_of(&strip("M10 55 C30 55 40 55 60 55 L110 60 Z", &autos));
+    assert_eq!(curved[0].split(' ').count(), 5, "{curved:?}");
     let both = format!("{}, {}", skin("upper", "1 0.5 0 0 0.5 1"), skin("lower", "0 0.5 1 1 0.5 0"));
     // The scene with one piece of its source swapped for another.
     let scene = |skins: &str, from: &str, to: &str| load(&strip(d, skins).replacen(from, to, 1));

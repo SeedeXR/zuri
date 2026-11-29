@@ -371,17 +371,23 @@ impl Instance {
         // A skinned Path fits its bones in the pose the document's own values describe:
         // before Constraints, animation and Binds.
         if !ab.skins.is_empty() {
-            // Where Layouts put things is part of that pose.
-            if !ab.layouts.is_empty() {
-                inst.lay_out(ab);
-            }
-            for i in 0..ab.nodes.len() {
-                inst.world[i] = inst.placed(ab, i, &[]);
-            }
+            inst.rest(ab);
             inst.bind = ab.skins.iter().map(|s| Some(inst.world[s.bone as usize].invert()?.mul(&inst.world[s.path as usize]))).collect();
         }
         inst.update_world();
         Ok(inst)
+    }
+
+    /// Put everything where the document's own values have it, without its Constraints:
+    /// the pose a skinned Path is bound in. (Until the world is next worked out.)
+    pub(crate) fn rest(&mut self, ab: &Artboard) {
+        // Where Layouts put things is part of that pose.
+        if !ab.layouts.is_empty() {
+            self.lay_out(ab);
+        }
+        for i in 0..ab.nodes.len() {
+            self.world[i] = self.placed(ab, i, &[]);
+        }
     }
 
     pub(crate) fn def(&self) -> &Artboard {
@@ -1777,6 +1783,8 @@ impl Instance {
             // (`wrapAfter` of them to a line, or as many as fit, and one at the least:
             // then the next line, a gap further across. One that ends at the width fits,
             // though sizes that are no whole numbers add up to a hair over it.)
+            // ponytail: a hair is a thousandth, which is less than the sums are off by in
+            // a line some 16,000 units long: a part of `most` if lists get that long.
             if on > 0 && (on == per || at + long > most + 1e-3) {
                 (at, line, tall, on) = (0.0, line + tall + gap, 0.0, 0);
             }

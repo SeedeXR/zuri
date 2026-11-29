@@ -623,7 +623,15 @@ A **Constraint** child makes its parent follow another object, after animation h
   each, an arc `A` into one curve per quarter turn), so their points are not the ones you
   wrote. A point held by several bones goes where each would take it, in proportion to
   their weights; a point no bone holds stays put, and so does a point that a keyed `d`
-  adds beyond the weights. Without `weights` the bone holds every point alike. The path fits its bones in the pose the document's own values describe
+  adds beyond the weights. Without `weights` the bone holds every point alike. With
+  `"weights": "auto"` on each of a Path's Skins the numbers are worked out when the file
+  is built (`zuri build`, the editor's preview and export): a point is held by each bone
+  the more the nearer the bone is to it, as one over the square of the way to the
+  bone's line, so a point beside one bone is nearly all that bone's and a point at a
+  joint is shared. A Path's Skins are then all `auto` (the numbers are shares of a
+  point, so one written by hand beside them is refused). The built file has the numbers
+  (`zuri dump` shows them), and they are a place to start from: copy those of all the
+  Path's Skins into the source to adjust any. The path fits its bones in the pose the document's own values describe
   (`x`, `y`, `rotation`, `length`, before Constraints, animation and Binds), so draw it
   over the bones as they are written. See [`examples/tail.json`](../../examples/tail.json).
 - Several constraints on one object apply in order. An object is constrained after what
