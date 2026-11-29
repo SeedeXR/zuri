@@ -53,7 +53,7 @@ impl Instance {
             } else {
                 let mut cs = self.contours(0, TOLERANCE);
                 geom::transform_contours(&mut cs, &view);
-                r.push_clip(&cs);
+                r.push_clip(&cs, false);
                 clipped = true;
             }
         }
@@ -95,7 +95,7 @@ impl Instance {
                     let sm = view.mul(&self.world[src as usize]);
                     let mut cs = self.contours(src, TOLERANCE / sm.max_scale().max(1e-6));
                     geom::transform_contours(&mut cs, &sm);
-                    r.push_clip(&cs);
+                    r.push_clip(&cs, self.u(c, p::FILL_RULE) == 1);
                     clips += 1;
                 }
             }
@@ -188,7 +188,7 @@ impl Instance {
         if node.ty == t::LAYOUT && self.u(n, p::SCROLL) != 0 {
             let mut cs = self.contours(n, TOLERANCE / m.max_scale().max(1e-6));
             geom::transform_contours(&mut cs, &m);
-            r.push_clip(&cs);
+            r.push_clip(&cs, false);
             clips += 1;
         }
         for &c in self.drawn_children(ab, n).iter() {

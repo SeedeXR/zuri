@@ -91,7 +91,7 @@ export const importExternal = (): Promise<void> =>
     const path = await pickOpenPath([{ name: 'SVG and 3D models', extensions: IMPORTABLE }]);
     const artboard = activeArtboard();
     if (!path || !artboard) return;
-    const imported = fromSource(await importFile(path));
+    const imported = fromSource((await importFile(path))[0]);
     const merged = mergeImport(store.get().doc, imported, artboard.id, freshName(stem(baseName(path))), schema);
     store.edit(() => merged.roots, merged.id ? { selection: [merged.id] } : {});
   });

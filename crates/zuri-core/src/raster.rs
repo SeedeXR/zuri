@@ -69,8 +69,9 @@ impl Raster {
         self.scissor = [s[0].max(0), s[1].max(0), s[2].min(self.w as i32), s[3].min(self.h as i32)];
     }
 
-    /// Intersect the current clip with the interior of `cs` (non-zero rule).
-    pub fn push_clip(&mut self, cs: &[Contour]) {
+    /// Intersect the current clip with the interior of `cs`: by the non-zero rule, or with
+    /// `evenodd` where an odd number of the contours overlap.
+    pub fn push_clip(&mut self, cs: &[Contour], evenodd: bool) {
         let (w, h) = (self.w, self.h);
         let mut m = self.spare.pop().unwrap_or_default();
         // The scissor is narrowed to the clip's box while it lasts.
@@ -84,7 +85,7 @@ impl Raster {
         if x0 < x1 && y0 < y1 {
             m.resize(w * h, 0);
             let (rw, rh) = ((x1 - x0) as usize, (y1 - y0) as usize);
-            self.coverage(cs, x0 as f32, y0 as f32, rw, rh, false);
+            self.coverage(cs, x0 as f32, y0 as f32, rw, rh, evenodd);
             let prev = self.clips.last().map(|clip| &clip.0);
             for y in 0..rh {
                 let row = (y + y0 as usize) * w + x0 as usize;
@@ -620,7 +621,7 @@ mod tests {
         assert!(px[0] < 16 && px[15 * 4] > 239 && (px[8 * 4] as i32 - 136).abs() < 6);
 
         let (mut r, mut px) = surface(8, 8);
-        r.push_clip(&square(0.0, 0.0, 4.0, 8.0));
+        r.push_clip(&square(0.0, 0.0, 4.0, 8.0), false);
         r.fill(&mut px, &square(0.0, 0.0, 8.0, 8.0), false, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
         assert_eq!((alpha(&px, 8, 3, 3), alpha(&px, 8, 4, 3)), (255, 0));
         // A clip narrows what is drawn to its own box, for as long as it lasts.

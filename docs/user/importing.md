@@ -82,44 +82,66 @@ A Lottie file is JSON itself, so without `-o` the source goes to `<name>.zuri.js
 
 What is imported:
 
-- Shape layers, solid layers, null layers (as parents) and precompositions with their
-  start time. A layer is there from its in point to its out point, the first layer of
-  the file on top. A parent hands on its transform and not its opacity.
+- Shape layers, solid layers, image layers, null layers (as parents) and
+  precompositions. A layer is there from its in point to its out point, the first layer
+  of the file on top. A parent hands on its transform and not its opacity.
 - A transform is a Node at the position, turned, scaled and faded, with a Node inside
   that takes the anchor off: key either.
 - Rectangles, ellipses, stars, polygons and paths, in groups with their transforms. A
-  path that is keyed morphs (its `d` is keyed).
+  path that is keyed morphs (its `d` is keyed). Corners rounded from outside are a
+  rectangle's `radius`.
 - Fills and strokes: color and opacity (as the color's alpha), fill rule, width, caps,
   joins, a dash and a gap, linear and round gradients with their opacity stops. A style
   paints the shapes before it in its group, and the first style is on top. A trim path
   cuts the shapes before it (those of the groups before it too): the strokes that
   paint them are trimmed.
+- Masks, as `Clip`s to Shapes that hold the masks' paths (keyed ones morph): those that
+  add, subtract, intersect and take the difference, and inverted ones.
+- Track mattes by alpha, where the matte is a solid or one filled shape (with its
+  masks): what it cuts is clipped to its outline, and the matte is not drawn.
+- A precomposition's time: where it starts, how fast it goes (time stretch), and a time
+  remap, forwards, backwards and standing still; the keys in it are moved to where they
+  fall on the artboard's timeline, and one that falls inside an eased move has that
+  part of its curve. It shows what is in its own box, as a Clip.
+- An image is an `ImageAsset` with its bytes: those in the file, or those of the file
+  beside it that the Lottie names. One that is not there to read is named by its path
+  (`"@images/img_0.png"`, looked for from where the imported source is when it is built).
 
 What is not imported: the command says which of these a file has ("not imported: ...";
 `notes` with `--json` and from the MCP tool).
 
-- Image and text layers, masks, effects, expressions (the keys under them are kept),
-  blend modes of layers, auto-orient, 3D layers (the turn about z is kept).
-- Track mattes: the matte is left out, and what it cut is drawn whole, which can be a
-  very different picture.
-- Time stretch and time remapping of a precomposition; skew; a motion path's curve (the
-  way from key to key is straight).
-- Modifiers other than trim (rounded corners, repeaters, merges); a trim on a fill, or
-  on some only of the shapes a stroke paints (all are trimmed); a star's roundness and
-  keys on its radii; keys on a gradient's colors or on a round gradient's size; a dash
-  pattern beyond one dash and gap.
-- A precomposition that the file does not have; layers beyond 20,000 (a file that nests
+- Text layers, effects, expressions (the keys under them are kept), blend modes of
+  layers, auto-orient, 3D layers (the turn about z is kept).
+- Track mattes that are inverted or by brightness, and mattes that are neither a solid
+  nor one filled shape (a stroke, several shapes, a precomposition): what they cut is
+  drawn whole. A mask's opacity, feather and expansion; masks that lighten or darken.
+- The easing of a time remap (the time goes evenly from key to key); skew; a motion
+  path's curve (the way from key to key is straight).
+- Modifiers other than trims and rounded corners (repeaters, merges); rounded corners on
+  stars, polygons and paths; a trim on a fill, or on some only of the shapes a stroke
+  paints (all are trimmed); a star's roundness and keys on its radii; keys on a
+  gradient's colors or on a round gradient's size; a dash pattern beyond one dash and
+  gap.
+- A precomposition or an image that the file does not have; an image whose size the
+  file does not say (it is put by its middle); layers beyond 20,000 (a file that nests
   precompositions without end is cut short there).
 
-And without a word from the command: a precomposition is not cut to its own size; a
-style in a group around another group paints that group's shapes from inside it, under
-what the group draws itself; `.lottie` (a zip) is not read: unzip it and import the
-`.json` in it. The editor does not open Lottie files yet.
+And without a word from the command: masks are taken in the order they most often
+come in (those that add together, then each that subtracts or intersects: one that adds
+after one that subtracts adds back in Lottie, and not here); a matte cuts as its
+outline at any time, whatever its own opacity and its in and out points (and its
+paints are written, at an opacity of 0, though they are never seen); a style in a
+group around another group paints that group's shapes from inside it, under what the
+group draws itself; `.lottie` (a zip) is not read: unzip it and import the `.json` in
+it. The desktop editor opens a Lottie `.json` with File > Open, as a new document, and
+says what was not imported; in a browser the editor cannot (the importer is not in it).
 
-Checked against lottie-web 5.12.2 on five of its demo animations (2026-11-18, one or two
-frames each, counting the pixels that differ visibly): 0.01 % for the one without masks
-or mattes; 0.01 %, 0.11 % and 2.7 % for three that have masks (the last where its mask
-is); 94 % for one that leans on mattes, which does not look like itself.
+Checked against lottie-web 5.12.2 on five of its demo animations (2026-11-29, two to
+four frames each, fourteen in all, counting the pixels that differ visibly): 0.32 % at
+the most (a file with an inverted matte, at a frame that shows it), 0.17 % or less for
+the other thirteen. How a precomposition's start, pace and time remap fall on the
+timeline was measured in lottie-web with small files made for it, and the tests hold
+the importer to those numbers.
 
 ## Images and fonts
 

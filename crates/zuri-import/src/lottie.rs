@@ -14,6 +14,7 @@ type Obj = Map<String, J>;
 
 /// One keyframe: when, the value there, and how the way to the next one goes (the two
 /// handles of its curve: out x, out y, in x, in y, each a number for every dimension).
+#[derive(Clone)]
 struct Kf {
     t: f64,
     s: Vec<f64>,
@@ -56,15 +57,141 @@ fn value(frames: &[J], n: usize) -> &J {
 
 /// The keyframes of a property of numbers; one, at no time, for a value that is not keyed.
 fn keys(prop: &J) -> Vec<Kf> {
+    keys_as(prop, &nums)
+}
+
+/// The keyframes of a property, each value as `read` makes numbers of it.
+fn keys_as(prop: &J, read: &dyn Fn(&J) -> Vec<f64>) -> Vec<Kf> {
     let frames = frames(prop);
     if frames.is_empty() {
-        return vec![Kf { t: 0.0, s: nums(&prop["k"]), hold: false, ease: None }];
+        return vec![Kf { t: 0.0, s: read(&prop["k"]), hold: false, ease: None }];
     }
     let key = |(n, f): (usize, &J)| {
         let ease = (f["o"].is_object() && f["i"].is_object()).then(|| [&f["o"]["x"], &f["o"]["y"], &f["i"]["x"], &f["i"]["y"]].map(nums));
-        Kf { t: f["t"].as_f64().unwrap_or(0.0), s: nums(value(frames, n)), hold: f["h"].as_f64() == Some(1.0), ease }
+        Kf { t: f["t"].as_f64().unwrap_or(0.0), s: read(value(frames, n)), hold: f["h"].as_f64() == Some(1.0), ease }
     };
     frames.iter().enumerate().map(key).collect()
+}
+
+/// The curve from a key to the next, for one dimension of its value: out x, out y, in
+/// x, in y. (In time a handle stays between its two keys; in value it may go past them.)
+fn curve(k: &Kf, dim: usize) -> [f64; 4] {
+    let Some(e) = &k.ease else { return [0.0, 0.0, 1.0, 1.0] };
+    let handle = |n: usize, rest: f64| e[n].get(dim).or(e[n].first()).copied().unwrap_or(rest);
+    [handle(0, 0.0).clamp(0.0, 1.0), handle(1, 0.0), handle(2, 1.0).clamp(0.0, 1.0), handle(3, 1.0)]
+}
+
+/// What the keys are at frame `p`, as a key there whose curve is the part of the way
+/// from `p` to `q` (both between the same two keys, `p` first).
+fn at(keys: &[Kf], p: f64, q: f64) -> Kf {
+    let n = keys.iter().rposition(|k| k.t <= p).unwrap_or(0);
+    let (a, b) = (&keys[n], keys.get(n + 1));
+    let Some(b) = b.filter(|b| !a.hold && a.t <= p && b.t > a.t) else {
+        // Before the first key, after the last, or at one that holds: it stands.
+        return Kf { t: p, s: a.s.clone(), hold: a.hold && b.is_some(), ease: None };
+    };
+    if p == a.t && q == b.t {
+        return a.clone();
+    }
+    let part = |f: f64| ((f - a.t) / (b.t - a.t)).clamp(0.0, 1.0);
+    // For each curve of the key: its four points, in time and in value, from `p` to `q`.
+    let cut = |dim: usize| {
+        let c = curve(a, dim);
+        let (xs, ys) = ([0.0, c[0], c[2], 1.0], [0.0, c[1], c[3], 1.0]);
+        // (A point of the curve by three steps between its points: with the steps at two
+        // places, the points of the part between those places.)
+        let blossom = |v: [f64; 4], r: f64, s: f64, t: f64| {
+            let mix = |a: f64, b: f64, by: f64| a + (b - a) * by;
+            let (a0, a1, a2) = (mix(v[0], v[1], r), mix(v[1], v[2], r), mix(v[2], v[3], r));
+            mix(mix(a0, a1, s), mix(a1, a2, s), t)
+        };
+        // Where along the curve the time is `u`: time only goes forward along it.
+        let along = |u: f64| {
+            let half = |(lo, hi): (f64, f64), _| {
+                let mid = (lo + hi) / 2.0;
+                if blossom(xs, mid, mid, mid) < u {
+                    (mid, hi)
+                } else {
+                    (lo, mid)
+                }
+            };
+            (0..40).fold((0.0, 1.0), half).0
+        };
+        let (r, s) = (along(part(p)), along(part(q)));
+        [xs, ys].map(|v| [blossom(v, r, r, r), blossom(v, r, r, s), blossom(v, r, s, s), blossom(v, s, s, s)])
+    };
+    let cuts: Vec<[[f64; 4]; 2]> = (0..a.ease.as_ref().map_or(1, |e| e.iter().map(Vec::len).max().unwrap_or(1)).max(1)).map(cut).collect();
+    let of = |dim: usize| &cuts[dim.min(cuts.len() - 1)];
+    let s = a.s.iter().enumerate().map(|(dim, v)| v + (b.s.get(dim).unwrap_or(v) - v) * of(dim)[1][0]).collect();
+    // Each handle as a part of the way from the first point to the last (the half way point, where there is no way).
+    let handle = |which: usize, axis: usize| {
+        cuts.iter()
+            .map(|c| if c[axis][3] == c[axis][0] { [0.0, 1.0 / 3.0, 2.0 / 3.0][which] } else { (c[axis][which] - c[axis][0]) / (c[axis][3] - c[axis][0]) })
+            .collect::<Vec<f64>>()
+    };
+    Kf { t: p, s, hold: false, ease: Some([handle(1, 0), handle(1, 1), handle(2, 0), handle(2, 1)]) }
+}
+
+/// The keys as they are through a time remap. Each of its `knots` says what frame
+/// within shows at a frame of the composition around: between two knots the frames
+/// within go by evenly, forwards or backwards, and before the first and after the
+/// last they stand.
+fn remap(keys: &[Kf], knots: &[(f64, f64)]) -> Vec<Kf> {
+    let stand = |t: f64, f: f64| Kf { t, hold: true, ease: None, ..at(keys, f, f) };
+    // (Before any stretch, and where there is none: it stands at the first knot.)
+    let mut out: Vec<Kf> = knots.first().map(|(t, f)| stand(*t, *f)).into_iter().collect();
+    let push = |out: &mut Vec<Kf>, key: Kf| {
+        // (Where one stretch ends the next begins: its key is the one that says how to go on.)
+        out.pop_if(|last| last.t >= key.t);
+        out.push(key);
+    };
+    for pair in knots.windows(2) {
+        let ((ta, fa), (tb, fb)) = (pair[0], pair[1]);
+        if tb <= ta {
+            continue;
+        }
+        if fa != fb {
+            let (lo, hi) = (fa.min(fb), fa.max(fb));
+            let mut marks: Vec<f64> = [lo].into_iter().chain(keys.iter().map(|k| k.t).filter(|t| lo < *t && *t < hi)).chain([hi]).collect();
+            marks.dedup();
+            if fb < fa {
+                marks.reverse();
+            }
+            for step in marks.windows(2) {
+                let (p, q) = (step[0], step[1]);
+                let mut key = at(keys, p.min(q), p.max(q));
+                key.t = ta + (p - fa) / (fb - fa) * (tb - ta);
+                if q < p {
+                    // Backwards: where it comes from is what is at `p`. Then the same curve
+                    // from its other end; or, through a key that holds, that key at once
+                    // (two keys at one time: what was come to, and the jump).
+                    let from = Kf { s: at(keys, p, p).s, ..key.clone() };
+                    if key.hold {
+                        push(&mut out, from);
+                        out.push(key);
+                        continue;
+                    }
+                    key = Kf { ease: from.ease.map(|[ox, oy, ix, iy]| [ix, iy, ox, oy].map(|h| h.into_iter().map(|v| 1.0 - v).collect())), ..from };
+                }
+                push(&mut out, key);
+            }
+        } else {
+            push(&mut out, stand(ta, fa));
+        }
+        push(&mut out, stand(tb, fb));
+    }
+    out
+}
+
+/// The keys of a composition on the artboard's timeline.
+fn retime(mut keys: Vec<Kf>, time: &Time) -> Vec<Kf> {
+    for pace in time {
+        match pace {
+            Pace::Line { at, pace } => keys.iter_mut().for_each(|k| k.t = at + pace * k.t),
+            Pace::Knots(knots) => keys = remap(&keys, knots),
+        }
+    }
+    keys
 }
 
 /// A Lottie color (0 to 1 a channel) with an opacity of 0 to 1 as its alpha.
@@ -76,42 +203,106 @@ fn hex(c: &[f64], opacity: f64) -> J {
     json!(zuri_core::json::format_color(a << 24 | ch(0) << 16 | ch(1) << 8 | ch(2)))
 }
 
-/// A Lottie bezier as SVG path data: its tangents are from their vertex. `closed`: the
-/// shape it is of says so (files from before 2018 do; later ones say it in the bezier).
-fn path(b: &J, closed: bool) -> String {
-    let points = |key: &str| b[key].as_array().map(|a| a.iter().map(nums).collect::<Vec<_>>()).unwrap_or_default();
-    let (v, i, o) = (points("v"), points("i"), points("o"));
-    let at = |list: &[Vec<f64>], n: usize, d: usize| list.get(n).and_then(|p| p.get(d)).copied().unwrap_or(0.0);
-    let closed = (closed || b["c"] == true || b["c"] == 1) && v.len() > 1;
+/// A Lottie bezier as numbers: for each of its points the point, the handle that
+/// comes into it and the one that goes out of it, both from the point.
+fn flat(b: &J) -> Vec<f64> {
+    let b = if b.is_array() { &b[0] } else { b };
+    let at = |key: &str, n: usize, d: usize| b[key][n][d].as_f64().unwrap_or(0.0);
+    (0..b["v"].as_array().map_or(0, Vec::len)).flat_map(|n| ["v", "i", "o"].into_iter().flat_map(move |key| [at(key, n, 0), at(key, n, 1)])).collect()
+}
+
+/// SVG path data for the numbers of a bezier. `flip`: gone round the other way.
+fn path(b: &[f64], closed: bool, flip: bool) -> String {
+    let mut points: Vec<[f64; 6]> = b.as_chunks::<6>().0.to_vec();
+    if flip {
+        points.reverse();
+        points.iter_mut().for_each(|p| *p = [p[0], p[1], p[4], p[5], p[2], p[3]]);
+    }
+    let closed = closed && points.len() > 1;
     // (To three decimals, and a whole number without a point.)
     let n = |v: f64| ((v * 1000.0).round() / 1000.0 + 0.0).to_string();
     let mut d = String::new();
-    for k in 0..v.len() + closed as usize {
-        let to = k % v.len();
-        let [x, y] = [0, 1].map(|d| at(&v, to, d));
+    for k in 0..points.len() + closed as usize {
+        let to = points[k % points.len()];
         if k == 0 {
-            d += &format!("M{} {}", n(x), n(y));
+            d += &format!("M{} {}", n(to[0]), n(to[1]));
         } else {
-            let [ox, oy] = [0, 1].map(|d| at(&v, k - 1, d) + at(&o, k - 1, d));
-            let [ix, iy] = [0, 1].map(|d| at(&v, to, d) + at(&i, to, d));
-            d += &format!(" C{} {} {} {} {} {}", n(ox), n(oy), n(ix), n(iy), n(x), n(y));
+            let from = points[k - 1];
+            d += &format!(" C{} {} {} {} {} {}", n(from[0] + from[4]), n(from[1] + from[5]), n(to[0] + to[2]), n(to[1] + to[3]), n(to[0]), n(to[1]));
         }
     }
     d + if closed { " Z" } else { "" }
 }
 
-/// A Lottie shape with the trim that cuts it: the first one after it in its list, or
-/// else the one that cuts the group it is in.
-type Cut<'a> = (&'a J, Option<&'a J>);
+/// What changes a Lottie shape from after it in its list: the first trim and the first
+/// rounding of corners there, or else those that change the group it is in.
+#[derive(Clone, Copy, Default)]
+struct Mods<'a> {
+    trim: Option<&'a J>,
+    round: Option<&'a J>,
+}
+
+/// How the frames of a composition are those of the one around it: a precomposition
+/// starts at a frame of that one and can go at a pace of its own, or says for some
+/// frames of that one which of its own show (a time remap: its knots).
+#[derive(Clone)]
+enum Pace {
+    Line { at: f64, pace: f64 },
+    Knots(Vec<(f64, f64)>),
+}
+
+/// From a composition's frames to the artboard's timeline: its own Pace, then that of
+/// the composition around it, and so on outwards.
+type Time = [Pace];
+
+/// What a layer is cut to: Shapes by name, each with whether its rule is even-odd.
+type Cuts = Vec<(String, bool)>;
+
+fn clip((source, evenodd): &(String, bool)) -> J {
+    let mut clip = obj("Clip");
+    clip.insert("source".into(), json!(source));
+    if *evenodd {
+        clip.insert("fillRule".into(), json!("evenodd"));
+    }
+    J::Object(clip)
+}
+
+/// The Shapes among `nodes` that have a Fill or a Stroke.
+fn painted<'a>(nodes: &'a mut [J], out: &mut Vec<&'a mut Obj>) {
+    for node in nodes {
+        let paints = node["children"].as_array().is_some_and(|c| c.iter().any(|c| matches!(c["type"].as_str(), Some("Fill" | "Stroke"))));
+        if node["type"] == "Shape" && paints {
+            out.extend(node.as_object_mut());
+        } else if let Some(children) = node.get_mut("children").and_then(J::as_array_mut) {
+            painted(children, out);
+        }
+    }
+}
+
+/// Whether a Lottie transform leaves what it holds where it is, at its size, for good.
+fn still(ks: &J) -> bool {
+    let fixed = |prop: &J, rest: f64| frames(prop).is_empty() && nums(&prop["k"]).iter().take(2).all(|v| *v == rest);
+    let place = |prop: &J| nums(&prop["k"]).into_iter().take(2).collect::<Vec<_>>();
+    let unmoved = frames(&ks["p"]).is_empty() && frames(&ks["a"]).is_empty() && ks["p"]["s"] != true && place(&ks["p"]) == place(&ks["a"]);
+    unmoved && fixed(&ks["s"], 100.0) && fixed(&ks["r"], 0.0)
+}
+
+const MATTES: &str = "track mattes other than the alpha of a solid or of one filled shape (what they cut is drawn whole)";
 
 struct Lottie<'a> {
     assets: &'a [J],
+    /// Where the file is: its pictures may be beside it.
+    dir: Option<&'a std::path::Path>,
     /// What of the artboard's timeline is played: from 0 to this.
     end: f64,
+    /// Frames a second: a time remap is in seconds.
+    fps: f64,
     /// How many more layers are taken: precompositions in precompositions (or in
     /// themselves) can ask for more than any file means.
     room: u32,
     tracks: Vec<J>,
+    /// The ImageAssets that image layers show.
+    images: Vec<J>,
     notes: BTreeSet<&'static str>,
     named: u32,
 }
@@ -137,26 +328,21 @@ impl Lottie<'_> {
 
     /// A Track of `property` of the object called `target`, a Key for each keyframe:
     /// `value` gives the Key's field and what goes in it; `dim` is which of a keyframe's
-    /// curves is its own; `time` is where the composition's frame 0 is on the artboard's
-    /// timeline.
-    fn track(&mut self, target: &str, property: &str, keys: &[Kf], dim: usize, time: f64, value: &dyn Fn(usize, &Kf) -> (&'static str, J)) {
+    /// curves is its own.
+    fn track(&mut self, target: &str, property: &str, keys: &[Kf], dim: usize, time: &Time, value: &dyn Fn(&Kf) -> (&'static str, J)) {
+        let keys = retime(keys.to_vec(), time);
         let key = |(n, k): (usize, &Kf)| {
-            let (field, v) = value(n, k);
+            let (field, v) = value(k);
             let mut key = obj("Key");
-            key.insert("frame".into(), num(k.t + time));
+            key.insert("frame".into(), num(k.t));
             key.insert(field.into(), v);
-            let last = n + 1 == keys.len();
+            let (last, curve) = (n + 1 == keys.len(), curve(k, dim));
             if k.hold && !last {
                 key.insert("interp".into(), json!("hold"));
-            } else if let Some(e) = k.ease.as_ref().filter(|_| !last) {
-                // (In time a handle stays between its two keys; in value it may go past them.)
-                let handle = |n: usize, rest: f64| e[n].get(dim).or(e[n].first()).copied().unwrap_or(rest);
-                let curve = [handle(0, 0.0).clamp(0.0, 1.0), handle(1, 0.0), handle(2, 1.0).clamp(0.0, 1.0), handle(3, 1.0)];
-                if curve != [0.0, 0.0, 1.0, 1.0] {
-                    key.insert("interp".into(), json!("cubic"));
-                    for (name, v) in ["easeX1", "easeY1", "easeX2", "easeY2"].into_iter().zip(curve) {
-                        key.insert(name.into(), num(v));
-                    }
+            } else if curve != [0.0, 0.0, 1.0, 1.0] && !last {
+                key.insert("interp".into(), json!("cubic"));
+                for (name, v) in ["easeX1", "easeY1", "easeX2", "easeY2"].into_iter().zip(curve) {
+                    key.insert(name.into(), num(v));
                 }
             }
             J::Object(key)
@@ -169,7 +355,7 @@ impl Lottie<'_> {
     /// the file says (left out where it is `rest`, the value Zuri gives it unasked), with
     /// a Track where the property is keyed.
     #[allow(clippy::too_many_arguments)]
-    fn set(&mut self, o: &mut Obj, hint: &str, property: &str, prop: &J, dim: usize, rest: f64, time: f64, scale: f64) {
+    fn set(&mut self, o: &mut Obj, hint: &str, property: &str, prop: &J, dim: usize, rest: f64, time: &Time, scale: f64) {
         if prop.is_null() {
             return;
         }
@@ -177,7 +363,7 @@ impl Lottie<'_> {
         let value = |k: &Kf| num(scale * k.s.get(dim).copied().unwrap_or(0.0));
         if keys.len() > 1 {
             let target = self.name(o, hint);
-            self.track(&target, property, &keys, dim, time, &|_, k| ("value", value(k)));
+            self.track(&target, property, &keys, dim, time, &|k| ("value", value(k)));
             o.insert(property.into(), value(&keys[0]));
         } else if keys[0].s.len() > dim && value(&keys[0]) != json!(rest) {
             o.insert(property.into(), value(&keys[0]));
@@ -185,7 +371,7 @@ impl Lottie<'_> {
     }
 
     /// A place, from a Lottie position: one property of two numbers, or one for each.
-    fn place(&mut self, o: &mut Obj, hint: &str, p: &J, time: f64, scale: f64) {
+    fn place(&mut self, o: &mut Obj, hint: &str, p: &J, time: &Time, scale: f64) {
         if p["s"] == true || p["s"] == 1 {
             self.set(o, hint, "x", &p["x"], 0, 0.0, time, scale);
             self.set(o, hint, "y", &p["y"], 0, 0.0, time, scale);
@@ -201,7 +387,7 @@ impl Lottie<'_> {
     /// `inside` in a Node that is moved, turned, scaled and (with `fades`) faded as a
     /// Lottie transform says, the anchor taken off by a Node of its own. A transform that
     /// does nothing leaves `inside` as it is.
-    fn transform(&mut self, ks: &J, hint: &str, fades: bool, time: f64, mut inside: Vec<J>) -> Vec<J> {
+    fn transform(&mut self, ks: &J, hint: &str, fades: bool, time: &Time, mut inside: Vec<J>) -> Vec<J> {
         let (mut node, mut anchor) = (obj("Node"), obj("Node"));
         self.place(&mut node, hint, &ks["p"], time, 1.0);
         self.set(&mut node, hint, "rotation", if ks["r"].is_null() { &ks["rz"] } else { &ks["r"] }, 0, 0.0, time, 1.0);
@@ -224,7 +410,7 @@ impl Lottie<'_> {
     }
 
     /// A Rectangle, Ellipse, Star, Polygon or Path for a Lottie shape.
-    fn geometry(&mut self, item: &J, time: f64) -> J {
+    fn geometry(&mut self, item: &J, round: Option<&J>, time: &Time) -> J {
         let (ty, hint) = (item["ty"].as_str().unwrap_or(""), item["nm"].as_str().unwrap_or("path"));
         let mut o = obj(match ty {
             "rc" => "Rectangle",
@@ -240,6 +426,10 @@ impl Lottie<'_> {
                 self.set(&mut o, hint, "width", &item["s"], 0, 0.0, time, 1.0);
                 self.set(&mut o, hint, "height", &item["s"], 1, 0.0, time, 1.0);
                 self.set(&mut o, hint, "radius", &item["r"], 0, 0.0, time, 1.0);
+                // (Corners rounded from outside, where the rectangle rounds none itself.)
+                if let Some(round) = round.filter(|_| ty == "rc" && !o.contains_key("radius")) {
+                    self.set(&mut o, hint, "radius", &round["r"], 0, 0.0, time, 1.0);
+                }
             }
             "sr" => {
                 self.set(&mut o, hint, "width", &item["or"], 0, 0.0, time, 2.0);
@@ -260,22 +450,33 @@ impl Lottie<'_> {
                         .insert("a star's roundness, and keys on how many points it has or on its radii (the inner one stays the same part of the outer)");
                 }
             }
-            // A path that is keyed morphs: Zuri keys the path data itself.
-            _ => {
-                let (shapes, closed) = (frames(&item["ks"]), item["closed"] == true);
-                let d = |n: usize| path(&value(shapes, n)[0], closed);
-                o.insert("d".into(), json!(if shapes.is_empty() { path(&item["ks"]["k"], closed) } else { d(0) }));
-                if shapes.len() > 1 {
-                    let target = self.name(&mut o, hint);
-                    self.track(&target, "d", &keys(&item["ks"]), 0, time, &|n, _| ("textValue", json!(d(n))));
-                }
-            }
+            _ => self.bezier(&mut o, hint, &item["ks"], item["closed"] == true, false, time),
+        }
+        if round.is_some() && !matches!(ty, "rc" | "el") {
+            self.notes.insert("rounded corners on stars, polygons and paths");
         }
         J::Object(o)
     }
 
+    /// The `d` of a Path from a Lottie bezier property. One that is keyed morphs: Zuri
+    /// keys the path data itself. `upright`: it is to go round the way that counts as
+    /// more than nothing (it is turned if it goes the other way at its first key).
+    fn bezier(&mut self, o: &mut Obj, hint: &str, prop: &J, closed: bool, upright: bool, time: &Time) {
+        let keys = keys_as(prop, &flat);
+        let first = frames(prop).first().map_or(&prop["k"], |_| &value(frames(prop), 0)[0]);
+        let closed = closed || first["c"] == true || first["c"] == 1;
+        let corners = keys[0].s.as_chunks::<6>().0;
+        let area: f64 = (0..corners.len()).map(|n| (corners[n], corners[(n + 1) % corners.len()])).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum();
+        let d = |k: &Kf| path(&k.s, closed, upright && area < 0.0);
+        o.insert("d".into(), json!(d(&keys[0])));
+        if keys.len() > 1 {
+            let target = self.name(o, hint);
+            self.track(&target, "d", &keys, 0, time, &|k| ("textValue", json!(d(k))));
+        }
+    }
+
     /// The color of a Fill or Stroke: the Lottie color, its opacity as the alpha.
-    fn color(&mut self, o: &mut Obj, hint: &str, style: &J, time: f64) {
+    fn color(&mut self, o: &mut Obj, hint: &str, style: &J, time: &Time) {
         let (colors, fades) = (self.keys(&style["c"]), self.keys(&style["o"]));
         let alpha = |k: &Kf| k.s.first().copied().unwrap_or(100.0) / 100.0;
         o.insert("color".into(), hex(&colors[0].s, alpha(&fades[0])));
@@ -284,16 +485,16 @@ impl Lottie<'_> {
                 self.notes.insert("a paint's opacity keyed along with its color (the first opacity is kept)");
             }
             let target = self.name(o, hint);
-            self.track(&target, "color", &colors, 0, time, &|_, k| ("colorValue", hex(&k.s, alpha(&fades[0]))));
+            self.track(&target, "color", &colors, 0, time, &|k| ("colorValue", hex(&k.s, alpha(&fades[0]))));
         } else if fades.len() > 1 {
             let target = self.name(o, hint);
-            self.track(&target, "color", &fades, 0, time, &|_, k| ("colorValue", hex(&colors[0].s, alpha(k))));
+            self.track(&target, "color", &fades, 0, time, &|k| ("colorValue", hex(&colors[0].s, alpha(k))));
         }
     }
 
     /// The gradient of a Fill or Stroke: a stop wherever Lottie has one for a color or
     /// for an opacity, each with both.
-    fn gradient(&mut self, o: &mut Obj, hint: &str, style: &J, time: f64) {
+    fn gradient(&mut self, o: &mut Obj, hint: &str, style: &J, time: &Time) {
         let (stops, fades) = (self.keys(&style["g"]["k"]), self.keys(&style["o"]));
         if stops.len() > 1 || fades.len() > 1 {
             self.notes.insert("keys on a gradient's colors or opacity (the first are kept)");
@@ -338,7 +539,7 @@ impl Lottie<'_> {
     }
 
     /// A Fill or a Stroke for a Lottie style. `trim`: the trim that cuts what it paints.
-    fn paint(&mut self, style: &J, trim: Option<&J>, time: f64) -> J {
+    fn paint(&mut self, style: &J, trim: Option<&J>, time: &Time) -> J {
         let ty = style["ty"].as_str().unwrap_or("");
         let stroke = matches!(ty, "st" | "gs");
         let hint = style["nm"].as_str().unwrap_or(if stroke { "stroke" } else { "fill" });
@@ -388,42 +589,44 @@ impl Lottie<'_> {
     /// A Shape of some Lottie shapes and the styles that paint them, the first on top
     /// (Zuri paints the last one last). A trim is a Stroke's in Zuri, for all that the
     /// Stroke paints: where it cuts only some of that, all is cut.
-    fn shape(&mut self, shapes: &[Cut], styles: &[&J], time: f64) -> J {
-        let trim = shapes.iter().find_map(|s| s.1);
-        if shapes.iter().any(|s| s.1.is_none()) && trim.is_some() {
+    fn shape(&mut self, shapes: &[(&J, Mods)], styles: &[&J], time: &Time) -> J {
+        let trim = shapes.iter().find_map(|s| s.1.trim);
+        if shapes.iter().any(|s| s.1.trim.is_none()) && trim.is_some() {
             self.notes.insert("a trim on some of the shapes a stroke paints (all of them are trimmed)");
         }
-        let mut children: Vec<J> = shapes.iter().map(|s| self.geometry(s.0, time)).collect();
+        let mut children: Vec<J> = shapes.iter().map(|s| self.geometry(s.0, s.1.round, time)).collect();
         children.extend(styles.iter().rev().map(|style| self.paint(style, trim, time)));
         json!({ "type": "Shape", "children": children })
     }
 
     /// What a list of Lottie shapes draws, in Zuri's order (the last on top). A style
     /// paints the shapes before it in its list, those of the groups among them too:
-    /// `outer` is the styles of the lists around that come after this one. A trim cuts
-    /// the shapes before it likewise: `cut` is the one that cuts this list from outside.
+    /// `outer` is the styles of the lists around that come after this one. A trim, or a
+    /// rounding of corners, changes the shapes before it likewise: `from` is what
+    /// changes this list from outside.
     // ponytail: a style of a list around paints a group's shapes from inside the group,
     // under all that the group draws itself: right where the groups do not overlap and
     // their shapes are not one figure with holes. Folding a group's shapes into the
     // Shape of the list around (its transform into their own) would be exact. And the
     // shapes that several styles paint are written (with their Tracks) once for each
     // run of styles: one Shape cannot paint a part of its geometry.
-    fn scope(&mut self, items: &[J], outer: &[&J], cut: Option<&J>, time: f64) -> Vec<J> {
+    fn scope(&mut self, items: &[J], outer: &[&J], from: Mods, time: &Time) -> Vec<J> {
         let items: Vec<&J> = items.iter().filter(|item| item["hd"] != true).collect();
         let style = |item: &J| matches!(item["ty"].as_str(), Some("fl" | "st" | "gf" | "gs"));
-        let trim = |n: usize| items[n + 1..].iter().copied().find(|item| item["ty"] == "tm").or(cut);
+        let after = |n: usize, ty: &str| items[n + 1..].iter().copied().find(|item| item["ty"] == ty);
+        let mods = |n: usize| Mods { trim: after(n, "tm").or(from.trim), round: after(n, "rd").or(from.round) };
         // As Lottie has them, the first on top.
         let mut out: Vec<J> = Vec::new();
-        let mut shapes: Vec<Cut> = Vec::new();
+        let mut shapes: Vec<(&J, Mods)> = Vec::new();
         let mut n = 0;
         while n < items.len() {
             let item = items[n];
             match item["ty"].as_str() {
-                Some("rc" | "el" | "sr" | "sh") => shapes.push((item, trim(n))),
+                Some("rc" | "el" | "sr" | "sh") => shapes.push((item, mods(n))),
                 Some("gr") => {
                     let later: Vec<&J> = items[n + 1..].iter().copied().filter(|after| style(after)).chain(outer.iter().copied()).collect();
                     let it = item["it"].as_array().map_or(&[][..], Vec::as_slice);
-                    let inside = self.scope(it, &later, trim(n), time);
+                    let inside = self.scope(it, &later, mods(n), time);
                     let tr = it.iter().find(|i| i["ty"] == "tr").unwrap_or(&J::Null);
                     out.extend(self.transform(tr, item["nm"].as_str().unwrap_or("group"), true, time, inside).into_iter().rev());
                 }
@@ -435,8 +638,8 @@ impl Lottie<'_> {
                     }
                     n += run - 1;
                 }
-                Some("tm" | "tr") | None => {}
-                Some(_) => drop(self.notes.insert("shape modifiers other than trims (rounded corners, repeaters, merges and the like)")),
+                Some("tm" | "tr" | "rd") | None => {}
+                Some(_) => drop(self.notes.insert("shape modifiers other than trims and rounded corners (repeaters, merges and the like)")),
             }
             n += 1;
         }
@@ -447,106 +650,252 @@ impl Lottie<'_> {
         out
     }
 
-    /// The layers of a composition, in Zuri's order (the last on top). `time`: where
-    /// the composition's frame 0 is on the artboard's timeline.
+    /// `content` cut by a layer's masks: in a Node with a Clip for each cut and the
+    /// Shapes the Clips name. Also what it was cut to.
+    // ponytail: the masks are taken as they most often are. Those that add are one
+    // Shape (with those that take the difference, by the even-odd rule: right while the
+    // added ones do not overlap each other); then each that subtracts or intersects
+    // cuts that, wherever it is in the list: one that adds after one that subtracts adds
+    // back in Lottie, and not here. A mask that is inverted and adds is taken as one
+    // that subtracts, which it is when it is the only one that adds.
+    fn masks(&mut self, layer: &J, time: &Time, content: Vec<J>) -> (Vec<J>, Cuts) {
+        let (mut adds, mut rest): (Vec<&J>, Vec<(&J, bool)>) = (Vec::new(), Vec::new());
+        for mask in layer["masksProperties"].as_array().into_iter().flatten() {
+            // (One with no path is no mask.)
+            if keys_as(&mask["pt"], &flat)[0].s.is_empty() {
+                continue;
+            }
+            match (mask["mode"].as_str().unwrap_or("a"), mask["inv"] == true) {
+                ("n", _) => continue,
+                ("a" | "f", false) => adds.push(mask),
+                // (Cut out of what there is: a hole.)
+                ("s", false) | ("a" | "i", true) => rest.push((mask, true)),
+                ("i", false) | ("s", true) => rest.push((mask, false)),
+                _ => {
+                    self.notes.insert("masks that lighten, darken or take an inverted difference");
+                    continue;
+                }
+            }
+            let mut off = |prop: &J, rest: f64| self.keys(prop).iter().any(|k| k.s.iter().any(|v| *v != rest));
+            if off(&mask["o"], 100.0) || off(&mask["x"], 0.0) || off(&mask["f"], 0.0) {
+                self.notes.insert("a mask's opacity, feather and expansion");
+            }
+        }
+        let (mut cuts, mut shapes) = (Cuts::new(), Vec::new());
+        let odd = adds.iter().any(|mask| mask["mode"] == "f");
+        let added = (!adds.is_empty()).then_some((adds, odd, false));
+        for (masks, evenodd, hole) in added.into_iter().chain(rest.into_iter().map(|(mask, hole)| (vec![mask], hole, hole))) {
+            let mut paths: Vec<J> = Vec::new();
+            for mask in masks {
+                let mut path = obj("Path");
+                self.bezier(&mut path, mask["nm"].as_str().unwrap_or("mask"), &mask["pt"], true, !evenodd, time);
+                paths.push(J::Object(path));
+            }
+            // (A hole is all but the mask: what is in one path and not in the other.)
+            paths.extend(hole.then(|| json!({ "type": "Path", "d": "M-100000 -100000 L100000 -100000 L100000 100000 L-100000 100000 Z" })));
+            let mut shape = obj("Shape");
+            cuts.push((self.name(&mut shape, "mask"), evenodd));
+            shape.insert("children".into(), J::Array(paths));
+            shapes.push(J::Object(shape));
+        }
+        if cuts.is_empty() {
+            return (content, cuts);
+        }
+        let children: Vec<J> = cuts.iter().map(clip).chain(shapes).chain(content).collect();
+        (vec![json!({ "type": "Node", "children": children })], cuts)
+    }
+
+    /// The layers of a composition `size` large, in Zuri's order (the last on top).
+    fn layers(&mut self, layers: &[J], time: &Time, size: (f64, f64), depth: u32) -> Vec<J> {
+        // The mattes first: what they cut asks for their outlines.
+        let mut order: Vec<usize> = (0..layers.len()).collect();
+        order.sort_by_key(|i| layers[*i]["td"] != 1);
+        let mut made: Vec<(Vec<J>, Option<Cuts>)> = vec![Default::default(); layers.len()];
+        for i in order {
+            made[i] = self.layer(layers, i, &made, time, size, depth).unwrap_or_default();
+        }
+        made.into_iter().rev().flat_map(|layer| layer.0).collect()
+    }
+
+    /// What layer `i` draws; and, of a layer that is a matte, what its alpha is the
+    /// outline of. None for a layer that is left out. `made`: the layers done so far.
     // ponytail: a parent's Nodes and Tracks are written again for each of its children
     // (a rig of one keyed null and thirty layers has its keys thirty times), because the
     // children keep their own places in the order of the layers. Children that are next
-    // to each other in that order could share one.
-    fn layers(&mut self, layers: &[J], time: f64, depth: u32) -> Vec<J> {
-        let mut out = Vec::new();
-        for layer in layers.iter().rev() {
-            let hint = layer["nm"].as_str().unwrap_or("layer");
-            // When it shows, on the artboard's timeline: one that never does is left out.
-            let (from, to) = (layer["ip"].as_f64().map_or(0.0, |t| t + time), layer["op"].as_f64().map_or(self.end, |t| t + time));
-            if layer["hd"] == true || to <= 0.0 || from >= self.end {
-                continue;
-            }
-            if self.room == 0 {
-                self.notes.insert("layers beyond the first 20000 (precompositions in precompositions)");
-                break;
-            }
-            self.room -= 1;
-            if layer["td"] == 1 || !layer["tt"].is_null() {
-                self.notes.insert("track mattes (the matte is left out, and what it cut is drawn whole)");
-                if layer["td"] == 1 {
-                    continue;
-                }
-            }
-            let content = match layer["ty"].as_i64() {
-                Some(4) => self.scope(layer["shapes"].as_array().map_or(&[], Vec::as_slice), &[], None, time),
-                Some(1) => {
-                    let (w, h) = (layer["sw"].as_f64().unwrap_or(0.0), layer["sh"].as_f64().unwrap_or(0.0));
-                    let color = layer["sc"].as_str().and_then(zuri_core::json::parse_color).unwrap_or_else(|| {
-                        self.notes.insert("a solid's color that is not written #rrggbb (it is black)");
-                        0xff00_0000
-                    });
-                    vec![json!({ "type": "Shape", "x": w / 2.0, "y": h / 2.0, "children": [
-                        { "type": "Rectangle", "width": w, "height": h }, { "type": "Fill", "color": zuri_core::json::format_color(color) } ] })]
-                }
-                Some(0) => {
-                    let asset = self.assets.iter().find(|a| a["id"] == layer["refId"] && a["id"].is_string());
-                    let Some(inner) = asset.and_then(|a| a["layers"].as_array()).filter(|_| depth < 16) else {
-                        self.notes.insert("a precomposition that the file does not have, or one more than 16 deep");
-                        continue;
-                    };
-                    if layer["sr"].as_f64().is_some_and(|sr| sr != 1.0) || !layer["tm"].is_null() {
-                        self.notes.insert("time stretch and time remapping of a precomposition (it plays at its own pace)");
-                    }
-                    self.layers(inner, time + layer["st"].as_f64().unwrap_or(0.0), depth + 1)
-                }
-                // (A null layer draws nothing: it is there to be a parent.)
-                ty => {
-                    self.notes.extend(match ty {
-                        Some(3) => None,
-                        Some(2) => Some("image layers"),
-                        Some(5) => Some("text layers"),
-                        _ => Some("layers that are neither shapes, solids, nulls nor precompositions"),
-                    });
-                    continue;
-                }
-            };
-            for (key, note) in [("masksProperties", "masks"), ("ef", "effects")] {
-                if layer[key].as_array().is_some_and(|a| !a.is_empty()) {
-                    self.notes.insert(note);
-                }
-            }
-            for (key, note) in
-                [("ao", "auto-orient along a motion path"), ("bm", "blend modes of layers"), ("ddd", "3D layers (turned about the z axis alone)")]
-            {
-                if layer[key].as_f64().is_some_and(|v| v != 0.0) {
-                    self.notes.insert(note);
-                }
-            }
-            let mut nodes = self.transform(&layer["ks"], hint, true, time, content);
-            // A parent hands on its transform and not its opacity. (Not more of them than there are layers: a ring of parents ends.)
-            let mut parent = layer["parent"].as_i64();
-            for _ in 0..layers.len() {
-                let Some(above) = layers.iter().find(|l| parent.is_some() && l["ind"].as_i64() == parent) else { break };
-                nodes = self.transform(&above["ks"], above["nm"].as_str().unwrap_or("layer"), false, time, nodes);
-                parent = above["parent"].as_i64();
-            }
-            // One that comes in late or goes early is there for that long only.
-            if from > 0.0 || to < self.end {
-                let mut span = obj("Node");
-                let target = self.name(&mut span, hint);
-                let key = |frame: f64, value: u8| json!({ "type": "Key", "frame": num(frame), "value": value, "interp": "hold" });
-                let mut keys = vec![key(0.0, (from <= 0.0) as u8)];
-                keys.extend((from > 0.0).then(|| key(from, 1)));
-                keys.extend((to < self.end).then(|| key(to, 0)));
-                self.tracks.push(json!({ "type": "Track", "target": target, "property": "opacity", "children": keys }));
-                span.insert("opacity".into(), json!((from <= 0.0) as u8));
-                span.insert("children".into(), J::Array(nodes));
-                nodes = vec![J::Object(span)];
-            }
-            out.extend(nodes);
+    // to each other in that order could share one. A matte cuts as its outline, at any
+    // time: its own opacity, and when it comes in and goes, are not looked at. Its
+    // paints, and their Tracks, are written though they are never seen.
+    fn layer(&mut self, layers: &[J], i: usize, made: &[(Vec<J>, Option<Cuts>)], time: &Time, size: (f64, f64), depth: u32) -> Option<(Vec<J>, Option<Cuts>)> {
+        let layer = &layers[i];
+        let hint = layer["nm"].as_str().unwrap_or("layer");
+        // When it shows, on the artboard's timeline: one that never does is left out.
+        let far = 1e12;
+        let show = |frame: f64, shown: bool| Kf { t: frame, s: vec![shown as u8 as f64], hold: true, ease: None };
+        let shows =
+            retime(vec![show(-far, false), show(layer["ip"].as_f64().unwrap_or(-far / 2.0), true), show(layer["op"].as_f64().unwrap_or(far), false)], time);
+        let shown = |k: &Kf| k.s[0] > 0.0;
+        let first = shows.iter().rfind(|k| k.t <= 0.0).or(shows.first()).is_some_and(shown);
+        let mut turns: Vec<(f64, bool)> =
+            [(0.0, first)].into_iter().chain(shows.iter().filter(|k| 0.0 < k.t && k.t < self.end).map(|k| (k.t, shown(k)))).collect();
+        turns.dedup_by(|next, before| next.1 == before.1);
+        // (A matte is its outline, hidden or not, whenever: see the note above.)
+        let (ty, matte, mark) = (layer["ty"].as_i64(), layer["td"] == 1, self.tracks.len());
+        if !matte && (layer["hd"] == true || turns == [(0.0, false)]) {
+            return None;
         }
-        out
+        if self.room == 0 {
+            self.notes.insert("layers beyond the first 20000 (precompositions in precompositions)");
+            return None;
+        }
+        self.room -= 1;
+        if matte && !matches!(ty, Some(1 | 4)) {
+            self.notes.insert(MATTES);
+            return None;
+        }
+        let asset = self.assets.iter().find(|a| a["id"] == layer["refId"] && a["id"].is_string());
+        let content = match ty {
+            Some(4) => self.scope(layer["shapes"].as_array().map_or(&[], Vec::as_slice), &[], Mods::default(), time),
+            Some(1) => {
+                let (w, h) = (layer["sw"].as_f64().unwrap_or(0.0), layer["sh"].as_f64().unwrap_or(0.0));
+                let color = layer["sc"].as_str().and_then(zuri_core::json::parse_color).unwrap_or_else(|| {
+                    self.notes.insert("a solid's color that is not written #rrggbb (it is black)");
+                    0xff00_0000
+                });
+                vec![json!({ "type": "Shape", "x": w / 2.0, "y": h / 2.0, "children": [
+                    { "type": "Rectangle", "width": w, "height": h }, { "type": "Fill", "color": zuri_core::json::format_color(color) } ] })]
+            }
+            Some(0) => {
+                let Some(inner) = asset.and_then(|a| a["layers"].as_array()).filter(|_| depth < 16) else {
+                    self.notes.insert("a precomposition that the file does not have, or one more than 16 deep");
+                    return None;
+                };
+                // (With a time remap the start and the pace are not looked at, and its values
+                // are seconds: as lottie-web has it, measured.)
+                let pace = if layer["tm"].is_null() {
+                    Pace::Line { at: layer["st"].as_f64().unwrap_or(0.0), pace: layer["sr"].as_f64().filter(|sr| *sr > 0.0).unwrap_or(1.0) }
+                } else {
+                    let keys = self.keys(&layer["tm"]);
+                    let eased = |k: &Kf| !k.hold && [(0, 1), (2, 3)].iter().any(|(x, y)| (curve(k, 0)[*x] - curve(k, 0)[*y]).abs() > 0.01);
+                    if keys.iter().any(eased) {
+                        self.notes.insert("the easing of a time remap (the time goes evenly from key to key)");
+                    }
+                    let mut knots = Vec::new();
+                    for (n, k) in keys.iter().enumerate() {
+                        let frame = k.s.first().copied().unwrap_or(0.0) * self.fps;
+                        knots.push((k.t, frame));
+                        // (A key that holds: the same frame until the next key.)
+                        knots.extend(keys.get(n + 1).filter(|_| k.hold).map(|next| (next.t, frame)));
+                    }
+                    Pace::Knots(knots)
+                };
+                let inside: Vec<Pace> = [pace].into_iter().chain(time.iter().cloned()).collect();
+                let (w, h) = (layer["w"].as_f64().unwrap_or(size.0), layer["h"].as_f64().unwrap_or(size.1));
+                let inner = self.layers(inner, &inside, (w, h), depth + 1);
+                // It shows what is in its own box. (One that fills the composition it is
+                // in and stays there is cut by that one's box already.)
+                if (w, h) == size && layer["parent"].is_null() && still(&layer["ks"]) {
+                    inner
+                } else {
+                    let mut frame = json!({ "type": "Shape", "x": w / 2.0, "y": h / 2.0, "children": [{ "type": "Rectangle", "width": w, "height": h }] });
+                    let name = self.name(frame.as_object_mut()?, "frame");
+                    let children: Vec<J> = [clip(&(name, false)), frame].into_iter().chain(inner).collect();
+                    vec![json!({ "type": "Node", "children": children })]
+                }
+            }
+            Some(2) => {
+                let Some((asset, id, file)) = asset.and_then(|a| Some((a, a["id"].as_str()?, a["p"].as_str()?))) else {
+                    self.notes.insert("an image that the file does not have");
+                    return None;
+                };
+                let (w, h) = (asset["w"].as_f64().unwrap_or(0.0), asset["h"].as_f64().unwrap_or(0.0));
+                if w <= 0.0 || h <= 0.0 {
+                    self.notes.insert("an image whose size the file does not say (it is put by its middle, not by its corner)");
+                }
+                if !self.images.iter().any(|image| image["name"] == id) {
+                    // In the file itself; or in a file beside it, which is taken in where it
+                    // is there to read, and named by its path where it is not.
+                    let beside = format!("{}{file}", asset["u"].as_str().unwrap_or(""));
+                    let bytes = match file.split_once(";base64,") {
+                        Some((head, data)) if head.starts_with("data:") => data.to_string(),
+                        _ => match self.dir.and_then(|dir| std::fs::read(dir.join(&beside)).ok()) {
+                            Some(bytes) => zuri_core::json::base64_encode(&bytes),
+                            None => format!("@{beside}"),
+                        },
+                    };
+                    self.images.push(json!({ "type": "ImageAsset", "name": id, "width": w, "height": h, "bytes": bytes }));
+                }
+                vec![json!({ "type": "Image", "asset": id, "width": w, "height": h, "x": w / 2.0, "y": h / 2.0 })]
+            }
+            // (A null layer draws nothing: it is there to be a parent.)
+            ty => {
+                self.notes.extend(match ty {
+                    Some(3) => None,
+                    Some(5) => Some("text layers"),
+                    _ => Some("layers that are neither shapes, solids, images, nulls nor precompositions"),
+                });
+                return None;
+            }
+        };
+        if layer["ef"].as_array().is_some_and(|a| !a.is_empty()) {
+            self.notes.insert("effects");
+        }
+        for (key, note) in [("ao", "auto-orient along a motion path"), ("bm", "blend modes of layers"), ("ddd", "3D layers (turned about the z axis alone)")] {
+            if layer[key].as_f64().is_some_and(|v| v != 0.0) {
+                self.notes.insert(note);
+            }
+        }
+        let (mut content, mut cuts) = self.masks(layer, time, content);
+        // A matte is not drawn: it is there as the outline of what it would draw, which
+        // has to be one Shape with a Fill (by that Fill's rule).
+        let mut outline = None;
+        if matte {
+            let mut shapes = Vec::new();
+            painted(&mut content, &mut shapes);
+            let fill =
+                |shape: &Obj| shape["children"].as_array().and_then(|c| c.iter().find(|c| c["type"] == "Fill")).map(|fill| fill["fillRule"] == "evenodd");
+            let Some((shape, evenodd)) = shapes.pop().filter(|_| shapes.is_empty()).and_then(|shape| fill(shape).map(|rule| (shape, rule))) else {
+                self.tracks.truncate(mark);
+                self.notes.insert(MATTES);
+                return None;
+            };
+            shape.insert("opacity".into(), json!(0));
+            cuts.insert(0, (self.name(shape, "matte"), evenodd));
+            outline = Some(cuts);
+        }
+        let mut nodes = self.transform(&layer["ks"], hint, true, time, content);
+        // A parent hands on its transform and not its opacity. (Not more of them than there are layers: a ring of parents ends.)
+        let mut parent = layer["parent"].as_i64();
+        for _ in 0..layers.len() {
+            let Some(above) = layers.iter().find(|l| parent.is_some() && l["ind"].as_i64() == parent) else { break };
+            nodes = self.transform(&above["ks"], above["nm"].as_str().unwrap_or("layer"), false, time, nodes);
+            parent = above["parent"].as_i64();
+        }
+        // It shows where its matte does: the layer it names, or else the one before it.
+        if layer["tt"].as_i64().is_some_and(|tt| tt != 0) && !matte {
+            let by = layer["tp"].as_i64().and_then(|ind| layers.iter().position(|l| l["ind"].as_i64() == Some(ind))).or(i.checked_sub(1));
+            match by.and_then(|by| made[by].1.as_ref()).filter(|_| layer["tt"] == 1) {
+                Some(cuts) => nodes = vec![json!({ "type": "Node", "children": cuts.iter().map(clip).chain(nodes).collect::<Vec<J>>() })],
+                None => drop(self.notes.insert(MATTES)),
+            }
+        }
+        // One that comes in late or goes early is there for that long only.
+        if turns.len() > 1 {
+            let mut span = obj("Node");
+            let target = self.name(&mut span, hint);
+            let keys: Vec<J> =
+                turns.into_iter().map(|(frame, shown)| json!({ "type": "Key", "frame": num(frame), "value": shown as u8, "interp": "hold" })).collect();
+            self.tracks.push(json!({ "type": "Track", "target": target, "property": "opacity", "children": keys }));
+            span.insert("opacity".into(), json!(first as u8));
+            span.insert("children".into(), J::Array(nodes));
+            nodes = vec![J::Object(span)];
+        }
+        Some((nodes, outline))
     }
 }
 
 /// A Lottie animation as a Zuri document, and what of it was not imported.
-pub fn lottie(data: &[u8], name: &str) -> Result<(J, Vec<String>)> {
+/// `dir`: the folder it is in.
+pub fn lottie(data: &[u8], name: &str, dir: Option<&std::path::Path>) -> Result<(J, Vec<String>)> {
     let root: J = serde_json::from_slice(data).map_err(|e| Error(format!("this is not JSON: {e}")))?;
     let (Some(layers), Some(w), Some(h)) = (root["layers"].as_array(), root["w"].as_f64(), root["h"].as_f64()) else {
         return Err(Error("this JSON is not a Lottie animation: it has no `layers`, `w` and `h`".into()));
@@ -554,12 +903,12 @@ pub fn lottie(data: &[u8], name: &str) -> Result<(J, Vec<String>)> {
     let start = root["ip"].as_f64().unwrap_or(0.0);
     let end = (root["op"].as_f64().unwrap_or(start) - start).max(1.0);
     let assets = root["assets"].as_array().map_or(&[][..], Vec::as_slice);
-    let mut l = Lottie { assets, end, room: 20_000, tracks: Vec::new(), notes: BTreeSet::new(), named: 0 };
-    let mut children = l.layers(layers, -start, 0);
+    let fps = root["fr"].as_f64().filter(|fps| *fps > 0.0).unwrap_or(60.0);
+    let mut l = Lottie { assets, dir, end, fps, room: 20_000, tracks: Vec::new(), images: Vec::new(), notes: BTreeSet::new(), named: 0 };
+    let mut children = l.layers(layers, &[Pace::Line { at: -start, pace: 1.0 }], (w, h), 0);
     if !l.tracks.is_empty() {
-        let fps = root["fr"].as_f64().filter(|fps| *fps > 0.0).unwrap_or(60.0);
         children.push(json!({ "type": "Animation", "name": name, "fps": fps, "duration": num(end), "loop": "loop", "children": l.tracks }));
     }
-    let doc = json!({ "zuri": 1, "children": [{ "type": "Artboard", "name": name, "width": w, "height": h, "children": children }] });
-    Ok((doc, l.notes.into_iter().map(String::from).collect()))
+    l.images.push(json!({ "type": "Artboard", "name": name, "width": w, "height": h, "children": children }));
+    Ok((json!({ "zuri": 1, "children": l.images }), l.notes.into_iter().map(String::from).collect()))
 }

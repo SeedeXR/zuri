@@ -8,7 +8,7 @@ Conventions:
   `- ~~old task~~ -> replaced by "new task" (reason, date)`.
 - Feature-by-feature status against Rive lives in `docs/parity.md`; this file is the work order.
 
-Last updated: 2026-11-18 (audited against the tree on 2026-11-16).
+Last updated: 2026-11-29 (audited against the tree on 2026-11-16).
 
 ## Milestone 0 - Foundation (open work is in Milestone 1)
 
@@ -140,7 +140,7 @@ Last updated: 2026-11-18 (audited against the tree on 2026-11-16).
 ## Milestone 3 - Reach
 - [ ] Unity and Unreal shader paints (HLSL is already embedded in files)
 - [ ] 3D: textures, skinning, imported animation; GPU model rendering
-- [ ] Importer: Lottie, the rest (the first part is in since 2026-11-18: `zuri-import/src/lottie.rs`, `docs/user/importing.md`, the handover of that day). In order of what the five demo files of lottie-web showed missing: masks and track mattes (Zuri's `Clip` may carry an alpha matte and an added mask: try it; a file that leans on mattes is unrecognisable today), image layers (the assets, embedded or beside the file), time stretch and remap of a precomposition, a precomposition cut to its size, text layers, rounded corners and repeaters. Also: the editor does not open a Lottie file (its dialogs take a `.json` for Zuri source); `.lottie` zips; a folded-in group where a style of a list around paints its shapes (`ponytail:` note in `scope`); the comparison with lottie-web was by hand (a page in `target/scratch`, not kept): a kept one would need lottie-web in the test tools
+- [ ] Importer: Lottie, what is left (in since 2026-11-18 and 2026-11-29: `zuri-import/src/lottie.rs`, `docs/user/importing.md`, the handovers of those days; the five demo files of lottie-web now differ from it by 0.32 % of the pixels at the most): inverted and luma track mattes, and mattes that are not a solid or one filled shape (an inverse outline needs the matte's geometry written a second time with a large rectangle, its Tracks too); text layers (fonts); repeaters and merges; rounded corners on paths; the easing of a time remap; a matte's own opacity and in and out points; masks whose order matters (`ponytail:` note in `masks`); `.lottie` zips; a folded-in group where a style of a list around paints its shapes (`ponytail:` note in `scope`). The comparison with lottie-web is by hand (a page and two scripts in `target/scratch`, not kept): a kept one would need lottie-web in the test tools. The editor opens a Lottie file in the desktop app only (the importer is not in the browser build), and that path has not been run in a window
 - [ ] Importer: `.riv`
 - [ ] iOS, Android, Flutter, React Native wrappers over the C ABI
 - [x] `zuri mcp`: the CLI as MCP tools over stdio (`crates/zuri-cli/src/mcp.rs`, `tests/mcp.rs`); `render` returns the picture. Speaks the revision of 2026-07-28 and the `initialize` ones before it. Not tried from a chat client yet

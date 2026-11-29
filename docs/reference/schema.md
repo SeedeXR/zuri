@@ -200,11 +200,12 @@ One color along a gradient. Lives inside LinearGradient, RadialGradient.
 
 ## Clip
 
-Clips its parent (and everything inside it) to the outline of `source`: a Shape, a Text, or the box of an Image or Model. Lives inside Node, Shape, Image, Text, NestedArtboard, Model, Bone, Layout.
+Clips its parent (and everything inside it) to the outline of `source`: a Shape, a Text, or the box of an Image or Model. With `fillRule` `evenodd`, to where an odd number of the outline's paths overlap: one path in another cuts a hole. Lives inside Node, Shape, Image, Text, NestedArtboard, Model, Bone, Layout.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `source` | reference |  | Clip: the Shape (or Text, Image, Model) whose outline clips. Bind: the view-model Property to read. |
+| `fillRule` | `nonzero` `evenodd` | `nonzero` | Which regions of a self-overlapping path are inside. |
 
 ## Image
 

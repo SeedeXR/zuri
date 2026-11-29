@@ -113,7 +113,10 @@ try {
   // artboard, 110 across) reports the event and starts its sound; a tap beside it does neither.
   const response = await fetch('/sound.zur');
   if (!response.ok) throw new Error(`sound.zur: ${response.status}; build the examples first (scripts/build-examples.sh)`);
-  openBytes('sound.zur', new Uint8Array(await response.arrayBuffer()), null);
+  // (A Lottie animation is told from a document, and in a browser the reason it is not opened is said.)
+  const lottie = new TextEncoder().encode('{ "w": 10, "h": 10, "layers": [] }');
+  out.lottie = await openBytes('wave.json', lottie, null).then(() => 'opened', (why: Error) => why.message);
+  await openBytes('sound.zur', new Uint8Array(await response.arrayBuffer()), null);
   await frames(5);
   out.opened = { title: document.title, pad: pixel(100, 100) };
   await press('Preview the state machine');

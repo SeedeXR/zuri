@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use tauri::ipc::Response;
 
-/// What the open dialogs offer (`src/io/files.ts`, `src/io/assets.ts`). SVG and 3D files go through `import_file`.
+/// What the open dialogs offer (`src/io/files.ts`, `src/io/assets.ts`). SVG, 3D and Lottie files go through `import_file`.
 const READABLE: &[&str] = &["json", "zur", "png", "jpg", "jpeg", "webp", "ttf", "otf", "wav", "mp3", "ogg", "m4a"];
 
 /// Paths arrive from the webview, so they are only used when their extension is one the
@@ -38,10 +38,11 @@ fn write_text(path: String, text: String) -> Result<(), String> {
     std::fs::write(&path, text).map_err(|e| format!("cannot write {path}: {e}"))
 }
 
-/// Import an SVG / OBJ / glTF / GLB / FBX file as a JSON source document.
+/// Import an SVG / OBJ / glTF / GLB / FBX file, or a Lottie animation, as a JSON source
+/// document; with it, what of a Lottie file was not imported.
 #[tauri::command]
-fn import_file(path: String) -> Result<String, String> {
-    zuri_import::import_file(Path::new(&path)).map_err(|e| e.to_string())
+fn import_file(path: String) -> Result<(String, Vec<String>), String> {
+    zuri_import::import_with_notes(Path::new(&path)).map_err(|e| e.to_string())
 }
 
 /// Translate a shader's WGSL into the languages the runtimes use: `(glsl, hlsl)`.

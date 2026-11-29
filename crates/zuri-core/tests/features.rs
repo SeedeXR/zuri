@@ -55,6 +55,20 @@ fn clip_restricts_a_subtree_to_another_shapes_outline() {
     assert_eq!(at(50, 27), CLEAR, "outside it");
     assert_eq!(at(5, 5), CLEAR);
 
+    // With the even-odd rule a path inside another cuts a hole: all but the middle shows.
+    let ring = |rule: &str| {
+        let file = load(&format!(
+            r##"{{ "type": "Artboard", "width": 100, "height": 100, "children": [
+              {{ "type": "Shape", "name": "mask", "x": 50, "y": 50, "children": [ {{ "type": "Rectangle", "width": 80, "height": 80 }}, {{ "type": "Ellipse", "width": 40, "height": 40 }} ] }},
+              {{ "type": "Node", "children": [
+                {{ "type": "Clip", "source": "mask" {rule} }},
+                {{ "type": "Shape", "x": 50, "y": 50, "children": [ {{ "type": "Rectangle", "width": 100, "height": 100 }}, {{ "type": "Fill", "color": "#ff0000" }} ] }} ] }} ] }}"##
+        ));
+        let at = pixels(&mut play(&file));
+        [at(50, 50), at(50, 20), at(5, 5)]
+    };
+    assert_eq!([ring(""), ring(r#", "fillRule": "evenodd""#)], [[RED, RED, CLEAR], [CLEAR, RED, CLEAR]]);
+
     // An Image clips with its box; what has no outline of its own is refused at compile time.
     let boxed = |source: &str| {
         format!(

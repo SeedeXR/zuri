@@ -13,8 +13,8 @@ export const pickSavePath = (defaultPath: string, filters: DialogFilter[]): Prom
 
 export const readFile = async (path: string): Promise<Uint8Array> => new Uint8Array(await invoke<ArrayBuffer>('read_file', { path }));
 export const writeText = (path: string, text: string): Promise<void> => invoke('write_text', { path, text });
-/** Import SVG / OBJ / glTF / GLB / FBX as a JSON source document. */
-export const importFile = (path: string): Promise<string> => invoke('import_file', { path });
+/** The source made of a file the desktop importer reads, and what of it (a Lottie animation) was not imported. */
+export const importFile = (path: string): Promise<[string, string[]]> => invoke('import_file', { path });
 export const translateShader = (wgsl: string): Promise<[glsl: string, hlsl: string]> => invoke('translate_shader', { wgsl });
 /** The full build: `@path` assets resolved against `baseDir`, shaders translated. */
 export const exportZur = (json: string, baseDir: string, path: string): Promise<void> => invoke('export_zur', { json, baseDir, path });

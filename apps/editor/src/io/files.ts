@@ -6,7 +6,7 @@ import { fromSource, toSource } from '../doc/model.ts';
 import { defaultDocument } from '../doc/ops.ts';
 import { runtime } from '../runtime.ts';
 import { store } from '../store.ts';
-import { baseName, dirName, exportZur, isTauri, pickOpenPath, pickSavePath, readFile, writeText } from './tauri.ts';
+import { baseName, dirName, exportZur, importFile, isTauri, pickOpenPath, pickSavePath, readFile, writeText } from './tauri.ts';
 
 /** Example documents from the repository, bundled for the File menu and the `?example=` dev hook. */
 const EXAMPLES = import.meta.glob<string>('../../../../examples/*.json', { query: '?raw', import: 'default' });
@@ -54,10 +54,28 @@ export async function guarded(what: string, f: () => Promise<void> | void): Prom
   }
 }
 
-/** Load file contents as the document. `.zur` files are decompiled to source first. */
-export function openBytes(name: string, bytes: Uint8Array, path: string | null): void {
+/** A Lottie animation is JSON too, and no Zuri document: it has layers and no `zuri`. */
+function isLottie(text: string): boolean {
+  try {
+    const json = JSON.parse(text);
+    return Array.isArray(json?.layers) && json.zuri === undefined;
+  } catch {
+    return false; // (What is wrong with it is said where it is read as a document.)
+  }
+}
+
+/** Load file contents as the document. `.zur` files are decompiled to source first, and a Lottie animation is imported (by the desktop app: the importer is not in the browser). */
+export async function openBytes(name: string, bytes: Uint8Array, path: string | null): Promise<void> {
   const binary = name.toLowerCase().endsWith('.zur');
   const text = binary ? runtime.decompile(bytes) : new TextDecoder().decode(bytes);
+  if (!binary && isLottie(text)) {
+    if (!path) throw new Error('this is a Lottie animation: the desktop app imports it, and so does `zuri import`');
+    const [source, left] = await importFile(path);
+    // What is made of it has no file yet: saving asks where to put it.
+    store.open(fromSource(source), name.replace(/\.json$/i, '.zuri.json'), null);
+    if (left.length) toast(`Not imported: ${left.join('; ')}`);
+    return;
+  }
   // A decompiled .zur has no source file yet: saving asks where to put it.
   store.open(fromSource(text), binary ? name.replace(/\.zur$/i, '.json') : name, binary ? null : path);
 }
@@ -70,7 +88,7 @@ export const openDocument = (): Promise<void> =>
   guarded('Could not open the file', async () => {
     if (!mayDiscard()) return;
     const file = await pick('Zuri documents', ['json', 'zur']);
-    if (file) openBytes(file.name, file.bytes, file.path);
+    if (file) await openBytes(file.name, file.bytes, file.path);
   });
 
 export const openExample = (name: string): Promise<void> =>

@@ -40,7 +40,7 @@ pub fn import_with_notes(path: &Path) -> Result<(String, Vec<String>)> {
             return Ok((serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n", Vec::new()));
         }
         "json" => {
-            let (doc, notes) = lottie::lottie(&bytes, &name)?;
+            let (doc, notes) = lottie::lottie(&bytes, &name, dir)?;
             return Ok((serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n", notes));
         }
         "obj" => mesh::obj(&String::from_utf8_lossy(&bytes), dir)?,

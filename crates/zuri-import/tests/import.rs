@@ -193,28 +193,65 @@ fn svg_groups_keep_their_transforms_to_animate() {
     assert_eq!([covered(&source, 35, 100), covered(&source, 45, 100), covered(&source, 100, 85), covered(&source, 100, 88)], [255, 255, 255, 0]);
 }
 
-#[test]
-fn a_lottie_animation_comes_in_with_its_layers_and_keys() {
-    use serde_json::{json, Value};
-    // 200 by 200, 60 frames at 30 a second. Each layer is a square of 20 somewhere of its own.
-    fn v(k: impl Into<Value>) -> Value {
+/// The parts of a Lottie file, for the tests of its importer.
+mod lot {
+    pub use serde_json::{json, Value};
+    pub const RED: [f64; 3] = [1.0, 0.0, 0.0];
+    pub const GREEN: [f64; 3] = [0.0, 1.0, 0.0];
+    pub const BLUE: [f64; 3] = [0.0, 0.0, 1.0];
+    /// A property that is not keyed.
+    pub fn v(k: impl Into<Value>) -> Value {
         json!({ "a": 0, "k": k.into() })
     }
-    let ks = |p: [f64; 2]| json!({ "p": v(p), "a": v([0, 0]), "s": v([100, 100]), "r": v(0), "o": v(100) });
-    let fill = |c: [f64; 3]| json!({ "ty": "fl", "c": v(c), "o": v(100) });
-    let rect = |at: [f64; 2], size: f64| json!({ "ty": "rc", "p": v(at), "s": v([size, size]), "r": v(0) });
-    let layer = |p: [f64; 2], shapes: Value| json!({ "ty": 4, "ip": 0, "op": 60, "st": 0, "ks": ks(p), "shapes": shapes });
-    let square = |p: [f64; 2], c: [f64; 3]| layer(p, json!([rect([0.0, 0.0], 20.0), fill(c)]));
-    let with = |mut layer: Value, key: &str, value: Value| {
+    /// A property keyed from one value to another, evenly unless `ease` gives the curve's two handles.
+    pub fn keyed(from: (f64, Value), to: (f64, Value), ease: Option<[f64; 4]>) -> Value {
+        let [ox, oy, ix, iy] = ease.unwrap_or([0.0, 0.0, 1.0, 1.0]);
+        json!({ "a": 1, "k": [{ "t": from.0, "s": from.1, "o": { "x": [ox], "y": [oy] }, "i": { "x": [ix], "y": [iy] } }, { "t": to.0, "s": to.1 }] })
+    }
+    /// A transform that only places.
+    pub fn ks(p: [f64; 2]) -> Value {
+        json!({ "p": v(p), "a": v([0, 0]), "s": v([100, 100]), "r": v(0), "o": v(100) })
+    }
+    pub fn fill(c: [f64; 3]) -> Value {
+        json!({ "ty": "fl", "c": v(c), "o": v(100) })
+    }
+    pub fn rect(at: [f64; 2], size: f64) -> Value {
+        json!({ "ty": "rc", "p": v(at), "s": v([size, size]), "r": v(0) })
+    }
+    /// A shape layer that is there from frame 0 to frame 60.
+    pub fn layer(p: [f64; 2], shapes: Value) -> Value {
+        json!({ "ty": 4, "ip": 0, "op": 60, "st": 0, "ks": ks(p), "shapes": shapes })
+    }
+    /// A layer that is a square of 20.
+    pub fn square(p: [f64; 2], c: [f64; 3]) -> Value {
+        layer(p, json!([rect([0.0, 0.0], 20.0), fill(c)]))
+    }
+    pub fn with(mut layer: Value, key: &str, value: Value) -> Value {
         layer[key] = value;
         layer
-    };
-    let (red, green, blue) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+    }
+    /// A path with corners at `points`.
+    pub fn corners(points: &[[f64; 2]]) -> Value {
+        let none = vec![[0, 0]; points.len()];
+        json!({ "c": true, "v": points, "i": none, "o": none })
+    }
+    /// A composition 200 by 200, 60 frames at 30 a second, written to a file and imported: the source, and what was not imported.
+    pub fn imported(name: &str, assets: Value, layers: Value) -> (String, Vec<String>) {
+        let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "assets": assets, "layers": layers });
+        let dir = std::env::temp_dir().join("zuri-import-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(name), lottie.to_string()).unwrap();
+        zuri_import::import_with_notes(&dir.join(name)).unwrap()
+    }
+}
+
+#[test]
+fn a_lottie_animation_comes_in_with_its_layers_and_keys() {
+    use lot::*;
+    // 200 by 200, 60 frames at 30 a second. Each layer is a square of 20 somewhere of its own.
+    let (red, green, blue) = (RED, GREEN, BLUE);
     let line = json!({ "c": false, "v": [[20, 60], [180, 60]], "i": [[0, 0], [0, 0]], "o": [[0, 0], [0, 0]] });
-    let diamond = |half: f64| {
-        json!([{ "c": true, "v": [[100.0 - half, 20], [100, 20.0 - half], [100.0 + half, 20], [100, 20.0 + half]],
-        "i": [[0, 0], [0, 0], [0, 0], [0, 0]], "o": [[0, 0], [0, 0], [0, 0], [0, 0]] }])
-    };
+    let diamond = |half: f64| json!([corners(&[[100.0 - half, 20.0], [100.0, 20.0 - half], [100.0 + half, 20.0], [100.0, 20.0 + half]])]);
     let mut faded = layer([150.0, 140.0], json!([{ "ty": "sr", "sy": 1, "p": v([0, 0]), "pt": v(5), "or": v(15), "ir": v(6), "r": v(0) }, fill(green)]));
     faded["ks"]["o"] = v(25);
     let mut turned = ks([100.0, 100.0]);
@@ -227,11 +264,10 @@ fn a_lottie_animation_comes_in_with_its_layers_and_keys() {
     eased["ks"]["p"] = json!({ "a": 1, "k": [
         { "t": 0, "s": [30, 170], "o": { "x": [0.333], "y": [0] }, "i": { "x": [0.667], "y": [1] } },
         { "t": 20, "s": [170, 170], "h": 1 }, { "t": 25, "s": [170, 10] } ] });
-    let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200,
-      "assets": [{ "id": "comp", "layers": [eased] }, { "id": "picture", "w": 10, "h": 10, "p": "none.png" }],
-      "layers": [
+    let assets = json!([{ "id": "comp", "layers": [eased] }, { "id": "picture", "w": 10, "h": 6, "p": "data:image/png;base64,AAAA" }]);
+    let layers = json!([
         // The first layer is on top: a red square over a blue one of 40.
-        with(square([180.0, 100.0], red), "masksProperties", json!([{ "mode": "a" }])),
+        square([180.0, 100.0], red),
         // (Its white stroke comes before its fill: it is drawn over it.)
         layer([180.0, 100.0], json!([rect([0.0, 0.0], 40.0), { "ty": "st", "c": v([1, 1, 1]), "o": v(100), "w": v(6) }, fill(blue)])),
         // A star of five, 15 out and 6 in: a tip is up. Its layer is faded to a quarter.
@@ -249,8 +285,9 @@ fn a_lottie_animation_comes_in_with_its_layers_and_keys() {
         // A fill outside the group that the group of its square is in.
         layer([0.0, 0.0], json!([{ "ty": "gr", "it": [{ "ty": "gr", "it": [rect([160.0, 20.0], 20.0), with(ks([0.0, 0.0]), "ty", json!("tr"))] },
             with(ks([0.0, 0.0]), "ty", json!("tr"))] }, fill([1.0, 0.0, 1.0])])),
-        // A matte and what it cuts: the matte is not drawn, the other is (whole). And one that the animation is over before it comes in.
-        with(square([130.0, 100.0], red), "td", json!(1)),
+        // A matte that is a stroke and nothing filled, and what it would cut: the matte is not drawn, the other is (whole).
+        // And one that the animation is over before it comes in.
+        with(layer([130.0, 100.0], json!([rect([0.0, 0.0], 20.0), { "ty": "st", "c": v(red), "o": v(100), "w": v(4) }])), "td", json!(1)),
         with(square([130.0, 75.0], green), "tt", json!(1)),
         with(with(square([130.0, 100.0], red), "ip", json!(70)), "nm", json!("never")),
         anchored,
@@ -264,24 +301,29 @@ fn a_lottie_animation_comes_in_with_its_layers_and_keys() {
         // A group that does nothing to what is in it: a small red square over a blue one of 30 in a group of its own.
         layer([60.0, 20.0], json!([{ "ty": "gr", "it": [rect([0.0, 0.0], 10.0), fill(red),
             { "ty": "gr", "it": [rect([0.0, 0.0], 30.0), fill(blue), with(ks([0.0, 0.0]), "ty", json!("tr"))] }, with(ks([0.0, 0.0]), "ty", json!("tr"))] }])),
+        // Pictures: one in the file itself, shown twice, one in a file beside it, and one that is in neither.
         { "ty": 2, "refId": "picture", "ip": 0, "op": 60, "ks": ks([0.0, 0.0]) },
+        { "ty": 2, "refId": "picture", "ip": 0, "op": 60, "ks": ks([50.0, 0.0]) },
+        { "ty": 2, "refId": "nowhere", "ip": 0, "op": 60, "ks": ks([0.0, 0.0]) },
         { "ty": 0, "refId": "gone", "ip": 0, "op": 60, "ks": ks([0.0, 0.0]) },
         // A solid of 10 at the top left whose color is no color: black.
-        { "ty": 1, "sw": 10, "sh": 10, "sc": "red", "ip": 0, "op": 60, "ks": ks([0.0, 0.0]) } ] });
-    let dir = std::env::temp_dir().join("zuri-import-test");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("parts.json"), lottie.to_string()).unwrap();
-    let (source, notes) = zuri_import::import_with_notes(&dir.join("parts.json")).unwrap();
+        { "ty": 1, "sw": 10, "sh": 10, "sc": "red", "ip": 0, "op": 60, "ks": ks([0.0, 0.0]) } ]);
+    let (source, notes) = imported("parts.json", assets, layers);
     assert_eq!(
         notes,
         [
             "a precomposition that the file does not have, or one more than 16 deep",
             "a solid's color that is not written #rrggbb (it is black)",
-            "image layers",
-            "masks",
-            "track mattes (the matte is left out, and what it cut is drawn whole)"
+            "an image that the file does not have",
+            "track mattes other than the alpha of a solid or of one filled shape (what they cut is drawn whole)"
         ]
     );
+    let dir = std::env::temp_dir().join("zuri-import-test");
+    // A picture is an asset of the document once, with its bytes, and an Image in its box wherever a layer shows it.
+    let doc: Value = serde_json::from_str(&source).unwrap();
+    assert_eq!(doc["children"][0], json!({ "type": "ImageAsset", "name": "picture", "width": 10.0, "height": 6.0, "bytes": "AAAA" }));
+    assert_eq!((doc["children"].as_array().unwrap().len(), source.matches(r#""type": "Image""#).count()), (2, 2));
+    assert!(source.contains(r#""asset": "picture""#) && source.contains(r#""x": 5.0"#) && source.contains(r#""y": 3.0"#), "{source}");
     // The diamond is closed, at its start and in its two keys; the line is not. A layer that never shows is not there.
     assert_eq!((source.matches(" Z\"").count(), source.contains("never")), (3, false));
 
@@ -368,6 +410,155 @@ fn a_lottie_animation_comes_in_with_its_layers_and_keys() {
 
     std::fs::write(dir.join("other.json"), r#"{ "zuri": 1, "children": [] }"#).unwrap();
     assert!(zuri_import::import_file(&dir.join("other.json")).unwrap_err().0.contains("not a Lottie animation"));
+}
+
+#[test]
+fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
+    use lot::*;
+    let is = |px: &[u8], x: u32, y: u32| pixel(px, 200, x, y).map(|c| (c > 127) as u8);
+    let (red, none) = ([1, 0, 0, 1], [0, 0, 0, 0]);
+    // A square with corners at two of its own, gone round one way or the other.
+    let boxed = |a: f64, b: f64, turned: bool| {
+        let mut points = vec![[a, a], [b, a], [b, b], [a, b]];
+        if turned {
+            points.reverse();
+        }
+        corners(&points)
+    };
+    let mask = |mode: &str, path: Value| json!({ "mode": mode, "inv": false, "pt": v(path), "o": v(100), "x": v(0) });
+    let solid =
+        |color: &str, masks: Value| json!({ "ty": 1, "sw": 200, "sh": 200, "sc": color, "ip": 0, "op": 60, "ks": ks([0.0, 0.0]), "masksProperties": masks });
+    // What a red solid cut by `masks` shows at (30, 30), (80, 80) and (120, 120), at a frame.
+    let cut = |masks: Value, frame: f32| {
+        let (source, notes) = imported("masks.json", json!([]), json!([solid("#ff0000", masks)]));
+        let px = render(&source, 200, 200, frame / 30.0);
+        ([is(&px, 30, 30), is(&px, 80, 80), is(&px, 120, 120)], notes)
+    };
+    let (small, large, middle) = (boxed(20.0, 100.0, false), boxed(60.0, 140.0, false), boxed(60.0, 100.0, false));
+    assert_eq!(cut(json!([mask("a", small.clone())]), 0.0).0, [red, red, none], "it shows in its mask");
+    // Two that add are both there, whichever way each goes round (the one way the second would cut a hole in the first).
+    assert_eq!(cut(json!([mask("a", small.clone()), mask("a", boxed(60.0, 140.0, true))]), 0.0).0, [red, red, red]);
+    assert_eq!(cut(json!([mask("a", boxed(20.0, 140.0, false)), mask("s", middle.clone())]), 0.0).0, [red, none, red], "one that subtracts cuts a hole");
+    assert_eq!(cut(json!([mask("a", small.clone()), mask("f", large.clone())]), 0.0).0, [red, none, red], "a difference is where one is and not both");
+    assert_eq!(cut(json!([mask("a", small.clone()), mask("i", large.clone())]), 0.0).0, [none, red, none], "one that intersects keeps what is in both");
+    assert_eq!(cut(json!([with(mask("a", middle.clone()), "inv", json!(true))]), 0.0).0, [red, none, red], "an inverted one is all but itself");
+    assert_eq!(cut(json!([mask("n", small.clone())]), 0.0).0, [red, red, red], "one that is off does nothing");
+    assert_eq!(cut(json!([{ "mode": "a" }]), 0.0).0, [red, red, red], "nor does one with no path");
+    // A mask that is keyed grows: from the corner to nearly all.
+    let grows = json!([{ "mode": "a", "pt": keyed((0.0, json!([boxed(20.0, 40.0, false)])), (40.0, json!([boxed(20.0, 180.0, false)])), None), "o": v(100) }]);
+    assert_eq!([cut(grows.clone(), 0.0).0, cut(grows, 40.0).0], [[red, none, none], [red, red, red]]);
+    assert_eq!(cut(json!([with(mask("a", small.clone()), "o", v(50))]), 0.0).1, ["a mask's opacity, feather and expansion"]);
+
+    // A matte: a white solid with a mask, 50 along, is not drawn, and the red solid under it shows where it would be.
+    let matted = |layers: Value| {
+        let (source, notes) = imported("matte.json", json!([]), layers);
+        let px = render(&source, 200, 200, 0.0);
+        ([is(&px, 30, 60), is(&px, 100, 60), is(&px, 100, 150)], notes.len())
+    };
+    let whole = |tt: i32| with(solid("#ff0000", json!([])), "tt", json!(tt));
+    let matte = |more: Value| {
+        let mut matte = with(with(solid("#ffffff", json!([mask("a", small.clone())])), "td", json!(1)), "ks", ks([50.0, 0.0]));
+        matte.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        matte
+    };
+    assert_eq!(matted(json!([matte(json!({})), whole(1)])), ([none, red, none], 0));
+    assert_eq!(
+        matted(json!([matte(json!({})), whole(2)])),
+        ([red, red, red], 1),
+        "an inverted matte is not taken: all of what it cuts is drawn, and that is said"
+    );
+    // A matte that is hidden, or not there at the time, is a matte all the same; and a `tt` of 0 is no matte.
+    assert_eq!(matted(json!([matte(json!({ "hd": true })), whole(1)])), ([none, red, none], 0));
+    assert_eq!(matted(json!([matte(json!({ "ip": 70, "op": 90 })), whole(1)])), ([none, red, none], 0));
+    assert_eq!(matted(json!([whole(0)])), ([red, red, red], 0));
+    // A matte that is one filled shape, under what it cuts, which names it: a green square of 20 at (100, 60).
+    let under = with(with(square([100.0, 60.0], GREEN), "td", json!(1)), "ind", json!(7));
+    assert_eq!(matted(json!([with(whole(1), "tp", json!(7)), under])), ([none, red, none], 0));
+    // One whose fill goes by the even-odd rule has its hole: a square of 120 with one of 40 in it, about (100, 100).
+    let ring = layer([100.0, 100.0], json!([rect([0.0, 0.0], 120.0), rect([0.0, 0.0], 40.0), { "ty": "fl", "c": v(GREEN), "o": v(100), "r": 2 }]));
+    let px = render(&imported("ring.json", json!([]), json!([with(ring, "td", json!(1)), whole(1)])).0, 200, 200, 0.0);
+    assert_eq!([is(&px, 30, 100), is(&px, 60, 100), is(&px, 100, 100)], [none, red, none]);
+
+    // A precomposition shows what is in its own box: 40 by 40, put at (100, 100), of a solid that is larger.
+    let inner = json!([{ "id": "comp", "layers": [solid("#ff0000", json!([]))] }]);
+    let pre = |more: Value| {
+        let mut layer = json!({ "ty": 0, "refId": "comp", "ip": 0, "op": 60, "st": 0, "w": 200, "h": 200, "ks": ks([0.0, 0.0]) });
+        layer.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        layer
+    };
+    let (source, _) = imported("box.json", inner.clone(), json!([pre(json!({ "w": 40, "h": 40, "ks": ks([100.0, 100.0]) }))]));
+    let px = render(&source, 200, 200, 0.0);
+    assert_eq!([is(&px, 90, 90), is(&px, 120, 120), is(&px, 150, 150)], [none, red, none]);
+    // (One that fills the composition and stays is cut by the artboard as it is.)
+    assert!(!imported("whole.json", inner, json!([pre(json!({}))])).0.contains("Clip"));
+
+    // Time. In a precomposition a square goes from 40 to 160 in 20 frames; where its
+    // middle is at a frame of the artboard (as lottie-web 5.12.2 has it, measured).
+    let moving = |ease: Option<[f64; 4]>| {
+        // (There from long before to long after, as in what was measured.)
+        let mut square = with(with(square([0.0, 0.0], RED), "ip", json!(-100)), "op", json!(400));
+        square["ks"]["p"] = keyed((0.0, json!([40, 100])), (20.0, json!([160, 100])), ease);
+        json!([{ "id": "comp", "layers": [square] }])
+    };
+    let middles = |assets: Value, layer: Value, frames: &[f32]| -> Vec<i32> {
+        let (source, _) = imported("time.json", assets, json!([layer]));
+        let middle = |frame: &f32| {
+            let px = render(&source, 200, 200, frame / 30.0);
+            let xs: Vec<u32> = (0..200).filter(|x| is(&px, *x, 100) == red).collect();
+            if xs.is_empty() {
+                -1
+            } else {
+                (xs[0] + xs[xs.len() - 1]).div_ceil(2) as i32
+            }
+        };
+        frames.iter().map(middle).collect()
+    };
+    let seconds = |from: (f64, f64), to: (f64, f64)| keyed((from.0, json!([from.1 / 30.0])), (to.0, json!([to.1 / 30.0])), Some([0.167, 0.167, 0.833, 0.833]));
+    // It starts at frame 10 and a frame of it lasts two.
+    assert_eq!(middles(moving(None), pre(json!({ "st": 10, "sr": 2 })), &[0.0, 10.0, 20.0, 30.0, 40.0, 50.0]), [40, 40, 70, 100, 130, 160]);
+    // A time remap: frames 10 to 30 show its frames 0 to 20, whatever its start is said to be; before and after it stands.
+    let forwards = pre(json!({ "st": 5, "tm": seconds((10.0, 0.0), (30.0, 20.0)) }));
+    assert_eq!(middles(moving(None), forwards.clone(), &[0.0, 10.0, 15.0, 20.0, 30.0, 40.0]), [40, 40, 70, 100, 160, 160]);
+    // (What is there throughout is not keyed to be, and a move that is even stays even.)
+    let source = imported("even.json", moving(None), json!([forwards])).0;
+    assert!(!source.contains(r#""property": "opacity""#) && !source.contains("cubic"), "{source}");
+    // (Nor is there a key more than it takes: where it sets off and where it comes to, across and down.)
+    assert_eq!(source.matches(r#""type": "Key""#).count(), 4, "{source}");
+    // A time remap that is not keyed shows one frame of it for good.
+    assert_eq!(middles(moving(None), pre(json!({ "tm": v(10.0 / 30.0) })), &[0.0, 30.0]), [100, 100]);
+    let backwards = pre(json!({ "tm": seconds((10.0, 20.0), (30.0, 0.0)) }));
+    assert_eq!(middles(moving(None), backwards, &[0.0, 10.0, 15.0, 20.0, 30.0, 40.0]), [160, 160, 130, 100, 40, 40]);
+    // One that shows the middle of an eased move shows that part of its curve: frames 0 to 10 are its frames 5 to 15.
+    let ease = Some([0.6, 0.0, 0.4, 1.0]);
+    let part = middles(moving(ease), pre(json!({ "tm": seconds((0.0, 5.0), (10.0, 15.0)) })), &[0.0, 2.0, 5.0, 8.0, 10.0, 20.0]);
+    let whole = middles(moving(ease), pre(json!({})), &[5.0, 7.0, 10.0, 13.0, 15.0, 15.0]);
+    // (An even move would be at 82 at its frame 7; this one is at 63.)
+    assert!(part.iter().zip(&whole).all(|(a, b)| (a - b).abs() <= 1) && whole[1] < 70, "{part:?} {whole:?}");
+    // And backwards, with a curve that is not the same from either end.
+    let late = Some([0.9, 0.0, 0.8, 1.0]);
+    let back = middles(moving(late), pre(json!({ "tm": seconds((0.0, 15.0), (10.0, 5.0)) })), &[0.0, 2.0, 5.0, 8.0, 10.0]);
+    let whole = middles(moving(late), pre(json!({})), &[15.0, 13.0, 10.0, 7.0, 5.0]);
+    assert!(back.iter().zip(&whole).all(|(a, b)| (a - b).abs() <= 1) && whole[0] - whole[2] > 20, "{back:?} {whole:?}");
+    // Backwards through a key that holds: the move comes to where it began, and then the held place is there at once.
+    let mut held = with(with(square([0.0, 0.0], RED), "ip", json!(-100)), "op", json!(400));
+    held["ks"]["p"] = json!({ "a": 1, "k": [{ "t": 0, "s": [40, 100], "h": 1 }, { "t": 10, "s": [100, 100], "o": { "x": [0], "y": [0] }, "i": { "x": [1], "y": [1] } }, { "t": 20, "s": [160, 100] }] });
+    let reversed = pre(json!({ "tm": seconds((0.0, 20.0), (20.0, 0.0)) }));
+    assert_eq!(middles(json!([{ "id": "comp", "layers": [held] }]), reversed, &[0.0, 5.0, 9.0, 11.0, 15.0]), [160, 130, 106, 40, 40]);
+    // What is in it is there for its own frames, as they fall on the artboard: 5 to 15 are 20 to 40.
+    let short = json!([{ "id": "comp", "layers": [with(with(square([100.0, 100.0], RED), "ip", json!(5)), "op", json!(15))] }]);
+    assert_eq!(middles(short, pre(json!({ "st": 10, "sr": 2 })), &[10.0, 20.0, 30.0, 40.0]), [-1, 100, 100, -1]);
+
+    // Corners rounded from outside are the rectangle's radius. A picture beside the file is taken in where it is
+    // there, and named by where it should be where it is not; one of no said size is said to be.
+    let rounded = layer([100.0, 100.0], json!([rect([0.0, 0.0], 40.0), { "ty": "rd", "r": v(8) }, fill(RED)]));
+    let dir = std::env::temp_dir().join("zuri-import-test/images");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("b.png"), [1u8, 2, 3]).unwrap();
+    let beside = json!([{ "id": "b", "w": 4, "h": 4, "u": "images/", "p": "b.png" }, { "id": "c", "u": "images/", "p": "none.png" }]);
+    let picture = |id: &str| json!({ "ty": 2, "refId": id, "ip": 0, "op": 60, "ks": ks([0.0, 0.0]) });
+    let (source, notes) = imported("rest.json", beside, json!([rounded, picture("b"), picture("c")]));
+    assert!(source.contains(r#""radius": 8.0"#) && source.contains(r#""bytes": "AQID""#) && source.contains(r#""bytes": "@images/none.png""#), "{source}");
+    assert_eq!(notes, ["an image whose size the file does not say (it is put by its middle, not by its corner)"]);
 }
 
 #[test]

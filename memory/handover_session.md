@@ -5,6 +5,101 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 02:52:35 - Session 4: Lottie masks, mattes, time and images; a Clip by the even-odd rule
+
+**The owner** (2026-11-29): "proceed , invoke local loop don't stop until you complete
+all to do items". So the "stop coding" of 2026-11-18 is over, and the loop goes on
+through `memory/todo.md`.
+
+**Found at the start.** `target/` and `node_modules` were gone again (the fourth time;
+with them the scratch folder, its publish worktree, whose record I pruned, and the
+`publish.npmrc`). `pnpm install --frozen-lockfile` and `verify.sh --fast`: green.
+
+**Done: the rest of the Lottie importer that the demo files asked for.**
+- **Masks.** A layer's masks are `Clip`s to Shapes that hold the masks' paths (keyed
+  ones morph). Those that add are one Shape, each path turned to go round the same way
+  (two that overlap going opposite ways would cut a hole under the non-zero rule);
+  with one that takes the difference, by the even-odd rule; each that subtracts or
+  intersects is a Clip of its own (a hole: the path and a large rectangle, even-odd).
+- **A Clip can say `"fillRule": "evenodd"`** (runtime: `schema.rs`, `raster.rs:
+  push_clip`, `draw.rs`; `features.rs: clip_restricts...`). The holes above need it.
+- **Track mattes** by alpha, where the matte is a solid or one filled shape: what it
+  cuts gets Clips to the matte's outline (and to the matte's own masks); the matte is
+  written with its one Shape at an opacity of 0, so that its outline is there and
+  nothing is drawn (hidden or out of its time, it is a matte all the same). Mattes
+  are made first, so that one further down the list can be named (`tp`).
+- **Time.** A precomposition's frames are put on the artboard's timeline through a
+  `Pace` for each level: a start and a pace (time stretch), or the knots of a time
+  remap. Keys are re-timed (`retime`, `remap`); where a remap begins or ends inside an
+  eased move, the key there has the value and that part of the curve (`at`: the curve
+  cut by its control points); backwards, the curve from its other end; a layer's in
+  and out points go through the same. How lottie-web 5.12.2 does it was measured with
+  small files in the browser, not read off the specification: a shape layer's `st`
+  does not move its keys; a precomposition's frame f is at `st + sr * f`; with a time
+  remap `st` is not looked at; before the first and after the last knot it stands.
+- A precomposition shows what is in its own box (a Clip), unless it fills the
+  composition it is in and stays there. Image layers (`ImageAsset` with the bytes of
+  one in the file or of the file beside it; the path where that is not there to
+  read). Corners rounded from outside on rectangles.
+- The editor opens a Lottie `.json` through the desktop importer and says what was
+  not imported; in a browser it says why it cannot (`io/files.ts: openBytes`, now
+  async; the Tauri command gives the notes with the source).
+
+**Verified.** Against lottie-web 5.12.2 in Chromium (by hand: a page and two scripts in
+`target/scratch`, not kept; five demo files from lottie-web's repository, fetched for
+this and not kept), fourteen frames: pixels that differ visibly are 0.32 % at the most
+(`navidad` at its frame 12.5, where its one inverted matte shows), 0.17 % or less for
+the other thirteen. Before this change `navidad` was 94 % off, `bodymovin` 2.7 %, and
+`happy2016`, whose whole picture is time-remapped, showed the wrong moment (9.6 % at
+its frame 20 once measured there).
+Tests: `import.rs: a_lottie_animation_keeps_its_masks_mattes_and_time` (new) goes to
+pixels for every kind of mask, a keyed mask, a matte above and one named from below,
+an inverted matte left whole, a precomposition's box, and time: start with stretch,
+remap forwards and backwards with the positions lottie-web gave, a remap that cuts an
+eased move against the same move not remapped (forwards, and backwards with a lopsided
+curve), in and out points through a stretch. The first Lottie test has images and a
+matte that is only a stroke. `features.rs` has the even-odd Clip. The editor's driven
+test has the browser's refusal.
+Mutation checks: 52 one-line changes to the new code, each failing a test in the end
+(38 before the reviews, of which seven survived a first round and got checks; 14 on
+what the reviews changed, of which four survived a first round: one of those was a
+condition that did nothing and went, the other three got checks).
+
+**Not done, and said by the command for a file that has it:** inverted and luma
+mattes; mattes of several shapes or of strokes; text; repeaters; eased time remaps.
+**Not run:** the editor's Lottie path in a desktop window (the shell compiles).
+
+**Reviews.** Code review (`code-review`, high), ten findings, each tried by the reviewer
+where it says so. Fixed:
+- A time remap that goes backwards over a key that holds showed the held value too
+  early (the move before it ended at the held value). There are now two keys at that
+  time: what the move comes to, and the jump (the runtime takes the later of two keys
+  at one frame; `import.rs` holds 160, 130, 106, 40, 40 for the reviewer's case).
+- A matte whose fill goes by the even-odd rule lost its hole: the Clip takes the rule
+  of the matte's Fill.
+- The editor would have opened a Lottie with pictures beside it to an error (`@path`
+  is not read in the page): the importer now takes such a picture in as bytes where
+  the file is there, for the CLI as well.
+- `tt: 0` was taken for a matte; a mask without a path cut everything away; a matte
+  that is hidden or out of its time left what it cuts whole (it is a matte all the
+  same now, as the guide says); a picture of no said size is said to be.
+- The guide still said the editor opens no Lottie; `apps/editor/README.md` did not say
+  it does; two "last updated" dates; two stale comments.
+Ponytail review (a read-only agent): 18 findings, 17 taken, among them the matte as a
+Shape at an opacity of 0 in place of stripping its paints and their Tracks (22 lines),
+the two bail-outs as one, the turns of a layer's showing seeded with where it starts,
+the masks as one loop, `Vec::pop_if`, the bisection as a fold. Refused: taking
+`import_file` out of the crate (the tests and anyone using the crate call it; it is
+two lines).
+After the fixes the fourteen frames were compared again: the same figures.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the final tree (lite 81,213 bytes brotli,
+171 more for the Clip's rule, under the 82,000 limit; default 134,113; editor 185,693).
+`bash scripts/verify-engines.sh` was run for the change to the runtime's clip: its
+result is in the next entry if it is not exit 0 (the push to `main` waits for it).
+
+---
+
 ## 2026-11-18 20:04:22 - Session 3 (continued): the Unreal gate runs again, and passes
 
 **The owner** (2026-11-18): "unreal is present and not broken I just updated it and
