@@ -95,6 +95,13 @@ What is imported:
   radius that is keyed keys the path, with a key more where the radius comes to half
   of a side (the corners stop there). A rounding that rounds nothing (a radius of 0,
   a path with no corners) leaves the path as it is.
+- A repeater: the shapes before it in its list are written once for each copy (with
+  their Tracks), in a Node that is moved, turned and sized as many times over as the
+  copy's number, about the repeater's anchor, and faded between its start and end
+  opacity; the offset is where the copies start. Keys on the repeater's position,
+  rotation and scale are each copy's (a keyed scale goes evenly between its keys for
+  each copy: from the third copy on that is not quite the scale's power). Which copy is on top is as lottie-web has it
+  (with composite 1 the first, otherwise the last). A part of a copy is one more.
 - Fills and strokes: color and opacity (as the color's alpha), fill rule, width, caps,
   joins, a dash and a gap, linear and round gradients with their opacity stops. A style
   paints the shapes before it in its group, and the first style is on top. A trim path
@@ -123,9 +130,16 @@ What is not imported: the command says which of these a file has ("not imported:
   drawn whole. A matte's stroke about its fill (it cuts by the fill). A mask's opacity, feather and expansion; masks that lighten or darken.
 - The easing of a time remap (the time goes evenly from key to key); skew; a motion
   path's curve (the way from key to key is straight).
-- Modifiers other than trims and rounded corners (repeaters, merges); rounded corners on
-  stars and polygons; keys on the rounding of a path that is keyed itself (it is as
-  round as at the first), and a point of such a path that is a corner at some keys
+- A group's opacity, and a repeater's fade, on shapes that a fill or stroke after the
+  group paints, and the group's scale on such a stroke's width: lottie-web gives those
+  the group's place and nothing else, and here they are in the group with the rest.
+- Modifiers other than trims, rounded corners and repeaters (merges, offsets, puckers);
+  keys on how many copies a repeater makes, on its offset, its anchor or its two
+  opacities (they are as at the first key); a repeater that sizes its copies unevenly
+  and turns them (each is turned after it is sized); copies beyond 1,000 a repeater,
+  or 20,000 layers and copies a file; rounded corners on stars and polygons; keys on the rounding of a path that is keyed itself (it is as
+  round as at the first), a keyed rounding's keys beyond those for the 32 shortest
+  sides of a path, and a point of such a path that is a corner at some keys
   only (it is not rounded); a trim on a fill, or on some only of the shapes a stroke
   paints (all are trimmed); a star's roundness and keys on its radii; keys on a
   gradient's colors or on a round gradient's size; a dash pattern beyond one dash and

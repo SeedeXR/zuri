@@ -270,6 +270,11 @@ fn stopped(keys: &[Kf], stops: &[f64]) -> Vec<Kf> {
     let mut out = Vec::new();
     for pair in keys.windows(2) {
         let a = value(&pair[0]);
+        // (Two keys at one frame, a jump, have nothing between them.)
+        if pair[1].t <= pair[0].t {
+            out.push(pair[0].clone());
+            continue;
+        }
         // The frame at which it is at `stop`: on the side of the first key before it.
         // (One it does not come to between the two is found at an end of the way, where a key is.)
         let frame = |stop: &f64| {
@@ -289,6 +294,25 @@ fn stopped(keys: &[Kf], stops: &[f64]) -> Vec<Kf> {
         out.extend(cuts.windows(2).map(|cut| at(keys, cut[0], cut[1])));
     }
     out.extend(keys.last().cloned());
+    out
+}
+
+/// A Lottie property with each of its numbers changed, at every key: `to(number, which
+/// of the value's numbers it is)`. One that is not there is `rest`.
+fn mapped(prop: &J, rest: J, to: &dyn Fn(f64, usize) -> f64) -> J {
+    let each = |v: &J| nums(v).into_iter().enumerate().map(|(dim, n)| to(n, dim)).collect::<J>();
+    let mut out = if prop.is_null() { json!({ "a": 0, "k": rest }) } else { prop.clone() };
+    if frames(prop).is_empty() {
+        out["k"] = each(&out["k"]);
+    } else {
+        for key in out["k"].as_array_mut().into_iter().flatten() {
+            for field in ["s", "e"] {
+                if !key[field].is_null() {
+                    key[field] = each(&key[field]);
+                }
+            }
+        }
+    }
     out
 }
 
@@ -544,8 +568,15 @@ impl Lottie<'_> {
                 // new points go evenly with the radius until the middle of a side stops
                 // them: a key more where the radius comes to half of a side.
                 let side = |n: usize, to: usize| (keys[0].s[to * 6] - keys[0].s[n * 6]).hypot(keys[0].s[to * 6 + 1] - keys[0].s[n * 6 + 1]) / 2.0;
-                let halves: Vec<f64> =
+                let mut halves: Vec<f64> =
                     (0..points).filter(|n| corners[*n]).flat_map(|n| [side(n, (n + points - 1) % points), side(n, (n + 1) % points)]).collect();
+                // (Each key says the whole path again: no more of them than a file means.)
+                halves.sort_by(f64::total_cmp);
+                halves.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
+                if halves.len() > 32 && radii.len() > 1 {
+                    self.notes.insert("a keyed rounding on a path with sides of more than 32 lengths (it has a key where the 32 shortest stop their corners)");
+                    halves.truncate(32);
+                }
                 keys = stopped(&radii, &halves).iter().map(|r| Kf { s: rounded(&keys[0].s, radius(r), &corners), ..r.clone() }).collect();
             } else if any {
                 // ponytail: a path that is keyed is rounded at each of its keys by the
@@ -692,6 +723,68 @@ impl Lottie<'_> {
         json!({ "type": "Shape", "children": children })
     }
 
+    /// The copies a Lottie repeater makes of `items`, the shapes before it in its list:
+    /// each a group of them with a transform of its own, the first on top. As lottie-web
+    /// does it (its RepeaterModifier and SVGShapeElement.searchShapes, read 2026-11-29):
+    /// copy number `n` (from the repeater's `o`, the offset, on) is moved `n` times its
+    /// position, turned `n` times its rotation and sized by its scale `n` times over,
+    /// about its anchor; the copies fade from its start opacity to its end opacity down
+    /// the list; and with composite 1 the first copy is the top one, otherwise the last.
+    // ponytail: the number of copies, the offset, the anchor and the two opacities are
+    // taken as they are at their first key (said in a note). A scale that is keyed is
+    // raised to its power at each key and goes evenly between (said too: lottie-web
+    // raises each frame's; keys between would bring it near). Sized unevenly and
+    // turned at once, a copy is turned after it is sized, where lottie-web sizes it
+    // after it is turned: two groups a copy would be exact.
+    fn repeated(&mut self, items: &[J], rp: &J) -> Vec<J> {
+        let tr = &rp["tr"];
+        let first = |l: &mut Self, prop: &J, rest: f64, dim: usize| {
+            let keys = l.keys(prop);
+            if keys.len() > 1 {
+                l.notes.insert("keys on a repeater's copies, offset, anchor or opacities (they are as at the first key)");
+            }
+            keys[0].s.get(dim).copied().unwrap_or(rest)
+        };
+        let (wanted, offset) = (first(self, &rp["c"], 0.0, 0).ceil().max(0.0), first(self, &rp["o"], 0.0, 0));
+        let (anchor, fade) = ([0, 1].map(|dim| first(self, &tr["a"], 0.0, dim)), [&tr["so"], &tr["eo"]].map(|prop| first(self, prop, 100.0, 0)));
+        // (A file can ask for more copies than any file means: they come out of the room for layers.)
+        let copies = wanted.min(1000.0).min(self.room as f64) as u32;
+        self.room -= copies;
+        if (copies as f64) < wanted {
+            self.notes.insert("a repeater's copies beyond 1000 (or beyond 20000 layers and copies in all)");
+        }
+        if copies > 2 && frames(&tr["s"]).len() > 1 {
+            self.notes.insert("keys on a repeater's scale (between them each copy's size goes evenly, not as the scale's power)");
+        }
+        let uneven = keys(&tr["s"]).iter().any(|k| k.s.first() != k.s.get(1).or(k.s.first()));
+        if uneven && keys(&tr["r"]).iter().any(|k| k.s.first().is_some_and(|r| *r != 0.0)) {
+            self.notes.insert("a repeater that sizes its copies unevenly and turns them (each is turned after it is sized)");
+        }
+        // The size of the copy at the offset: a part of a step is a part of the way from 1.
+        // (Before the first copy, a negative offset, it is one over that.)
+        let start = |size: f64| (size.powf(offset.abs().trunc()) * (1.0 + (size - 1.0) * offset.abs().fract())).powf(offset.signum());
+        let name = rp["nm"].as_str().unwrap_or("repeater");
+        let copy = |i: u32| {
+            let step = if rp["m"].as_f64() == Some(1.0) { i } else { copies - 1 - i } as f64;
+            let n = offset + step;
+            let opacity = fade[0] + (fade[1] - fade[0]) * if copies > 1 { i as f64 / (copies - 1) as f64 } else { 0.0 };
+            let place = |prop: &J, dim: usize| mapped(prop, json!(0), &|v, _| v * n + anchor[dim]);
+            let p = if tr["p"]["s"] == true || tr["p"]["s"] == 1 {
+                json!({ "s": true, "x": place(&tr["p"]["x"], 0), "y": place(&tr["p"]["y"], 1) })
+            } else {
+                mapped(&tr["p"], json!([0, 0]), &|v, dim| v * n + anchor[dim.min(1)])
+            };
+            let transform = json!({ "ty": "tr", "p": p, "a": { "a": 0, "k": anchor }, "o": { "a": 0, "k": opacity },
+                "r": mapped(&tr["r"], json!(0), &|v, _| v * n),
+                "s": mapped(&tr["s"], json!([100, 100]), &|v, _| 100.0 * start(v / 100.0) * (v / 100.0).powf(step)) });
+            // (Not the transform of the group they are all in: that stays the group's.)
+            let mut it: Vec<J> = items.iter().filter(|item| item["ty"] != "tr").cloned().collect();
+            it.push(transform);
+            json!({ "ty": "gr", "nm": format!("{name} {}", i + 1), "it": it })
+        };
+        (0..copies).map(copy).collect()
+    }
+
     /// What a list of Lottie shapes draws, in Zuri's order (the last on top). A style
     /// paints the shapes before it in its list, those of the groups among them too:
     /// `outer` is the styles of the lists around that come after this one. A trim, or a
@@ -704,6 +797,14 @@ impl Lottie<'_> {
     // shapes that several styles paint are written (with their Tracks) once for each
     // run of styles: one Shape cannot paint a part of its geometry.
     fn scope(&mut self, items: &[J], outer: &[&J], from: Mods, time: &Time) -> Vec<J> {
+        // What is before a repeater is drawn by its copies and not by itself. (The last
+        // one of the list first, as lottie-web has it: an earlier one is then in each
+        // of its copies. The first one first would draw the same.)
+        if let Some(n) = items.iter().rposition(|item| item["ty"] == "rp" && item["hd"] != true) {
+            let mut copies = self.repeated(&items[..n], &items[n]);
+            copies.extend_from_slice(&items[n + 1..]);
+            return self.scope(&copies, outer, from, time);
+        }
         let items: Vec<&J> = items.iter().filter(|item| item["hd"] != true).collect();
         let style = |item: &J| matches!(item["ty"].as_str(), Some("fl" | "st" | "gf" | "gs"));
         let after = |n: usize, ty: &str| items[n + 1..].iter().copied().find(|item| item["ty"] == ty);
@@ -721,6 +822,14 @@ impl Lottie<'_> {
                     let it = item["it"].as_array().map_or(&[][..], Vec::as_slice);
                     let inside = self.scope(it, &later, mods(n), time);
                     let tr = it.iter().find(|i| i["ty"] == "tr").unwrap_or(&J::Null);
+                    // (See the note above: what a style from outside paints is in the
+                    // group's Node with the rest, where lottie-web gives it the group's
+                    // place and no more: not its opacity, nor its size for the pen.)
+                    let not = |l: &mut Self, prop: &J, rest: f64| l.keys(prop).iter().any(|k| k.s.iter().any(|v| *v != rest));
+                    let pen = later.iter().any(|style| matches!(style["ty"].as_str(), Some("st" | "gs")));
+                    if !later.is_empty() && !inside.is_empty() && (not(self, &tr["o"], 100.0) || pen && not(self, &tr["s"], 100.0)) {
+                        self.notes.insert("a group's opacity (a repeater's fade too) on shapes that a fill or stroke after the group paints, and its scale on such a stroke's width (lottie-web leaves those as they are)");
+                    }
                     out.extend(self.transform(tr, item["nm"].as_str().unwrap_or("group"), true, time, inside).into_iter().rev());
                 }
                 // Styles one after another paint the same shapes: one Shape.
@@ -732,7 +841,7 @@ impl Lottie<'_> {
                     n += run - 1;
                 }
                 Some("tm" | "tr" | "rd") | None => {}
-                Some(_) => drop(self.notes.insert("shape modifiers other than trims and rounded corners (repeaters, merges and the like)")),
+                Some(_) => drop(self.notes.insert("shape modifiers other than trims, rounded corners and repeaters (merges, offsets and the like)")),
             }
             n += 1;
         }

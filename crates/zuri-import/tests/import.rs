@@ -473,6 +473,15 @@ fn a_lottie_path_has_its_corners_rounded() {
     assert!(red(&source, 0.1, 84, 84) && !red(&source, 0.2, 84, 84) && !red(&source, 0.6, 84, 84));
     let slow = frames_of(&round(v(square.clone()), keyed((0.0, json!([0])), (30.0, json!([100])), Some([0.6, 0.0, 0.8, 0.4]))).0);
     assert!(slow.len() == 3 && slow[1].0 > 8.0 && slow[1].0 < 29.0 && slow[1].1.starts_with(circle), "{slow:?}");
+    // (Two keys at one frame are a jump, and both stay: round by 8 up to frame 10, by 2 from it.)
+    let key = |t: f64, r: f64| json!({ "t": t, "s": [r], "o": { "x": [0], "y": [0] }, "i": { "x": [1], "y": [1] } });
+    let jump = frames_of(&round(v(square.clone()), json!({ "a": 1, "k": [key(0.0, 0.0), key(10.0, 8.0), key(10.0, 2.0), key(20.0, 4.0)] })).0);
+    assert_eq!(jump.iter().map(|k| k.0).collect::<Vec<_>>(), [0.0, 10.0, 10.0, 20.0]);
+    assert!(jump[1..3].iter().any(|k| k.1.starts_with("M-20 -12 ")) && jump[1..3].iter().any(|k| k.1.starts_with("M-20 -18 ")), "{jump:?}");
+    // (A path with sides of many lengths gets a key for the 32 shortest, and it is said.)
+    let ragged: Vec<[f64; 2]> = (0..40).map(|n| [(n * n) as f64, 0.0]).collect();
+    let (source, notes) = round(v(corners(&ragged)), keyed((0.0, json!([0])), (30.0, json!([2000])), None));
+    assert_eq!((frames_of(&source).len(), notes.len()), (34, 1), "{notes:?}");
     // What rounds nothing changes nothing: a radius of 0, and a path with no corner.
     let plain = r#""d": "M-20 -20 C-20 -20 20 -20 20 -20 C20 -20 20 20 20 20 C20 20 -20 20 -20 20 C-20 20 -20 -20 -20 -20 Z""#;
     assert!(round(v(square.clone()), v(0)).0.contains(plain));
@@ -498,6 +507,139 @@ fn a_lottie_path_has_its_corners_rounded() {
     assert_eq!(notes, ["rounded corners on a point of a path that is a corner at some keys only (it is not rounded)"]);
     let star = json!([{ "ty": "sr", "sy": 1, "p": v([0, 0]), "pt": v(5), "or": v(15), "ir": v(6), "r": v(0) }, { "ty": "rd", "r": v(3) }, fill(RED)]);
     assert_eq!(imported("round.json", json!([]), json!([layer([100.0, 100.0], star)])).1, ["rounded corners on stars and polygons"]);
+}
+
+#[test]
+fn a_lottie_repeater_draws_its_shapes_several_times() {
+    use lot::*;
+    // A layer at (100, 100) with `shapes`; the repeater `rp` is among them. Drawn at
+    // `seconds`: the colour at each of `at`, as [r, g, b, a].
+    let drawn = |shapes: Value, seconds: f32, at: &[(usize, usize)]| {
+        let (source, notes) = imported("repeat.json", json!([]), json!([layer([100.0, 100.0], shapes)]));
+        let px = render(&source, 200, 200, seconds);
+        (at.iter().map(|(x, y)| <[u8; 4]>::try_from(&px[(y * 200 + x) * 4..][..4]).unwrap()).collect::<Vec<_>>(), notes)
+    };
+    let (red, none) = ([255, 0, 0, 255], [0, 0, 0, 0]);
+    let rp = |copies: f64, tr: Value| json!({ "ty": "rp", "c": v(copies), "o": v(0), "m": 1, "tr": tr });
+    let tr = |p: [f64; 2], more: Value| {
+        let mut tr = json!({ "p": v(p), "a": v([0, 0]), "s": v([100, 100]), "r": v(0), "so": v(100), "eo": v(100) });
+        for (key, value) in more.as_object().unwrap() {
+            tr[key] = value.clone();
+        }
+        tr
+    };
+    let small = |at: [f64; 2]| rect(at, 10.0);
+
+    // Three copies, each 30 further to the right: there, not between them, and no fourth.
+    // Whether the fill is before the repeater (in each copy) or after it (it paints the copies).
+    let along = [(100, 100), (115, 100), (130, 100), (160, 100), (190, 100)];
+    for shapes in
+        [json!([small([0.0, 0.0]), fill(RED), rp(3.0, tr([30.0, 0.0], json!({})))]), json!([small([0.0, 0.0]), rp(3.0, tr([30.0, 0.0], json!({}))), fill(RED)])]
+    {
+        assert_eq!(drawn(shapes, 0.0, &along), (vec![red, none, red, red, none], vec![]));
+    }
+    // (A position written as two properties, and an offset before the first copy:
+    // from 2 back, sized to twice at each step, the first is a quarter of the size.)
+    let split = tr([0.0, 0.0], json!({ "p": { "s": true, "x": v(30), "y": v(0) } }));
+    assert_eq!(drawn(json!([small([0.0, 0.0]), fill(RED), rp(3.0, split)]), 0.0, &along).0, [red, none, red, red, none]);
+    let mut back = rp(2.0, tr([30.0, 0.0], json!({ "s": v([200, 200]) })));
+    back["o"] = v(-2);
+    let shapes = json!([rect([0.0, 0.0], 16.0), fill(RED), back]);
+    assert_eq!(drawn(shapes, 0.0, &[(40, 100), (43, 100), (70, 100), (73, 100), (75, 100), (100, 100)]).0, [red, none, red, red, none, none]);
+    // What is after the repeater in the list is drawn once; a part of a copy is one more; none is none, and the shape is not drawn by itself.
+    let after = json!([small([0.0, 0.0]), rp(2.0, tr([30.0, 0.0], json!({}))), small([0.0, 30.0]), fill(RED)]);
+    assert_eq!(drawn(after, 0.0, &[(100, 100), (130, 100), (100, 130), (130, 130)]).0, [red, red, red, none]);
+    assert_eq!(drawn(json!([small([0.0, 0.0]), fill(RED), rp(1.2, tr([30.0, 0.0], json!({})))]), 0.0, &along[..4]).0, [red, none, red, none]);
+    assert_eq!(drawn(json!([small([0.0, 0.0]), fill(RED), rp(0.0, tr([30.0, 0.0], json!({})))]), 0.0, &along[..1]), (vec![none], vec![]));
+
+    // Each copy is turned once more (a quarter: from the right of the layer's middle to
+    // under it), about the anchor (half round about (20, 0), from 30 to 10), and sized
+    // once more (to a half about the anchor: 10 wide, then 5, then 2.5).
+    let turned = json!([small([20.0, 0.0]), fill(RED), rp(2.0, tr([0.0, 0.0], json!({ "r": v(90) })))]);
+    assert_eq!(drawn(turned, 0.0, &[(120, 100), (100, 120), (80, 100), (100, 80)]).0, [red, red, none, none]);
+    let about = json!([small([30.0, 0.0]), fill(RED), rp(2.0, tr([0.0, 0.0], json!({ "r": v(180), "a": v([20, 0]) })))]);
+    assert_eq!(drawn(about, 0.0, &[(130, 100), (110, 100), (70, 100)]).0, [red, red, none]);
+    let sized = json!([small([0.0, 0.0]), fill(RED), rp(3.0, tr([30.0, 0.0], json!({ "s": v([50, 50]) })))]);
+    assert_eq!(drawn(sized, 0.0, &[(104, 100), (130, 100), (134, 100), (160, 100), (163, 100)]).0, [red, red, none, red, none]);
+    // The offset is where the copies start: at 1, the first is where the second was;
+    // at half, half a step along and three quarters the size (half way from 1 to a half).
+    let from = |offset: f64| {
+        let mut rp = rp(2.0, tr([30.0, 0.0], json!({ "s": v([50, 50]) })));
+        rp["o"] = v(offset);
+        json!([rect([0.0, 0.0], 20.0), fill(RED), rp])
+    };
+    assert_eq!(drawn(from(1.0), 0.0, &[(100, 100), (130, 100), (136, 100), (160, 100)]).0, [none, red, none, red]);
+    assert_eq!(drawn(from(0.5), 0.0, &[(100, 100), (115, 100), (121, 100), (124, 100)]).0, [none, red, red, none]);
+
+    // The copies fade from the start opacity to the end opacity. With composite 1 the
+    // first copy is the top one and has the start opacity; otherwise the last copy is,
+    // and has it. (Which is on top shows where a copy's fill covers the next one's
+    // white stroke: copies 10 apart, 20 wide.)
+    let fading = |m: u32| {
+        let mut rp = rp(3.0, tr([30.0, 0.0], json!({ "so": v(100), "eo": v(0) })));
+        rp["m"] = json!(m);
+        drawn(json!([small([0.0, 0.0]), fill(RED), rp]), 0.0, &[(100, 100), (130, 100), (160, 100)]).0.iter().map(|c| c[3]).collect::<Vec<_>>()
+    };
+    let (down, up) = (fading(1), fading(2));
+    assert!(down[0] == 255 && (120..136).contains(&down[1]) && down[2] == 0 && up[0] == 0 && (120..136).contains(&up[1]) && up[2] == 255, "{down:?} {up:?}");
+    let stacked = |m: u32| {
+        let mut rp = rp(2.0, tr([10.0, 0.0], json!({})));
+        rp["m"] = json!(m);
+        let shapes = json!([rect([0.0, 0.0], 20.0), { "ty": "st", "c": v([1, 1, 1]), "o": v(100), "w": v(4) }, fill(RED), rp]);
+        drawn(shapes, 0.0, &[(100, 100)]).0[0]
+    };
+    assert_eq!((stacked(1), stacked(2)), (red, [255, 255, 255, 255]));
+    // (A composite written as 1.0 is 1.)
+    let mut whole = rp(2.0, tr([30.0, 0.0], json!({ "so": v(100), "eo": v(0) })));
+    whole["m"] = json!(1.0);
+    assert_eq!(drawn(json!([small([0.0, 0.0]), fill(RED), whole]), 0.0, &[(100, 100), (130, 100)]), (vec![red, none], vec![]));
+    // The transform of the group that the repeater is in stays the group's, wherever in
+    // the list it is written: the copies are 30 apart from where the group is put.
+    let group = json!([{ "ty": "gr", "it": [small([0.0, 0.0]), fill(RED), { "ty": "tr", "p": v([10, 10]), "a": v([0, 0]), "s": v([100, 100]), "r": v(0), "o": v(100) },
+        rp(3.0, tr([30.0, 0.0], json!({})))] }]);
+    assert_eq!(drawn(group, 0.0, &[(100, 100), (110, 110), (140, 110), (170, 110), (125, 110)]), (vec![none, red, red, red, none], vec![]));
+
+    // Keys on its transform are each copy's keys, as many times over as the copy's number.
+    let moving = json!([small([0.0, 0.0]), fill(RED), rp(3.0, tr([0.0, 0.0], json!({ "p": keyed((0.0, json!([0, 0])), (30.0, json!([30, 0])), None) })))]);
+    assert_eq!(drawn(moving.clone(), 0.0, &[(100, 100), (130, 100), (160, 100)]).0, [red, none, none]);
+    assert_eq!(drawn(moving.clone(), 0.5, &[(100, 100), (115, 100), (130, 100), (160, 100)]).0, [red, red, red, none]);
+    assert_eq!(drawn(moving, 1.0, &[(100, 100), (115, 100), (130, 100), (160, 100)]), (vec![red, none, red, red], vec![]));
+    // A repeater after a repeater repeats its copies: two by two.
+    let grid = json!([small([0.0, 0.0]), fill(RED), rp(2.0, tr([30.0, 0.0], json!({}))), rp(2.0, tr([0.0, 30.0], json!({})))]);
+    assert_eq!(drawn(grid, 0.0, &[(100, 100), (130, 100), (100, 130), (130, 130), (160, 130), (130, 160)]), (vec![red, red, red, red, none, none], vec![]));
+
+    // What is said: keys on how many copies there are (as at the first key); more copies
+    // than a file means; copies sized unevenly and turned.
+    let mut counted = rp(2.0, tr([30.0, 0.0], json!({})));
+    counted["c"] = keyed((0.0, json!([2])), (30.0, json!([5])), None);
+    let (seen, notes) = drawn(json!([small([0.0, 0.0]), fill(RED), counted]), 1.0, &[(130, 100), (160, 100)]);
+    assert_eq!((seen, notes), (vec![red, none], vec!["keys on a repeater's copies, offset, anchor or opacities (they are as at the first key)".to_string()]));
+    // (A thousand, a twentieth apart: the last ends 54.95 on, just short of the pixel at 155.)
+    let (seen, notes) = drawn(json!([small([0.0, 0.0]), fill(RED), rp(1e9, tr([0.05, 0.0], json!({})))]), 0.0, &[(100, 100), (153, 100), (155, 100)]);
+    assert_eq!((seen, notes), (vec![red, red, none], vec!["a repeater's copies beyond 1000 (or beyond 20000 layers and copies in all)".to_string()]));
+    // A fade on copies that a fill after the repeater paints (lottie-web leaves those
+    // unfaded: the fade is the group's, and that fill is not in it); keys on the scale of more than two copies.
+    let lent = "a group's opacity (a repeater's fade too) on shapes that a fill or stroke after the group paints, and its scale on such a stroke's width (lottie-web leaves those as they are)";
+    let outside = |tr: Value, style: Value| drawn(json!([small([0.0, 0.0]), rp(2.0, tr), style]), 0.0, &[]).1;
+    let pen = json!({ "ty": "st", "c": v([1, 1, 1]), "o": v(100), "w": v(2) });
+    assert_eq!(outside(tr([30.0, 0.0], json!({ "eo": v(0) })), fill(RED)), [lent]);
+    assert_eq!(outside(tr([30.0, 0.0], json!({ "s": v([50, 50]) })), pen), [lent]);
+    assert!(outside(tr([30.0, 0.0], json!({ "s": v([50, 50]) })), fill(RED)).is_empty());
+    let shrinking = |copies: f64| {
+        let scale = keyed((0.0, json!([100, 100])), (30.0, json!([50, 50])), None);
+        drawn(json!([small([0.0, 0.0]), fill(RED), rp(copies, tr([30.0, 0.0], json!({ "s": scale })))]), 0.0, &[]).1
+    };
+    assert_eq!(
+        (shrinking(2.0).len(), shrinking(3.0)),
+        (0, vec!["keys on a repeater's scale (between them each copy's size goes evenly, not as the scale's power)".to_string()])
+    );
+    // (And repeaters in repeaters do not make more than 20000 copies between them, layers counted in.)
+    let many = json!([small([0.0, 0.0]), fill(RED), rp(1000.0, tr([0.05, 0.0], json!({}))), rp(1000.0, tr([0.0, 0.05], json!({})))]);
+    let (source, notes) = imported("repeat.json", json!([]), json!([layer([100.0, 100.0], many)]));
+    let made = source.matches(r#""type": "Rectangle""#).count();
+    assert!(made > 15_000 && made < 20_000 && notes.len() == 1, "{made} {notes:?}");
+    let skewed = json!([small([0.0, 0.0]), fill(RED), rp(2.0, tr([30.0, 0.0], json!({ "s": v([50, 100]), "r": v(30) })))]);
+    assert_eq!(drawn(skewed, 0.0, &[]).1, ["a repeater that sizes its copies unevenly and turns them (each is turned after it is sized)"]);
 }
 
 #[test]

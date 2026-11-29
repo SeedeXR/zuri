@@ -5,6 +5,92 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 17:28:56 - Session 4 (continued): Lottie repeaters
+
+**Found at the start of this unit.** d262a95 (a Lottie path's corners are rounded;
+chains that share a bone keep their order) was in CI and in the engines gate while
+this was made, and went to `main`: CI `success` on the three systems, the engines
+gate exit 0.
+
+**Why.** The todo's Lottie item: "repeaters and merges". A repeater is the modifier a
+Lottie file is most likely to have after a trim (rays, dots in a row, a trail), and
+the importer left out everything it draws.
+
+**Done** (`zuri-import/src/lottie.rs: repeated`, `mapped`, the first lines of
+`scope`). A list with a repeater is read as lottie-web reads it
+(`RepeaterModifier.js` whole and `SVGShapeElement.prototype.searchShapes`, fetched
+and read today): the shapes before the repeater are not drawn themselves; a group
+for each copy holds them, the first group on top, and what comes after the repeater
+in the list (styles too) is as it was. So the list is written again with those
+groups in place of the shapes and the repeater, and goes through `scope` as any
+list does: nothing downstream knows of repeaters, and a repeater after a repeater
+repeats its copies. Copy number `n` (the offset, and one more a copy) has a
+transform of its own made from the repeater's: the position `n` times over and from
+the anchor, the rotation `n` times, the scale to the power of the copy (the size at
+the offset is lottie-web's: whole steps as powers, a part of a step a part of the
+way from 1), the opacity between start and end down the list. With composite 1 the
+first copy is the top group, otherwise the last (and the fade follows the groups, not
+the copies: read off the source, where `op` is by `i`). Keys on position, rotation
+and scale are mapped key by key (`mapped`), so each copy has its Tracks. The copies
+come out of the room for layers (20,000 a file), 1,000 a repeater at most.
+
+**Not done, and said by the importer** (five notes): keys on the copies, the offset,
+the anchor or the opacities (as at the first key); uneven scale with a turn (turned
+after sized, where lottie-web sizes after turning: exact only with two groups a
+copy); copies beyond the limits; a keyed scale with more than two copies (it goes
+evenly between its keys for each copy, where lottie-web raises the scale of each
+frame to the copy's power); and a fade, or a size for a stroke, on shapes that a
+style after the group paints (below, under Reviews). lottie-web gives a copy whose number comes to
+exactly 0 after a negative offset no transform at all and is a step behind from
+there on; that is not copied.
+
+**Verified.** `import.rs: a_lottie_repeater_draws_its_shapes_several_times`, all by
+pixels of the imported scene: three copies 30 apart with the fill before or after the
+repeater; what is after the repeater drawn once; 1.2 copies; none; a quarter turn; a
+half turn about an anchor; half size three times; offsets of 1 and of a half; the
+fade with each composite; which copy is on top (a copy's fill over the next one's
+white stroke); a keyed position at 0, 0.5 and 1 s; a repeater after a repeater; the
+three notes; a thousand copies and no more; two repeaters of a thousand staying
+under 20,000; a position in two properties; an offset of -2; a composite of 1.0; a
+repeater written after its group's transform. Mutation checks: 18 one-line changes, 17 failing the test. The one
+that did not, taking the first repeater of a list before the last, draws the same
+(the comment now says so). Not run: leaving the copies out of the room (it would
+make a million copies before the count fails). Not done: a comparison with
+lottie-web in pixels, and a file from After Effects with a repeater (the test's are
+written by hand from the format).
+
+**Reviews.** Ponytail review: four shortenings, three taken (`mapped` reads a value
+with `nums`; the size before the first copy as a power of the sign; two bindings with
+one use). The fourth, to drop a position written as two properties, is refused: the
+format has it, and a file that does would draw every copy in one place; it has a
+check now. Code review (high), six findings, all seen by the reviewer in probes.
+(1) A repeater's fade (and its scale, for a stroke's width) reached shapes that a
+style after the repeater paints, which lottie-web leaves as they are: its opacity and
+transform are set on the group's own container, and such a style's path is outside
+it with the transforms worked into its points (`SVGElementsRenderer.js:
+renderContentTransform`, `renderPath`, fetched and read after the review). The same
+is true of any group with an opacity here, and was before today: `scope` puts what
+an outer style paints inside the group's Node (its `ponytail:` note). Not mended:
+it wants a Shape's geometry to carry the group's transform, which a keyed transform
+in a group in a group cannot be folded into. Said: a note where a group or a
+repeater fades, or sizes under a stroke, with a style after it, and a line in the
+guide. (2) A keyed scale: the note above, and the guide. (5) The transform of the
+group a repeater is in, written before the repeater, was copied into every copy and
+taken for the copy's own: it is left out of the copies. (6) A composite written `1.0`
+was not 1: read as a number. In d262a95's rounding: (3) a keyed radius on a path
+with sides of many lengths made a key for each, each saying the whole path again
+(14 MB from 14 KB): the 32 shortest, and a note. (4) Two radius keys at one frame
+lost the first: kept. Each fix has a check; mutation checks on them: 12, 11 failing
+a test, and the twelfth showed a line to be doing nothing (the group's transform was
+put back into the list, which the list's own reading of it never needed): gone.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (149 `ok` lines; the
+runtime is as it was: lite wasm 90,248 bytes brotli under the 90,500 tripwire). The
+engines gate (from a worktree of the commit) and CI on the three systems run on the
+commit before it goes to `main`; what they said is at the top of the next entry.
+
+---
+
 ## 2026-11-29 16:58:31 - Session 4 (continued): a Lottie path's corners are rounded; chains that share a bone
 
 **Found at the start of this unit.** aed6553 (Constraints are worked out after what
