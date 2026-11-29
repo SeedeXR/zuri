@@ -231,6 +231,13 @@ props! {
     OPAQUE_TARGET = 145, "opaque", Bool, 0.0, "Where the pointer is on it (or, for a group, on anything in it; for a NestedArtboard, in its box), nothing drawn under it has the pointer: Listeners there hear it leave, nested artboards there too, and a Layout there is not scrolled. Without it a pointer event is for everything under the pointer. What is not drawn (faded to nothing, or cut off by its artboard) shields nothing.";
     URL = 146, "url", Str, 0.0, "Event: an address the host is asked to open each time the event is reported (a host opens one only where it was told it may). Letters, digits and the marks of an address only: a space is `%20`.";
     URL_TARGET = 147, "urlTarget", Enum(names(&["blank", "self", "parent", "top"])), 0.0, "Event with a `url`: where a browser opens it. `blank` is a new tab.";
+    SMOOTH = 148, "smooth", Float, 0.0, "Bind of a number or a color to the object: seconds over which the object's value goes to the Property's when that changes, in place of jumping there.";
+    PAD = 149, "pad", Uint, 0.0, "Bind onto a string property: the least number of characters (256 at the most); a shorter text is filled with `padWith`, in front unless `padEnd`.";
+    PAD_WITH = 150, "padWith", Str, 0.0, "Bind with `pad`: what a short text is filled with, as much of it as is short. Unless set: `0` in front of a number (after its sign), a space anywhere else.";
+    PAD_END = 151, "padEnd", Bool, 0.0, "Bind with `pad`: fill after the text.";
+    TRIM = 152, "trim", Bool, 0.0, "Bind of a string onto a string property: without the spaces and line ends at its two ends.";
+    COMMAS = 153, "commas", Bool, 0.0, "Bind of a number onto a string property: a comma before every three digits of the whole part (1,234,567).";
+    TRIM_ZEROS = 154, "trimZeros", Bool, 0.0, "Bind of a number onto a string property: without the zeros that end its decimals, and the point where none is left (2.50 is 2.5, and 3.00 is 3).";
     SOLO = 85, "solo", Uint, 0.0, "Draw only this child: 1 is the first drawable child, 2 the second, and so on. 0 draws all. Key it to switch between children.";
 }
 
@@ -286,7 +293,7 @@ types! {
     VIEW_MODEL = 40, "ViewModel", [NAMED], [ARTBOARD], "The artboard's data contract with the host: a set of typed Properties.";
     PROPERTY_NODE = 41, "Property", [NAMED, &[VALUE_TYPE, VALUE, COLOR_VALUE, TEXT_VALUE]], [VIEW_MODEL], "A typed value the host, listeners and state machines read and write.";
     OPTION = 43, "Option", [NAMED], [PROPERTY_NODE], "One of the values an `enum` Property can take, by name.";
-    BIND = 42, "Bind", [&[SOURCE, PROPERTY, MUL, ADD, MIN, MAX, ROUND, INTO, INDEX, DIRECTION, FORMAT, DECIMALS]], [NODE, SHAPE, RECTANGLE, ELLIPSE, POLYGON, STAR, PATH, FILL, STROKE, LINEAR_GRADIENT, RADIAL_GRADIENT, GRADIENT_STOP, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, SHADER_PAINT, CONSTRAINT, BONE, RUN, LAYOUT, JOYSTICK], "Writes a view-model Property into `property` of the parent object every frame (or `into` a nested artboard's Property).";
+    BIND = 42, "Bind", [&[SOURCE, PROPERTY, MUL, ADD, MIN, MAX, ROUND, INTO, INDEX, DIRECTION, FORMAT, DECIMALS, SMOOTH, PAD, PAD_WITH, PAD_END, TRIM, COMMAS, TRIM_ZEROS]], [NODE, SHAPE, RECTANGLE, ELLIPSE, POLYGON, STAR, PATH, FILL, STROKE, LINEAR_GRADIENT, RADIAL_GRADIENT, GRADIENT_STOP, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, SHADER_PAINT, CONSTRAINT, BONE, RUN, LAYOUT, JOYSTICK], "Writes a view-model Property into `property` of the parent object every frame (or `into` a nested artboard's Property).";
     IMAGE_ASSET = 50, "ImageAsset", [NAMED, SIZED, &[BYTES]], [], "An encoded image (PNG, JPEG, WebP). The host decodes it.";
     FONT_ASSET = 51, "FontAsset", [NAMED, &[BYTES, GLYPHS]], [], "A TTF or OTF font. `glyphs` keeps the file small.";
     MESH_ASSET = 52, "MeshAsset", [NAMED, &[BYTES]], [], "A 3D mesh in Zuri's packed format. Produced by `zuri import`.";

@@ -626,6 +626,13 @@ Writes a view-model Property into `property` of the parent object every frame (o
 | `direction` | `toTarget` `toSource` `twoWay` | `toTarget` | Which way a Bind copies: the view-model Property into the object's property (`toTarget`), the object's property into the Property (`toSource`, to read or test an animated value), or whichever of the two changed (`twoWay`; the Property wins a tie). Only `toTarget` applies `mul`, `add`, `min`, `max`, `round` and `format`: the others hand the value on as it is. |
 | `format` | string |  | Bind of a Property onto a string property: the text to write, with `{}` standing for the value. A number is written with `decimals` digits after the point. |
 | `decimals` | integer | `0.0` | Bind of a number onto a string property: digits after the decimal point. |
+| `smooth` | number | `0.0` | Bind of a number or a color to the object: seconds over which the object's value goes to the Property's when that changes, in place of jumping there. |
+| `pad` | integer | `0.0` | Bind onto a string property: the least number of characters (256 at the most); a shorter text is filled with `padWith`, in front unless `padEnd`. |
+| `padWith` | string |  | Bind with `pad`: what a short text is filled with, as much of it as is short. Unless set: `0` in front of a number (after its sign), a space anywhere else. |
+| `padEnd` | boolean | `false` | Bind with `pad`: fill after the text. |
+| `trim` | boolean | `false` | Bind of a string onto a string property: without the spaces and line ends at its two ends. |
+| `commas` | boolean | `false` | Bind of a number onto a string property: a comma before every three digits of the whole part (1,234,567). |
+| `trimZeros` | boolean | `false` | Bind of a number onto a string property: without the zeros that end its decimals, and the point where none is left (2.50 is 2.5, and 3.00 is 3). |
 
 ## ImageAsset
 

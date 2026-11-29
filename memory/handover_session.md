@@ -5,6 +5,83 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 04:15:08 - Session 4 (continued): a Bind finishes its text, and can take its time
+
+**Why.** The parity row "Converters" said "No string operations (pad, trim, remove
+zeros)". Rive's page (rive.app/docs/editor/data-binding/converters, read 2026-11-29
+through a fetch agent) lists: Pad, Trim, Convert to String (round decimals, remove
+trailing zeros, format with commas, a color format), Remove Trailing Zeros, String
+Template, Round, Calculate, Range Map, Interpolator (number and color), Formula,
+Convert to Number, Toggle, Number to List, List to Length, converter scripts, groups.
+
+**Done** (`schema.rs` keys 148 to 154, permanent; `file.rs: BindDef`; `instance.rs:
+apply_binds`, `finished`):
+- the text of a value: `trimZeros`, `commas`, `pad` with `padWith` and `padEnd` (a
+  number is filled with zeros in front unless told, a string with spaces), `trim` for
+  a string; applied in that order, before `format`;
+- `smooth`: a Bind of a number or a color to the object goes to a new value in that
+  many seconds, evenly, from where it is (Rive's Interpolator, without its easing:
+  `ponytail:` note). `apply_binds` is told how much time went by and says whether one
+  is still on its way, so that the scene keeps being advanced.
+Already there under other names: Round (`round`), Calculate (`mul`, `add`), Range Map
+without modulo and easing (`mul`, `add`, `min`, `max`), Toggle (`mul: -1, add: 1`),
+String Template (`format`), Number to List (`count` bound). Not built: Formula and
+scripts (with Scripting), a color as text, shared and grouped converters.
+From the same reading of Rive's guides, for the parity table: an Audio event has "no
+runtime controls" there either (no pause, volume or panning while it plays), and
+Constraints "apply from top to bottom", as Zuri's do.
+
+**Verified.** `features.rs: numbers_bound_to_text_are_formatted` (each of the above; a
+negative number, padded and with commas; a character of two bytes; a `padWith` longer
+than what is short; the 256 limit; a string left alone by what is for numbers; a
+two-way Bind; what the compiler refuses) and `a_bind_that_is_smooth_takes_its_time`
+(at rest at first; a fifth of the way after a fifth of the time, number and color; a
+step of no time; changed on the way; arriving; a color with ten levels to go over two
+seconds at sixty steps a second, half way at half time; with a Joystick in the scene,
+which has Binds applied twice in a step). `import.rs: a_font_with_glyphs...` (the
+comma and the fill are kept in a subset font). Mutation checks on the final code: 28
+one-line changes, each failing a test in the end (two survived a first round and got
+checks).
+
+**The size.** These came to 1,683 bytes of the lite wasm (83,700; the tripwire is
+84,000 now, the budget 100,000). Measured part by part on a first form: 392 for seven
+more properties of a Bind and their fields, about 700 for finishing the text, about
+570 for `smooth`. `Vec::splice` for the padding was dropped for a `concat` (about 200
+less). A leaner `smooth` that went a part of what was left at each step was tried
+and taken back: see the reviews.
+
+**Reviews.** Code review (`code-review`, high), eight findings. Fixed:
+- A `smooth` color stood still and then hurried (my leaner form mixed from the color
+  as last made whole, so less than half a level a step was no step; the reviewer
+  simulated 100 to 130 over two seconds). It is mixed from where it set off, by the
+  time gone, as in the first form.
+- A negative number padded with zeros had them before its sign (`0-7`): they go after
+  it. After a number the fill is spaces unless told (zeros would make another number).
+- A font cut down with `glyphs` lost the comma, the space and `padWith`: `subset_fonts`
+  keeps them.
+- A two-way Bind wrote the padded text back into the Property: the text is finished
+  on its way to the object only, as `format` is.
+- A `padWith` of several characters went over the length: it is cut to what was short.
+- `smooth` and the text options on a Bind they do nothing for are compile errors
+  (`json.rs`), with what they are for.
+- `memory/test.md` named the old tripwire: it points to `build.mjs` now.
+Ponytail review (a read-only agent), twelve findings. Taken: plain fields for the
+padding, one comment for two, `decimals > 0` for "has a point", the sign by
+`starts_with`, the fill as one expression, one helper for the two test scenes. Refused:
+dropping `padEnd`, `trim` and `padWith` (Rive's Pad has a value and a direction, and
+Rive has Trim: parity is the brief); `eased` without where it set off from (that is
+what made the color stand); dropping the test for an empty `padWith` (empty is what the
+property is when left out, which a decompiled file states, so it has to mean the
+default: a mutation without the test's line survives otherwise).
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the final tree (it stopped twice on the
+way: at the size tripwire, and at the schema reference being stale after two
+descriptions were reworded). Lite 83,700 bytes brotli, default 136,651, editor 188,935.
+`bash scripts/verify-engines.sh` is run for the change to the runtime; the push to
+`main` waits for it and for CI.
+
+---
+
 ## 2026-11-29 03:55:51 - Session 4 (continued): an Event can ask for an address to be opened
 
 **Why this one.** The parity table had "No event properties or Open URL". Rive's guide

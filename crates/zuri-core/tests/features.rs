@@ -1861,21 +1861,24 @@ fn binds_keep_a_number_in_range_and_make_it_whole() {
 #[test]
 fn numbers_bound_to_text_are_formatted() {
     // Text needs a font to draw, but a bind writes the string either way: read it back
-    // through a second, to-source bind into a string Property.
-    let scene = |format: &str, value: f32| {
+    // through a second, to-source bind into a string Property. `source` is the Property
+    // that is bound (what it is, and its value), `how` the Bind's own properties.
+    let bound = |source: String, how: &str| {
         let file = load(&format!(
             r##"{{ "type": "Artboard", "width": 10, "height": 10, "children": [
               {{ "type": "ViewModel", "children": [
-                {{ "type": "Property", "name": "n", "valueType": "number", "value": {value} }},
+                {{ "type": "Property", "name": "n", {source} }},
                 {{ "type": "Property", "name": "out", "valueType": "string" }} ] }},
               {{ "type": "Text", "name": "t", "children": [
-                {{ "type": "Bind", "source": "n", "property": "text", {format} }},
+                {{ "type": "Bind", "source": "n", "property": "text", {how} }},
                 {{ "type": "Bind", "source": "out", "property": "text", "direction": "toSource" }} ] }} ] }}"##
         ));
         let mut inst = play(&file);
         inst.advance(0.0);
         inst.string("out").unwrap().to_string()
     };
+    let scene = |how: &str, value: f32| bound(format!(r#""valueType": "number", "value": {value}"#), how);
+    let named = |how: &str, value: &str| bound(format!(r#""valueType": "string", "value": "{value}""#), how);
     assert_eq!(scene(r#""decimals": 0"#, 41.5), "42");
     assert_eq!(scene(r#""decimals": 2"#, 1.23456), "1.23");
     assert_eq!(scene(r#""decimals": 3"#, -0.0421), "-0.042");
@@ -1884,6 +1887,91 @@ fn numbers_bound_to_text_are_formatted() {
     // Far beyond what a text needs: no panic, and the sign survives.
     assert!(scene(r#""decimals": 9"#, -1e30).starts_with("-9000000000."));
     assert_eq!(scene(r#""decimals": 1"#, 1e30), "900000000000000000.0");
+    // How the text is finished: the zeros that end the decimals dropped (and the point
+    // with the last of them); the thousands set off; filled to a least length, with
+    // zeros in front unless told what with and where.
+    assert_eq!(
+        [scene(r#""decimals": 2, "trimZeros": true"#, 2.5), scene(r#""decimals": 2, "trimZeros": true"#, 3.0), scene(r#""trimZeros": true"#, 100.0)],
+        ["2.5", "3", "100"]
+    );
+    assert_eq!(
+        [scene(r#""commas": true"#, 1234567.0), scene(r#""commas": true, "decimals": 2"#, -1234.5), scene(r#""commas": true"#, -999.0)],
+        ["1,234,567", "-1,234.50", "-999"]
+    );
+    assert_eq!([scene(r#""pad": 3"#, 7.0), scene(r#""pad": 3"#, 1234.0), scene(r#""pad": 4, "padWith": "é", "padEnd": true"#, 7.0)], ["007", "1234", "7ééé"]);
+    assert_eq!(scene(r#""pad": 2, "format": "{}:00""#, 9.0), "09:00");
+    // In front of a number the zeros go after its sign; after it, spaces do (zeros would
+    // make another number of it). What fills is cut to what was short.
+    assert_eq!([scene(r#""pad": 3"#, -7.0), scene(r#""pad": 4, "commas": true"#, -7.0), scene(r#""pad": 3, "padEnd": true"#, 7.0)], ["-07", "-007", "7  "]);
+    assert_eq!(
+        [scene(r#""pad": 4, "padWith": "ab""#, 7.0), scene(r#""pad": 3, "padWith": "éa""#, 7.0), scene(r#""pad": 3, "padWith": """#, 7.0)],
+        ["aba7", "éa7", "007"]
+    );
+    // A string is trimmed at its ends, and filled with spaces; what is for a number leaves it alone.
+    assert_eq!(
+        [
+            named(r#""trim": true"#, "  a b \\n"),
+            named(r#""pad": 4"#, "ab"),
+            named(r#""pad": 2"#, "é"),
+            named(r#""trimZeros": true, "decimals": 1, "commas": true"#, "-1000.0")
+        ],
+        ["a b", "  ab", " é", "-1000.0"]
+    );
+    // (A text is not filled to more than 256.)
+    assert_eq!(scene(r#""pad": 1000"#, 7.0).len(), 256);
+    // Only on its way to the object: a Bind that goes both ways hands the text on as it is, and so keeps it.
+    assert_eq!(named(r#""pad": 4, "direction": "twoWay""#, "ab"), "ab");
+    // What shapes a text is refused on a Bind that writes no text, and `smooth` where it could do nothing.
+    let refused = |parent: &str, bind: &str| {
+        let scene = format!(
+            r##"{{ "zuri": 1, "children": [ {{ "type": "Artboard", "children": [ {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", "valueType": "number" }} ] }},
+              {{ "type": "{parent}", "children": [ {{ "type": "Bind", "source": "n", {bind} }} ] }} ] }} ] }}"##
+        );
+        json::compile(&scene, &|_| unreachable!()).err().map(|e| e.0).unwrap_or_default()
+    };
+    assert!(refused("Shape", r#""property": "x", "commas": true"#).contains("\"commas\" is for a Bind onto a string property"));
+    assert!(refused("Text", r#""property": "text", "smooth": 1"#).contains("\"smooth\" is for a Bind of a number or a color"));
+    assert!(refused("Shape", r#""property": "x", "smooth": 1, "direction": "twoWay""#).contains("not to the object"));
+    assert_eq!(refused("Shape", r#""property": "x", "smooth": 1"#), "");
+}
+
+#[test]
+fn a_bind_that_is_smooth_takes_its_time() {
+    // A bar whose width follows `level` in half a second, and a color that follows `tint`.
+    // (With a Joystick in the scene, which has the Binds gone through a second time in a step.)
+    let source = r##"{ "type": "Artboard", "width": 100, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "level", "valueType": "number", "value": 20 },
+            { "type": "Property", "name": "tint", "valueType": "color", "value": "#000000" } ] },
+          { "type": "Animation", "name": "still", "duration": 1, "children": [] }, { "type": "Joystick", "xAnimation": "still" },
+          { "type": "Shape", "children": [
+            { "type": "Rectangle", "name": "bar", "children": [ { "type": "Bind", "source": "level", "property": "width", "smooth": 0.5 } ] },
+            { "type": "Fill", "name": "paint", "children": [ { "type": "Bind", "source": "tint", "property": "color", "smooth": 0.5 } ] } ] } ] }"##;
+    let file = load(source);
+    let mut inst = play(&file);
+    let width = |inst: &Instance| inst.property(object(inst.file(), "bar"), p::WIDTH).unwrap();
+    // At first it is simply there, and at rest.
+    assert_eq!((width(&inst), inst.advance(0.1)), (20.0, false));
+    // The Property jumps; the bar goes there evenly in its half second, and says that it is on its way.
+    inst.set_number("level", 120.0);
+    inst.set_color("tint", 0xff_ff_00_00);
+    assert_eq!((inst.advance(0.1), width(&inst)), (true, 40.0));
+    assert_eq!(inst.property_color(object(inst.file(), "paint"), p::COLOR).map(|c| (c >> 16) & 0xff), Some(51));
+    // (A step of no time moves nothing, and still says that the bar is on its way.)
+    assert_eq!((inst.advance(0.0), width(&inst)), (true, 40.0));
+    // Changed on the way, it goes on from where it is.
+    inst.set_number("level", 0.0);
+    assert_eq!((inst.advance(0.25), width(&inst)), (true, 20.0));
+    // (The step that brings it there moved it: the one after is the first at rest.)
+    assert_eq!((inst.advance(0.25), width(&inst), inst.advance(0.1)), (true, 0.0, false));
+    // A color that has little way to go and takes its time goes there evenly all the same: half of 10 levels in half the time.
+    let slow = source.replace(r#""property": "color", "smooth": 0.5"#, r#""property": "color", "smooth": 2"#);
+    assert_ne!(slow, source);
+    let mut inst = play(&load(&slow));
+    inst.set_color("tint", 0xff_0a_00_00);
+    for _ in 0..60 {
+        inst.advance(1.0 / 60.0);
+    }
+    assert_eq!(inst.property_color(object(inst.file(), "paint"), p::COLOR).map(|c| (c >> 16) & 0xff), Some(5));
 }
 
 #[test]

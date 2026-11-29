@@ -96,13 +96,15 @@ pub fn compile(json: &str, base_dir: &Path) -> Result<Vec<zuri_core::format::Raw
 
 /// Cut every FontAsset that has `glyphs` down to the characters the document can show in
 /// it: the texts set in that font, every string a bind could put into a text (string
-/// values, Option names, formats; digits and a number's signs when something is bound to
-/// a text), and the characters `glyphs` lists.
+/// values, Option names, formats, what a Bind pads with; digits, a number's signs, the
+/// comma and the space when something is bound to a text), and the characters `glyphs`
+/// lists.
 fn subset_fonts(objects: &mut [zuri_core::format::RawObject]) {
-    let mut bound: String = objects.iter().flat_map(|o| [o.str(p::TEXT_VALUE), o.str(p::FORMAT)]).flatten().collect();
+    let mut bound: String = objects.iter().flat_map(|o| [o.str(p::TEXT_VALUE), o.str(p::FORMAT), o.str(p::PAD_WITH)]).flatten().collect();
     bound.extend(objects.iter().filter(|o| o.type_key == t::OPTION).filter_map(|o| o.str(p::NAME)));
     if objects.iter().any(|o| o.type_key == t::BIND && o.uint(p::PROPERTY) == Some(p::TEXT as u64)) {
-        bound.push_str("0123456789.-");
+        // (With what a Bind may set a number off with, and fill a text with.)
+        bound.push_str("0123456789.-, ");
     }
     for i in 0..objects.len() {
         let o = &objects[i];

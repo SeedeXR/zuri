@@ -722,6 +722,12 @@ fn a_font_with_glyphs_is_subset_and_draws_the_same() {
         let (a, b) = (render(&scene("", "Zuri fónts é", weight), 300, 80, 0.0), render(&scene(r#", "glyphs": """#, "Zuri fónts é", weight), 300, 80, 0.0));
         assert!(ink(&a) > 1500 && a == b, "weight {weight}: {} vs {} inked pixels", ink(&a), ink(&b));
     }
+    // So are the comma a Bind sets a number's thousands off with, and what it fills a text with.
+    let finished = |glyphs: &str| {
+        let source = scene(glyphs, "", 400).replace(r#""decimals": 1"#, r#""mul": 1000, "commas": true, "pad": 8, "padWith": "W""#);
+        render(&source, 300, 80, 0.0)
+    };
+    assert!(ink(&finished("")) > 300 && finished("") == finished(r#", "glyphs": """#));
     // Text set at run time shows only what was kept: listing a character in `glyphs` keeps it.
     let shown = |glyphs: &str| {
         let source = scene(glyphs, "", 400).replace(

@@ -153,6 +153,15 @@ pub struct BindDef {
     pub dir: u32,
     pub format: Option<Arc<str>>,
     pub decimals: u32,
+    /// Seconds over which a number or a color goes to a new value of the Property.
+    pub smooth: f32,
+    /// How its text is finished: see `finished` in instance.rs.
+    pub pad: u32,
+    pub pad_with: Option<Arc<str>>,
+    pub pad_end: bool,
+    pub trim: bool,
+    pub commas: bool,
+    pub trim_zeros: bool,
 }
 
 /// What a nested artboard plays.
@@ -616,6 +625,14 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                 dir,
                 format: o(b).str(p::FORMAT).map(Arc::from),
                 decimals: u(o(b), p::DECIMALS).min(9),
+                smooth: f(o(b), p::SMOOTH),
+                pad: u(o(b), p::PAD).min(256),
+                // (Empty is what it is when left out: a file that was decompiled says so.)
+                pad_with: o(b).str(p::PAD_WITH).filter(|with| !with.is_empty()).map(Arc::from),
+                pad_end: u(o(b), p::PAD_END) != 0,
+                trim: u(o(b), p::TRIM) != 0,
+                commas: u(o(b), p::COMMAS) != 0,
+                trim_zeros: u(o(b), p::TRIM_ZEROS) != 0,
             });
         }
     }

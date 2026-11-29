@@ -197,6 +197,9 @@ pub struct Instance {
     seen: Vec<Option<Held>>,
     /// What each two-way Bind last wrote, to tell which side changed (one per bind).
     synced: Vec<Option<PVal>>,
+    /// Per Bind that is `smooth`: where its value set off from, where it is going, and
+    /// for how many seconds it has been.
+    eased: Vec<Option<(PVal, PVal, f32)>>,
     /// The text each Bind onto a string property last built, and the value it was built from.
     texts: Vec<Option<(Held, Arc<str>)>>,
     pub(crate) time: f64,
@@ -277,6 +280,7 @@ impl Instance {
             let_go: Vec::new(),
             seen: Vec::new(),
             synced: ab.binds.iter().map(|_| None).collect(),
+            eased: ab.binds.iter().map(|_| None).collect(),
             texts: ab.binds.iter().map(|_| None).collect(),
             time: 0.0,
             image_gen: 0,
@@ -549,7 +553,7 @@ impl Instance {
         for v in &mut self.vm {
             v.fired = std::mem::take(&mut v.pending);
         }
-        self.apply_binds();
+        active |= self.apply_binds(dt);
         // Joysticks pose last: where a handle is, from -1 to 1, is how far into its
         // animation the scene is (beyond them, its first or last key holds). An animation
         // that is itself being played is left to play, so that it can be watched. Nothing
@@ -567,8 +571,8 @@ impl Instance {
                     self.apply(&ab.anims[a], (at + 1.0) * 0.5 * ab.anims[a].duration, 1.0);
                 }
             }
-            // What a joystick posed may be bound to a Property.
-            self.apply_binds();
+            // What a joystick posed may be bound to a Property. (No time has gone by since.)
+            self.apply_binds(0.0);
         }
         // A `count` that a key or a Bind changed: the copies follow. Past what an instance
         // may hold in all a list stays as long as it got, until there is room.
@@ -844,14 +848,16 @@ impl Instance {
         }
     }
 
-    fn apply_binds(&mut self) {
+    /// True while a Bind that is `smooth` is still on its way.
+    fn apply_binds(&mut self, dt: f32) -> bool {
         let file = self.file.clone();
         let ab = &file.artboards[self.ab];
+        let mut active = false;
         for (i, b) in ab.binds.iter().enumerate() {
             let Some(def) = schema::prop(b.prop) else { continue };
             let (src, from) = (&self.vm[b.slot], &ab.vm[b.slot]);
             let number = self.bound(b);
-            let v = match def.kind {
+            let mut v = match def.kind {
                 Kind::Float => PVal::F(number),
                 Kind::Color => PVal::C(src.color),
                 Kind::Str if b.prop == p::D => PVal::P(Arc::new(parse_svg_path(&src.text).unwrap_or_default())),
@@ -859,18 +865,23 @@ impl Instance {
                 Kind::Str => match &self.texts[i] {
                     Some((of, text)) if *of == src.value() => PVal::S(text.clone()),
                     _ => {
-                        let text = match from.ty {
+                        let text: Arc<str> = match from.ty {
                             0 | 1 => fixed(number, b.decimals).into(),
                             5 => from.options.get(src.num as usize).cloned().unwrap_or_default(),
                             _ => src.text.clone(),
                         };
-                        // `{}` is found and filled in as bytes: `str::replacen`, and slicing a
-                        // str at all, bring 10 KB of searching and error formatting into the wasm.
+                        // The text is finished, and `{}` found and filled in, as bytes:
+                        // `str::replacen`, and slicing a str at all, bring 10 KB of
+                        // searching and error formatting into the wasm.
+                        // (Finished and formatted on its way to the object: the other ways it is handed on as it is.)
+                        let text = if b.dir == 0 { finished(text.as_bytes(), b, from.ty <= 1) } else { text.as_bytes().to_vec() };
                         let format = b.format.as_deref().filter(|_| b.dir == 0).map_or(&[][..], str::as_bytes);
-                        let text = match format.windows(2).position(|w| w == b"{}") {
-                            Some(at) => String::from_utf8([&format[..at], text.as_bytes(), &format[at + 2..]].concat()).unwrap_or_default().into(),
-                            None => text, // no format, or one without a hole
-                        };
+                        let text: Arc<str> = match format.windows(2).position(|w| w == b"{}") {
+                            Some(at) => String::from_utf8([&format[..at], &text, &format[at + 2..]].concat()),
+                            None => String::from_utf8(text), // no format, or one without a hole
+                        }
+                        .unwrap_or_default()
+                        .into();
                         self.texts[i] = Some((src.value(), text.clone()));
                         PVal::S(text)
                     }
@@ -878,6 +889,21 @@ impl Instance {
                 Kind::Uint | Kind::Bool | Kind::Enum(_) => PVal::U(number.max(0.0) as u32),
                 _ => continue,
             };
+            // A number or a color that is `smooth` goes there in that many seconds, evenly,
+            // from where it is when the Property changes (at first it is simply there).
+            // ponytail: evenly; give the Bind an `interp` and its handles, as a Key has, if
+            // an eased way there is wanted.
+            if b.smooth > 0.0 && b.dir == 0 && matches!(v, PVal::F(_) | PVal::C(_)) {
+                // (Mixed from where it set off, by the time gone: a color that went a part
+                // of what is left at each step would be made whole each time, and stand.)
+                let (set_off, to, gone) = self.eased[i].take().unwrap_or((v.clone(), v.clone(), b.smooth));
+                let part = |gone: f32| (gone / b.smooth).min(1.0);
+                let (set_off, gone) = if to == v { (set_off, gone + dt) } else { (mixed(Some(&set_off), to, part(gone), b.prop), dt) };
+                active |= gone < b.smooth;
+                let at = mixed(Some(&set_off), v.clone(), part(gone), b.prop);
+                self.eased[i] = Some((set_off, v, gone));
+                v = at;
+            }
             // The other way: what the object holds goes into the Property.
             let to_source = |this: &mut Instance| {
                 let slot = &mut this.vm[b.slot];
@@ -907,6 +933,7 @@ impl Instance {
                 }
             }
         }
+        active
     }
 
     pub(crate) fn local_matrix(&self, n: u32) -> Mat {
@@ -2394,6 +2421,41 @@ fn fixed(v: f32, decimals: u32) -> String {
     out.extend((n < 0).then_some(b'-'));
     out.reverse();
     String::from_utf8(out).unwrap_or_default()
+}
+
+/// The text of a Bind's value as the Bind finishes it: a number's (`number`) without
+/// the zeros that end its decimals, and with its thousands set off; a string's without
+/// what is blank at its ends; and either filled to the least length.
+fn finished(text: &[u8], b: &crate::file::BindDef, number: bool) -> Vec<u8> {
+    let mut text = if b.trim { text.trim_ascii() } else { text }.to_vec();
+    // (A number has a point where it has decimals, and may begin with its sign.)
+    if number && b.trim_zeros && b.decimals > 0 {
+        while text.last() == Some(&b'0') {
+            text.pop();
+        }
+        text.pop_if(|c| *c == b'.');
+    }
+    let sign = (number && text.starts_with(b"-")) as usize;
+    if number && b.commas {
+        // From the end of the whole part back, before every three digits but the first.
+        let mut at = text.iter().position(|c| *c == b'.').unwrap_or(text.len());
+        while at > sign + 3 {
+            at -= 3;
+            text.insert(at, b',');
+        }
+    }
+    // Filled to the least length: zeros go in front of a number, after its sign, and
+    // spaces anywhere else, unless the Bind says what with. (A character is as many
+    // bytes as it is: the ones that go on from another are not counted.)
+    let letter = |c: &&u8| **c & 0xc0 != 0x80;
+    let zeros = number && !b.pad_end;
+    let with = b.pad_with.as_deref().unwrap_or(if zeros { "0" } else { " " }).as_bytes();
+    let short = (b.pad as usize).saturating_sub(text.iter().filter(letter).count());
+    let mut fill = with.repeat(short.div_ceil(with.iter().filter(letter).count().max(1)));
+    // (No more of it than was short: it is cut where its next character would begin.)
+    fill.truncate(fill.iter().enumerate().filter(|(_, c)| letter(c)).nth(short).map_or(fill.len(), |(at, _)| at));
+    let at = if b.pad_end { text.len() } else { sign * zeros as usize };
+    [&text[..at], &fill, &text[at..]].concat()
 }
 
 /// `v` mixed over the current value `cur` of property `prop`: numbers, colors and paths

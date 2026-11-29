@@ -192,6 +192,23 @@ impl Compiler<'_> {
             if let (Some(key), false) = (shaper, set(p::PROPERTY)) {
                 bail!("{path}: \"{}\" is for a Bind that has a \"property\" to write; this one has none", schema::prop(*key).map_or("?", |d| d.name));
             }
+            // What shapes a text is for a Bind onto a string property, and `smooth` for a
+            // number or a color on its way to the object: anywhere else it would do nothing.
+            let onto = props.iter().find(|(k, _)| *k == p::PROPERTY).and_then(|(_, v)| if let Value::Uint(key) = v { schema::prop(*key as u16) } else { None });
+            if let Some(onto) = onto {
+                let text = [p::PAD, p::PAD_WITH, p::PAD_END, p::TRIM, p::COMMAS, p::TRIM_ZEROS, p::DECIMALS, p::FORMAT];
+                let misplaced = text.iter().find(|key| set(**key) && onto.kind != Kind::Str).map(|key| (*key, "a Bind onto a string property"));
+                let slow = (set(p::SMOOTH) && (set(p::DIRECTION) || !matches!(onto.kind, Kind::Float | Kind::Color)))
+                    .then_some((p::SMOOTH, "a Bind of a number or a color to the object"));
+                if let Some((key, of)) = misplaced.or(slow) {
+                    bail!(
+                        "{path}: \"{}\" is for {of}; this one writes \"{}\"{}",
+                        schema::prop(key).map_or("?", |d| d.name),
+                        onto.name,
+                        if set(p::DIRECTION) { ", and not to the object" } else { "" }
+                    );
+                }
+            }
             if set(p::INDEX) && (set(p::PROPERTY) || obj.contains_key("source") || !set(p::INTO)) {
                 bail!("{path}: a Bind with \"index\" writes a copy's position \"into\" a Property of the nested artboard: it has an \"into\", and no \"source\" or \"property\"");
             }

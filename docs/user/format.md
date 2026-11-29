@@ -345,6 +345,21 @@ The **view model** is the contract between a scene and the app that hosts it.
   writes to its source, or goes both ways, hands the value on as it is.
 - A number bound to a text is written with `decimals` digits, inside `format` if there
   is one: `{ "type": "Bind", "source": "score", "property": "text", "format": "Score: {}" }`.
+  Before it goes into the `format` the text can be finished: `"trimZeros": true` drops
+  the zeros that end its decimals (2.50 is `2.5`, 3.00 is `3`); `"commas": true` sets
+  off the thousands (`1,234,567`); `"pad": 3` fills it to three characters, with zeros
+  in front (`007`, and `-07`: after the sign) unless `padWith` says what with;
+  `"padEnd": true` fills after it, with spaces unless told. A clock:
+  `{ "type": "Bind", "source": "minutes", "property": "text", "pad": 2, "format": "{}:00" }`.
+  A string bound to a text can be padded too (with spaces unless told), and
+  `"trim": true` takes the blanks off its two ends. All of this is on the value's way
+  to the text: a Bind that writes to its source, or goes both ways, hands the text on
+  as it is. On a Bind that writes no text the compiler refuses these.
+- `"smooth": 0.3` on a Bind of a number or a color has the object go to a new value of
+  the Property in that many seconds, evenly, in place of jumping there: a bar that
+  grows to its new length, a tint that turns. Changed on the way, it goes on from where
+  it is. (To the object only, and a number or a color only: elsewhere the compiler
+  refuses it.)
 - `direction` turns a Bind around. `toSource` copies the scene property into the
   Property, which is how the host (or a Condition) reads an animated value. `twoWay`
   copies whichever side changed since the last frame; if both did, the Property wins.
