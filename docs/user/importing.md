@@ -232,6 +232,18 @@ What is imported:
   a group is. Rive puts a point of the picture where the Image is (its middle unless
   the file says another) and Zuri its middle: an Image placed by another point is a
   group there with the picture moved in it. What an Image holds is under it.
+- Nested artboards: an artboard of the file nested in another, where the file has it,
+  turned, sized, faded and keyed as a group is, playing the state machine or the
+  animation of its own that the file says (by name). Rive puts the nested artboard's
+  origin where the NestedArtboard is and Zuri its corner: one whose origin is not its
+  corner is a group there with the artboard moved in it (the group is called what
+  the nested artboard is, with ` place` after it: a key of its place is of the
+  group). A host finds a nested artboard by its name, so each has one of its own
+  among its artboard's: a "/" in it is a "-", a name that is a number has `nested`
+  before it, and one that has none is called `nested`. Its inputs are reached by that
+  name: `badge/on`. An animation that is called what a state machine of its artboard
+  is has a number after its name (Zuri looks for what is played among the state
+  machines first), and that is said.
 - A stroke's trim path: where it starts and ends, how far it is shifted, and whether
   the paths of the Shape are trimmed as one or each by itself. They are keyed on the
   stroke (`trimStart`, `trimEnd`, `trimOffset`). Zuri's start and end are within
@@ -311,8 +323,8 @@ What is not imported: the command says which of these a file has ("not imported:
   go straight.
 - Constraints (a bone that a constraint places, or that is in what one places, is
   taken to stand as it stood when its paths were bound, which is said: so are the
-  bones above one with an IK constraint, as many as it reaches); nested
-  artboards; text; fonts, sounds and the other assets; layouts; dashes and
+  bones above one with an IK constraint, as many as it reaches); text; fonts,
+  sounds and the other assets; layouts; dashes and
   feathers; a trim path on a fill; draw rules (a shape drawn out of the order of the
   file).
 - Of images: one whose picture is not in the file (it is hosted elsewhere), which
@@ -322,6 +334,17 @@ What is not imported: the command says which of these a file has ("not imported:
   not say how large it is, which is by its middle. An Image that is hidden is a group
   of what it holds. A picture that nothing drawn shows is not brought in, and that is
   said.
+- Of nested artboards: one of an artboard that holds it, itself or through others
+  (it would never end: the one nested artboard that closes the ring is left out, and
+  the rest are kept); those past the 4096 that one instance may hold, at every level
+  together, and those more than 8 deep, below which Zuri makes none; all but the
+  first thing that one is said to play, and the speed and the mix of an animation it
+  plays; a value given to an input of a nested artboard, and what a listener or a
+  key does to one (they are as that artboard has them: a host sets them by the
+  nested artboard's name); a time that is remapped; a blend mode; nested artboards
+  in layouts. Where nothing is said to play, Rive's plays nothing that this importer
+  knows of and Zuri's plays its first state machine, or failing that its first
+  animation: said. One that is hidden is a group of what it holds.
 - A rounded corner of a path that bones bend is rounded as it stands in the design,
   and its curve is carried by the bones of its corner: Rive rounds it again as it
   bends. A key of such a rounding is left out and said.

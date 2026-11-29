@@ -16,7 +16,8 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 // (A property's value, as it is written: a bool is kept as 0 or 1.)
 use zuri_core::geom::{pt, Mat};
-use zuri_core::{format::Value as Val, instance::cubic_ease, json::format_color, Error, Result};
+use zuri_core::instance::{cubic_ease, MAX_NESTED};
+use zuri_core::{format::Value as Val, json::format_color, Error, Result};
 
 /// How deep a file's groups may be for its document to be one that is read back: a
 /// document's own depth is twice this and what an artboard and a paint add, under the
@@ -191,6 +192,14 @@ struct Riv<'a> {
     /// The pictures that are in the document, each by the name it has there.
     pictures: BTreeMap<usize, String>,
     named: Names,
+    /// For each NestedArtboard that is in the document: what it says of itself there
+    /// (its artboard, what it plays), and whether it is off its own place.
+    nests: BTreeMap<usize, (Map<String, J>, bool)>,
+    /// For each of those, a name for the group it is in where it is in one (a host
+    /// finds a nested artboard by its own name, and a Track the group by this one);
+    /// and those that are in one.
+    aside: BTreeMap<usize, String>,
+    wrapped: BTreeSet<usize>,
 }
 
 /// Why a clipping is left out.
@@ -353,7 +362,7 @@ impl Riv<'_> {
         if sized && (from.f("originX", 0.5), from.f("originY", 0.5)) != (0.5, 0.5) {
             return None;
         }
-        let group = matches!(from.name(), "Node" | "Shape" | "Image" | "RootBone" | "Solo" | "Bone");
+        let group = matches!(from.name(), "Node" | "Shape" | "Image" | "NestedArtboard" | "RootBone" | "Solo" | "Bone");
         let turned = group || sized || path || matches!(from.name(), "PointsPath" | "Triangle");
         // A stroke's trim is the stroke's own in Zuri.
         let trim = |to: &'static str| above(i).filter(|stroke| stroke.1.name() == "Stroke").map(|stroke| (stroke.0, to, Turn::Same));
@@ -770,6 +779,16 @@ impl Riv<'_> {
         Some(self.pictures.entry(asset).or_insert_with(|| self.named.give(&wanted, &|_| true)).clone())
     }
 
+    /// Whether the object `at` is in `root`, itself or through what holds it.
+    fn reaches(&self, at: usize, root: usize) -> bool {
+        std::iter::successors(Some(at), |at| self.up[*at]).take(2 * DEEPEST + 1).last() == Some(root)
+    }
+
+    /// The name that a Track finds the object `to` by.
+    fn target(&self, to: usize) -> Option<&String> {
+        if self.wrapped.contains(&to) { &self.aside } else { &self.names }.get(&to)
+    }
+
     /// What the drawable `i` is in the document. `own` is what it draws itself (a Shape
     /// or an Image, by its type). What it holds that is drawn is under it in Rive (it
     /// is before it in the file), and Zuri would draw that over it: so where it holds
@@ -790,10 +809,15 @@ impl Riv<'_> {
                 placed.extend(o);
             }
             own => {
-                below.extend(own.map(|(ty, mut o)| {
+                if let Some((ty, mut o)) = own {
                     o.insert("type".into(), json!(ty));
-                    J::Object(o)
-                }));
+                    // (A host finds a nested artboard by its name: the group has another.)
+                    if let (true, Some(aside)) = (ty == "NestedArtboard", self.aside.get(&i)) {
+                        o.extend(placed.insert("name".into(), json!(aside)).map(|name| ("name".to_string(), name)));
+                        self.wrapped.insert(i);
+                    }
+                    below.push(J::Object(o));
+                }
                 placed.insert("children".into(), J::Array(below));
             }
         }
@@ -898,6 +922,19 @@ impl Riv<'_> {
                 put(&mut o, "y", num(off.1), 0.0);
                 Some(self.hold(i, Some(("Image", o)), off != (0.0, 0.0), true))
             }
+            // (One that is not in the document, which is said where that is found, or
+            // that is hidden, is a group of what it holds.)
+            "NestedArtboard" => {
+                let nest = self.nests.get(&i).cloned();
+                // ponytail: Zuri's NestedArtboard has no blend mode: `blendMode` on it in the schema.
+                if nest.is_some() && from.u("blendModeValue", 3) != 3 {
+                    self.leave("the blend mode of a nested artboard");
+                }
+                let (apart, seen) = (nest.as_ref().is_some_and(|nest| nest.1), nest.is_some());
+                Some(self.hold(i, nest.map(|nest| ("NestedArtboard", nest.0)), apart, seen))
+            }
+            // (What a nested artboard plays is said by it.)
+            "NestedStateMachine" | "NestedSimpleAnimation" => None,
             // What a Shape is made of is taken by it, where the Shape holds it itself.
             "Rectangle" | "Ellipse" | "Polygon" | "Star" | "Triangle" | "PointsPath" => {
                 if self.objects[under].name() != "Shape" {
@@ -1463,7 +1500,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
                 return Err(Error(format!("this .riv has groups more than {DEEPEST} deep")));
             }
             reached += 1;
-            let (more, bone) = (if matches!(objects[i].name(), "Shape" | "Image") { 2 } else { 1 }, objects[i].name().ends_with("Bone"));
+            let (more, bone) = (if matches!(objects[i].name(), "Shape" | "Image" | "NestedArtboard") { 2 } else { 1 }, objects[i].name().ends_with("Bone"));
             open.extend(inside[i].iter().map(|child| (*child, deep + more + usize::from(bone && objects[*child].name() == "RootBone"))));
         }
         lost += linked + 1 - reached;
@@ -1500,26 +1537,132 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         assets: (0..objects.len()).filter(|at| ASSETS.contains(&objects[*at].ty)).collect(),
         pictures: BTreeMap::new(),
         named: Names::default(),
+        nests: BTreeMap::new(),
+        aside: BTreeMap::new(),
+        wrapped: BTreeSet::new(),
     };
     let mut room = OUTLINES;
     if lost > 0 {
         r.left.insert("objects that nothing of their artboard holds".into(), lost);
     }
-    let mut names = Names::default();
-    let mut children = Vec::new();
-    for (n, places) in boards.iter().enumerate() {
-        let (i, from) = (places[0], &objects[places[0]]);
-        // (Zuri's artboards are told apart by name.)
-        let name = names.give(&r.called(i).unwrap_or_else(|| "Artboard".into()), &|_| true);
-        // What an animation keys is found by its name, which no other object of the
-        // artboard may have: the file's name where that is so, or that and a number.
+    // Each artboard by its name (Zuri's are told apart by name), with its animations
+    // and its state machines, each by a name of its own among those of its artboard: a
+    // nested artboard is of one by number, and plays one of these by number.
+    let (mut names, clashes) = (Names::default(), Cell::new(0));
+    let titled = |(n, places): (usize, &Vec<usize>)| {
         let end = boards.get(n + 1).map_or(objects.len(), |next| next[0]);
         let (anims, parts) = (animations(&objects, places, end), machines(&objects, places, end));
+        let name = names.give(&r.called(places[0]).unwrap_or_else(|| "Artboard".into()), &|_| true);
+        let (mut called, mut playing) = (Names::default(), Names::default());
+        // (Zuri looks for what a nested artboard plays among the state machines first:
+        // an animation is not called what one of those is.)
+        let machines: Vec<String> = parts.iter().map(|part| called.give(&r.called(part.at).unwrap_or_else(|| "State Machine".into()), &|_| true)).collect();
+        let taken = |name: &str| machines.iter().any(|machine| machine == name);
+        let animation = |anim: &Anim| {
+            let wanted = r.called(anim.at).unwrap_or_else(|| "Animation".into());
+            clashes.set(clashes.get() + usize::from(taken(&wanted)));
+            playing.give(&wanted, &|name| !taken(name))
+        };
+        let animated: Vec<String> = anims.iter().map(animation).collect();
+        (name, anims, parts, machines, animated)
+    };
+    let titles: Vec<_> = boards.iter().enumerate().map(titled).collect();
+    if clashes.get() > 0 {
+        r.left.insert("animations called what a state machine of their artboard is (they have a number after it)".into(), clashes.get());
+    }
+    // The nested artboards of each artboard, each with the artboard it is of. One that
+    // is of an artboard that holds it, itself or through others, cannot be made; nor
+    // can more than `MAX_NESTED` be in one, at every level together. So an artboard is
+    // looked at after all it nests (`open`: those that are being, each with how many
+    // of its nests are gone through), and how many it comes to is counted (`size`);
+    // one that comes up while it is being looked at holds itself.
+    let nest_of = |at: &usize| (*at, objects[*at].get("artboardId").map(|_| objects[*at].u("artboardId", 0) as usize).filter(|of| *of < boards.len()));
+    // (One that is hidden, or in what a Solo does not show, is not in the document:
+    // nothing is said of it.)
+    let nested =
+        |places: &[usize], at: &usize| objects[*at].name() == "NestedArtboard" && objects[*at].u("drawableFlags", 0) & 1 == 0 && r.reaches(*at, places[0]);
+    let held: Vec<Vec<_>> = boards.iter().map(|places| places.iter().filter(|at| nested(places, at)).map(nest_of).collect()).collect();
+    // (`tall`: how many deep its nested artboards go. Zuri makes none below the eighth.)
+    let (mut size, mut on, mut tall): (Vec<Option<usize>>, Vec<bool>, Vec<usize>) =
+        (vec![None; boards.len()], vec![false; boards.len()], vec![0; boards.len()]);
+    for start in 0..boards.len() {
+        let mut open = if on[start] { vec![] } else { vec![(start, 0)] };
+        while let Some(top) = open.last_mut() {
+            let board = top.0;
+            on[board] = true;
+            if let Some(&(_, of)) = held[board].get(top.1) {
+                top.1 += 1;
+                open.extend(of.filter(|of| !on[*of]).map(|of| (of, 0)));
+                continue;
+            }
+            open.pop();
+            let mut sum = 0;
+            for &(nest, of) in &held[board] {
+                let Some(of) = of else {
+                    r.leave("nested artboards of no artboard of the file");
+                    continue;
+                };
+                let Some(more) = size[of].map(|size| size + 1) else {
+                    r.leave("nested artboards of an artboard that holds them (it would never end)");
+                    continue;
+                };
+                if sum + more > MAX_NESTED as usize {
+                    r.leave("nested artboards past the 4096 that one instance may hold");
+                    continue;
+                }
+                if tall[of] >= 8 {
+                    r.leave("nested artboards more than 8 deep (Zuri makes none below that)");
+                    continue;
+                }
+                (sum, tall[board]) = (sum + more, tall[board].max(tall[of] + 1));
+                let (inner, to) = (&objects[boards[of][0]], &titles[of]);
+                let mut o = Map::from_iter([("artboard".to_string(), json!(to.0))]);
+                // What it plays: a state machine or an animation of its artboard, by number.
+                let mut said = r.inside[nest].iter().map(|play| &objects[*play]).filter_map(|play| {
+                    let by = play.get("animationId").map(|_| play.u("animationId", 0) as usize)?;
+                    match play.name() {
+                        "NestedStateMachine" => Some((play, to.3.get(by)?)),
+                        "NestedSimpleAnimation" if play.u("isPlaying", 0) != 0 => Some((play, to.4.get(by)?)),
+                        _ => None,
+                    }
+                });
+                // (Zuri's plays one thing, as it is: the first that is said.)
+                let plays = said.next();
+                if said.next().is_some() {
+                    r.leave("nested artboards that play more than one thing (the first is played)");
+                }
+                if plays.is_some_and(|(play, _)| play.name() == "NestedSimpleAnimation" && (play.f("speed", 1.0), play.f("mix", 1.0)) != (1.0, 1.0)) {
+                    r.leave("the speed and the mix of an animation that a nested artboard plays");
+                }
+                let plays = plays.map(|plays| plays.1);
+                match plays {
+                    Some(plays) => drop(o.insert("play".into(), json!(plays))),
+                    None if to.3.is_empty() && to.4.is_empty() => {}
+                    None => r.leave("nested artboards with nothing said to play (Zuri plays the first state machine or animation of one)"),
+                }
+                // (An input of the nested artboard that is given a value here.)
+                let inputs = r.inside[nest].iter().flat_map(|play| &r.inside[*play]).filter(|input| objects[**input].get("nestedValue").is_some()).count();
+                if inputs > 0 {
+                    *r.left.entry("values given to the inputs of a nested artboard (they are as that artboard has them)".into()).or_default() += inputs;
+                }
+                // Rive puts the nested artboard's origin where the NestedArtboard is, Zuri its
+                // corner: it is that far off, in a group that is where the NestedArtboard is.
+                let off = (-inner.f("originX", 0.0) * inner.f("width", 0.0), -inner.f("originY", 0.0) * inner.f("height", 0.0));
+                put(&mut o, "x", num(off.0), 0.0);
+                put(&mut o, "y", num(off.1), 0.0);
+                r.nests.insert(nest, (o, off != (0.0, 0.0)));
+            }
+            size[board] = Some(sum);
+        }
+    }
+    let mut children = Vec::new();
+    for (places, (name, anims, parts, machines, animated)) in boards.iter().zip(&titles) {
+        let (i, from) = (places[0], &objects[places[0]]);
+        // What an animation keys is found by its name, which no other object of the
+        // artboard may have: the file's name where that is so, or that and a number.
         let mut heard: BTreeMap<String, usize> = BTreeMap::new();
         // (A state machine is found by its name too, among the same names; and a Layer and
         // the view model have names there.)
-        let mut called = Names::default();
-        let machines: Vec<String> = parts.iter().map(|part| called.give(&r.called(part.at).unwrap_or_else(|| "State Machine".into()), &|_| true)).collect();
         let layers =
             parts.iter().flat_map(|part| &part.parts).filter(|layer| objects[layer.at].name() == "StateMachineLayer").filter_map(|layer| r.called(layer.at));
         for name in places.iter().filter_map(|at| r.called(*at)).chain(machines.iter().cloned()).chain(layers).chain(["inputs".to_string()]) {
@@ -1561,8 +1704,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         let shown = |path: &usize| {
             let from = &objects[*path];
             let in_shape = r.up[*path].is_some_and(|shape| objects[shape].name() == "Shape");
-            let reached = std::iter::successors(Some(*path), |at| r.up[*at]).take(2 * DEEPEST + 1).last() == Some(places[0]);
-            from.name() == "PointsPath" && from.u("pathFlags", 0) & 1 == 0 && in_shape && reached
+            from.name() == "PointsPath" && from.u("pathFlags", 0) & 1 == 0 && in_shape && r.reaches(*path, places[0])
         };
         let skins: BTreeMap<usize, usize> =
             places.iter().filter(|at| objects[**at].name() == "Skin").filter_map(|skin| Some((r.up[*skin].filter(shown)?, *skin))).collect();
@@ -1579,8 +1721,20 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         // What a listener listens on, and what it moves to the pointer, are found by name as well.
         let listened = parts.iter().flat_map(|part| &part.parts).flat_map(|listener| std::iter::once(listener).chain(&listener.parts));
         let listened = listened.filter(|of| objects[of.at].name().contains("Listener")).filter_map(|of| place_of(&objects[of.at], "targetId", places));
+        let found: Vec<usize> = keyed.chain(listened).chain(clipped).chain(jointed.iter().copied()).collect();
         let mut given = Names::default();
-        for to in keyed.chain(listened).chain(clipped).chain(jointed.iter().copied()).collect::<Vec<_>>() {
+        // A nested artboard is found by a host by its name, which is its own among its
+        // artboard's, has no "/" in it (a host's path is parted there) and is no number
+        // (which in a path is a place in a list).
+        for &nest in places.iter().filter(|at| r.nests.contains_key(at)) {
+            let own = r.called(nest);
+            let wanted = own.clone().unwrap_or_else(|| "nested".into()).replace('/', "-");
+            let wanted = if wanted.bytes().all(|byte| byte.is_ascii_digit()) { format!("nested {wanted}") } else { wanted };
+            let name = given.give(&wanted, &|name| heard.get(name).copied().unwrap_or(0) <= usize::from(own.as_deref() == Some(name)));
+            r.aside.insert(nest, given.give(&format!("{name} place"), &|name| !heard.contains_key(name)));
+            r.names.insert(nest, name);
+        }
+        for to in found {
             if !r.names.contains_key(&to) {
                 let (own, kind) = (r.called(to), objects[to].name());
                 let name =
@@ -1646,8 +1800,8 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         }
         // (An animation is named by its number among the artboard's, and a transition may
         // count in parts of how long it is.)
-        let (mut called, mut played) = (Names::default(), Vec::new());
-        for anim in &anims {
+        let mut played = Vec::new();
+        for (anim, name) in anims.iter().zip(animated) {
             let from = &objects[anim.at];
             // An animation with a work area plays that stretch of itself, and nothing of the
             // rest: its keys are that much earlier, and it is that long.
@@ -1682,7 +1836,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
                     continue;
                 }
                 let keys: Option<Vec<J>> = to.as_ref().and_then(|(_, _, turn)| frames.iter().map(|k| r.key(*k, turn, start, places)).collect());
-                match (to.and_then(|(to, property, _)| Some((r.names.get(&to)?.clone(), property))), keys) {
+                match (to.and_then(|(to, property, _)| Some((r.target(to)?.clone(), property))), keys) {
                     (Some((target, property)), Some(keys)) => tracks.push(json!({ "type": "Track", "target": target, "property": property, "children": keys })),
                     _ => {
                         let what = object.map(|object| objects[object].name()).filter(|name| !name.is_empty()).unwrap_or("an object of no known kind");
@@ -1758,7 +1912,6 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             }
             let mut o = Map::new();
             o.insert("type".into(), json!("Animation"));
-            let name = called.give(&r.called(anim.at).unwrap_or_else(|| "Animation".into()), &|_| true);
             let fps = from.u("fps", 60).max(1) as f64;
             played.push((name.clone(), (end - start) / fps));
             o.insert("name".into(), json!(name));

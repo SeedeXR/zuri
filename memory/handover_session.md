@@ -5,6 +5,105 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-30 02:20:30 - Session 4 (continued): a Rive file's nested artboards come in
+
+**Found at the start of this unit.** d58c54f (a Rive file's images come in) went to
+`main` while this was made: CI `success` on the three systems, the engines gate exit
+0.
+
+**Why.** The todo's "Importer: `.riv`, what is left": components. A Rive file made of
+artboards nested in one another came in with holes where they are.
+
+**Read first** (rive-runtime at the commit `riv_keys.rs` names): `nested_artboard.cpp`
+(it is drawn at its own transform; `makeTranslate`: the nested artboard's origin is
+put there), the generated headers of NestedArtboard (`artboardId`: a number among
+the file's artboards), NestedAnimation (`animationId`: a number among the nested
+artboard's state machines, or its animations), NestedSimpleAnimation (`isPlaying`,
+false unsaid), NestedInput and NestedBool (`inputId`, `nestedValue`). Zuri's
+`file.rs` (what `play` is resolved against; with none, the first state machine or
+failing that the first animation: there is no "none") and `instance.rs: MAX_NESTED`.
+And two of the runtime's test files: `nested_artboard_opacity` and
+`runtime_nested_inputs` (three artboards, two deep, each playing a state machine).
+
+**Done** (`zuri-import/src/riv.rs`).
+- Every artboard's name, and its animations' and state machines', are worked out
+  before any is written (`titles`): a nested artboard is of one by number and plays
+  one of those by number, and the one it is of may come after it in the file.
+- Each NestedArtboard is resolved before drawing (`nests`): its artboard, what it
+  plays, how far its origin is off. An artboard is looked at after all it nests (so
+  how many instances it comes to is known: 4096 at most are kept); one that comes up
+  while it is itself being looked at holds itself, and that one nested artboard is
+  left out.
+- The NestedArtboard arm of `drawable`, through `hold`; names for a host.
+
+**Decided.**
+- Of a ring, only the nested artboard that closes it is left out: an artboard that
+  holds one of a ring keeps it, and so do the others of the ring. (My first form
+  cut at the first artboard left, which could be one that merely held a ring: found
+  by a mutation that passed. My second walked to find one on the ring, with a
+  budget of steps. The ponytail review's walk, which is the one kept, needs
+  neither.)
+- Where nothing is said to play, the document says nothing either, and Zuri plays
+  the nested artboard's first: said in a note. I did not find in the runtime what
+  Rive plays there (nothing, as far as the classes say), and Zuri has no way to say
+  "nothing".
+- Values that the host artboard gives a nested one's inputs are left and said: the
+  right form is a Property of the host bound `into` the nested one, which is a unit
+  of its own (in the todo).
+
+**Verified.** By eye: `nested_artboard_opacity` (a red artboard of 250 nested at
+(125, 125) in a blue one of 500, a third opaque: a purple square in the middle of
+the blue); `runtime_nested_inputs` (the circle of the artboard nested in the first,
+where the file has it). Both build. Kept: `import.rs:
+a_rive_file_comes_in_with_its_nested_artboards`, from bytes it writes, each
+document built: a Leaf nested and playing its state machine (red where it is, by
+pixels, and not beside it); a Leaf placed by its middle (a group, the artboard half
+its size back, by pixels) playing an animation; nothing said to play, an animation
+that is not playing, a value given to an input (said); six names (a "/", a number,
+two of one name, two with none), a hidden one, a blend mode, a key; rings (two
+artboards that hold each other, one that holds itself, one of no artboard, one
+that only holds an artboard of a ring); an artboard that waits for two others; an
+artboard with only an animation and one with nothing; and 1400 nested artboards
+of three instances each against the 4096.
+Mutation checks: 18 one-line changes, all failing the test (three did not at first:
+the ring's cut, which was then made right; a nested artboard with an animation
+and no state machine; an artboard that waits for two). After the reviews: 17 more
+over what they changed, all failing the test.
+
+**Reviews.** Ponytail: three cuts, all taken. The large one: the order in which
+artboards are looked at was a queue of the ready with a walk for rings and a budget
+of steps, 34 lines; a walk that looks at an artboard after all it nests does the
+same in half, needs no budget, and leaves out only the nested artboard that closes
+a ring. Zuri's own `MAX_NESTED` is now `pub` and used, in place of a copy.
+Code review (high): ten findings. Three were of the walk that the ponytail review
+replaced (which artboards a ring's cut takes with it; the cost of the walk; its
+`ponytail:` line) and are gone with it. The other seven, all fixed:
+- A nested artboard in a group (its artboard's origin is not its corner) had its
+  name on the group, and a host finds one by the name on the NestedArtboard
+  itself: `badge/on` found nothing. The name is on the nested artboard now, the
+  group is called `badge place`, and a Track of the group's place finds it by
+  that (`Riv::target`).
+- A nested artboard told to play an animation played a state machine of the same
+  name (Zuri looks among those first): an animation is no longer called what a
+  state machine of its artboard is, and that is said.
+- All but the first thing a nested artboard plays, and an animation's speed and
+  mix, were dropped unsaid: said.
+- Zuri makes no nested artboard below the eighth level (`instance.rs: resize`), and
+  deeper ones came in unsaid: left out and said (`tall`).
+- Nested artboards that are not in the document (in what a Solo does not show, or
+  hidden) were resolved, counted against the 4096 and spoken of, and a hidden one
+  could close a ring: they are not looked at.
+- A nested artboard that is left out was counted among the drawables whose order
+  is looked at.
+- `ponytail:` for the blend mode.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree. Lite wasm 90,515
+bytes brotli, as it was (`MAX_NESTED` being `pub` adds nothing to it). The engines
+gate (from a worktree of the commit) and CI on the three systems run on the commit
+before it goes to `main`; what they said is at the top of the next entry.
+
+---
+
 ## 2026-11-30 01:44:24 - Session 4 (continued): a Rive file's images come in
 
 **Found at the start of this unit.** e8e17fa (a Rive file's bones and skins come in)

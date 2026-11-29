@@ -2054,6 +2054,156 @@ fn a_rive_file_comes_in_with_its_images() {
 }
 
 #[test]
+fn a_rive_file_comes_in_with_its_nested_artboards() {
+    use serde_json::{json, Value};
+    use Rv::*;
+    let parent = 5;
+    type Objects = Vec<(u64, Vec<(u64, Rv)>)>;
+    // An artboard called `name`, of 200 by 100, with what `drawn` puts in it; and a
+    // small one, "Leaf", of 40 by 20 and all red, placed by `origin`, with an
+    // animation "spin" and a state machine "go".
+    let host = |name: &'static str, drawn: Objects| [vec![(1, vec![(4, S(name)), (7, F(200.0)), (8, F(100.0))])], drawn].concat();
+    let leaf = |origin: f32| {
+        let mut objects = vec![(1, vec![(4, S("Leaf")), (7, F(40.0)), (8, F(20.0)), (11, F(origin)), (12, F(origin))])];
+        objects.extend([(20, vec![(parent, U(0))]), (18, vec![(parent, U(1)), (37, C(0xffff_0000))])]);
+        objects.extend([(31, vec![(55, S("spin"))]), (53, vec![(138, S("go"))]), (57, vec![]), (63, vec![])]);
+        objects
+    };
+    // A nested artboard of the artboard that is `of` among the file's, at (50, 30).
+    let nest = |of: u64, more: Vec<(u64, Rv)>| (92, [vec![(parent, U(0)), (197, U(of)), (13, F(50.0)), (14, F(30.0))], more].concat());
+    let import = |boards: Vec<Objects>| {
+        let (source, notes) = import_bytes("nested.riv", &riv_bytes(7, &[], &boards.concat())).unwrap();
+        zuri_import::build(&source, &assets()).unwrap();
+        let document: Value = serde_json::from_str(&source).unwrap();
+        (document["children"][0]["children"].clone(), notes, source)
+    };
+    let at = |source: &str, x: u32, y: u32| pixel(&render(source, 200, 100, 0.0), 200, x, y);
+    let (red, none) = ([255, 0, 0, 255], [0, 0, 0, 0]);
+
+    // The Leaf nested in the first artboard, playing its state machine (which is the
+    // first of its artboard's): it is drawn from where the NestedArtboard is, and it
+    // has a name, which a host finds it by.
+    let (drawn, notes, source) = import(vec![host("Main", vec![nest(1, vec![]), (95, vec![(parent, U(1)), (198, U(0))])]), leaf(0.0)]);
+    assert_eq!(drawn, json!([{ "type": "NestedArtboard", "name": "nested", "artboard": "Leaf", "play": "go", "x": 50.0, "y": 30.0 }]));
+    assert_eq!((at(&source, 60, 40), at(&source, 45, 40), at(&source, 95, 40), notes.len()), (red, none, none, 0));
+    // A Leaf that is placed by its middle is half its size back: in a group that is
+    // where the NestedArtboard is. A host finds the nested artboard by its name, so
+    // the group has another, which a key of its place finds it by. It plays an
+    // animation that is said to be playing.
+    let playing = (96, vec![(parent, U(1)), (198, U(0)), (201, B(true))]);
+    let moved = [(31, vec![]), (25, vec![(51, U(1))]), (26, vec![(53, U(18))]), (30, vec![(70, F(1.0))])];
+    let (drawn, notes, source) = import(vec![host("Main", [vec![nest(1, vec![(4, S("badge"))]), playing], moved.to_vec()].concat()), leaf(0.5)]);
+    let inner = json!({ "type": "NestedArtboard", "name": "badge", "artboard": "Leaf", "play": "spin", "x": -20.0, "y": -10.0 });
+    assert_eq!(drawn[0], json!({ "type": "Node", "name": "badge place", "x": 50.0, "y": 30.0, "children": [inner] }));
+    assert!(source.contains(r#""target": "badge place""#), "{source}");
+    assert_eq!((at(&source, 40, 25), at(&source, 75, 45), notes.len()), (red, none, 0));
+    // More than one thing said to play: the first is played, and that is said, as is
+    // the speed of an animation (199), which Zuri's has not here.
+    let both = vec![nest(1, vec![]), (96, vec![(parent, U(1)), (198, U(0)), (201, B(true)), (199, F(2.0))]), (95, vec![(parent, U(1)), (198, U(0))])];
+    let (drawn, notes, _) = import(vec![host("Main", both), leaf(0.0)]);
+    assert_eq!(drawn[0]["play"], "spin");
+    assert_eq!(
+        notes,
+        ["nested artboards that play more than one thing (the first is played)", "the speed and the mix of an animation that a nested artboard plays"]
+    );
+    // An animation that is called what a state machine of its artboard is has a number
+    // after it (Zuri looks among the state machines first): that is the one played.
+    let mut twins = host("Twins", vec![]);
+    twins.extend([(31, vec![(55, S("idle"))]), (53, vec![(138, S("idle"))]), (57, vec![]), (63, vec![])]);
+    let (drawn, notes, source) = import(vec![host("Main", vec![nest(1, vec![]), (96, vec![(parent, U(1)), (198, U(0)), (201, B(true))])]), twins]);
+    assert!(drawn[0]["play"] == "idle 2" && source.contains(r#""name": "idle 2""#), "{source}");
+    assert_eq!(notes, ["animations called what a state machine of their artboard is (they have a number after it)"]);
+    // With nothing said to play, or an animation that is not playing, Zuri plays the
+    // first of what the artboard has: said. An input that is given a value is said too.
+    let quiet = vec![
+        nest(1, vec![]),
+        (96, vec![(parent, U(1)), (198, U(0))]),
+        nest(1, vec![]),
+        (95, vec![(parent, U(3)), (198, U(0))]),
+        (123, vec![(parent, U(4)), (238, B(true))]),
+    ];
+    let (drawn, notes, _) = import(vec![host("Main", quiet), leaf(0.0)]);
+    assert_eq!((drawn[0]["play"].clone(), drawn[1]["play"].clone()), (json!("go"), Value::Null));
+    let said = [
+        "nested artboards with nothing said to play (Zuri plays the first state machine or animation of one)",
+        "values given to the inputs of a nested artboard (they are as that artboard has them)",
+    ];
+    assert_eq!(notes, said);
+
+    // Names: a "/" is a "-", a number is not a name, two of one name are told apart
+    // (each by a number: neither is the one that name would find), and one that has
+    // none is given one. A nested artboard is keyed as a group is; one
+    // that is hidden is a group; a blend mode is said to be left.
+    let mut named: Objects = ["a/b", "12", "twin", "twin"].into_iter().map(|name| nest(1, vec![(4, S(name))])).collect();
+    named.extend([nest(1, vec![(129, U(1))]), nest(1, vec![(23, U(24))])]);
+    named.extend([(31, vec![]), (25, vec![(51, U(1))]), (26, vec![(53, U(13))]), (30, vec![(70, F(9.0))])]);
+    let (drawn, notes, source) = import(vec![host("Main", named), leaf(0.0)]);
+    let names: Vec<&str> = drawn.as_array().unwrap().iter().filter(|of| of["type"] == "NestedArtboard").map(|of| of["name"].as_str().unwrap()).rev().collect();
+    assert_eq!(names, ["a-b", "nested 12", "twin 2", "twin 3", "nested"]);
+    assert!(drawn[1] == json!({ "type": "Node", "x": 50.0, "y": 30.0, "children": [] }) && source.contains(r#""target": "a-b""#), "{source}");
+    assert_eq!(
+        notes,
+        ["nested artboards with nothing said to play (Zuri plays the first state machine or animation of one) (5)", "the blend mode of a nested artboard"]
+    );
+
+    // An artboard that holds itself, through another or not, would never end: such a
+    // nested artboard is left out (the one that closes the ring: Main holds Other, and
+    // Other does not hold Main back; Main does not hold itself), and so is one of no
+    // artboard of the file. Each is said, and the document builds.
+    let (drawn, notes, source) =
+        import(vec![host("Main", vec![nest(1, vec![]), nest(0, vec![]), nest(7, vec![]), (92, vec![(parent, U(0))])]), host("Other", vec![nest(0, vec![])])]);
+    assert_eq!(
+        drawn,
+        Value::Array(vec![
+            json!({ "type": "Node", "children": [] }),
+            json!({ "type": "Node", "x": 50.0, "y": 30.0, "children": [] }),
+            json!({ "type": "Node", "x": 50.0, "y": 30.0, "children": [] }),
+            json!({ "type": "NestedArtboard", "name": "nested", "artboard": "Other", "x": 50.0, "y": 30.0 })
+        ])
+    );
+    assert_eq!(notes, ["nested artboards of an artboard that holds them (it would never end) (2)", "nested artboards of no artboard of the file (2)"]);
+    assert_eq!(source.matches(r#""type": "NestedArtboard""#).count(), 1, "Other does not hold Main: {source}");
+
+    // What holds an artboard of a ring keeps it, and so does each artboard of the ring
+    // but the one that closes it (Main holds A, A holds B, and B does not hold A).
+    let (drawn, notes, source) = import(vec![host("Main", vec![nest(1, vec![])]), host("A", vec![nest(2, vec![])]), host("B", vec![nest(1, vec![])])]);
+    assert_eq!((drawn[0]["artboard"].clone(), source.matches(r#""type": "NestedArtboard""#).count()), (json!("A"), 2));
+    assert_eq!(notes, ["nested artboards of an artboard that holds them (it would never end)"]);
+    // An artboard is looked at when all it holds are: Main holds P, and Q, which holds
+    // the Leaf. Nothing is left out (what is said is of the Leaf, which has a state
+    // machine and is not told to play it).
+    let (drawn, notes, _) = import(vec![host("Main", vec![nest(1, vec![]), nest(2, vec![])]), host("P", vec![]), host("Q", vec![nest(3, vec![])]), leaf(0.0)]);
+    assert_eq!(drawn.as_array().unwrap().len(), 2);
+    assert_eq!(notes, ["nested artboards with nothing said to play (Zuri plays the first state machine or animation of one)"]);
+    // An artboard with an animation and no state machine plays that where nothing is
+    // said, which is said; one with neither has nothing to play, and nothing is said.
+    let mut still = host("Still", vec![]);
+    still.push((31, vec![]));
+    let (_, notes, _) = import(vec![host("Main", vec![nest(1, vec![]), nest(2, vec![])]), still, host("Bare", vec![])]);
+    assert_eq!(notes, ["nested artboards with nothing said to play (Zuri plays the first state machine or animation of one)"]);
+
+    // Zuri makes no nested artboard below the eighth level: of ten artboards, each
+    // holding the next, the first does not hold the second (which is eight deep), and
+    // that is said.
+    let chain: Vec<Objects> = (0..10).map(|n| host("Link", if n < 9 { vec![nest(n + 1, vec![])] } else { vec![] })).collect();
+    let (drawn, notes, source) = import(chain);
+    assert_eq!((drawn, source.matches(r#""type": "NestedArtboard""#).count()), (json!([{ "type": "Node", "x": 50.0, "y": 30.0, "children": [] }]), 8));
+    assert_eq!(notes, ["nested artboards more than 8 deep (Zuri makes none below that)"]);
+    // What a Solo does not show is not in the document, and nothing is said of it: of
+    // two nested artboards in one, the one it shows (296: the third place) is there.
+    let chosen = vec![(147, vec![(parent, U(0)), (296, U(3))]), (92, vec![(parent, U(1)), (197, U(7))]), (92, vec![(parent, U(1)), (197, U(1))])];
+    let (drawn, notes, _) = import(vec![host("Main", chosen), host("Bare", vec![])]);
+    assert_eq!((drawn[0]["children"].clone(), notes.len()), (json!([{ "type": "NestedArtboard", "name": "nested", "artboard": "Bare" }]), 0), "{notes:?}");
+
+    // One instance holds 4096 others at most, at every level together: of 1400 Twigs
+    // that each hold two Leaves (three instances each), 1365 fit, and the rest are said.
+    let many = (0..1400).map(|_| nest(1, vec![])).collect();
+    let (drawn, notes, _) = import(vec![host("Main", many), host("Twig", vec![nest(2, vec![]), nest(2, vec![])]), leaf(0.0)]);
+    assert_eq!(drawn.as_array().unwrap().iter().filter(|of| of["type"] == "NestedArtboard").count(), 1365);
+    assert!(notes.contains(&"nested artboards past the 4096 that one instance may hold (35)".to_string()), "{notes:?}");
+}
+
+#[test]
 fn a_dot_lottie_archive_is_its_first_animation() {
     use lot::*;
     // A ZIP of `files` (name, bytes, deflated or stored as it is): each with its local

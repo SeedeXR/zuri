@@ -167,7 +167,7 @@ const SLOP: f32 = 8.0;
 /// (as that is: about two thirds of what is left in this long).
 const GLIDE: f32 = 0.1;
 /// Most nested artboard instances one instance may create, over all levels.
-const MAX_NESTED: u32 = 4096;
+pub const MAX_NESTED: u32 = 4096;
 
 pub struct Instance {
     pub(crate) file: Arc<File>,
