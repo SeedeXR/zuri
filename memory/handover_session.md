@@ -5,6 +5,116 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 22:07:02 - Session 4 (continued): a Rive file's animations come in
+
+**Found at the start of this unit.** 921866c (Rive files come in as they stand) went to
+`main` while this was made: CI `success` on the three systems, the engines gate exit 0.
+
+**Why.** The todo's "Importer: `.riv`, what is left", its first part. A Rive file
+without its animations is a picture.
+
+**Read first** (rive-runtime at the commit `riv_keys.rs` names): `keyed_property.cpp:
+apply` (the first key's value before it, the last's after, between two as the earlier
+says: 0 holds, anything else goes along its interpolator or straight);
+`keyframe_double.cpp`; `cubic_ease_interpolator.cpp` (x1, y1, x2, y2 as CSS has them:
+Zuri's `easeX1`..); `linear_animation.cpp` (a work area is where time starts and
+ends; the loop kinds); the generated headers for the keys and what each is unsaid
+(a key's `interpolationType` unsaid is 0, a hold; an animation's fps and duration 60);
+`core_id_type.cpp` (an id is one varuint, a place in the artboard's list, as
+`parentId` is). And a dump of `juice.riv`'s 673 objects: after a LinearAnimation come
+KeyedObjects, each followed by KeyedProperties, each by its KeyFrames.
+
+**Done** (`zuri-import/src/riv.rs`).
+- `animations` reads that run of objects; `keyed` says what in the document a key of
+  a Rive object's property is a key of (and what is done to a value: degrees, a
+  gradient moved by its artboard's origin, a color faded by its gradient's opacity);
+  `key` makes a Key, `eased` gives it its hold or curve.
+- What is keyed is found by name, and a name that is referred to has to be the only
+  one of its artboard: before anything is drawn, each object an animation keys gets
+  the file's name if no other has it, or that (or its class, for a paint or a stop)
+  and a number.
+- A path's points are no objects of Zuri's. Their keys become keys of the path's `d`:
+  `value_at` works a keyed number out at a frame as Rive does (with zuri-core's
+  `cubic_ease`, now `pub`), `outline` takes numbers over the file's, and from one
+  frame with a key to the next the outline is tried as a single key going the way
+  that key goes, checked against the outline at every frame between (`goes`); where
+  that does not hold, the frames are the keys, thinned (`thin`). 8 MB of outlines a
+  file at most, an outline that is only looked at weighing a 32nd of itself; keys of
+  points more than 10000 frames apart are not looked between.
+- Docs: the importing guide's Rive section, parity, the todo.
+
+**Decided.**
+- A work area is the animation: Zuri's file has no work area (the editor has one), and
+  a host that plays a Rive animation with one sees only that stretch. Keys before it
+  have frames below 0, which Zuri plays (checked in the test: half way at frame 0).
+- An outline per stretch where it fits, per frame where it does not, rather than
+  always per frame: the juice file came to 151 KB of `.zur` with a key a frame, 70 KB
+  with this (it is 9 KB of `.riv`). The ceiling is in the todo: keys of points in the
+  runtime would be the small way.
+- The nearness that counts as the same outline is a 2000th of the artboard's longer
+  side (0.25 of 500), not a fixed number: an icon of 24 units is not a poster of 2000.
+
+**Verified.** By eye: `juice.riv`'s "walk" at four times (the glass steps, bobs, its
+straw swings, the surface of the juice tilts) and no notes left for that file;
+`off_road_car.riv` builds with its 4 animations (61 tracks; what is left: its
+clipping, its skins). Kept: `import.rs: a_rive_file_comes_in_with_its_animations`,
+from bytes it writes: a box keyed straight, held, along a curve (where it is at half
+the time, for each), with an ease of another kind (said), with a work area; a color
+half way; a name made the only one for each of two boxes of one name; loop, speed,
+degrees, a second animation of one name; six kinds of key that are not imported,
+each named; an artboard's gradient keyed from its origin and a stop's color with the
+gradient's opacity; a square's corners keyed together (two keys, with the curve where
+there is one), apart (keyed where it turns), one eased and one not (thinned frames,
+and where an edge is at half time), keys a frame apart, keys 3,000,000,000 frames
+apart, and three animations of a path of a hundred points against the 8 MB.
+Mutation checks: 71 one-line changes over this unit's code (52 before the reviews,
+19 over what they changed); 69 fail a test (ten did not at first, and the tests were
+made to: the two curves' numbers told apart, a work area that is off, two keyed
+objects of one name, a paint that is not drawn, a path not placed by its middle, the
+budget being the whole file's; then a name given twice through another's number, a
+property with no keys, a name for a key that is not imported, a key later than the
+frame in hand taken for one at it). The two left: 8 MB made 6, which the test comes
+out the same under (the figure is a choice); and what is only looked at weighing
+nothing, which only 256 MB of outlines would show: that one figure is not held by a
+test.
+
+**Reviews.** Ponytail: seven cuts, all taken (the arms of `keyed` that name what
+they match merged; `numbers`, the `Points` alias and the budget as a field gone; a
+Key's map made in one go; the stops through a set; `thin` no longer gives the last
+frame for its caller to take out).
+Code review (high): nine findings, all fixed.
+- A hidden Shape's own paths and paints were counted as in the document, so a key of
+  them made a Track of nothing and a document that did not build: nothing of a hidden
+  Shape is made now, and its keys are named as left out.
+- The 8 MB did not bound the work: a path that went past it was not charged, so each
+  next one could look at 8 MB again. What is looked at is spent whether or not it
+  comes to keys.
+- And it was too little for a real file, charged at full weight for frames that came
+  to one key: what is only looked at weighs a 32nd, what is kept its length. Keys
+  more than 10000 frames apart are refused before any frame is made (the test's
+  3,000,000,000 costs nothing now).
+- Between two keys a frame apart nothing was checked, and the outline took the way of
+  whichever point's key was first in the file: now only where every point keyed at
+  that frame goes the same way.
+- Ten thousand animations of one name were each tried from the first name on: `Names`
+  keeps the number to try next. (The same for artboards and for what is keyed.)
+- The guide said less than is left out of a path not placed by its middle: every key.
+- Names were given to objects whose only keys are not imported: only what a Track
+  will be of is named.
+- The two shortcuts have their `ponytail:` lines with the way up.
+- These placeholders.
+Found while fixing: `value_at` went through a track's keys from the first for every
+frame, and so did the search for the key at a stop: a hundred thousand keys looked
+at a hundred thousand times. Both are a binary search now.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree. Lite wasm 90,348
+bytes brotli, the default build 148,533, the editor's 205,957: as they were
+(`cubic_ease` being `pub` adds nothing to them). The engines gate (from a worktree of
+the commit) and CI on the three systems run on the commit before it goes to `main`;
+what they said is at the top of the next entry.
+
+---
+
 ## 2026-11-29 21:10:45 - Session 4 (continued): `zuri import` reads Rive files, as they stand
 
 **Found at the start of this unit.** 38a17ba (skin weights worked out at build time) was

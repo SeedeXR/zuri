@@ -770,7 +770,7 @@ fn a_rive_file_comes_in_with_its_shapes() {
     let (px, source, notes) = scene(two);
     assert_eq!([at(&px, 45, 50), at(&px, 70, 50), at(&px, 95, 50), at(&px, 110, 50), at(&px, 60, 30)], [red, red, blue, none, none]);
     assert!(source.contains(r#""name": "Main""#) && source.contains(r#""clip": false"#), "{source}");
-    assert_eq!(notes, ["LinearAnimation"]);
+    assert!(notes.is_empty() && source.contains(r#""name": "idle""#), "{notes:?} {source}");
 
     // An object of a kind that is not known keeps its place in the list, so that the ids
     // after it still say what they said; a property the file says the kind of is read
@@ -1005,6 +1005,245 @@ fn a_rive_file_comes_in_with_its_shapes() {
         let _ = import(&changed);
     }
     assert!(import(&whole[..whole.len() - 3]).unwrap_err().contains("cut short"));
+}
+
+#[test]
+fn a_rive_file_comes_in_with_its_animations() {
+    use Rv::*;
+    let (parent, name, x, y) = (5, 4, 13, 14);
+    // An artboard of 200 by 100 with two boxes of one name: a red one at (20, 50), which
+    // has the places 1 to 4, and a green one under it; a curve that is nearly there at
+    // once (place 9); then what `after` adds.
+    let scene = |after: Vec<(u64, Vec<(u64, Rv)>)>| {
+        let mut objects = vec![(1, vec![(7, F(200.0)), (8, F(100.0))])];
+        for (first, down, color) in [(1, 50.0, 0xffff_0000u32), (5, 80.0, 0xff00_ff00)] {
+            objects.extend([
+                (3, vec![(parent, U(0)), (name, S("box")), (x, F(20.0)), (y, F(down))]),
+                (7, vec![(parent, U(first)), (20, F(20.0)), (21, F(20.0))]),
+                (20, vec![(parent, U(first))]),
+                (18, vec![(parent, U(first + 2)), (37, C(color))]),
+            ]);
+        }
+        objects.push((28, vec![(63, F(0.0)), (64, F(1.0)), (65, F(0.0)), (66, F(0.9))]));
+        objects.extend(after);
+        import_bytes("moves.riv", &riv_bytes(7, &[], &objects)).unwrap()
+    };
+    // An animation of ten frames a second and a second long; an object and a property
+    // of it that is keyed; a key of a number.
+    let animation = |more: Vec<(u64, Rv)>| (31, [vec![(55, S("move")), (56, U(10)), (57, U(10))], more].concat());
+    let keyed = |object: u64, property: u64| [(25, vec![(51, U(object))]), (26, vec![(53, U(property))])];
+    let key = |frame: u64, value: f32, more: Vec<(u64, Rv)>| (30, [vec![(67, U(frame)), (70, F(value))], more].concat());
+    let at = |source: &str, seconds: f32, x: u32, y: u32| pixel(&render(source, 200, 100, seconds), 200, x, y);
+    let (red, none) = ([255, 0, 0, 255], [0, 0, 0, 0]);
+    // The red box keyed from 20 to 180 over the second, its first key going as `first` says.
+    let moved = |before: Vec<(u64, Vec<(u64, Rv)>)>, about: Vec<(u64, Rv)>, first: Vec<(u64, Rv)>| {
+        let mut objects = before;
+        objects.push(animation(about));
+        objects.extend(keyed(1, 13));
+        objects.extend([key(0, 20.0, first), key(10, 180.0, vec![])]);
+        scene(objects)
+    };
+
+    // Straight (1): half way at half the time. The box is found by a name no other has:
+    // the green one keeps the one the file gives both.
+    // (A work area that is not on is none.)
+    let (source, notes) = moved(vec![], vec![(60, U(5)), (61, U(10))], vec![(68, U(1))]);
+    assert_eq!((at(&source, 0.5, 100, 50), at(&source, 0.5, 20, 50), notes.len()), (red, none, 0), "{source}");
+    assert!(source.contains(r#""target": "box 2""#) && source.matches(r#""name": "box""#).count() == 1, "{source}");
+    // A key that does not say how it goes holds until the next.
+    let (source, _) = moved(vec![], vec![], vec![]);
+    assert_eq!((at(&source, 0.5, 20, 50), at(&source, 0.5, 100, 50)), (red, none), "{source}");
+    // Along its curve (2, and the curve by its place): this one is all but there by half the time.
+    let (source, _) = moved(vec![], vec![], vec![(68, U(2)), (69, U(9))]);
+    assert_eq!((at(&source, 0.5, 175, 50), at(&source, 0.5, 100, 50)), (red, none), "{source}");
+    assert!(source.contains(r#""easeY1": 1.0"#) && source.contains(r#""easeX2": 0.0"#) && source.contains(r#""easeY2": 0.9"#), "{source}");
+    // A curve of another kind goes straight, and that is said.
+    let (source, notes) = moved(vec![(174, vec![])], vec![], vec![(68, U(2)), (69, U(10))]);
+    assert_eq!(at(&source, 0.5, 100, 50), red);
+    assert_eq!(notes, ["eases that are a ElasticInterpolator (they go straight)"]);
+    // An animation with a work area is that stretch of itself: from frame 5 here, where
+    // the box is half way, and five frames long.
+    let (source, _) = moved(vec![], vec![(60, U(5)), (61, U(10)), (62, B(true))], vec![(68, U(1))]);
+    assert_eq!(at(&source, 0.0, 100, 50), red);
+    assert!(source.contains(r#""duration": 5.0"#) && source.contains(r#""frame": -5.0"#), "{source}");
+
+    // A color is keyed on its paint, which is named for it: half way from red to blue.
+    // (Both boxes keyed: each has a name of its own.)
+    let mut tinted = vec![animation(vec![])];
+    tinted.extend(keyed(4, 37));
+    tinted.extend([(37, vec![(67, U(0)), (68, U(1)), (88, C(0xffff_0000))]), (37, vec![(67, U(10)), (88, C(0xff00_00ff))])]);
+    for object in [1, 5] {
+        tinted.extend(keyed(object, 16));
+        tinted.push(key(0, 1.0, vec![]));
+    }
+    let (source, notes) = scene(tinted);
+    assert!(source.contains(r#""target": "box 2""#) && source.contains(r#""target": "box 3""#), "{source}");
+    let half = at(&source, 0.5, 20, 50);
+    assert!(half[0].abs_diff(128) < 3 && half[1] == 0 && half[2].abs_diff(128) < 3 && notes.is_empty(), "{half:?} {notes:?}");
+    assert!(source.contains(r#""target": "Fill""#) && source.contains(r#""property": "color""#), "{source}");
+
+    // Nothing of a hidden Shape is in the document, so its keys are of nothing: said, and
+    // the document is still one that builds. (Places 10 to 13: the Shape, its box, its
+    // paint, the paint's color.)
+    let mut unseen =
+        vec![(3, vec![(parent, U(0)), (129, U(1))]), (7, vec![(parent, U(10)), (20, F(9.0))]), (20, vec![(parent, U(10))]), (18, vec![(parent, U(12))])];
+    unseen.push(animation(vec![]));
+    unseen.extend(keyed(13, 37));
+    unseen.push((37, vec![(67, U(0))]));
+    unseen.extend(keyed(11, 20));
+    unseen.push(key(0, 5.0, vec![]));
+    let (source, notes) = scene(unseen);
+    assert_eq!((at(&source, 0.5, 20, 50), notes), (red, vec!["keys of Rectangle width".to_string(), "keys of SolidColor colorValue".to_string()]));
+    // Ten thousand animations of one name are each given their own, and soon.
+    let (source, _) = scene(vec![animation(vec![]); 10_000]);
+    assert!(source.contains(r#""name": "move 10000""#));
+
+    // How an animation loops and how fast; a turn in degrees; a second animation of one
+    // name. And what is not keyed is said: a property Zuri has not, an object the file
+    // has not, a key that is no number, the color of a paint that is hidden (place 10,
+    // its color 11), and where a path is that is not placed by its middle (place 12):
+    // one that is has its width keyed.
+    let mut rest = vec![(20, vec![(parent, U(1)), (41, B(false))]), (18, vec![(parent, U(10))]), (7, vec![(parent, U(1)), (123, F(0.0))])];
+    rest.push(animation(vec![(59, U(2)), (58, F(2.0)), (376, B(true))]));
+    rest.extend(keyed(1, 15));
+    rest.push(key(10, std::f32::consts::FRAC_PI_2, vec![]));
+    for (object, property) in [(2, 123), (99, 13), (12, 13), (2, 20)] {
+        rest.extend(keyed(object, property));
+        rest.push(key(0, 0.0, vec![]));
+    }
+    rest.extend(keyed(11, 37));
+    rest.push((37, vec![(67, U(0))]));
+    rest.extend(keyed(4, 37));
+    rest.push(key(0, 0.0, vec![]));
+    rest.extend(keyed(1, 13));
+    rest.push((84, vec![(67, U(0))]));
+    // (A property with no keys at all; then a second animation called "move", and one
+    // that is called what the second is given.)
+    rest.extend(keyed(5, 14));
+    rest.extend([animation(vec![]), (31, vec![(55, S("move 2"))])]);
+    let (source, notes) = scene(rest);
+    let wanted = [r#""loop": "pingpong""#, r#""speed": 2.0"#, r#""property": "rotation""#, r#""value": 90.0"#, r#""name": "move 2""#, r#""name": "move 2 2""#];
+    for wanted in wanted.into_iter().chain([r#""property": "width""#]) {
+        assert!(source.contains(wanted), "{wanted} in {source}");
+    }
+    let said = [
+        "animations that go a whole frame at a time (they go smoothly)",
+        "keys of Rectangle originX",
+        "keys of Rectangle x",
+        "keys of Shape x",
+        "keys of Shape y",
+        "keys of SolidColor colorValue (2)",
+        "keys of an object of no known kind x",
+    ];
+    assert_eq!(notes, said);
+    // (A key of a kind that is not imported gives its object no name: the red box's paint has none.)
+    assert!(source.matches(r#""type": "Track""#).count() == 2 && !source.contains(r#""name": "Fill"#), "{source}");
+
+    // The gradient of an artboard that is placed from its middle: its start keyed from
+    // 100 left of the middle to the middle is from the left edge to 100, where all to
+    // the left is the first stop's red; a stop's color and place are keyed on the stop.
+    let mut gradient = vec![
+        (1, vec![(7, F(200.0)), (8, F(100.0)), (11, F(0.5)), (12, F(0.5))]),
+        (20, vec![(parent, U(0))]),
+        (22, vec![(parent, U(1)), (42, F(-100.0)), (34, F(100.0)), (46, F(0.5))]),
+        (19, vec![(parent, U(2)), (38, C(0xffff_0000))]),
+        (19, vec![(parent, U(2)), (38, C(0xff00_00ff)), (39, F(1.0))]),
+        animation(vec![]),
+    ];
+    gradient.extend(keyed(2, 42));
+    gradient.extend([key(0, -100.0, vec![(68, U(1))]), key(10, 0.0, vec![])]);
+    gradient.extend(keyed(4, 39));
+    gradient.push(key(0, 1.0, vec![]));
+    gradient.extend(keyed(4, 38));
+    gradient.push((37, vec![(67, U(0)), (88, C(0xff00_00ff))]));
+    let (source, notes) = import_bytes("gradient.riv", &riv_bytes(7, &[], &gradient)).unwrap();
+    for wanted in [
+        r#""target": "LinearGradient""#,
+        r#""property": "x0""#,
+        r#""value": 100.0"#,
+        r#""target": "GradientStop""#,
+        r#""property": "position""#,
+        r##""value": "#0000ff80""##,
+    ] {
+        assert!(source.contains(wanted), "{wanted} in {source}");
+    }
+    let (first, last) = (at(&source, 0.0, 50, 20), at(&source, 1.0, 50, 20));
+    assert!(first[2] > 40 && last[2] == 0 && last[0] == 255 && notes.is_empty(), "{first:?} {last:?} {notes:?}");
+
+    // The points of a path keyed: Zuri keys the path's outline. A red square from (20, 20)
+    // to (60, 60), its corners at the places 3 to 6, and the two on the right (4 and 5)
+    // keyed to 160, each going as `ways` says, in an animation for each of `longs`, that
+    // many frames long.
+    let cornered = |animations: Vec<(u64, Vec<(u64, Rv)>)>| {
+        let mut objects = vec![(1, vec![(7, F(200.0)), (8, F(100.0))]), (3, vec![(parent, U(0))]), (16, vec![(parent, U(1)), (32, B(true))])];
+        objects.extend([(20.0, 20.0), (60.0, 20.0), (60.0, 60.0), (20.0, 60.0)].map(|(px, py)| (5, vec![(parent, U(2)), (24, F(px)), (25, F(py))])));
+        objects.extend([(20, vec![(parent, U(1))]), (18, vec![(parent, U(7)), (37, C(0xffff_0000))])]);
+        objects.push((28, vec![(63, F(0.0)), (64, F(1.0)), (65, F(0.0)), (66, F(0.9))]));
+        objects.extend(animations);
+        import_bytes("square.riv", &riv_bytes(7, &[], &objects)).unwrap()
+    };
+    let square = |ways: [Vec<(u64, Rv)>; 2], longs: &[u64]| {
+        let mut animations = Vec::new();
+        for &long in longs {
+            animations.push((31, vec![(56, U(10)), (57, U(long))]));
+            for (corner, way) in [4, 5].into_iter().zip(&ways) {
+                animations.extend(keyed(corner, 24));
+                animations.extend([key(0, 60.0, way.clone()), key(long, 160.0, vec![])]);
+            }
+        }
+        cornered(animations)
+    };
+    let keys = |source: &str| source.matches(r#""type": "Key""#).count();
+    // Both straight: the outline goes straight from the one to the other, and that is
+    // two keys; half way, the square reaches to 110.
+    let (source, notes) = square([vec![(68, U(1))], vec![(68, U(1))]], &[10]);
+    assert!(source.contains(r#""value": "M20 20 L60 20 L60 60 L20 60 Z""#) && source.contains(r#""value": "M20 20 L160 20 L160 60 L20 60 Z""#), "{source}");
+    assert_eq!((keys(&source), at(&source, 0.5, 105, 40), at(&source, 0.5, 115, 40), notes.len()), (2, red, none, 0), "{source}");
+    // Both along one curve: two keys still, the first with the curve.
+    let (source, _) = square([vec![(68, U(2)), (69, U(9))], vec![(68, U(2)), (69, U(9))]], &[10]);
+    assert_eq!((keys(&source), source.matches(r#""interp": "cubic""#).count(), at(&source, 0.5, 150, 40)), (2, 1, red), "{source}");
+    // One straight and one that holds: no one way of going is the outline's, so it is
+    // keyed where it turns (the frame before the corner that held jumps).
+    let (source, _) = square([vec![(68, U(1))], vec![]], &[10]);
+    assert!(keys(&source) == 3 && source.contains(r#""frame": 9.0"#) && source.contains(r#""value": "M20 20 L150 20 L60 60 L20 60 Z""#), "{source}");
+    assert_eq!((at(&source, 0.5, 80, 30), at(&source, 0.5, 100, 50)), (red, none));
+    // One straight and one along a curve: an outline a frame, but for those that going
+    // straight between their neighbors comes near enough to.
+    let (source, _) = square([vec![(68, U(1))], vec![(68, U(2)), (69, U(9))]], &[100]);
+    assert!((6..60).contains(&keys(&source)), "{} keys", keys(&source));
+    assert_eq!((at(&source, 5.0, 140, 55), at(&source, 5.0, 150, 25)), (red, none));
+    // One corner keyed along a curve from frame 0 to 5, the other from 5 on: over the
+    // first stretch the outline goes along that curve (the other corner's later key has
+    // no say in it), and that is one key.
+    let mut apart = vec![(31, vec![(56, U(10)), (57, U(10))])];
+    apart.extend(keyed(4, 24));
+    apart.extend([key(0, 60.0, vec![(68, U(2)), (69, U(9))]), key(5, 160.0, vec![])]);
+    apart.extend(keyed(5, 24));
+    apart.extend([key(5, 60.0, vec![]), key(10, 160.0, vec![])]);
+    let source = cornered(apart).0;
+    assert_eq!((keys(&source), source.matches(r#""interp": "cubic""#).count(), source.matches(r#""interp": "hold""#).count()), (3, 1, 1), "{source}");
+    // Keys a frame apart: nothing between them says how the outline goes, so it holds
+    // or follows a curve only where every point keyed there does.
+    assert!(!square([vec![], vec![(68, U(1))]], &[1]).0.contains("interp"));
+    assert!(!square([vec![(68, U(1))], vec![]], &[1]).0.contains("interp"));
+    assert!(square([vec![], vec![]], &[1]).0.contains(r#""interp": "hold""#));
+    // A file may say it has any number of frames: keys further apart than any are (three
+    // minutes) are not looked between.
+    let (source, notes) = square([vec![(68, U(1))], vec![(68, U(1))]], &[3_000_000_000]);
+    assert_eq!((keys(&source), notes), (0, vec!["paths with keys of their points more than 10000 frames apart (they stand still)".to_string()]));
+    // And a file's outlines are 8 MB at most. A path of a hundred points, one of them
+    // keyed to and fro at every frame, is an outline of 1 KB a frame: an animation of
+    // 5000 frames is within that, a second one is not, and nor is anything after it,
+    // short as it is (what was looked at is spent).
+    let mut heavy = vec![(1, vec![(7, F(200.0)), (8, F(100.0))]), (3, vec![(parent, U(0))]), (16, vec![(parent, U(1))])];
+    heavy.extend((0..100).map(|n| (5, vec![(parent, U(2)), (24, F(n as f32 + 0.125)), (25, F(n as f32 * 0.5 + 0.125))])));
+    for long in [5000, 5000, 2] {
+        heavy.push((31, vec![(57, U(long))]));
+        heavy.extend(keyed(3, 24));
+        heavy.extend((0..=long).map(|frame| key(frame, (frame % 2) as f32 * 50.0, vec![(68, U(1))])));
+    }
+    let (source, notes) = import_bytes("heavy.riv", &riv_bytes(7, &[], &heavy)).unwrap();
+    assert_eq!((keys(&source), notes), (5001, vec!["paths keyed past what a file may have of outlines (they stand still) (2)".to_string()]));
 }
 
 #[test]

@@ -3008,7 +3008,7 @@ fn elastic_ease([reach, turn, shift, _]: [f32; 4], way: u32, t: f32) -> f32 {
 }
 
 /// CSS-style cubic-bezier easing: find the curve parameter where x == `t`, return y.
-pub(crate) fn cubic_ease([x1, y1, x2, y2]: [f32; 4], t: f32) -> f32 {
+pub fn cubic_ease([x1, y1, x2, y2]: [f32; 4], t: f32) -> f32 {
     let bez = |a: f32, b: f32, s: f32| {
         let u = 1.0 - s;
         3.0 * u * u * s * a + 3.0 * u * s * s * b + s * s * s

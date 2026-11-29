@@ -6,7 +6,7 @@ build. The editor's Assets tab calls the same code.
 ```bash
 zuri import logo.svg  -o logo.json      # an Artboard of Shapes, in Nodes for the SVG's groups
 zuri import wave.json                   # a Lottie animation -> wave.zuri.json: its layers, and an Animation of its keys
-zuri import hero.riv  -o hero.json      # a Rive file: its artboards, with their groups, shapes and paints
+zuri import hero.riv  -o hero.json      # a Rive file: its artboards, with their shapes, paints and animations
 zuri import robot.glb -o robot.json     # a MeshAsset + an Artboard showing it, with a turntable animation
 zuri build robot.json                   # -> robot.zur
 ```
@@ -186,8 +186,8 @@ the importer to those numbers.
 ## Rive
 
 A Rive file (`.riv`, version 7 of its runtime format) becomes a Zuri document with each of
-its artboards, as they stand in the design. This is the start of the importer: what a
-file draws at rest comes in, and what it does does not yet.
+its artboards, as they stand in the design, and their animations. State machines
+do not come in yet: an animation is played by its name.
 
 What is imported:
 
@@ -209,11 +209,35 @@ What is imported:
   opacity, the even-odd rule, a stroke's width, cap and join. A paint that is hidden
   is left out.
 
+- Animations, each with its frames a second, its length, how it loops and its speed.
+  One with a work area is that stretch of itself. Keyed in them: the place, turn,
+  scale and opacity of groups, Shapes and bones; the place, turn, scale and size of
+  rectangles, ellipses, polygons and stars that are placed by their middle, a
+  rectangle's radius, a star's inner radius, the place, turn and scale of a path; a
+  stroke's width; solid colors; a gradient stop's color and place, and the two ends
+  of a linear gradient. A key holds, goes straight, or goes along its cubic curve, as
+  the file says.
+- The points of a path that are keyed (where they are, their handles, their
+  rounding): Zuri keys a path's outline, so the path gets a key of its outline. Where
+  the points are keyed together and go one way, that is a key where they have one,
+  going the same way; where they are not, it is the outline frame by frame, without
+  the frames that going straight between their neighbors comes near enough to (a
+  2000th of the artboard's longer side). A file's outlines are 8 MB at most, and two
+  keys of a point more than 10000 frames apart are not looked between: a path
+  beyond either stands still, and is named.
+
 What is not imported: the command says which of these a file has ("not imported: ...";
 `notes` with `--json` and from the MCP tool).
 
-- Animations and state machines, with their inputs, listeners and events; view models
-  and data binding.
+- State machines, with their inputs, listeners and events; view models and data
+  binding.
+- In animations ("keys of ..." names the object and the property): keys that are not
+  numbers or colors (which of a Solo's groups shows, what is hidden, events), a bone's
+  length, the ends of a round gradient, a gradient's own opacity, every key of a
+  rectangle, ellipse, polygon or star that is not placed by its middle (its place is
+  worked out from its size and its turn), a triangle's size, what is keyed of a hidden
+  Shape; and eases that are not a cubic curve (elastic ones, curves of values), which
+  go straight.
 - Skins and weights (a path bound to bones is drawn as its points are, unbent: a
   bone comes in as a group, not as a bone of Zuri's); clipping shapes; constraints;
   nested artboards; text; images and the other assets; layouts; meshes; trim paths,
