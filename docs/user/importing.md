@@ -200,8 +200,23 @@ What is imported:
   with itself on top, as Rive stacks them. A Shape that is hidden comes in as its
   outline with no paint: it draws nothing, and as in Rive it still takes the pointer
   and clips what is clipped to it. A path that is hidden is left out.
-- Bones, as groups where they stand at rest: what is on a bone is where the design
-  has it. A Solo shows the one of its groups that it names.
+- Bones, as Bones: a root bone where it says, a bone at the far end of the one it is
+  on, each with its length, which can be keyed as its turn and size can. What is on
+  a bone is carried by it. (A root bone on a bone is in a group of its own there:
+  Zuri's bone on a bone begins at the far end, and a root bone says where it is from
+  the near one.) A Solo shows the one of its groups that it names.
+- Paths bound to bones. A path's Skin, with the share of each of its points that
+  each bone holds (a point's own, and each of its handles'), becomes a Skin for each
+  bone, so the path bends as its bones are turned. Zuri shares a point among bones
+  only, so a point that no bone holds, or holds in part, is held for the rest by a
+  bone the importer adds that never moves (`still`). Zuri binds a path as it stands
+  in the document, where Rive keeps how each bone stood when the path was bound:
+  the points are put where Rive has them in the design, which is right for good
+  where the bones stand there as they stood then. Where one has been moved since,
+  the path is as in Rive in the design and near it as the bones turn, and the
+  command says so. A path is bound by the last Skin it has, as in Rive; a hidden
+  path is not bound. The Skins of a file have 4 million shares between them at most:
+  a path past that stands as in the design, and is named.
 - Rectangles (with their corner radius), ellipses, polygons, stars and triangles, each
   placed by the point of its box that the file says; and paths of points: straight
   points, points with handles, and corners rounded by a radius, as Rive's runtime
@@ -280,17 +295,21 @@ What is not imported: the command says which of these a file has ("not imported:
   and in Rive only where it is allowed to leave early: that is not told apart.
 - View models and data binding.
 - In animations ("keys of ..." names the object and the property): keys that are not
-  numbers or colors (which of a Solo's groups shows, what is hidden, events), a bone's
-  length, the ends of a round gradient, a gradient's own opacity, every key of a
+  numbers or colors (which of a Solo's groups shows, what is hidden, events), the
+  ends of a round gradient, a gradient's own opacity, every key of a
   rectangle, ellipse, polygon or star that is not placed by its middle (its place is
   worked out from its size and its turn), a triangle's size, the paints of a hidden
   Shape; and eases that are not a cubic curve (elastic ones, curves of values), which
   go straight.
-- Skins and weights (a path bound to bones is drawn as its points are, unbent: a
-  bone comes in as a group, not as a bone of Zuri's); constraints; nested
+- Constraints (a bone that a constraint places, or that is in what one places, is
+  taken to stand as it stood when its paths were bound, which is said: so are the
+  bones above one with an IK constraint, as many as it reaches); nested
   artboards; text; images and the other assets; layouts; meshes; dashes and
   feathers; a trim path on a fill; draw rules (a shape drawn out of the order of the
   file).
+- A rounded corner of a path that bones bend is rounded as it stands in the design,
+  and its curve is carried by the bones of its corner: Rive rounds it again as it
+  bends. A key of such a rounding is left out and said.
 - Clipping by what is not one Shape of the document: by a group that holds several
   Shapes that show (Zuri clips to one outline), or by a Shape that holds other things
   that are drawn (which is a group in the document). What was to be clipped is drawn
@@ -313,9 +332,8 @@ The numbers of the format (which is which object, which is which property) are f
 the headers of Rive's own runtime, at the commit `crates/zuri-import/src/riv_keys.rs`
 names (`scripts/riv-keys.py` makes that table from a checkout of the runtime). Tried
 on four files of that runtime's tests, the largest of 93 shapes, some of them on
-bones: they come out as the pictures they are, but for the skins the command names
-(a path bound to bones is drawn unbent). Not compared with Rive's renderer pixel for
-pixel.
+bones: they come out as the pictures they are. Not compared with Rive's renderer
+pixel for pixel.
 
 The desktop editor opens a `.riv` with File > Open, as a new document, like a Lottie
 file.

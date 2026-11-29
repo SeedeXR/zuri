@@ -5,6 +5,126 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-30 01:10:07 - Session 4 (continued): a Rive file's bones and skins come in
+
+**Found at the start of this unit.** c6cb922 (a Rive file's clipping and trims; a Clip
+cuts the pointer) went to `main` while this was made: CI `success` on the three
+systems, the engines gate exit 0.
+
+**Why.** The todo's "Importer: `.riv`, what is left": the last thing the car named as
+left out (7 Skins) and the button's 3. A path bound to bones that does not bend
+comes apart from what its bones carry as soon as anything moves.
+
+**Read first** (rive-runtime at the commit `riv_keys.rs` names): `skin.cpp` (a Skin has
+where its path stood when bound; per tendon, the bone's place now times the inverse
+of its place when bound; the first of those transforms is none at all), `tendon.cpp`,
+`weight.cpp: deform` (four shares of a byte each, and four numbers of a byte each
+that say whose: 0 nobody's, 1 the first tendon's; the transforms are added by
+share and the point, in the Skin's space, goes through the sum), `cubic_vertex.cpp`
+(a handle has its own shares), the generated headers (a Weight says 255 and 1
+unsaid: all the first tendon's). And Zuri's `instance.rs: skinned` (a point is the
+mean, by share, of where each bone that holds it takes it from where the path
+stands in the document; a point no bone holds stays) and `nudge` (a Bone in a Bone
+begins at that one's far end, and nothing else does: as in Rive).
+
+**Done** (`zuri-import/src/riv.rs`).
+- Bones are Bones (they were groups): a RootBone with its place, a Bone on a bone,
+  each with its `length`, which is keyed as Rive keys it.
+- `Riv::bind` reads a path's Skin before anything is drawn: for each vertex (itself
+  and its two handles) what brings the file's place of it to where Rive has it in
+  the design, in the path's own space (`world` works out where a thing stands, from
+  its own place, turn and size and those of all it is in), and each bone's share.
+- `outline` puts every point through that, so the path data, and every key of it,
+  is as the path stands in the design; `built` says which vertex and which of its
+  three points each point of the data is, and the path gets a Skin for each bone
+  with that many shares.
+- A bone named `still` that never moves holds what no bone holds: Zuri divides a
+  point among its bones, so a point half held would otherwise be all its one bone's.
+- `settle` takes out the Skins to bones that are not in the document, as it does
+  Clips.
+
+**Decided.**
+- Zuri binds as the document stands and has no bind pose of its own, so the points
+  are baked to the design. That is Rive's own answer in the design always, and at
+  every other time where the bones stand in the design as they did when bound (4 of
+  the car's 7 paths). Where they do not (the car's fishing rod, turned ten degrees
+  since; its back light, moved with its group), it is right in the design and near
+  after, and said. A bind pose in the runtime would make it exact: in the todo, not
+  done, for the lite build has 485 bytes to spare.
+- A bone that a constraint places cannot be worked out here (constraints are not
+  imported), and the button's four bones are such: with them where the file's own
+  numbers have them, its three paths came out pulled apart. Such a bone is taken to
+  stand as it was bound, which is what the constraint does in that file, and said.
+- A corner of a skinned path that is rounded is rounded once, in the design.
+
+**Verified.** By eye: the car at rest (its fishing rod now bent back as its bone is
+turned; nothing else moved) and through its "idle" animation at four times: the
+struts between its body and its wheels, which are paths bound to the body's bone
+and a wheel's, stay on both as the wheels go up and down. The button at rest and
+hovered: as before (its bones stand as bound). Both build; the car's notes are down
+to one inward corner and the three paths named above. Kept: `import.rs:
+a_rive_file_comes_in_with_its_bones_and_skins`, from bytes it writes: a bar on two
+bones, straight as it stands and bent when the second bone is turned a quarter (by
+pixels: where the far end was, where it has gone, a point between); the shares of
+each bone as written; a point half each bone's and a point nobody's (the `still`
+bone, and that point in its place with the bone turned); a bone bound ten higher
+than it stands (the corners ten lower, a key of a corner there too, said); the same
+with a constraint on the bone (the corners as the file has them, said); a tendon to
+what is no bone and one to a bone that is not in the document (its Skin taken out,
+said, and the document builds); points with handles, each handle's shares where it
+is in the path data, with a path that is not at its artboard's corner; a point that
+says nothing of who holds it; a bone that holds nothing (no Skin); a root bone on a
+bone.
+Mutation checks: 26 one-line changes, all failing the test (six did not at first,
+and making them fail found a fault: the Skin itself was counted among the path's
+points, so every artboard with a skinned path got a `still` bone it did not need).
+After the reviews: 10 more over what they changed, all failing the test (two did
+not at first: a rounding that the bar's short side cut down whatever it was, and
+which of two Skins binds).
+
+**Reviews.** Ponytail: five cuts, all taken (the sum of the transforms through an
+array; the walk up ending at the artboard by `take_while`; a binding and an `Option`
+that were wrapped to be unwrapped; and the `bones` field, which said what `made`
+and `names` already say).
+Code review (high): ten findings, all fixed.
+- The bones above one with an IK constraint were worked out from their own turn,
+  though the constraint places them (`ik_constraint.cpp`: it reaches up
+  `parentBoneCount` bones): `placed` is now a set made once for the artboard, with
+  those in it.
+- A RootBone on a bone had its place counted from the far end (right at rest) and
+  its keys not: it is in a group of its own in the bone now, so its place and its
+  keys are the file's, and a key of the bone's length does not move it. The depth
+  that is refused counts the group.
+- Shares of one point of one bone that came to more than 1 made a document that did
+  not build: they are 1 at most.
+- A crafted file could have gigabytes allocated: a point kept a share for every
+  tendon of its path, three times. It keeps its four shares and whose they are; a
+  path is bound once, by its last Skin (which is Rive's: the last to say so is the
+  path's), and the Skins of a file have `SHARES` shares between them (4 million: a
+  path can be held by 255 bones, each a Skin of all its points).
+- A rounded corner of a bound path in something scaled had its radius in the wrong
+  measure: Rive rounds what the bones have made of the path, in the artboard's
+  (`path.cpp: buildPath` reads `renderTranslation`), so the radius is brought into
+  the path's.
+- A key of a rounding between none and some changes how many points the path data
+  has, and a Skin's shares are by point: such keys on a bound path are left out and
+  said.
+- Scales too large to count with put what is no number into a path: a binding whose
+  numbers are not all finite is not made (the Skin is then said to be left).
+- A hidden path's Skin could bring a `still` bone and notes for a path that is not
+  in the document: only a path that is shown, in a Shape, and reached from the
+  artboard is bound.
+- The two shortcuts (a constrained bone as bound; points baked to the design) are
+  `ponytail:` lines with the way up.
+- "bones as groups" was still in the parity table and the todo.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree. Lite wasm 90,515
+bytes brotli, as it was (the runtime is not touched). The engines gate (from a
+worktree of the commit) and CI on the three systems run on the commit before it
+goes to `main`; what they said is at the top of the next entry.
+
+---
+
 ## 2026-11-30 00:25:52 - Session 4 (continued): a Rive file's clipping and trim paths come in; a Clip cuts the pointer too
 
 **Found at the start of this unit.** 27eb907 (a Rive file's state machines come in)

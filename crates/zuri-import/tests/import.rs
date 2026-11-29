@@ -1713,6 +1713,222 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
 }
 
 #[test]
+fn a_rive_file_comes_in_with_its_bones_and_skins() {
+    use serde_json::json;
+    use Rv::*;
+    let parent = 5;
+    // An artboard of 200 by 100. A root bone 40 long at (50, 50) and a bone 40 long on
+    // it (places 1 and 2). A Shape (3) with a path (4) of four corners (5 to 8): a bar
+    // from 50 to 130 about the bones, each corner with what holds it (9 to 12: a byte
+    // for each of four shares, and a byte for each of the four bones they are of, 1 the
+    // first). The path's Skin (13) and its tendons (14, 15), each a bone and where it
+    // was when the path was bound; the paint (16, 17). Then `more`.
+    let barred = |held: [(u64, u64); 4], bound: [(f32, f32); 2]| {
+        let mut objects = vec![(1, vec![(7, F(200.0)), (8, F(100.0))])];
+        objects.extend([(41, vec![(parent, U(0)), (13, F(50.0)), (14, F(50.0)), (89, F(40.0))]), (40, vec![(parent, U(1)), (89, F(40.0))])]);
+        objects.extend([(3, vec![(parent, U(0))]), (16, vec![(parent, U(3)), (32, B(true))])]);
+        objects.extend([(50.0, 45.0), (130.0, 45.0), (130.0, 55.0), (50.0, 55.0)].map(|(x, y)| (5, vec![(parent, U(4)), (24, F(x)), (25, F(y))])));
+        objects.extend(held.iter().zip(5..).map(|((shares, bones), corner)| (45, vec![(parent, U(corner)), (102, U(*shares)), (103, U(*bones))])));
+        objects.push((43, vec![(parent, U(4))]));
+        objects.extend(bound.iter().zip(1..).map(|((x, y), bone)| (44, vec![(parent, U(13)), (95, U(bone)), (100, F(*x)), (101, F(*y))])));
+        objects.extend([(20, vec![(parent, U(3))]), (18, vec![(parent, U(16)), (37, C(0xffff_0000))])]);
+        objects
+    };
+    let import = |objects: &[(u64, Vec<(u64, Rv)>)]| import_bytes("boned.riv", &riv_bytes(7, &[], objects)).unwrap();
+    let bar = |held: [(u64, u64); 4], bound: [(f32, f32); 2], more: Vec<(u64, Vec<(u64, Rv)>)>| import(&[barred(held, bound), more].concat());
+    // (The far two corners are the second bone's, the near two the first's.)
+    let (near, far) = ((255, 1), (255, 2));
+    let as_bound = [(50.0, 50.0), (90.0, 50.0)];
+    // An animation that turns the second bone a quarter, and says how long it is.
+    let turned = || {
+        vec![
+            (31, vec![]),
+            (25, vec![(51, U(2))]),
+            (26, vec![(53, U(15))]),
+            (30, vec![(70, F(std::f32::consts::FRAC_PI_2))]),
+            (26, vec![(53, U(89))]),
+            (30, vec![(70, F(40.0))]),
+        ]
+    };
+    let at = |source: &str, x: u32, y: u32| pixel(&render(source, 200, 100, 0.5), 200, x, y);
+    let (red, none) = ([255, 0, 0, 255], [0, 0, 0, 0]);
+
+    // As it stands the bar is straight. The bones are Bones, found by names they are
+    // given, and each has a Skin of the path with its share of every point.
+    let (source, notes) = bar([near, far, far, near], as_bound, vec![]);
+    assert!(notes.is_empty() && !source.contains("still"), "{notes:?} {source}");
+    assert_eq!((at(&source, 120, 50), at(&source, 70, 70)), (red, none));
+    for wanted in [
+        r#""type": "Bone""#,
+        r#""length": 40.0"#,
+        r#""d": "M50 45 L130 45 L130 55 L50 55 Z""#,
+        r#""target": "RootBone""#,
+        r#""weights": "1.0 0.0 0.0 1.0""#,
+        r#""target": "Bone""#,
+        r#""weights": "0.0 1.0 1.0 0.0""#,
+    ] {
+        assert!(source.contains(wanted), "{wanted} in {source}");
+    }
+    // With the second bone turned a quarter, the far end of the bar goes down with it:
+    // from (130, 45) and (130, 55) round (90, 50) to (95, 90) and (85, 90).
+    let (source, notes) = bar([near, far, far, near], as_bound, turned());
+    assert!(notes.is_empty() && source.contains(r#""property": "length""#), "{notes:?} {source}");
+    assert_eq!((at(&source, 120, 50), at(&source, 70, 70), at(&source, 90, 86)), (none, red, red));
+
+    // A point held half by each bone; a point no bone holds (0 for its bone), which a
+    // bone that stands still holds in the document: Zuri shares a point among its bones.
+    let (source, notes) = bar([(255, 0), (128 | 127 << 8, 1 | 2 << 8), far, near], as_bound, turned());
+    assert!(notes.is_empty(), "{notes:?}");
+    for wanted in [
+        r#""name": "still""#,
+        r#""target": "still""#,
+        r#""weights": "1.0 0.0 0.0 0.0""#,
+        r#""weights": "0.0 0.502 0.0 1.0""#,
+        r#""weights": "0.0 0.498 1.0 0.0""#,
+    ] {
+        assert!(source.contains(wanted), "{wanted} in {source}");
+    }
+    // (The corner that is held still is where it was, with the bone turned.)
+    assert_eq!(at(&source, 54, 48), red);
+
+    // Bound when the second bone was ten higher than it stands in the design: Rive has
+    // the far corners ten lower in the design than the file has them, and so are they
+    // here, where Zuri binds a path as it stands. That is said (it is the same as Rive
+    // only while the bones are as they are in the design); and a corner that is keyed
+    // is keyed there.
+    let mut keyed = vec![(31, vec![]), (25, vec![(51, U(6))]), (26, vec![(53, U(24))])];
+    keyed.extend([(30, vec![(68, U(1)), (70, F(130.0))]), (30, vec![(67, U(60)), (70, F(140.0))])]);
+    let (source, notes) = bar([near, far, far, near], [(50.0, 50.0), (90.0, 40.0)], keyed);
+    assert_eq!(notes, ["paths bound to bones that have been moved since in the design (they are bound as they stand)"]);
+    assert!(source.contains(r#""d": "M50 45 L130 55 L130 65 L50 55 Z""#) && source.contains(r#""value": "M50 45 L140 55 L130 65 L50 55 Z""#), "{source}");
+    // A bone that a constraint places (83, on the root bone) is taken to stand as it was
+    // bound, since where the constraint has it is not known: the points are as the file
+    // has them, and that is said.
+    let (source, notes) = bar([near, far, far, near], [(50.0, 50.0), (90.0, 40.0)], vec![(83, vec![(parent, U(1))])]);
+    assert!(source.contains(r#""d": "M50 45 L130 45 L130 55 L50 55 Z""#), "{source}");
+    assert_eq!(notes, ["TransformConstraint", "paths bound to bones that a constraint places (the bones are taken to stand as they were bound)"]);
+
+    // A tendon to what is no bone holds nothing; one to a bone that is not in the
+    // document (in a Solo that does not show it: places 18 to 20) has its Skin taken
+    // out again, which is said: the document builds.
+    let lost = vec![
+        (147, vec![(parent, U(0))]),
+        (2, vec![(parent, U(18))]),
+        (41, vec![(parent, U(19))]),
+        (44, vec![(parent, U(13)), (95, U(20))]),
+        (44, vec![(parent, U(13)), (95, U(3))]),
+    ];
+    let (source, notes) = bar([near, far, (255, 3), (255, 4)], as_bound, lost);
+    zuri_import::build(&source, &assets()).unwrap();
+    assert_eq!(notes, ["skins to bones that are not in the document"]);
+    assert!(source.contains(r#""weights": "0.0 0.0 0.0 1.0""#) && source.contains(r#""target": "still""#), "{source}");
+
+    // A bone that holds nothing of a path has no Skin of it.
+    assert_eq!(bar([near; 4], as_bound, vec![]).0.matches(r#""type": "Skin""#).count(), 1);
+
+    // Points with handles: each handle has its own share (a CubicWeight). A path of two
+    // such points: the first, its handle out and the second's handle in are the first
+    // bone's (which is whose a share is unless it says), the rest the second's. In the
+    // path data that is the first point, its handle out, the second's handle in, the
+    // second, its handle out, the first's handle in, and the first. (The Shape is 5
+    // along, as it was when the path was bound: the Skin says so, and the points are
+    // where the file has them.)
+    let mut curved = vec![(1, vec![(7, F(200.0)), (8, F(100.0))]), (41, vec![(parent, U(0)), (89, F(40.0))]), (40, vec![(parent, U(1))])];
+    curved.extend([(3, vec![(parent, U(0)), (13, F(5.0))]), (16, vec![(parent, U(3)), (32, B(true))])]);
+    curved.extend([0.0, 80.0].map(|x| (6, vec![(parent, U(4)), (24, F(x)), (85, F(10.0)), (87, F(10.0)), (84, F(std::f32::consts::PI))])));
+    let weights = |second: bool| {
+        let mut curved = curved.clone();
+        curved.push((46, vec![(parent, U(5)), (111, U(2))]));
+        curved.extend(second.then(|| (46, vec![(parent, U(6)), (103, U(2)), (113, U(2))])));
+        let skin = 8 + u64::from(second);
+        curved.extend([
+            (43, vec![(parent, U(4)), (108, F(5.0))]),
+            (44, vec![(parent, U(skin)), (95, U(1))]),
+            (44, vec![(parent, U(skin)), (95, U(2)), (100, F(40.0))]),
+        ]);
+        import_bytes("curved.riv", &riv_bytes(7, &[], &curved)).unwrap()
+    };
+    let (source, notes) = weights(true);
+    assert!(notes.is_empty() && !source.contains("still"), "{notes:?} {source}");
+    assert!(source.contains(r#""d": "M0 0 C10 0 70 0 80 0 C90 0 -10 0 0 0 Z""#), "{source}");
+    assert!(source.contains(r#""weights": "1.0 1.0 1.0 0.0 0.0 0.0 1.0""#) && source.contains(r#""weights": "0.0 0.0 0.0 1.0 1.0 1.0 0.0""#), "{source}");
+    // (A point that says nothing of what holds it is held by no bone.)
+    let source = weights(false).0;
+    let shares = ["1.0 1.0 0.0 0.0 0.0 0.0 1.0", "0.0 0.0 0.0 0.0 0.0 1.0 0.0", "0.0 0.0 1.0 1.0 1.0 0.0 0.0"];
+    assert!(shares.iter().all(|shares| source.contains(shares)) && source.contains(r#""target": "still""#), "{source}");
+
+    // A root bone on a bone says where it is from that bone's near end, and Zuri's bone
+    // in a bone counts from its far end: it is in a group, which is not moved along, so
+    // its place and the keys of it are as the file has them.
+    let nested = vec![(1, vec![]), (41, vec![(parent, U(0)), (89, F(40.0))]), (41, vec![(parent, U(1)), (4, S("tip")), (13, F(30.0))])];
+    let (source, _) = import(&nested);
+    let document: serde_json::Value = serde_json::from_str(&source).unwrap();
+    let group = &document["children"][0]["children"][0]["children"][0];
+    assert_eq!((&group["type"], &group["children"][0]["name"], &group["children"][0]["x"]), (&json!("Node"), &json!("tip"), &json!(30.0)), "{source}");
+
+    // An IK constraint on a bone places the bones above it too, as many as it says (175):
+    // the root bone, bound ten higher than the file has it, is taken to stand as bound.
+    let (source, notes) = bar([near, far, far, near], [(50.0, 40.0), (90.0, 50.0)], vec![(81, vec![(parent, U(2)), (175, U(1))])]);
+    assert!(source.contains(r#""d": "M50 45 L130 45 L130 55 L50 55 Z""#), "{source}");
+    assert_eq!(notes, ["IKConstraint", "paths bound to bones that a constraint places (the bones are taken to stand as they were bound)"]);
+
+    // Shares of one point that come to more than all of it (two of one bone) are all of
+    // it: the document builds.
+    let (source, _) = bar([(0xffff, 0x0101), far, far, near], as_bound, vec![]);
+    zuri_import::build(&source, &assets()).unwrap();
+    assert!(source.contains(r#""weights": "1.0 0.0 0.0 1.0""#), "{source}");
+
+    // A corner that is rounded, in a Shape twice the size: Rive rounds a bound path in
+    // the artboard's measure, so a rounding of 4 is 2 in the path's own.
+    let mut scaled = barred([near, far, far, near], as_bound);
+    scaled[3].1.extend([(16, F(2.0)), (17, F(2.0))]);
+    for (corner, (x, y)) in [(25.0, 22.5), (65.0, 22.5), (65.0, 27.5), (25.0, 27.5)].into_iter().enumerate() {
+        scaled[5 + corner].1 = vec![(parent, U(4)), (24, F(x)), (25, F(y))];
+    }
+    scaled[6].1.push((26, F(4.0)));
+    scaled[13].1.extend([(104, F(2.0)), (107, F(2.0))]);
+    let (source, notes) = import(&scaled);
+    assert!(notes.is_empty() && source.contains(r#""d": "M25 22.5 L63 22.5 C"#), "{notes:?} {source}");
+    // A path with two Skins is bound by the last, as in Rive: here one with no bones.
+    let (source, _) = bar([near, far, far, near], as_bound, vec![(43, vec![(parent, U(4))])]);
+    assert!(source.contains(r#""target": "still""#) && !source.contains(r#""target": "Bone""#), "{source}");
+    // A key of a rounding on a bound path is left, and said: a corner that comes to be
+    // round has more points than the Skins have shares for.
+    let rounding = vec![(31, vec![]), (25, vec![(51, U(6))]), (26, vec![(53, U(26))]), (30, vec![(70, F(8.0))])];
+    let (source, notes) = bar([near, far, far, near], as_bound, rounding);
+    assert_eq!((notes, source.contains(r#""property": "d""#)), (vec!["keys of a corner's rounding on a path bound to bones".to_string()], false));
+
+    // A path that is hidden is not bound: no bone that stands still is made for it.
+    let mut hidden = barred([(255, 0), far, far, near], [(50.0, 40.0), (90.0, 50.0)]);
+    hidden[4].1.push((128, U(1)));
+    let (source, notes) = import(&hidden);
+    assert!(notes.is_empty() && !source.contains("still") && !source.contains("Skin"), "{notes:?} {source}");
+    // Numbers too large to count with: the path is not bound, its Skin is said to be
+    // left, and no point of it is anything but a number.
+    let mut huge = barred([near, far, far, near], as_bound);
+    huge[1].1.push((16, F(1e14)));
+    huge[2].1.push((16, F(1e14)));
+    huge[13].1.push((104, F(1e14)));
+    let (source, notes) = import(&huge);
+    assert!(notes == ["Skin"] && !source.contains("NaN") && !source.contains("inf"), "{notes:?} {source}");
+    // A path of `corners` corners held by 250 bones between them has 250 Skins of that
+    // many shares: 2000 corners are within what a file may have of shares, 17000 are
+    // not, and that path is not bound, which is said.
+    let many = |corners: u64| {
+        let mut many = vec![(1, vec![]), (3, vec![(parent, U(0))]), (16, vec![(parent, U(1))])];
+        many.extend((0..250).map(|n| (41, vec![(parent, U(0)), (13, F(n as f32))])));
+        many.extend((0..corners).map(|n| (5, vec![(parent, U(2)), (24, F(n as f32))])));
+        many.extend((0..corners).map(|n| (45, vec![(parent, U(253 + n)), (103, U(n % 250 + 1))])));
+        many.push((43, vec![(parent, U(2))]));
+        many.extend((0..250).map(|n| (44, vec![(parent, U(253 + 2 * corners)), (95, U(3 + n)), (100, F(n as f32))])));
+        let (source, notes) = import(&many);
+        (source.matches(r#""type": "Skin""#).count(), notes)
+    };
+    assert_eq!(many(2000), (250, vec![]));
+    assert_eq!(many(17_000), (0, vec!["paths bound to bones past what a file may have of shares (they stand as in the design)".to_string()]));
+}
+
+#[test]
 fn a_dot_lottie_archive_is_its_first_animation() {
     use lot::*;
     // A ZIP of `files` (name, bytes, deflated or stored as it is): each with its local
