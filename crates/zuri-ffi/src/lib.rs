@@ -22,7 +22,8 @@ pub struct ZuriFile(Arc<File>);
 pub struct ZuriInstance {
     inst: Instance,
     raster: Raster,
-    events: Vec<u32>,
+    /// The events of the last poll, each with the path of the nested artboard that reported it.
+    events: Vec<(u32, String)>,
 }
 
 /// `ZuriShaderRequest` in zuri.h; the core struct is `#[repr(C)]` with that layout.
@@ -515,8 +516,9 @@ pub unsafe extern "C" fn zuri_instance_poll_events(inst: *mut ZuriInstance) -> u
     guard(0, || {
         inst.as_mut().map_or(0, |i| {
             // As `take_events` does: an Event without a name has nothing to report.
-            let (reports, file) = (i.inst.take_reports(), i.inst.file());
-            i.events = reports.into_iter().filter(|e| file.objects.get(*e as usize).is_some_and(|o| o.str(p::NAME).is_some())).collect();
+            i.events = i.inst.take_sourced();
+            let file = i.inst.file();
+            i.events.retain(|(e, _)| file.objects.get(*e as usize).is_some_and(|o| o.str(p::NAME).is_some()));
             i.events.len() as u32
         })
     })
@@ -524,15 +526,22 @@ pub unsafe extern "C" fn zuri_instance_poll_events(inst: *mut ZuriInstance) -> u
 
 #[no_mangle]
 pub unsafe extern "C" fn zuri_instance_event_name(inst: *const ZuriInstance, index: u32, buf: *mut u8, cap: usize) -> usize {
-    let name = |i: &ZuriInstance| Some(str_out(i.inst.file().objects.get(*i.events.get(index as usize)? as usize)?.str(p::NAME)?, buf, cap));
+    let name = |i: &ZuriInstance| Some(str_out(i.inst.file().objects.get(i.events.get(index as usize)?.0 as usize)?.str(p::NAME)?, buf, cap));
     inst.as_ref().and_then(name).unwrap_or(0)
+}
+
+/// The path of the nested artboard that reported the `index`-th polled event (string out):
+/// empty for the instance's own artboard (see `Instance::take_sourced`).
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_event_from(inst: *const ZuriInstance, index: u32, buf: *mut u8, cap: usize) -> usize {
+    inst.as_ref().and_then(|i| i.events.get(index as usize)).map_or(0, |event| str_out(&event.1, buf, cap))
 }
 
 /// The sound of the `index`-th polled event: the id of its audio asset, with how loud
 /// to play it (0..1) in `*out_volume`. `UINT32_MAX` when the event has no sound.
 #[no_mangle]
 pub unsafe extern "C" fn zuri_instance_event_sound(inst: *const ZuriInstance, index: u32, out_volume: *mut f32) -> u32 {
-    let sound = inst.as_ref().and_then(|i| i.inst.file().event_sound(*i.events.get(index as usize)?));
+    let sound = inst.as_ref().and_then(|i| i.inst.file().event_sound(i.events.get(index as usize)?.0));
     if let (Some((_, volume)), false) = (sound, out_volume.is_null()) {
         *out_volume = volume;
     }
@@ -544,7 +553,7 @@ pub unsafe extern "C" fn zuri_instance_event_sound(inst: *const ZuriInstance, in
 /// `*out_target` (see `File::event_url`).
 #[no_mangle]
 pub unsafe extern "C" fn zuri_instance_event_url(inst: *const ZuriInstance, index: u32, buf: *mut u8, cap: usize, out_target: *mut u32) -> usize {
-    let Some((url, target)) = inst.as_ref().and_then(|i| i.inst.file().event_url(*i.events.get(index as usize)?)) else { return 0 };
+    let Some((url, target)) = inst.as_ref().and_then(|i| i.inst.file().event_url(i.events.get(index as usize)?.0)) else { return 0 };
     if !out_target.is_null() {
         *out_target = target;
     }

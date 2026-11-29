@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# The .zur files the Unity package and the Unreal plugin ship and test with. They are
+# compiled from the examples and the fixtures, and tracked all the same: a package has to
+# come with its sample, and a plugin's tests with their scenes. So they are made here and
+# nowhere else:
+#
+#   bash scripts/build-engine-scenes.sh           # compile each into its place
+#   bash scripts/build-engine-scenes.sh --check   # fail if one is not what its source compiles to
+#
+# (scripts/verify.sh runs the check; the two engines' build scripts run the first.)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+unity=integrations/unity
+unreal=integrations/unreal
+# source, then where it goes.
+scenes=(
+  "examples/button.json $unity/Samples~/Basic/button.zur"
+  "examples/hello.json $unity/Samples~/Basic/hello.zur"
+  "examples/button.json $unity/Tests/Editor/button.zur"
+  "$unity/Tests~/Fixtures/image.json $unity/Tests/Editor/image.zur"
+  "$unity/Tests~/Fixtures/enum.json $unity/Tests/Editor/enum.zur"
+  "examples/sound.json $unity/Tests/Editor/sound.zur"
+  "$unreal/fixtures/scroll.json $unity/Tests/Editor/scroll.zur"
+  "examples/button.json $unreal/Zuri/Resources/button.zur"
+  "examples/sound.json $unreal/Zuri/Resources/sound.zur"
+  "$unreal/fixtures/image.json $unreal/Zuri/Resources/image.zur"
+  "$unreal/fixtures/enum.json $unreal/Zuri/Resources/enum.zur"
+  "$unreal/fixtures/keys.json $unreal/Zuri/Resources/keys.zur"
+  "$unreal/fixtures/scroll.json $unreal/Zuri/Resources/scroll.zur"
+)
+
+cargo build -q -p zuri-cli --release
+mkdir -p target/scratch
+stale=0
+for scene in "${scenes[@]}"; do
+  read -r from to <<<"$scene"
+  if [[ "${1:-}" == --check ]]; then
+    target/release/zuri build "$from" -o target/scratch/scene.zur >/dev/null
+    cmp -s target/scratch/scene.zur "$to" || { echo "$to is not what $from compiles to"; stale=1; }
+  else
+    mkdir -p "$(dirname "$to")"
+    target/release/zuri build "$from" -o "$to"
+  fi
+done
+[[ $stale == 0 ]] || { echo "Run: bash scripts/build-engine-scenes.sh"; exit 1; }

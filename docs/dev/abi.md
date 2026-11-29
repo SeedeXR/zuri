@@ -28,7 +28,9 @@ zuri_instance_autoplay(inst);
 /* every frame */
 if (zuri_instance_advance(inst, dt))                  /* false: nothing changed */
     zuri_instance_render(inst, pixels, width, height, ZURI_FIT_CONTAIN, 0, false);
-uint32_t n = zuri_instance_poll_events(inst);          /* then zuri_instance_event_name(inst, i, ...) */
+uint32_t n = zuri_instance_poll_events(inst);          /* then zuri_instance_event_name(inst, i, ...),
+                                                          and zuri_instance_event_from(inst, i, ...) for which
+                                                          nested artboard reported it ("rows/2"; "" its own) */
 /* An event may have a sound for the host to play: zuri_instance_event_sound(inst, i, &volume)
  * gives the audio asset, zuri_file_sound_bytes its encoded bytes (decode them once, at load).
  * And an address it asks the host to open: zuri_instance_event_url(inst, i, buf, cap, &target).

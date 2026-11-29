@@ -306,6 +306,12 @@ namespace Zuri.Harness
                 Check(instance.PropertiesIn("rows/0").Count == 0 && !instance.TryGetPropertyType("rows/title", out _), "nested: and there is none of them to read");
                 // What the artboard around it writes into a nested one is not the host's to set there.
                 Check(!instance.SetNumber("fed/at", 3f) && instance.GetNumber("fed/at") == 0f, "nested: a property bound from outside refuses the host");
+                // An event comes with the path of the nested artboard that reported it.
+                var events = new List<string>();
+                instance.Fire("fed/go");
+                instance.Advance(0f);
+                instance.Advance(0f);
+                Check(instance.PollEvents(events) == 1 && events[0] == "went" && instance.GetEventSource(0) == "fed/0" && instance.GetEventSource(1) == "", "nested: the event says where it came from: " + instance.GetEventSource(0));
             }
         }
 

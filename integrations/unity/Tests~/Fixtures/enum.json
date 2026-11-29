@@ -13,7 +13,8 @@
         ] },
         { "type": "NestedArtboard", "name": "card", "artboard": "Card" },
         { "type": "NestedArtboard", "name": "rows", "artboard": "Card", "count": 0 },
-        { "type": "NestedArtboard", "name": "fed", "artboard": "Row", "children": [ { "type": "Bind", "into": "at", "index": true } ] }
+        { "type": "NestedArtboard", "name": "fed", "artboard": "Row", "children": [ { "type": "Bind", "into": "at", "index": true } ] },
+        { "type": "NestedArtboard", "name": "also", "artboard": "Row" }
       ]
     },
     {
@@ -31,7 +32,12 @@
     {
       "type": "Artboard", "name": "Row", "width": 4, "height": 4,
       "children": [
-        { "type": "ViewModel", "children": [ { "type": "Property", "name": "at", "valueType": "number", "value": 7 } ] }
+        { "type": "ViewModel", "children": [
+          { "type": "Property", "name": "at", "valueType": "number", "value": 7 },
+          { "type": "Property", "name": "go", "valueType": "trigger" } ] },
+        { "type": "Event", "name": "went" },
+        { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+          { "type": "State", "name": "idle", "children": [ { "type": "Transition", "to": "idle", "emit": "went", "children": [ { "type": "Condition", "input": "go" } ] } ] } ] } ] }
       ]
     }
   ]

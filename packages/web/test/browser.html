@@ -282,9 +282,14 @@
     document.body.append(keyed);
     await new Promise((done) => keyed.addEventListener('load', done, { once: true }));
     players.push(keyed.player);
+    // (And what the scene reports comes as a `zuri-event`: its name, and the report beside it.)
+    const reported = [];
+    keyed.addEventListener('zuri-event', (event) => reported.push([event.detail, event.report.name, event.report.from]));
     const onElement = press();
     keyed.dispatchEvent(onElement);
     out.elementKeys = [onElement.defaultPrevented, keyed.player.instance.getNumber('clicks')];
+    await frames(2);
+    out.elementEvents = reported;
 
     // destroy() releases cleanly and stops the loop.
     element.player.pause();

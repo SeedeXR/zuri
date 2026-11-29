@@ -195,6 +195,14 @@ size_t zuri_instance_declared_event_name(const ZuriInstance *inst, uint32_t inde
 /* poll_events moves the events fired since the last poll into a list read by event_name. */
 uint32_t zuri_instance_poll_events(ZuriInstance *inst);
 size_t zuri_instance_event_name(const ZuriInstance *inst, uint32_t index, char *buf, size_t cap);
+/* Which nested artboard reported the index-th polled event, as a path the view-model
+ * functions take, always with the copy's number: "rows/2" is the third copy of the list
+ * `rows`, "card/0/badge/0" one further down; its length is returned, 0 for the instance's
+ * own artboard. What a row reports can so be answered in that row: set "rows/2/title"; a
+ * path may begin with "/", so the path, "/" and a name is right for the instance's own
+ * too. A NestedArtboard without a name has no path: what it reports counts as the
+ * artboard's own that it is nested in. */
+size_t zuri_instance_event_from(const ZuriInstance *inst, uint32_t index, char *buf, size_t cap);
 /* The audio asset the index-th polled event plays, and how loud (0..1) in *out_volume
  * (which may be NULL). UINT32_MAX when the event has no sound. */
 uint32_t zuri_instance_event_sound(const ZuriInstance *inst, uint32_t index, float *out_volume);

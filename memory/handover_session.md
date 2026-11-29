@@ -5,6 +5,101 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 13:53:50 - Session 4 (continued): an event says which copy reported it
+
+**Found at the start of this unit.** f68ceec (a Constraint's spaces) was in CI. Its
+engines gate did not start: the waiter's line did `git worktree prune` before `rm -rf`
+of the last gate's checkout, so the checkout was "missing but already registered" and
+`git worktree add` refused (the two gates before had been lucky: their checkout had
+been removed with `git worktree remove`). Seen in the waiter's output; the gate was
+then started by hand from a fresh checkout of f68ceec (`rm -rf`, then `prune`, then
+`add`), and the waiter, which waits for `engines.log`, goes on from there.
+It then went to `main`: CI `success` on the three systems at the first run (run
+46253938086), the engines gate exit 0.
+
+**Why.** The todo's list item: "Missing: ... an Event saying which copy reported it".
+A list of rows that can be pressed is of little use to a host that is told `picked`
+and not which row.
+
+**Done.** Every report now carries the path of the nested artboard that made it, in
+the form the getters and setters take, always with the copy's number: `rows/2`,
+`card/0`, `rows/2/badge/0`; empty for the instance's own artboard. A NestedArtboard
+without a name has no path (a path is made of names): what it reports, and what is
+inside it, counts as its parent's own.
+- `instance.rs: take_sourced` (and `gather`, which walks down with one path buffer);
+  `take_events` is that by name, without the paths (`take_reports` is gone: nothing
+  but a test called it).
+- A path may begin with a `/` (and only there): the path of an artboard, `/` and a name
+  is then a path also where the artboard's own is "", so `from + "/title"` answers any
+  report (`bare`, at the top of `at` and `at_mut`).
+- C: `zuri_instance_event_from(inst, index, buf, cap)`, beside `_event_name` (an
+  addition: no new ABI version).
+- Web: `Report.from` (`''` on a runtime from before today, which has no such export).
+  Unity: `ZuriInstance.GetEventSource(index)` and `ZuriPlayer.EventSource` while
+  `OnEvent` is raised. Unreal: `UZuriInstance::GetEventSource()` while `OnZuriEvent`
+  is broadcast (the delegate's signature is as it was: Blueprints bound to it stay bound).
+
+**Decided.** Always the copy's number, also for a single nested artboard (`card/0`):
+one rule, and `card/0/title` is a path the setters take as they take `card/title`.
+Telling a list from a single one would have needed "does anything give it a count"
+looked up for every report.
+
+**Verified.** `features.rs`: a trigger fired in one copy is reported from that copy
+and answered there; fired into every copy, from each in order; numbers of two, three
+and four digits; a Leaf nested without a name (Main's own), without a name inside a
+named one (that one's), by name two levels down (the whole path), and anything inside
+what has no name (none). Web `runtime.test.mjs` (`from` of a row's event, then the row
+set by it); `smoke.c` (the instance's own event has no path); the C# harness and
+`ZuriTests.cpp` on the fixture both engines use (a Row that reports, nested as `fed`).
+Mutation checks: 8 one-line changes; two survived a first round: an unnamed
+artboard's named children still got paths (a check was added), and an empty name
+was treated as none, which a look at `hop` showed to be wrong (a name of nothing is a
+name a path can say: the special case went).
+
+**Size.** Lite wasm 86,688 to 87,016 bytes brotli as it ends (0.3 KB; 0.7 in a first form with an
+iterator for the digits and an `unzip`, 0.5 with loops, 0.3 with the number written by
+`fixed`, which was there already, and one list in the C layer). `LITE_LIMIT` 87,000 to
+88,000.
+
+**Reviews.** Ponytail review, five cuts, all taken: `take_reports` (a wrapper with one
+caller); the digits by `fixed` (which also ends the four-digit ceiling the code review
+asked to have marked); one list of pairs in the C layer, kept with `retain`; a second
+read in `smoke.c`; a block of the list test that another covers. Code review (high),
+ten findings. Fixed, each with a check: (1) Unity's player read each event's source
+from the live instance inside the loop, so a handler that stopped the player dropped
+the frame's other events, and one that swapped the asset blanked their source: the
+sources are read before any handler runs (`Player_SaysWhichNestedArtboardReportedAnEvent`:
+two events, the first handler disables the player). (2) Unreal's `GetEventSource` went
+empty when a handler advanced the instance again: `TGuardValue` puts it back (the
+test's sink advances before it asks). (3) The compiled scenes the engines track
+(`Tests/Editor/*.zur`, `Resources/*.zur`, the Unity sample) were stale against their
+sources since the fixture changed in 8a36558; the engines gate hid it by compiling
+them afresh in its checkout. One script now makes them
+(`scripts/build-engine-scenes.sh`, which both engines' build scripts call), and
+`verify.sh` runs it with `--check`: two of thirteen were stale, and are rebuilt. (4)
+`docs/parity.md` still listed this as missing. (5) `from + "/title"` failed for the
+artboard's own events: a path may begin with `/`. (6) `<zuri-player>`'s `zuri-event`
+had only the name: the report is on the event beside `detail` (browser test). (7)
+`EventSource` was not cleared when a handler threw: `finally`. (8) No test of the
+player's `EventSource`: (1)'s. (9) The four-digit loop: gone with `fixed`. Refused, with
+the reason: (10), about the unit before: the editor's inspector shows 0.5 for a
+`transform` Constraint's origin that the document does not give, and cannot take one
+out again. True; it needs "not given" shown and set in the inspector for every
+property, which is a unit of the editor's own. It is in the todo; the schema and the
+format guide say that the document is what counts.
+
+**Mutation checks, in all:** 8 on the first form (two survived), 8 on the form after
+the reviews (one survived: a write through a path that begins with `/`; it got a check).
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (148 `ok` lines, with the
+new step: the engines' scenes are what their sources compile to; lite wasm 87,016
+bytes brotli under the 88,000 tripwire; the default build 141,308; the editor's
+194,284). The engines gate (from a worktree of the commit) and CI on the three
+systems run on the commit before it goes to `main`; what they said is at the top of
+the next entry.
+
+---
+
 ## 2026-11-29 12:59:10 - Session 4 (continued): a Constraint's spaces
 
 **Found at the start of this unit.** 8a36558 (what a list's rows have; a setter that

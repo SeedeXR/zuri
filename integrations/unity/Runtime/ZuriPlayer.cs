@@ -111,6 +111,13 @@ namespace Zuri
         public UnityEvent<string> OnEvent => onEvent;
 
         /// <summary>
+        /// While <see cref="OnEvent"/> is being raised: which nested artboard reported that event, as a
+        /// path the instance's getters and setters take ("rows/2" is the third copy of the list "rows").
+        /// Empty for the artboard's own, and between events.
+        /// </summary>
+        public string EventSource { get; private set; } = "";
+
+        /// <summary>
         /// Whether the address of an event that has one (an Event with a <c>url</c>) is opened with
         /// <c>Application.OpenURL</c> when it is reported, in play mode: http and https only. Off
         /// unless set.
@@ -226,9 +233,29 @@ namespace Zuri
                     Application.OpenURL(url);
                 }
             }
-            for (int i = 0; i < _events.Count; i++)
+            if (_events.Count == 0)
             {
-                onEvent.Invoke(_events[i]);
+                return changed; // (nothing to tell, and nothing made for the collector to clear away)
+            }
+            // Where each came from is read before any handler runs: one may stop the player,
+            // or give it another asset, and the events after it are still told as they were.
+            var sources = new string[_events.Count];
+            for (int i = 0; i < sources.Length; i++)
+            {
+                sources[i] = _instance.GetEventSource(i);
+            }
+            var events = _events.ToArray();
+            try
+            {
+                for (int i = 0; i < events.Length; i++)
+                {
+                    EventSource = sources[i];
+                    onEvent.Invoke(events[i]);
+                }
+            }
+            finally
+            {
+                EventSource = "";
             }
             return changed;
         }

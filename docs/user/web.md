@@ -54,7 +54,7 @@ moved; `inst.canScroll` says whether it is worth listening.
 | `background` | Color behind the artboard (default transparent) |
 | `maxPixelRatio` | Cap on `devicePixelRatio` (default 2) |
 | `wasm` | A different runtime build or location |
-| `onEvent` | Called with each emitted event's name and its report (`{ name, sound, volume, url, target }`) |
+| `onEvent` | Called with each emitted event's name and its report (`{ name, from, sound, volume, url, target }`). `from` is which nested artboard reported it, as a path the setters take: `rows/2` is the third copy of the list `rows`, `''` the artboard's own. A row that was clicked is answered with `instance.setString(event.from + '/title', ...)` (a path may begin with `/`, so the same line serves the artboard's own events) |
 | `openUrls` | Open the address of an event that has a `url` (`http` and `https` only), where its `urlTarget` says. Default `false`. Set it for files you trust: an event can be reported without a click. On `<zuri-player>` it is the attribute `open-urls` |
 
 Methods: `play()`, `pause()`, `resize()`, `destroy()`; fields: `instance`, `file`, `playing`,
@@ -76,7 +76,9 @@ With a bundler or an import map that resolves the package's name:
 Attributes: `src`, `artboard`, `play`, `fit`, `align`, `background`. A scene with key
 Listeners gets its keys while the canvas has focus: give the canvas (or the element) a
 `tabindex`. A key the scene reacts to is not passed on to the page. It dispatches `load`, `error`
-and `zuri-event` (`detail` is the event name); `element.player` is the `ZuriPlayer`.
+and `zuri-event` (`detail` is the event name, and `event.report` the whole report, as
+`onEvent` gets it: `event.report.from` is which nested artboard reported it); `element.player`
+is the `ZuriPlayer`.
 
 ## React
 

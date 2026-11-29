@@ -299,6 +299,14 @@ public:
 	FOnZuriEvent OnZuriEvent;
 
 	/**
+	 * While OnZuriEvent is being broadcast: which nested artboard reported that event, as a path the
+	 * getters and setters take, always with the copy's number ("rows/2" is the third copy of the list
+	 * "rows"). Empty for the artboard's own, and between events.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Zuri")
+	const FString& GetEventSource() const { return EventSource; }
+
+	/**
 	 * Whether Advance leaves the sounds of events unplayed. They are played as 2D sounds, in a game world
 	 * only (not in the UMG designer), so mute the instance to play them your own way from OnZuriSound.
 	 */
@@ -365,4 +373,7 @@ private:
 
 	/** Something changed since the last successful Render. */
 	bool bDirty = true;
+
+	/** Which nested artboard reported the event OnZuriEvent is being broadcast for (see GetEventSource). */
+	FString EventSource;
 };

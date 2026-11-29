@@ -594,6 +594,11 @@ the other along its `flow` (`row`, the default, or `column`) with its `gap` betw
   copy's position, from 0: `rows/2/title` is `title` in the third Row, and `rows/title`
   is the first one's. That is where the items' data goes; a Bind with `into` writes the
   same value into every copy.
+- An event that a copy reports comes up to the host with where it came from: the copy's
+  path, `rows/2` for the third (always with the number; `card/0` for a single nested
+  artboard called `card`, and further down `rows/2/badge/0`). It is a path the host can
+  write to, so a row that was pressed is answered in that row. A NestedArtboard
+  without a `name` has no path: what it reports counts as its parent's own.
 - A copy can know which one it is: `{ "type": "Bind", "into": "number", "index": true }`
   in the NestedArtboard writes each copy's position (from 0) into its number Property
   `number`, in place of a `source`. What the row binds to that Property (a label with

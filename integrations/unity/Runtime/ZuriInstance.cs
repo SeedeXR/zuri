@@ -498,6 +498,19 @@ namespace Zuri
         }
 
         /// <summary>
+        /// Which nested artboard reported event <paramref name="index"/> of the last
+        /// <see cref="PollEvents"/>, as a path the getters and setters take, always with the copy's
+        /// number: "rows/2" is the third copy of the list "rows". Empty for the artboard's own.
+        /// So what a row reports can be answered in that row: <c>SetString(source + "/title", ...)</c>.
+        /// </summary>
+        public string GetEventSource(int index)
+        {
+            string source = ZuriNative.ReadName(ZuriNative.EventFrom, Ptr, unchecked((uint)index));
+            GC.KeepAlive(this);
+            return source;
+        }
+
+        /// <summary>
         /// The sound that event <paramref name="index"/> of the last <see cref="PollEvents"/> plays:
         /// the id of an audio asset of the file (see <see cref="ZuriFile.SoundId"/>) and how loud,
         /// 0 to 1. Returns false for an event without a sound. The runtime makes no sound itself.

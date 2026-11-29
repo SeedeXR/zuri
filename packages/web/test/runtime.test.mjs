@@ -179,7 +179,7 @@ test('state machine, pointer input, data binding and events', () => {
   inst.pointer('up', 160, 80);
   assert.equal(inst.getNumber('clicks'), 1);
   for (let i = 0; i < 60; i++) inst.advance(1 / 60);
-  assert.deepEqual(inst.reports(), [{ name: 'clicked', sound: null, volume: 1, url: 'https://example.org/a', target: 'top' }]);
+  assert.deepEqual(inst.reports(), [{ name: 'clicked', from: '', sound: null, volume: 1, url: 'https://example.org/a', target: 'top' }]);
   assert.deepEqual(inst.events(), []);
 
   assertMatchesGolden('button_checked', inst.render(320, 160), 320, 160);
@@ -293,7 +293,10 @@ test('a list is as long as its count says, and each copy has a view model', () =
       { "type": "NestedArtboard", "name": "rows", "artboard": "Row", "children": [ { "type": "Bind", "source": "items", "property": "count" },
         { "type": "Bind", "into": "at", "index": true } ] } ] },
     { "type": "Artboard", "name": "Row", "children": [ { "type": "ViewModel", "name": "vm", "children": [
-      { "type": "Property", "name": "title", "valueType": "string", "value": "Item" }, { "type": "Property", "name": "at", "valueType": "number" } ] } ] } ] }`;
+      { "type": "Property", "name": "title", "valueType": "string", "value": "Item" }, { "type": "Property", "name": "at", "valueType": "number" },
+      { "type": "Property", "name": "go", "valueType": "trigger" } ] }, { "type": "Event", "name": "went" },
+      { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+        { "type": "State", "name": "idle", "children": [ { "type": "Transition", "to": "idle", "emit": "went", "children": [ { "type": "Condition", "input": "go" } ] } ] } ] } ] } ] } ] }`;
   const inst = editor.load(editor.compile(scene)).instantiate();
   // The list is there before anything plays, and follows `items` as soon as it is set.
   assert.equal(inst.getString('rows/2/title'), 'Item');
@@ -303,12 +306,21 @@ test('a list is as long as its count says, and each copy has a view model', () =
   inst.play();
   inst.advance(0);
   assert.deepEqual([inst.getString('rows/5/title'), inst.getString('rows/0/title'), inst.getString('rows/title')], ['Sixth', 'Item', 'Item']);
+  // An event comes with which copy reported it, as a path to answer it by.
+  inst.reports();
+  inst.fire('rows/4/go');
+  inst.advance(0);
+  inst.advance(0);
+  const [went] = inst.reports();
+  assert.deepEqual([went.name, went.from], ['went', 'rows/4']);
+  inst.setString(`${went.from}/title`, 'Fifth');
+  assert.equal(inst.getString('rows/4/title'), 'Fifth');
   // What the list writes into each copy (its place) is not the host's to set there.
   assert.equal(inst.getNumber('rows/4/at'), 4);
   assert.throws(() => inst.setNumber('rows/4/at', 9), /"rows\/4\/at" \(number\) was not set: .* the artboard around it writes this property/);
   // An empty list's rows can still be listed, with what kind each property is; there is no copy to read.
   inst.setNumber('items', 0);
-  const row = [['title', 'string'], ['at', 'number']];
+  const row = [['title', 'string'], ['at', 'number'], ['go', 'trigger']];
   assert.deepEqual([inst.propertiesIn('rows').map((p) => [p.name, p.type]), inst.propertiesIn('rows/0'), inst.propertyType('rows/0/title')], [row, [], null]);
   assert.throws(() => inst.getString('rows/title'), /no view-model property "rows\/title"/);
   inst.free();

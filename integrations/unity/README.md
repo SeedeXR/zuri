@@ -260,6 +260,10 @@ if (Keyboard.current != null && Keyboard.current.enterKey.wasPressedThisFrame) p
 Artboards emit named events, for example from a state-machine transition. The player collects
 them after every advance and invokes `OnEvent` (a `UnityEvent<string>`, also assignable in the
 inspector) once per event, in order. With the wrappers, call `ZuriInstance.PollEvents(list)`.
+An event of a nested artboard comes with where it came from: `player.EventSource` while
+`OnEvent` is being raised (`ZuriInstance.GetEventSource(index)` after a poll) is that
+artboard's path, `rows/2` for the third copy of a list called `rows` and empty for the
+artboard's own, so a row that was pressed is answered with `SetString(source + "/title", ...)`.
 `ZuriInstance.DeclaredEvents` lists the events that can be reported (the artboard's own and
 those of artboards nested in it); the player's inspector shows them while an instance exists.
 

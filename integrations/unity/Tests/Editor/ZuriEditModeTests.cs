@@ -140,6 +140,24 @@ namespace Zuri.Tests
         }
 
         [Test]
+        public void Player_SaysWhichNestedArtboardReportedAnEvent()
+        {
+            // enum.zur nests a Row as "fed" and another as "also": each reports "went" when its trigger is fired.
+            ZuriPlayer player = Play("enum.zur");
+            var told = new List<string>();
+            player.OnEvent.AddListener(name =>
+            {
+                told.Add(name + " from " + player.EventSource);
+                // A handler that stops the player does not take the rest of the frame's events with it.
+                player.enabled = false;
+            });
+            Assert.IsTrue(player.Fire("fed/go") && player.Fire("also/go"));
+            player.Tick(0f);
+            CollectionAssert.AreEqual(new[] { "went from fed/0", "went from also/0" }, told);
+            Assert.AreEqual("", player.EventSource, "between events there is none");
+        }
+
+        [Test]
         public void Player_EnterKeyCountsAndRaisesTheEvent()
         {
             ZuriPlayer player = Play("button.zur");

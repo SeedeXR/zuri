@@ -48,6 +48,11 @@ struct VmVal {
 /// The Properties of an artboard, the NestedArtboard of it that an instance is made
 /// for, and which copy of it this one is.
 type Fed<'a> = (&'a [VmVal], &'a crate::file::Nest, usize);
+/// A path without the `/` it may begin with (and only there): the path of an artboard,
+/// `/` and a name is a path, also where the artboard's own is "" (an event's `from`).
+fn bare(path: &str) -> &str {
+    path.strip_prefix('/').unwrap_or(path)
+}
 /// One step of a path, by the file: which of artboard `ab`'s NestedArtboards the path
 /// begins with (by name), the copy it then names if it names one ("rows/2/title": 2),
 /// and the rest of the path.
@@ -1599,14 +1604,21 @@ impl Instance {
             nest.indexed.contains(&slot) || nest.binds.iter().any(|bind| bind.1 == slot)
         })
     }
-    /// The instance a path ends in, and the property's own name there.
+    /// The instance a path ends in, and the property's own name there. (A path may begin
+    /// with a `/`: see `bare`.)
     fn at<'a>(&self, path: &'a str) -> (&Self, &'a str) {
-        let Some((i, copy, rest)) = self.child(path) else { return (self, path) };
-        self.nested[i].1[copy].at(rest)
+        self.down(bare(path))
     }
     fn at_mut<'a>(&mut self, path: &'a str) -> (&mut Self, &'a str) {
+        self.down_mut(bare(path))
+    }
+    fn down<'a>(&self, path: &'a str) -> (&Self, &'a str) {
         let Some((i, copy, rest)) = self.child(path) else { return (self, path) };
-        self.nested[i].1[copy].at_mut(rest)
+        self.nested[i].1[copy].down(rest)
+    }
+    fn down_mut<'a>(&mut self, path: &'a str) -> (&mut Self, &'a str) {
+        let Some((i, copy, rest)) = self.child(path) else { return (self, path) };
+        self.nested[i].1[copy].down_mut(rest)
     }
     /// A Bind of a `count` from a Property is applied as soon as the Property is written,
     /// and before the first advance, so that a list is as long as the host says without
@@ -1806,18 +1818,46 @@ impl Instance {
     /// Names of the events emitted since the last call.
     pub fn take_events(&mut self) -> Vec<String> {
         let file = self.file.clone();
-        self.take_reports().into_iter().filter_map(|e| file.objects.get(e as usize)?.str(p::NAME).map(String::from)).collect()
+        self.take_sourced().into_iter().filter_map(|(e, _)| file.objects.get(e as usize)?.str(p::NAME).map(String::from)).collect()
     }
 
-    /// The Events (as objects of the file) emitted since the last call: what
-    /// `take_events` names. A host that plays sounds asks `event_sound` about each.
-    pub fn take_reports(&mut self) -> Vec<u32> {
-        let mut events = std::mem::take(&mut self.events);
-        // Events from nested artboards bubble up to the host.
-        for child in self.nested.iter_mut().flat_map(|(_, copies)| copies) {
-            events.extend(child.take_reports());
+    /// The Events (as objects of the file) emitted since the last call: what `take_events`
+    /// names (a host that plays sounds asks `event_sound` about each), each with the path
+    /// of the nested artboard that reported it, as the
+    /// setters take one (and always with the copy's number): "" for this artboard's own,
+    /// "rows/2" for the third copy of the list `rows`, "card/0/badge/0" further down. So
+    /// what a row reports can be answered in that row: `rows/2` + `/title`. A
+    /// NestedArtboard without a name has no path: what it reports, and what anything
+    /// inside it reports, counts as this artboard's own.
+    pub fn take_sourced(&mut self) -> Vec<(u32, String)> {
+        let mut out = Vec::new();
+        self.gather(&mut String::new(), true, &mut out);
+        out
+    }
+    /// `path` is this artboard's, and `named` whether it has one (see `take_sourced`).
+    fn gather(&mut self, path: &mut String, named: bool, out: &mut Vec<(u32, String)>) {
+        for event in self.events.drain(..) {
+            out.push((event, path.clone()));
         }
-        events
+        // Events from nested artboards bubble up to the host.
+        let file = self.file.clone();
+        let ab = &file.artboards[self.ab];
+        for (nest, (_, copies)) in ab.nests.iter().zip(&mut self.nested) {
+            let name = file.objects[ab.nodes[nest.node as usize].obj as usize].str(p::NAME).filter(|_| named);
+            for (at, child) in copies.iter_mut().enumerate() {
+                let own = path.len();
+                if let Some(name) = name {
+                    if own > 0 {
+                        path.push('/');
+                    }
+                    path.push_str(name);
+                    path.push('/');
+                    path.push_str(&fixed(at as f32, 0));
+                }
+                child.gather(path, name.is_some(), out);
+                path.truncate(own);
+            }
+        }
     }
 
     // ---- keys and pointer ------------------------------------------------------------

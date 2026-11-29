@@ -104,6 +104,10 @@ int main(int argc, char **argv) {
     CHECK(zuri_instance_poll_events(inst) == 1);
     memset(name, 0, sizeof name);
     CHECK(zuri_instance_event_name(inst, 0, name, sizeof name) == 7 && !strcmp(name, "clicked"));
+    /* It is the instance's own artboard that reported it, which has no path; and an event that was not polled has none. */
+    CHECK(zuri_instance_event_from(inst, 0, NULL, 0) == 0 && zuri_instance_event_from(inst, 9, NULL, 0) == 0);
+    /* (So a path made of it, "/" and a name is the name: the artboard's own property.) */
+    CHECK(zuri_instance_get_number(inst, S("/clicks"), &clicks) && clicks == 1.0f);
     /* The event has a sound: the host is told which audio asset, and how loud. */
     float volume = 0;
     CHECK(zuri_instance_event_sound(inst, 0, &volume) == sound && volume == 0.5f);

@@ -165,7 +165,9 @@ Enter, which clicks it.
 
 A state machine emits named events (the example button emits `clicked`). `Advance` broadcasts
 each one through `OnZuriEvent`, on the instance and on the `UZuriWidget` that owns it. The name
-is an `FName`, so comparing it ignores case.
+is an `FName`, so comparing it ignores case. While it is being broadcast, the instance's
+`GetEventSource()` says which nested artboard reported the event, as a path the setters take:
+`rows/2` for the third copy of a list called `rows`, empty for the artboard's own.
 
 An event can carry a sound (an `AudioAsset` in the file, see the
 [format guide](../../../docs/user/format.md)). Importing the `.zur` makes a Sound Wave of each

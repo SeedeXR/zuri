@@ -57,6 +57,9 @@ pnpm --filter @seedexr/zuri-react build
 step "docs site: every page builds, and every link in it leads somewhere"
 node scripts/build-docs.mjs
 
+step "engines: the scenes they ship and test with are what their sources compile to"
+bash scripts/build-engine-scenes.sh --check
+
 step "brand: the icons the engines ship are the logo"
 cmp brand/zuri-logo-128.png integrations/unity/Editor/Icons/Zuri.png
 cmp brand/zuri-logo-128.png integrations/unreal/Zuri/Resources/Icon128.png

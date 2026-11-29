@@ -563,6 +563,8 @@ export class Instance {
       const url = x.zuri_instance_event_url ? this.runtime.string((b, c) => x.zuri_instance_event_url(this.handle, i, b, c, out)) : '';
       return {
         name: this.runtime.string((b, c) => x.zuri_instance_event_name(this.handle, i, b, c)),
+        // (Nor, in one from before 2026-11-29, a function that says where an event came from.)
+        from: x.zuri_instance_event_from ? this.runtime.string((b, c) => x.zuri_instance_event_from(this.handle, i, b, c)) : '',
         sound: sound === 0xffffffff ? null : sound,
         volume,
         url: url || null,
@@ -723,6 +725,13 @@ const URL_TARGETS = ['blank', 'self', 'parent', 'top'] as const;
 /** An event the scene reported, with what it asks of the host. */
 export interface Report {
   name: string;
+  /**
+   * Which nested artboard reported it, as a path the getters and setters take, always with
+   * the copy's number: `rows/2` is the third copy of the list `rows`; `''` the artboard's own.
+   * So what a row reports can be answered in that row: `inst.setString(from + '/title', ...)`
+   * (a path may begin with `/`: the same line serves the artboard's own events).
+   */
+  from: string;
   /** The sound it plays: the id of an audio asset (see `ZuriFile.sounds`), or null. */
   sound: number | null;
   /** How loud, 0..1. */

@@ -50,7 +50,8 @@ export class ZuriPlayerElement extends HTMLElement {
         align: (this.getAttribute('align') as Alignment | null) ?? undefined,
         background: this.getAttribute('background') ?? undefined,
         openUrls: this.hasAttribute('open-urls'),
-        onEvent: (name) => this.dispatchEvent(new CustomEvent('zuri-event', { detail: name, bubbles: true })),
+        // (`detail` is the name, as it was; the whole report, with where it came from, is beside it.)
+        onEvent: (name, report) => this.dispatchEvent(Object.assign(new CustomEvent('zuri-event', { detail: name, bubbles: true }), { report })),
       });
       // An attribute changed (or the element left the page) while this was loading.
       if (generation !== this.generation) return player.destroy();

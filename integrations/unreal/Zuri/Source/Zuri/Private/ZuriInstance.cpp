@@ -148,6 +148,7 @@ bool UZuriInstance::Advance(float DeltaSeconds)
 	// Read every name and sound before broadcasting: a handler may call back into this instance.
 	const uint32 EventCount = zuri_instance_poll_events(Handle.Get());
 	const TArray<FString> Events = Zuri::ReadNames(Handle.Get(), EventCount, zuri_instance_event_name);
+	const TArray<FString> Sources = Zuri::ReadNames(Handle.Get(), EventCount, zuri_instance_event_from);
 	TArray<TPair<USoundWave*, float>, TInlineAllocator<4>> Played;
 	TArray<TPair<FName, FString>, TInlineAllocator<2>> Asked;
 	for (uint32 Index = 0; Index < EventCount; ++Index)
@@ -175,9 +176,12 @@ bool UZuriInstance::Advance(float DeltaSeconds)
 		}
 		OnZuriSound.Broadcast(Sound.Key, Sound.Value);
 	}
-	for (const FString& Event : Events)
+	for (int32 Index = 0; Index < Events.Num(); ++Index)
 	{
-		OnZuriEvent.Broadcast(FName(*Event));
+		// (Put back as it was after each: a handler may advance this instance again, and what
+		// it was told of is still its event when that returns.)
+		TGuardValue<FString> Told(EventSource, Sources[Index]);
+		OnZuriEvent.Broadcast(FName(*Events[Index]));
 	}
 	for (const TPair<FName, FString>& Url : Asked)
 	{

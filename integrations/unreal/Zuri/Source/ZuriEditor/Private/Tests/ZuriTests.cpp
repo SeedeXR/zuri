@@ -225,6 +225,15 @@ bool FZuriEnumTest::RunTest(const FString& Parameters)
 	AddExpectedErrorPlain(TEXT("no number property called 'fed/at' for the host to set"), EAutomationExpectedErrorFlags::Contains, 1);
 	TestFalse(TEXT("a property bound from outside refuses the host"), Instance->SetNumber(TEXT("fed/at"), 3.0f));
 	TestEqual(TEXT("and stays what the artboard wrote"), Instance->GetNumber(TEXT("fed/at")), 0.0f);
+	// An event comes with the path of the nested artboard that reported it, while it is being broadcast.
+	UZuriTestEventSink* Sink = NewObject<UZuriTestEventSink>();
+	Sink->From = Instance;
+	Instance->OnZuriEvent.AddDynamic(Sink, &UZuriTestEventSink::HandleZuriEvent);
+	Instance->FireTrigger(TEXT("fed/go"));
+	Instance->FireTrigger(TEXT("also/go"));
+	Instance->Advance(0.0f);
+	Instance->Advance(0.0f);
+	TestTrue(TEXT("each event says where it came from"), Sink->Events.Num() == 2 && Sink->Sources == TArray<FString>{ TEXT("fed/0"), TEXT("also/0") } && Instance->GetEventSource().IsEmpty());
 
 	// The file starts it on its second option.
 	TestEqualSensitive(TEXT("the authored option, by name"), Instance->GetString(TEXT("mode")), FString(TEXT("busy")));

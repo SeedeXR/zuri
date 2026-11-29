@@ -805,6 +805,31 @@ fn the_host_reaches_a_nested_view_model_by_path() {
     inst.advance(0.0);
     assert_eq!((inst.color("card/tint"), inst.color("card/free"), inst.color("plain/tint")), (Some(0xff00_00ff), Some(0xff00_ff00), Some(0xff12_3456)));
 
+    // An event comes with the path of the nested artboard that reported it. A Leaf reports
+    // `began` as it starts: the one nested in Main without a name counts as Main's own (""),
+    // the one nested without a name in `outer` as that Mid's, and the one named `inner` there
+    // by its whole path. Each path is one the setters take. (Nothing inside what has no name
+    // has a path either: the Mid that Main nests without one reports twice as Main.)
+    let leaves = load(
+        r##"{ "type": "Artboard", "name": "Main", "children": [ { "type": "NestedArtboard", "artboard": "Leaf" }, { "type": "NestedArtboard", "name": "outer", "artboard": "Mid" },
+          { "type": "NestedArtboard", "artboard": "Mid" } ] },
+        { "type": "Artboard", "name": "Mid", "children": [ { "type": "NestedArtboard", "artboard": "Leaf" }, { "type": "NestedArtboard", "name": "inner", "artboard": "Leaf" } ] },
+        { "type": "Artboard", "name": "Leaf", "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "seen", "valueType": "number" } ] }, { "type": "Event", "name": "began" },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+            { "type": "State", "name": "idle", "children": [ { "type": "Transition", "to": "done", "emit": "began" } ] }, { "type": "State", "name": "done" } ] } ] } ] }"##,
+    );
+    let mut inst = play(&leaves);
+    inst.advance(0.0);
+    inst.advance(0.0);
+    let from: Vec<String> = inst.take_sourced().into_iter().map(|report| report.1).collect();
+    assert_eq!(from, ["", "outer/0", "outer/0/inner/0", "", ""]);
+    assert!(inst.set_number(&format!("{}/seen", from[2]), 1.0) && inst.take_sourced().is_empty());
+    // (The artboard's own path is "": that and `/` and a name is the name, so one way of
+    // answering serves every report. Main has nothing to set, `outer` nothing called `seen`.)
+    assert_eq!((inst.number("/outer/inner/seen"), inst.number("outer/0/inner/0/seen"), inst.set_number("/seen", 1.0)), (Some(1.0), Some(1.0), false));
+    assert!(inst.set_number("/outer/inner/seen", 2.0) && inst.number("outer/inner/seen") == Some(2.0));
+
     // A path is cut at each `/` and begins with a NestedArtboard's name: the compiler
     // refuses a name with a `/` in it, and two NestedArtboards of one name.
     let refused =
@@ -1016,7 +1041,19 @@ fn a_nested_artboard_with_a_count_is_a_list() {
     assert!(inst.fire("A/1/go"));
     inst.advance(0.0);
     inst.advance(0.0);
-    assert_eq!(inst.take_events().len(), 1);
+    // And the host is told which copy reported it, as a path it can write to: that copy's own.
+    let reports = inst.take_sourced();
+    assert_eq!(reports.iter().map(|report| report.1.as_str()).collect::<Vec<_>>(), ["A/1"]);
+    assert!(inst.set_number(&format!("{}/t", reports[0].1), 9.0) && inst.number("A/1/t") == Some(9.0) && inst.number("A/0/t") == Some(0.0));
+    // (A copy's number is written out in full, however long the list.)
+    both(&mut inst, 1235.0, 0.0);
+    inst.take_sourced();
+    for copy in ["A/10", "A/207", "A/1234"] {
+        assert!(inst.fire(&format!("{copy}/go")));
+    }
+    inst.advance(0.0);
+    inst.advance(0.0);
+    assert_eq!(inst.take_sourced().iter().map(|report| report.1.as_str()).collect::<Vec<_>>(), ["A/10", "A/207", "A/1234"]);
     // Room that a list further down gives up is taken at the next advance, with nothing set.
     let deep = load(
         r##"{ "type": "Artboard", "name": "Main", "children": [
@@ -4083,12 +4120,12 @@ fn an_event_names_the_sound_the_host_plays() {
     inst.pointer(Pointer::Down, 50.0, 50.0);
     inst.pointer(Pointer::Up, 50.0, 50.0);
     inst.advance(0.0);
-    let reports = inst.take_reports();
+    let reports: Vec<u32> = inst.take_sourced().into_iter().map(|report| report.0).collect();
     let named: Vec<_> = reports.iter().map(|e| file.objects[*e as usize].str(p::NAME).unwrap()).collect();
     assert_eq!(named, ["tapped", "quiet"]);
     let click = object(&file, "click");
     assert_eq!((file.event_sound(reports[0]), file.event_sound(reports[1])), (Some((click, 0.5)), None));
-    assert_eq!((file.objects[click as usize].bytes(p::BYTES), inst.take_reports().len()), (Some(&b"RIFF"[..]), 0));
+    assert_eq!((file.objects[click as usize].bytes(p::BYTES), inst.take_sourced().len()), (Some(&b"RIFF"[..]), 0));
     // A volume that is not a number (a file made by hand) is the default, and one out of range is brought in.
     let with_volume = |volume: f32| {
         let mut objects = json::compile(src, &|_| unreachable!()).unwrap();
