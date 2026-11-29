@@ -5,6 +5,69 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 18:44:54 - Session 4 (continued): a layer shows where its matte is not
+
+**Found at the start of this unit.** 507497d (an eased time remap goes along its
+curve) was in CI and in the engines gate while this was made, and went to `main`: CI
+`success` on the three systems, the engines gate exit 0.
+
+**Why.** The todo's Lottie item: "inverted ... track mattes". A layer with `tt` 2 was
+drawn whole under a note; a hole cut by a moving shape is an everyday use of a matte.
+
+**Done** (`lottie.rs: layers`, `layer`, `matte_of`, `Made`). A Clip cuts to one
+outline, and a matte is that outline. What is outside it is an outline too: the
+matte's paths and a rectangle far larger than anything, by the even-odd rule. A
+matte that some layer shows outside of is therefore made a second time (`outside`),
+the same layer through the same code, so that it has its own names and Tracks, with
+the rectangle in its Shape; a layer with `tt` 2 is clipped to that one. One matte can
+serve layers of both kinds. Not taken, and said by the old note (reworded): what is
+outside a matte with masks (that is where several outlines all are, and the outside
+of that is no one outline). Said in notes of their own, and in the guide: a matte of
+several paths filled by the non-zero rule has the overlap counted as outside; and
+the rectangle is in the matte's Shape, so while the matte is scaled to nothing there
+is no outside either (an iris that opens from nothing shows nothing at its first
+frame, where lottie-web shows the layer whole).
+
+**Verified.** `import.rs: a_lottie_animation_keeps_its_masks_mattes_and_time`, by
+pixels: all but a square; nothing outside a solid; outside a ring, its hole too; one
+matte for a layer inside it and one outside it; the matte after an inverted one is
+as it was; a matte by brightness is still left, also where the same matte is used
+inverted; a matte that moves, at 0 and at 1 s; an ordinary matte written once, also
+with a hidden layer that would show outside it; the two notes. Mutation checks: 10
+one-line changes on the first form, 14 on what the reviews changed, all failing the
+test (two of those were first judged against a check of mine that was wrong by
+itself: frame 60 of a file of 60 frames is frame 0 again; both were run again).
+
+**Reviews.** Ponytail review: seven shortenings, all taken (a set for a list of flags;
+whether a matte can be shown outside of is asked where it was first made, not by
+making it again to refuse it; three lines of the test that said what others said).
+Code review (high), ten findings, six seen in probes; it read 507497d with this
+tree. Fixed, each with a check. Of this unit: (1) what is outside a matte scaled to
+nothing is nothing: a note where the matte's own scale has a 0 at a key, and the
+`ponytail:` comment says what would mend it (a Clip that cuts to all but its
+source). (3) Paths that lie on each other under a non-zero fill: a note. (9) A
+matte was written again for a hidden layer: not for a layer that is hidden or is a
+matte itself. Of 507497d's remap: (2) a knot a hair short of a key of the
+precomposition took the place of the key's time, and the key lost its curve: such a
+knot is at the key. (4) The budget counted every key a remap wrote, so a plain
+remap over a precomposition with many baked keys froze part of it: it counts what a
+remap adds. (6) When a layer shows went through the same budget, so layers were
+dropped once it was spent: it does not. (7) It counted keys and not their size, so
+a keyed path could still ask for gigabytes: a key counts for as many numbers as it
+has (200,000 numbers a file). (8) Remap keys that go back in time and then on made
+keys that go back: a knot before the last one taken is passed over, and the time
+goes on from the one before it. Of 2b3251d's archive reader: (5) an archive with
+anything after its end record was refused since the last unit's fix: the record is
+the one whose comment ends the file, or else the last there is. (10) The
+placeholders.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (149 `ok` lines; the
+runtime is as it was: lite wasm 90,248 bytes brotli under the 90,500 tripwire). The
+engines gate (from a worktree of the commit) and CI on the three systems run on the
+commit before it goes to `main`; what they said is at the top of the next entry.
+
+---
+
 ## 2026-11-29 18:19:38 - Session 4 (continued): a time remap's easing
 
 **Found at the start of this unit.** 2b3251d (`zuri import` reads dotLottie archives)

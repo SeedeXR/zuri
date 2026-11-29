@@ -33,9 +33,12 @@ impl<'a> Zip<'a> {
     pub fn open(data: &'a [u8]) -> Result<Zip<'a>> {
         let broken = || Error("this is not a ZIP archive that can be read (no directory at its end, or one that is cut short)".into());
         // The record at the end: 22 bytes and a comment of up to 65535 after them, which
-        // it says the length of (the comment may have the record's mark in it).
-        let ends = |at: &usize| data[*at..].starts_with(b"PK\x05\x06") && number(data, at + 20, 2).is_some_and(|comment| at + 22 + comment == data.len());
-        let end = (0..=data.len().saturating_sub(22)).rev().take(1 << 16).find(ends).ok_or_else(broken)?;
+        // it says the length of. The comment may have the record's mark in it: the
+        // record is the one whose comment ends the file, or else (a file with something
+        // more after it) the last mark there is.
+        let marks = || (0..=data.len().saturating_sub(22)).rev().take(1 << 16).filter(|at| data[*at..].starts_with(b"PK\x05\x06"));
+        let ends = |at: &usize| number(data, at + 20, 2).is_some_and(|comment| at + 22 + comment == data.len());
+        let end = marks().find(ends).or_else(|| marks().next()).ok_or_else(broken)?;
         let (count, mut at) = (number(data, end + 10, 2).ok_or_else(broken)?, number(data, end + 16, 4).ok_or_else(broken)?);
         // (A directory said to be past the end is none: and no sum below goes past what a number holds.)
         if at > data.len() {

@@ -136,8 +136,9 @@ fn at(keys: &[Kf], p: f64, q: f64) -> Kf {
 /// within shows at a frame of the composition around: between two knots the frames
 /// within go by evenly, forwards or backwards, and before the first and after the
 /// last they stand.
-/// `room`: how many more keys the file's remaps may make; what is made is taken off it,
-/// and with none left the keys end where they are.
+/// `room`: how many more numbers the file's remaps may write beyond those they were
+/// given (a key is as many as its value has); what is written is taken off it, and
+/// with none left the keys end where they are.
 fn remap(keys: &[Kf], knots: &[(f64, f64)], room: &mut usize) -> Vec<Kf> {
     let stand = |t: f64, f: f64| Kf { t, hold: true, ease: None, ..at(keys, f, f) };
     // (Before any stretch, and where there is none: it stands at the first knot.)
@@ -151,15 +152,22 @@ fn remap(keys: &[Kf], knots: &[(f64, f64)], room: &mut usize) -> Vec<Kf> {
         out.pop_if(|last| last.t >= key.t);
         out.push(key);
     };
-    for pair in knots.windows(2) {
-        let ((ta, fa), (tb, fb)) = (pair[0], pair[1]);
-        if out.len() > *room {
-            break;
+    // A frame that is a key's but for a hair is the key's: the key keeps its own curve.
+    let snap = |f: f64| keys.get(keys.partition_point(|k| k.t < f - 1e-6)).map(|k| k.t).filter(|t| (t - f).abs() < 1e-6).unwrap_or(f);
+    let weight = keys.first().map_or(1, |k| k.s.len().max(1));
+    let grown = |out: &Vec<Kf>| out.len().saturating_sub(keys.len()) * weight;
+    let mut before = knots.first().copied().unwrap_or_default();
+    for &(tb, fb) in knots.iter().skip(1) {
+        let ((ta, fa), fb) = ((before.0, snap(before.1)), snap(fb));
+        // (A knot before the last one that was taken is passed over.)
+        if tb < ta || grown(&out) > *room {
+            continue;
         }
+        before = (tb, fb);
         // Two knots at one time are a jump: two keys there, what it came to and what it
-        // is from there on. (A knot before the one before it is passed over.)
-        if tb <= ta {
-            if tb == ta && fa != fb {
+        // is from there on.
+        if tb == ta {
+            if fa != fb {
                 out.push(stand(tb, fb));
             }
             continue;
@@ -198,7 +206,7 @@ fn remap(keys: &[Kf], knots: &[(f64, f64)], room: &mut usize) -> Vec<Kf> {
         }
         push(&mut out, stand(tb, fb));
     }
-    *room = room.saturating_sub(out.len());
+    *room = room.saturating_sub(grown(&out));
     out
 }
 
@@ -359,6 +367,15 @@ type Time = [Pace];
 /// What a layer is cut to: Shapes by name, each with whether its rule is even-odd.
 type Cuts = Vec<(String, bool)>;
 
+/// A layer as it is made: what it draws; of a matte, what its alpha is the outline of;
+/// and, of a matte that something shows outside of, the outline of what is outside it.
+type Made = (Vec<J>, Option<Cuts>, Option<Cuts>);
+
+/// The layer that is the matte of layer `i`: the one it names, or else the one before it.
+fn matte_of(layers: &[J], i: usize) -> Option<usize> {
+    layers[i]["tp"].as_i64().and_then(|ind| layers.iter().position(|l| l["ind"].as_i64() == Some(ind))).or(i.checked_sub(1))
+}
+
 fn clip((source, evenodd): &(String, bool)) -> J {
     let mut clip = obj("Clip");
     clip.insert("source".into(), json!(source));
@@ -388,7 +405,7 @@ fn still(ks: &J) -> bool {
     unmoved && fixed(&ks["s"], 100.0) && fixed(if ks["r"].is_null() { &ks["rz"] } else { &ks["r"] }, 0.0)
 }
 
-const MATTES: &str = "track mattes other than the alpha of a solid or of one filled shape (what they cut is drawn whole)";
+const MATTES: &str = "track mattes other than the alpha of a solid or of one filled shape, and what is outside one with masks (what they cut is drawn whole)";
 
 struct Lottie<'a> {
     assets: &'a [J],
@@ -407,8 +424,11 @@ struct Lottie<'a> {
     again: (u32, usize),
     /// How many repeaters deep this is: one after another in a list is one in another.
     deep: u32,
-    /// How many more keys time remaps may make: one that goes back and forth over a
-    /// property with many keys makes as many as the two multiplied.
+    /// The matte being made is to be the outline of what is outside it.
+    outside: bool,
+    /// How many more numbers time remaps may write beyond what they are given: one that
+    /// goes back and forth over a property with many keys writes as many keys as the
+    /// two multiplied, and a key of a path is as long as the path.
     remapped: usize,
     tracks: Vec<J>,
     /// The ImageAssets that image layers show.
@@ -442,7 +462,7 @@ impl Lottie<'_> {
     fn track(&mut self, target: &str, property: &str, keys: &[Kf], dim: usize, time: &Time, value: &dyn Fn(&Kf) -> (&'static str, J)) {
         let keys = retime(keys.to_vec(), time, &mut self.remapped);
         if self.remapped == 0 {
-            self.notes.insert("keys made by time remaps beyond 100000 in a file (what is keyed past them stands still)");
+            self.notes.insert("keys made by time remaps beyond 200000 numbers in a file (what is keyed past them stands still)");
         }
         let key = |(n, k): (usize, &Kf)| {
             let (field, v) = value(k);
@@ -954,9 +974,19 @@ impl Lottie<'_> {
         // The mattes first: what they cut asks for their outlines.
         let mut order: Vec<usize> = (0..layers.len()).collect();
         order.sort_by_key(|i| layers[*i]["td"] != 1);
-        let mut made: Vec<(Vec<J>, Option<Cuts>)> = vec![Default::default(); layers.len()];
+        // The mattes that a layer shows outside of (`tt` 2): each is written a second
+        // time, as the outline of what is outside it. Not one with masks of its own: it
+        // is where several outlines are all at once, and what is outside that is no one outline.
+        let outside = |j: &usize| layers[*j]["tt"] == 2 && layers[*j]["hd"] != true && layers[*j]["td"] != 1;
+        let inverted: BTreeSet<usize> = (0..layers.len()).filter(outside).filter_map(|j| matte_of(layers, j)).collect();
+        let mut made: Vec<Made> = vec![Default::default(); layers.len()];
         for i in order {
-            made[i] = self.layer(layers, i, &made, time, size, depth).unwrap_or_default();
+            let (mut nodes, cuts) = self.layer(layers, i, &made, time, size, depth).unwrap_or_default();
+            self.outside = inverted.contains(&i) && cuts.as_ref().is_some_and(|cuts| cuts.len() == 1);
+            let (more, outside) = if self.outside { self.layer(layers, i, &made, time, size, depth).unwrap_or_default() } else { Default::default() };
+            self.outside = false;
+            nodes.extend(more);
+            made[i] = (nodes, cuts, outside);
         }
         made.into_iter().rev().flat_map(|layer| layer.0).collect()
     }
@@ -969,17 +999,15 @@ impl Lottie<'_> {
     // to each other in that order could share one. A matte cuts as its outline, at any
     // time: its own opacity, and when it comes in and goes, are not looked at. Its
     // paints, and their Tracks, are written though they are never seen.
-    fn layer(&mut self, layers: &[J], i: usize, made: &[(Vec<J>, Option<Cuts>)], time: &Time, size: (f64, f64), depth: u32) -> Option<(Vec<J>, Option<Cuts>)> {
+    fn layer(&mut self, layers: &[J], i: usize, made: &[Made], time: &Time, size: (f64, f64), depth: u32) -> Option<(Vec<J>, Option<Cuts>)> {
         let layer = &layers[i];
         let hint = layer["nm"].as_str().unwrap_or("layer");
         // When it shows, on the artboard's timeline: one that never does is left out.
         let far = 1e12;
         let show = |frame: f64, shown: bool| Kf { t: frame, s: vec![shown as u8 as f64], hold: true, ease: None };
-        let shows = retime(
-            vec![show(-far, false), show(layer["ip"].as_f64().unwrap_or(-far / 2.0), true), show(layer["op"].as_f64().unwrap_or(far), false)],
-            time,
-            &mut self.remapped,
-        );
+        // (Three keys a layer, whatever the remaps have written by now: when a layer is there is not what gives out.)
+        let ends = vec![show(-far, false), show(layer["ip"].as_f64().unwrap_or(-far / 2.0), true), show(layer["op"].as_f64().unwrap_or(far), false)];
+        let shows = retime(ends, time, &mut { usize::MAX });
         let shown = |k: &Kf| k.s[0] > 0.0;
         let first = shows.iter().rfind(|k| k.t <= 0.0).or(shows.first()).is_some_and(shown);
         let mut turns: Vec<(f64, bool)> =
@@ -1115,7 +1143,7 @@ impl Lottie<'_> {
             painted(&mut content, &mut shapes);
             let fill =
                 |shape: &Obj| shape["children"].as_array().and_then(|c| c.iter().find(|c| c["type"] == "Fill")).map(|fill| fill["fillRule"] == "evenodd");
-            let Some((shape, evenodd)) = shapes.pop().filter(|_| shapes.is_empty()).and_then(|shape| fill(shape).map(|rule| (shape, rule))) else {
+            let Some((shape, mut evenodd)) = shapes.pop().filter(|_| shapes.is_empty()).and_then(|shape| fill(shape).map(|rule| (shape, rule))) else {
                 self.tracks.truncate(mark);
                 self.notes.insert(MATTES);
                 return None;
@@ -1124,6 +1152,26 @@ impl Lottie<'_> {
                 self.notes.insert("a matte's stroke (it cuts by its fill alone)");
             }
             shape.insert("opacity".into(), json!(0));
+            // What is outside it: where it and a rectangle far larger than anything are
+            // not both, by the even-odd rule.
+            // ponytail: right for a matte that is filled by the even-odd rule, or whose
+            // paths do not lie on each other; where they do, the overlap counts as outside
+            // (said in a note where the matte has several paths: one outline of them all,
+            // worked out, would be right). And the rectangle is in the matte's Shape, so
+            // it is no larger than the matte is scaled: at a scale of nothing there is no
+            // outside (said where the layer's own scale has a 0 at a key; a Clip that
+            // cuts to all but its source would need neither).
+            if let Some(children) = shape["children"].as_array_mut().filter(|_| self.outside) {
+                if !evenodd && children.iter().filter(|c| matches!(c["type"].as_str(), Some("Rectangle" | "Ellipse" | "Star" | "Polygon" | "Path"))).count() > 1
+                {
+                    self.notes.insert("what is outside a matte of several paths that lie on each other (the overlap counts as outside)");
+                }
+                if keys(&layer["ks"]["s"]).iter().any(|k| k.s.contains(&0.0)) {
+                    self.notes.insert("what is outside a matte while the matte is scaled to nothing (nothing shows then)");
+                }
+                children.insert(0, json!({ "type": "Rectangle", "width": 1e6, "height": 1e6 }));
+                evenodd = true;
+            }
             cuts.insert(0, (self.name(shape, "matte"), evenodd));
             outline = Some(cuts);
         }
@@ -1135,10 +1183,10 @@ impl Lottie<'_> {
             nodes = self.transform(&above["ks"], above["nm"].as_str().unwrap_or("layer"), false, time, nodes);
             parent = above["parent"].as_i64();
         }
-        // It shows where its matte does: the layer it names, or else the one before it.
+        // It shows where its matte does (`tt` 1), or where it does not (2).
         if layer["tt"].as_i64().is_some_and(|tt| tt != 0) && !matte {
-            let by = layer["tp"].as_i64().and_then(|ind| layers.iter().position(|l| l["ind"].as_i64() == Some(ind))).or(i.checked_sub(1));
-            match by.and_then(|by| made[by].1.as_ref()).filter(|_| layer["tt"] == 1) {
+            let by = matte_of(layers, i).map(|by| &made[by]);
+            match by.and_then(|by| if layer["tt"] == 1 { by.1.as_ref() } else { by.2.as_ref().filter(|_| layer["tt"] == 2) }) {
                 Some(cuts) => nodes = vec![json!({ "type": "Node", "children": cuts.iter().map(clip).chain(nodes).collect::<Vec<J>>() })],
                 None => drop(self.notes.insert(MATTES)),
             }
@@ -1178,7 +1226,8 @@ pub fn lottie(data: &[u8], name: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>) -
         room: 20_000,
         again: (20_000, 16 << 20),
         deep: 0,
-        remapped: 100_000,
+        remapped: 200_000,
+        outside: false,
         tracks: Vec::new(),
         images: Vec::new(),
         notes: BTreeSet::new(),
