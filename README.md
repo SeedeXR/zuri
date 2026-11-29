@@ -95,7 +95,8 @@ target's `name`. `zuri schema` lists every type and property.
 
 ## Documentation
 [`docs/`](docs/README.md): getting started, the format, the CLI, the web runtime,
-importing, shaders, engine guides, the schema reference and the parity table.
+importing, shaders, engine guides, the schema reference and the parity table. The same
+pages as a site: <https://seedexr.github.io/zuri/>.
 
 ## Working on Zuri
 Read [`AGENTS.md`](AGENTS.md) (it applies to people too), then [`memory/`](memory).

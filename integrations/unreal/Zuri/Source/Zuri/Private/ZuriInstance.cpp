@@ -274,7 +274,8 @@ TArray<FZuriProperty> UZuriInstance::GetPropertiesIn(const FString& Artboard) co
 			return zuri_instance_property_name(Handle.Get(), Utf8Artboard.Get(), Utf8Artboard.Length(), Index, Buffer, Capacity);
 		});
 		const FTCHARToUTF8 Utf8Path(*(Artboard.IsEmpty() ? Name : Artboard + TEXT("/") + Name));
-		FZuriProperty& Property = Properties.Add_GetRef({ Name, static_cast<EZuriPropertyType>(zuri_instance_property_type_of(Handle.Get(), Utf8Path.Get(), Utf8Path.Length())) });
+		// (Its type by its place in the list: the file's to say, so also for a list with no copy yet.)
+		FZuriProperty& Property = Properties.Add_GetRef({ Name, static_cast<EZuriPropertyType>(zuri_instance_property_type(Handle.Get(), Utf8Artboard.Get(), Utf8Artboard.Length(), Index)) });
 		// Only an enum has options.
 		const uint32 OptionCount = zuri_instance_property_option_count(Handle.Get(), Utf8Path.Get(), Utf8Path.Length());
 		for (uint32 Option = 0; Option < OptionCount; ++Option)
@@ -294,11 +295,13 @@ bool UZuriInstance::HasProperty(const FString& Name) const
 	return zuri_instance_property_type_of(Handle.Get(), Utf8Name.Get(), Utf8Name.Length()) != ZURI_NONE;
 }
 
-bool UZuriInstance::WarnIfMissing(bool bFound, const TCHAR* Type, const FString& Name) const
+bool UZuriInstance::WarnIfMissing(bool bFound, const TCHAR* Type, const FString& Name, bool bSetting) const
 {
 	if (!bFound)
 	{
-		UE_LOG(LogZuri, Warning, TEXT("%s has no %s property called '%s'."), *GetNameSafe(File), Type, *Name);
+		// (A setter is also refused a nested property that the artboard around it binds into.)
+		UE_LOG(LogZuri, Warning, TEXT("%s has no %s property called '%s'%s."), *GetNameSafe(File), Type, *Name,
+			bSetting ? TEXT(" for the host to set (one that the artboard around it binds into is set through the outer property)") : TEXT(""));
 	}
 	return bFound;
 }
@@ -306,7 +309,7 @@ bool UZuriInstance::WarnIfMissing(bool bFound, const TCHAR* Type, const FString&
 bool UZuriInstance::SetNumber(const FString& Name, float Value)
 {
 	const FTCHARToUTF8 Utf8Name(*Name);
-	return WarnIfMissing(zuri_instance_set_number(Handle.Get(), Utf8Name.Get(), Utf8Name.Length(), Value), TEXT("number"), Name);
+	return WarnIfMissing(zuri_instance_set_number(Handle.Get(), Utf8Name.Get(), Utf8Name.Length(), Value), TEXT("number"), Name, true);
 }
 
 float UZuriInstance::GetNumber(const FString& Name) const
@@ -336,7 +339,7 @@ bool UZuriInstance::SetColor(const FString& Name, FLinearColor Color)
 bool UZuriInstance::SetColor(const FString& Name, FColor Color)
 {
 	const FTCHARToUTF8 Utf8Name(*Name);
-	return WarnIfMissing(zuri_instance_set_color(Handle.Get(), Utf8Name.Get(), Utf8Name.Length(), Color.ToPackedARGB()), TEXT("color"), Name);
+	return WarnIfMissing(zuri_instance_set_color(Handle.Get(), Utf8Name.Get(), Utf8Name.Length(), Color.ToPackedARGB()), TEXT("color"), Name, true);
 }
 
 FLinearColor UZuriInstance::GetColor(const FString& Name) const
@@ -354,7 +357,7 @@ bool UZuriInstance::SetString(const FString& Name, const FString& Value)
 	const bool bSet = zuri_instance_set_string(Handle.Get(), Utf8Name.Get(), Utf8Name.Length(), Utf8Value.Get(), Utf8Value.Length());
 	if (!bSet)
 	{
-		UE_LOG(LogZuri, Warning, TEXT("%s has no string property called '%s', and no enum property of that name with an option '%s'."), *GetNameSafe(File), *Name, *Value);
+		UE_LOG(LogZuri, Warning, TEXT("%s has no string property called '%s' for the host to set, and no enum property of that name with an option '%s' (one that the artboard around it binds into is set through the outer property)."), *GetNameSafe(File), *Name, *Value);
 	}
 	return bSet;
 }

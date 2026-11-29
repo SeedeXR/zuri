@@ -65,12 +65,30 @@ NestedArtboard is a list (it has a `count`), a number says which copy, from 0:
 `rows/2/title`; a list whose `count` is bound to a Property has its new length when
 `zuri_instance_set_number` returns. The
 functions that list properties take the path of an artboard: `""` is the instance's
-own, `"card"` the one nested as `card`, `"rows/2"` the third copy of a list. They list
-nothing where nothing is nested, which a list without copies is too (give it its count
-first). `zuri_instance_property_type_of` says what a name or a path refers to, or that it
-refers to nothing (which also tells an empty string from a missing one). A nested
-property that the artboard around it binds `into` is written from there on every advance:
-a setter by path returns true and the value does not last. The compiler refuses a `/` in
+own, `"card"` the one nested as `card`, `"rows"` what every copy of a list has,
+`"rows/2"` its third copy. They list nothing where nothing is nested.
+`zuri_instance_property_type_of` says what a name or a path refers to, or that it
+refers to nothing (which also tells an empty string from a missing one).
+
+Two kinds of question are asked by path, and they are answered from two places. What
+there *is to have* is the file's to say: the listing (`zuri_instance_property_count`,
+`_property_name`, `_property_type`) and an enum's Options (`_property_option_*`) are
+answered from the artboards the file nests by that path, whatever copies a list has
+just now, so a host can lay out a row's controls before it has rows (`rows` lists what
+every copy has; `rows/2` its third copy, and nothing where there is none). What there
+*is* is the instance's: a getter, a setter, `_fire`, and `zuri_instance_property_type_of`,
+which says whether a path leads to a property that can be read and written. In a list
+that needs the copy: `rows/2/title` is nothing where there is no third copy, and
+`rows/title` is the first copy's. No path goes further down than instances are made
+(eight levels). (`_property_type`, by position in the listing, was added on 2026-11-29
+without a new ABI version: a wrapper that lists should use it, since `_type_of` says
+nothing of a row that is not there.)
+
+A nested property that the artboard around it binds `into`, or gives a copy's place with
+`index`, is written from there on every advance. Its setters return false, as for a
+property that is not there: a value set there would not last, and saying so beats saying
+yes (it did say yes, until 2026-11-29). Set the outer property. A trigger so bound can
+still be fired by path: firing writes nothing that the outer artboard writes over. The compiler refuses a `/` in
 a Property's or NestedArtboard's name and two NestedArtboards of one name; the loader does
 not, and in a file made some other way a path finds the first NestedArtboard of that name.
 

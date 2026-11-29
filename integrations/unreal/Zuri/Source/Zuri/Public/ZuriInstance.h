@@ -188,8 +188,9 @@ public:
 
 	/**
 	 * The view-model properties of a nested artboard, by its path: "card" is the artboard nested under that
-	 * name, "rows/2" the third copy of a list ("rows" is its first). Empty where nothing is nested by that
-	 * path, which a list without copies is too. Each is set as the path, "/" and its name.
+	 * name, "rows" what every copy of a list has (also while it has none), "rows/2" its third copy. Empty
+	 * where nothing is nested by that path, which a copy that is not there is too. Each is set as the path,
+	 * "/" and its name.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Zuri|View Model")
 	TArray<FZuriProperty> GetPropertiesIn(const FString& Artboard) const;
@@ -343,7 +344,7 @@ private:
 	bool PointerEvent(uint32 Kind, FVector2D Position, int32 Pointer, int32 Button = 0);
 
 	/** Warns that the artboard has no Type property called Name; setters report failure through it. */
-	bool WarnIfMissing(bool bFound, const TCHAR* Type, const FString& Name) const;
+	bool WarnIfMissing(bool bFound, const TCHAR* Type, const FString& Name, bool bSetting = false) const;
 
 	TUniquePtr<ZuriInstance, FZuriInstanceDeleter> Handle;
 

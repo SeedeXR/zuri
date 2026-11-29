@@ -11,7 +11,9 @@
             { "type": "Option", "name": "done" } ] },
           { "type": "Property", "name": "level", "valueType": "number", "value": 0 }
         ] },
-        { "type": "NestedArtboard", "name": "card", "artboard": "Card" }
+        { "type": "NestedArtboard", "name": "card", "artboard": "Card" },
+        { "type": "NestedArtboard", "name": "rows", "artboard": "Card", "count": 0 },
+        { "type": "NestedArtboard", "name": "fed", "artboard": "Row", "children": [ { "type": "Bind", "into": "at", "index": true } ] }
       ]
     },
     {
@@ -23,6 +25,12 @@
             { "type": "Option", "name": "small" },
             { "type": "Option", "name": "large" } ] }
         ] }
+      ]
+    },
+    {
+      "type": "Artboard", "name": "Row", "width": 4, "height": 4,
+      "children": [
+        { "type": "ViewModel", "children": [ { "type": "Property", "name": "at", "valueType": "number", "value": 7 } ] }
       ]
     }
   ]

@@ -185,12 +185,13 @@ read. `GetProperties` lists them, each with its type: number, bool, trigger, col
 enum. The example button has `hover` and `pressed` (bool), `clicks`
 (number), `accent` (color) and `pulse` (trigger).
 
-- Setters return `false`, and log a warning, if there is no property of that name.
+- Setters return `false`, and log a warning, if there is no property of that name, or if it
+  is a nested one that the artboard around it binds `into` (set the outer property).
 - Getters return zero, black or an empty string if there is none.
 - A bool is the number 0 or 1, so `GetNumber` and `SetNumber` work on it too.
-- `GetPropertiesIn` lists those of an artboard nested in it, by its path: `card`, or `rows/2`
-  for the third copy of a list. It is empty where nothing is nested by that path, which a list
-  without copies is too.
+- `GetPropertiesIn` lists those of an artboard nested in it, by its path: `card`, `rows` for
+  what every copy of a list has (also while it has none), or `rows/2` for its third copy. It
+  is empty where nothing is nested by that path, which a copy that is not there is too.
 - An enum property is on one of its named options, which `GetProperties` lists in `Options`.
   `SetNumber` and `GetNumber` use the option's position, from 0; `SetString` and `GetString` use
   its name, and `SetString` refuses a name that is not an option.

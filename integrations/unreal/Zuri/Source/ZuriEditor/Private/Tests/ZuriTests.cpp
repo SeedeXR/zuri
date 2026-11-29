@@ -216,6 +216,16 @@ bool FZuriEnumTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("a path that names no artboard lists nothing"), Instance->GetPropertiesIn(TEXT("nobody")).IsEmpty() && Instance->GetPropertiesIn(TEXT("card/title")).IsEmpty());
 
+	// The same artboard nested as "rows" is a list with no copy: what each copy has is listed all the same,
+	// with its type and options, and a copy that is not there lists nothing.
+	const TArray<FZuriProperty> Rows = Instance->GetPropertiesIn(TEXT("rows"));
+	TestTrue(TEXT("an empty list's rows are listed with their types"), Rows.Num() == 2 && Rows[0].Type == EZuriPropertyType::String && Rows[1].Type == EZuriPropertyType::Enum && Rows[1].Options.Num() == 2);
+	TestTrue(TEXT("and there is none of them to read"), Instance->GetPropertiesIn(TEXT("rows/0")).IsEmpty() && !Instance->HasProperty(TEXT("rows/title")));
+	// "fed" is a Row whose number the artboard writes (its place in the list): not the host's to set there.
+	AddExpectedErrorPlain(TEXT("no number property called 'fed/at' for the host to set"), EAutomationExpectedErrorFlags::Contains, 1);
+	TestFalse(TEXT("a property bound from outside refuses the host"), Instance->SetNumber(TEXT("fed/at"), 3.0f));
+	TestEqual(TEXT("and stays what the artboard wrote"), Instance->GetNumber(TEXT("fed/at")), 0.0f);
+
 	// The file starts it on its second option.
 	TestEqualSensitive(TEXT("the authored option, by name"), Instance->GetString(TEXT("mode")), FString(TEXT("busy")));
 	TestEqual(TEXT("the authored option, by position"), Instance->GetNumber(TEXT("mode")), 1.0f);

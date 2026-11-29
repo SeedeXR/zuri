@@ -154,6 +154,9 @@ namespace Zuri
         public static extern nuint zuri_instance_property_name(IntPtr inst, byte* within, nuint withinLen, uint index, byte* buf, nuint cap);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint zuri_instance_property_type(IntPtr inst, byte* within, nuint withinLen, uint index);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern uint zuri_instance_property_type_of(IntPtr inst, byte* name, nuint nameLen);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]

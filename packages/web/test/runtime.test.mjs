@@ -290,9 +290,10 @@ test('a list is as long as its count says, and each copy has a view model', () =
   const scene = `{ "zuri": 1, "children": [
     { "type": "Artboard", "name": "Main", "children": [
       { "type": "ViewModel", "name": "vm", "children": [ { "type": "Property", "name": "items", "valueType": "number", "value": 3 } ] },
-      { "type": "NestedArtboard", "name": "rows", "artboard": "Row", "children": [ { "type": "Bind", "source": "items", "property": "count" } ] } ] },
+      { "type": "NestedArtboard", "name": "rows", "artboard": "Row", "children": [ { "type": "Bind", "source": "items", "property": "count" },
+        { "type": "Bind", "into": "at", "index": true } ] } ] },
     { "type": "Artboard", "name": "Row", "children": [ { "type": "ViewModel", "name": "vm", "children": [
-      { "type": "Property", "name": "title", "valueType": "string", "value": "Item" } ] } ] } ] }`;
+      { "type": "Property", "name": "title", "valueType": "string", "value": "Item" }, { "type": "Property", "name": "at", "valueType": "number" } ] } ] } ] }`;
   const inst = editor.load(editor.compile(scene)).instantiate();
   // The list is there before anything plays, and follows `items` as soon as it is set.
   assert.equal(inst.getString('rows/2/title'), 'Item');
@@ -302,6 +303,14 @@ test('a list is as long as its count says, and each copy has a view model', () =
   inst.play();
   inst.advance(0);
   assert.deepEqual([inst.getString('rows/5/title'), inst.getString('rows/0/title'), inst.getString('rows/title')], ['Sixth', 'Item', 'Item']);
+  // What the list writes into each copy (its place) is not the host's to set there.
+  assert.equal(inst.getNumber('rows/4/at'), 4);
+  assert.throws(() => inst.setNumber('rows/4/at', 9), /"rows\/4\/at" \(number\) was not set: .* the artboard around it writes this property/);
+  // An empty list's rows can still be listed, with what kind each property is; there is no copy to read.
+  inst.setNumber('items', 0);
+  const row = [['title', 'string'], ['at', 'number']];
+  assert.deepEqual([inst.propertiesIn('rows').map((p) => [p.name, p.type]), inst.propertiesIn('rows/0'), inst.propertyType('rows/0/title')], [row, [], null]);
+  assert.throws(() => inst.getString('rows/title'), /no view-model property "rows\/title"/);
   inst.free();
 });
 

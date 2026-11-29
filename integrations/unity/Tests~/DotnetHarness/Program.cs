@@ -282,7 +282,8 @@ namespace Zuri.Harness
         }
 
         // Tests~/Fixtures/enum.json: one enum property, "mode", with the Options idle, busy and done, set to busy,
-        // and an artboard nested as "card" with a string, "title", and an enum, "size".
+        // and an artboard nested as "card" with a string, "title", and an enum, "size". The same artboard is
+        // nested as "rows", a list with no copy, and a Row as "fed", whose number "at" the artboard writes (its place).
         static void Enums(byte[] zur)
         {
             using (ZuriFile file = ZuriFile.Load(zur))
@@ -299,6 +300,12 @@ namespace Zuri.Harness
                 Check(card.Count == 2 && card[0].Name == "title" && card[0].Type == ZuriPropertyType.String && card[0].Options.Length == 0, "nested: " + card.Count + " properties in \"card\", the first a string");
                 Check(card.Count == 2 && card[1].Name == "size" && card[1].Type == ZuriPropertyType.Enum && string.Join(", ", card[1].Options) == "small, large", "nested: an enum there lists its Options");
                 Check(instance.PropertiesIn("").Count == 1 && instance.PropertiesIn("nobody").Count == 0 && instance.PropertiesIn("card/title").Count == 0, "nested: \"\" is the instance's own artboard, and a path that names no artboard lists nothing");
+                // A list with no copy yet still lists what each copy has, with its type and Options; a copy that is not there lists nothing.
+                IReadOnlyList<ZuriProperty> rows = instance.PropertiesIn("rows");
+                Check(rows.Count == 2 && rows[0].Type == ZuriPropertyType.String && rows[1].Type == ZuriPropertyType.Enum && string.Join(", ", rows[1].Options) == "small, large", "nested: an empty list's rows are listed with their types");
+                Check(instance.PropertiesIn("rows/0").Count == 0 && !instance.TryGetPropertyType("rows/title", out _), "nested: and there is none of them to read");
+                // What the artboard around it writes into a nested one is not the host's to set there.
+                Check(!instance.SetNumber("fed/at", 3f) && instance.GetNumber("fed/at") == 0f, "nested: a property bound from outside refuses the host");
             }
         }
 

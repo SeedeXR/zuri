@@ -542,7 +542,8 @@ takes pointer input, and its events reach the host.
   `level` to every call that takes a property name (set, get, fire), and
   `card/badge/count` goes two levels down. The host can list what is there (see each
   wrapper's docs). A Property that a Bind writes `into` is
-  written again every frame, so set those through the outer artboard. Because of the
+  written again every frame, so a host that sets it by path is refused: set those
+  through the outer artboard. Because of the
   `/`, a Property's or a NestedArtboard's name cannot have one in it, and two
   NestedArtboards of one artboard cannot share a name.
 
@@ -576,7 +577,8 @@ the other along its `flow` (`row`, the default, or `column`) with its `gap` betw
   `number`, in place of a `source`. What the row binds to that Property (a label with
   `"add": 1`, a colour picked by a state machine, a delay) then differs from row to
   row with no host involved. Like anything bound `into` a copy it is written every
-  frame. A `change` Listener in the row hears it at the first frame where it differs
+  frame, so a host that sets it by path (`rows/1/number`) is refused: what it set
+  would not last. A `change` Listener in the row hears it at the first frame where it differs
   from the Property's own value in the document: give that a value no row has (`-1`)
   for every row to hear its position.
 - One Bind writes a value into a Property of a copy: two Binds `into` the same one are

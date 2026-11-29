@@ -5,6 +5,110 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 12:34:45 - Session 4 (continued): what a list's rows have, and a setter that says no
+
+**Found at the start of this unit.** fb1f0ea (the logo in Unity, a docs site) went to
+`main`: CI `success` on the three systems at the first run (run 46246757654), and the
+engines gate exit 0 (run, for the first time, from a `git worktree` of the commit under
+`target/scratch`, so that the working tree was free for this unit meanwhile). The push
+started the docs workflow (run 46247954964, `success`), and the site answers:
+`https://seedexr.github.io/zuri/` and four other addresses under it gave 200, the front
+page with its title. The README names the address now.
+
+**Why.** The owner pasted the two open items about paths and said: research the best
+course, weigh it, decide, and finish them.
+
+**Decided, and why.**
+1. *What a list's rows have.* Two kinds of question are asked by path. What there is
+   to have is the file's to say (a schema does not depend on there being data: as
+   Rive's view-model definitions are the file's and their values an instance's; as a
+   GraphQL or a protobuf description is there with no row in hand). What there is, is
+   the instance's. So the listing answers from the artboards the file nests by the path,
+   whatever copies there are, and the getters, the setters and `property_type_of` go on
+   asking the instance. Weighed and dropped: (a) answering `property_type_of` from the
+   file too. I built it first; the web wrapper's own test showed what it costs: every
+   wrapper uses that function to tell an empty string from a missing property, and for
+   a path into an empty list it would have said "there" (a silent "" where it threw).
+   (b) A file-level API beside the instance's: four more surfaces to learn for one
+   question. (c) Leaving it as it was: a host cannot lay out a row's controls before
+   it has rows. What it took: one function added to the C ABI
+   (`zuri_instance_property_type`, a listed property's type by its place; no new ABI
+   version, as additions have none), because the wrappers found a listed property's
+   type through `property_type_of`, which says nothing of a row that is not there.
+2. *A setter on what the outer artboard writes.* It said yes and the value was gone at
+   the next advance. Refusing is the answer the API already has for "this cannot be
+   set" (no such property, the wrong kind), and a no that is true beats a yes that is
+   not. Weighed and dropped: writing through to the outer Property (it changes every
+   other copy, at a distance); letting the host's value win (it breaks what the file's
+   author bound); a warning and a yes (still a yes). A trigger so bound is still fired
+   by path: firing writes nothing that the outer artboard writes over.
+
+**Done** (`crates/zuri-core/src/instance.rs`).
+- `hop` (free function): one step of a path by the file: which NestedArtboard, the copy
+  named if one is, the rest. `child` (the instance's walk) is `hop` and a look at the
+  copies; `named` (the file's walk) begins where `at` ends, and goes on by the file's
+  artboards while the path names no copy and it is not yet eight levels down (no
+  instance is ever made further): what is left of a path that it does not follow to
+  its end is no Property's name, so such a path lists nothing.
+- `listed` (the slice of a named artboard's Properties) behind `properties` and the new
+  `property_kinds`; `options` by `named`; `property_type` by the instance, as before.
+- `by` on an instance (which NestedArtboard of which artboard it is nested by) and
+  `given(slot)`: bound `into`, or indexed. `set_number`, `set_color` and `set_string`
+  refuse such a slot.
+- C: `zuri_instance_property_type(inst, artboard, len, index)`. Web `propertiesIn`,
+  Unity `PropertiesIn` and Unreal `GetPropertiesIn` take the type from it (the web one
+  falls back to the old way on a runtime that has no such export). The web player's
+  error for a refused setter says what kind the property is and that one written from
+  outside is set through the outer one; the Unreal warning and the CLI's `--set`
+  message say the same in their own words.
+- From the scrolling unit's review, as promised there: a `scrollProgress` that was
+  said stays as said through a later layout in which it was not said again (`lay_out`
+  leaves the two properties alone where the content is where it was said to be).
+
+**Verified.** `features.rs`: in `a_nested_artboard_with_a_count_is_a_list`, an empty
+list's rows listed with their types and an enum's Options, nothing for a copy that is
+not there, `property_type` still nothing for an empty list; the three kinds of setter
+refused where the outer artboard writes (a value, a copy's place, one level further
+down) and allowed beside it, a bound trigger fired in one copy;
+`the_host_reaches_a_nested_view_model_by_path` (the same Card nested twice, bound and
+not); `hostile_scenes...` (eight levels and no ninth); `a_layout_let_go_of...` (the said
+progress through a later layout). Web `runtime.test.mjs` through the wasm and the
+wrapper: the listing of an empty list, the refusal and its words, a missing copy. C
+`smoke.c`: the type by place. Mutation checks: 13 on the first form, 12 on the form
+after the size work, 7 after the split; two survived a first round (which of two
+NestedArtboards feeds a Property; the lifted row of the snap test) and got checks.
+
+**Size.** Lite wasm 84,965 to 85,618 bytes brotli (0.7 KB). A first form was 85,725:
+an iterator over an `Option` of a slice in `properties` cost 370 bytes against a slice
+that is empty or not (measured, the note is in the code). `LITE_LIMIT` 85,500 to 86,000.
+
+**Reviews.** Code review (high), six findings, all fixed. (1) The layout fix above
+left `scrollProgress` at its old value where a list stops having anything to scroll and
+`scrolled` goes to 0 in the same step (`0 != part * 0` is never true): where there is
+nothing to scroll the two are always written; the reviewer's scene is the test, and
+the test fails without it. (2) The words for a refused setter were said of getters
+and of `fire` too, and blamed a Bind where the value was wrong: now only setters say
+them, as one of two things it may be (the web player's error, the Unreal warnings,
+the CLI's hint). (3) `zuri_last_error` after a refused setter said there was no such
+property: the three texts say what a refusal may be. (4) The Unity README's list of
+why a setter returns false, and a line of `format.md`, had not moved with the code.
+(5) Nothing failed with the Unity or the Unreal wrapper's change taken back: the
+fixture both use (`enum.json`, in each one's own copy) has an empty list of Cards and
+a Row whose number the artboard writes, and the C# harness and `ZuriTests.cpp` each
+check the listing with its types and the refusal. (6) The placeholders in this entry.
+Ponytail review, five cuts, all taken: `named` begins where `at` ends (no second
+watch on the instance, no `Option`); one listing assertion that another repeats; the
+web `missing` asking the type once; the kinds asked in the same call as the names;
+a comment that said what the line under it says. Refused: nothing.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (146 `ok` lines; lite
+wasm 85,618 bytes brotli under the 86,000 tripwire; the default build 139,990; the
+editor's 192,421; the C# harness with its three new checks; the docs site, 15 pages).
+The engines gate (from a worktree of the commit) and CI on the three systems run on
+the commit before it goes to `main`; what they said is at the top of the next entry.
+
+---
+
 ## 2026-11-29 12:04:02 - Session 4 (continued): the logo in Unity, and a docs site in the brand
 
 **Found at the start of this unit.** 9ccb57a (a list that is let go of) went to `main`

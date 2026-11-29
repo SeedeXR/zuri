@@ -353,18 +353,23 @@ export class Instance {
   }
   /**
    * The view-model properties of a nested artboard, by its path: `'card'` is the artboard
-   * nested under that name, `'rows/2'` the third copy of a list (`'rows'` is its first).
-   * Empty where nothing is nested by that path, which a list without copies is too.
-   * Each is set as `card/` + its name.
+   * nested under that name, `'rows'` what every copy of a list has (also while it has
+   * none), `'rows/2'` its third copy. Empty where nothing is nested by that path, which a
+   * copy that is not there is too. Each is set as `card/` + its name.
    */
   propertiesIn(artboard: string): { name: string; type: PropertyType; options?: string[] }[] {
     const { x, handle, runtime } = this;
     // (Not `this.name`, which keeps what it is given: the copies of a list come and go.)
-    const names = runtime.with(artboard, (at, atLen) =>
-      Array.from({ length: x.zuri_instance_property_count(handle, at, atLen) }, (_, i) => runtime.string((b, c) => x.zuri_instance_property_name(handle, at, atLen, i, b, c))));
-    return names.map((name) =>
+    // Each with its kind by its place in the list, which the file says: so also for a list with no copy yet.
+    // (A runtime built before 2026-11-29 has no such call: there the kind is asked by path, of a copy that is there.)
+    const listed = runtime.with(artboard, (at, atLen) =>
+      Array.from({ length: x.zuri_instance_property_count(handle, at, atLen) }, (_, i): [string, number | undefined] => [
+        runtime.string((b, c) => x.zuri_instance_property_name(handle, at, atLen, i, b, c)),
+        x.zuri_instance_property_type?.(handle, at, atLen, i),
+      ]));
+    return listed.map(([name, kind]) =>
       runtime.with(artboard ? `${artboard}/${name}` : name, (ptr, len) => {
-        const type = TYPES[x.zuri_instance_property_type_of(handle, ptr, len)];
+        const type = TYPES[kind ?? x.zuri_instance_property_type_of(handle, ptr, len)];
         if (type !== 'enum') return { name, type };
         const options = Array.from({ length: x.zuri_instance_property_option_count(handle, ptr, len) }, (_, o) =>
           runtime.string((b, c) => x.zuri_instance_property_option_name(handle, ptr, len, o, b, c)));
@@ -427,24 +432,30 @@ export class Instance {
   }
 
   /**
-   * The type of the property a name refers to, or null if there is none. A name can be a
-   * path into a nested artboard: `card/title` is the property `title` of the artboard
-   * nested under the name `card` (every getter and setter here takes one); `properties`
-   * lists the outer artboard's and `propertiesIn('card')` those of the one nested there.
+   * The type of the property a name refers to, or null if there is none to read and to
+   * write (in a list: where the copy is not there). A name can be a path into a nested
+   * artboard: `card/title` is the property `title` of the artboard nested under the name
+   * `card` (every getter and setter here takes one); `properties` lists the outer
+   * artboard's and `propertiesIn('card')` those of the one nested there.
    */
   propertyType(name: string): PropertyType | null {
     const [ptr, len] = this.name(name);
     return TYPES[this.x.zuri_instance_property_type_of(this.handle, ptr, len)] ?? null;
   }
 
-  private missing(name: string): Error {
+  /** `setting`: a setter was refused (a property that is there can still not be the host's to set). */
+  private missing(name: string, setting = false): Error {
     // For a path, the list is of where it starts: the part before the first "/" names a nested artboard.
     const hint = name.includes('/') ? ' (a path: the part before each "/" is the name of a NestedArtboard)' : '';
+    const type = setting && name.includes('/') && this.propertyType(name);
+    if (type) {
+      return new Error(`Zuri: "${name}" (${type}) was not set: the value is not one it takes, or the artboard around it writes this property (a Bind with \`into\`), and then the outer property is the one to set`);
+    }
     return new Error(`Zuri: no view-model property "${name}"${hint}. Properties: ${this.properties.map((p) => p.name).join(', ') || '(none)'}`);
   }
   setNumber(name: string, value: number): void {
     const [ptr, len] = this.name(name);
-    if (!this.x.zuri_instance_set_number(this.handle, ptr, len, value)) throw this.missing(name);
+    if (!this.x.zuri_instance_set_number(this.handle, ptr, len, value)) throw this.missing(name, true);
   }
   getNumber(name: string): number {
     const [ptr, len] = this.name(name);
@@ -459,7 +470,7 @@ export class Instance {
   }
   setColor(name: string, color: string | number): void {
     const [ptr, len] = this.name(name);
-    if (!this.x.zuri_instance_set_color(this.handle, ptr, len, parseColor(color))) throw this.missing(name);
+    if (!this.x.zuri_instance_set_color(this.handle, ptr, len, parseColor(color))) throw this.missing(name, true);
   }
   getColor(name: string): string {
     const [ptr, len] = this.name(name);
@@ -468,7 +479,7 @@ export class Instance {
   }
   setString(name: string, value: string): void {
     const [ptr, len] = this.name(name);
-    if (!this.runtime.with(value, (v, vlen) => this.x.zuri_instance_set_string(this.handle, ptr, len, v, vlen))) throw this.missing(name);
+    if (!this.runtime.with(value, (v, vlen) => this.x.zuri_instance_set_string(this.handle, ptr, len, v, vlen))) throw this.missing(name, true);
   }
   getString(name: string): string {
     // The C call gives "" for a missing property as for an empty string: ask first.

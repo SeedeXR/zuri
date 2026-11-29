@@ -481,6 +481,17 @@ fn hostile_scenes_fail_fast_and_missing_references_point_at_nothing() {
     let err = Instance::new(&file, 0).err().expect("refused").to_string();
     assert!(err.contains("nested artboard instances"), "{err}");
 
+    // An artboard that nests itself once is eight deep, and no path leads further than that:
+    // what the file would say of a ninth is not said, as there is never one.
+    let own = load(
+        r#"{ "type": "Artboard", "name": "Self", "children": [ { "type": "ViewModel", "children": [ { "type": "Property", "name": "t", "valueType": "number" } ] },
+          { "type": "NestedArtboard", "name": "me", "artboard": "Self" } ] }"#,
+    );
+    let inst = Instance::new(&own, 0).unwrap();
+    let down = |levels: usize| format!("{}t", "me/".repeat(levels));
+    assert_eq!([8, 9].map(|levels| (inst.property_type(&down(levels)), inst.number(&down(levels)))), [(Some(0), Some(0.0)), (None, None)]);
+    assert_eq!([8, 9].map(|levels| inst.properties("me/".repeat(levels).trim_end_matches('/')).count()), [1, 0]);
+
     // A NestedArtboard without a target nests nothing (it used to pick object 0: its own artboard).
     let file = load(
         r##"{ "type": "Artboard", "width": 20, "height": 20, "children": [
@@ -774,6 +785,26 @@ fn the_host_reaches_a_nested_view_model_by_path() {
     let kinds = ["level", "card/level", "card/tint", "card/title", "card/size", "card/go", "card/badge/count", "card/nothing", "nobody/level"];
     assert_eq!(kinds.map(|name| inst.property_type(name)), [Some(0), Some(0), Some(3), Some(4), Some(5), Some(2), Some(0), None, None]);
 
+    // A Property that the artboard around it binds `into` is written from there at every
+    // advance: the host is refused it (what it set would not last), and sets the outer one.
+    // One beside it that is not bound is the host's, and a bound trigger can still be fired.
+    let fed = load(
+        r##"{ "type": "Artboard", "name": "Main", "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "paint", "valueType": "color", "value": "#ff0000" }, { "type": "Property", "name": "poke", "valueType": "trigger" } ] },
+          { "type": "NestedArtboard", "name": "plain", "artboard": "Card" },
+          { "type": "NestedArtboard", "name": "card", "artboard": "Card", "children": [ { "type": "Bind", "source": "paint", "into": "tint" }, { "type": "Bind", "source": "poke", "into": "go" } ] } ] },
+        { "type": "Artboard", "name": "Card", "children": [ { "type": "ViewModel", "children": [
+          { "type": "Property", "name": "tint", "valueType": "color" }, { "type": "Property", "name": "free", "valueType": "color" }, { "type": "Property", "name": "go", "valueType": "trigger" } ] } ] }"##,
+    );
+    let mut inst = play(&fed);
+    assert!(
+        !inst.set_color("card/tint", 0xff00_ff00) && inst.set_color("card/free", 0xff00_ff00) && inst.fire("card/go") && inst.set_color("paint", 0xff00_00ff)
+    );
+    // (`plain` is the same Card nested with nothing bound into it: all of it is the host's.)
+    assert!(inst.set_color("plain/tint", 0xff12_3456));
+    inst.advance(0.0);
+    assert_eq!((inst.color("card/tint"), inst.color("card/free"), inst.color("plain/tint")), (Some(0xff00_00ff), Some(0xff00_ff00), Some(0xff12_3456)));
+
     // A path is cut at each `/` and begins with a NestedArtboard's name: the compiler
     // refuses a name with a `/` in it, and two NestedArtboards of one name.
     let refused =
@@ -846,10 +877,13 @@ fn a_nested_artboard_with_a_count_is_a_list() {
     // And a Bind with `index` gives each copy its position: here into `at`, and the one
     // Badge in each Row its own, which is 0.
     assert_eq!(["rows/0/at", "rows/1/at", "rows/2/at", "rows/2/badge/dot"].map(|name| inst.number(name)), [Some(0.0), Some(1.0), Some(2.0), Some(0.0)]);
-    // Like anything bound `into` a copy it is written every frame: what the host writes there does not last.
-    assert!(inst.set_number("rows/1/at", 99.0));
+    // What is bound `into` a copy is written from the artboard around it at every frame, so
+    // the host is refused there (what it wrote would not last): a copy's place, a value,
+    // and so one level further down. What is not so bound is the host's to set.
+    assert!(!inst.set_number("rows/1/at", 99.0) && !inst.set_string("rows/0/label", "light") && !inst.set_number("rows/2/badge/dot", 5.0));
+    assert!(!inst.set_number("rows/at", 99.0) && inst.set_number("rows/1/on", 1.0) && inst.set_number("rows/1/on", 0.0));
     inst.advance(0.0);
-    assert_eq!(inst.number("rows/1/at"), Some(1.0));
+    assert_eq!((inst.number("rows/1/at"), inst.string("rows/0/label")), (Some(1.0), Some("dark")));
     inst.advance(0.0);
     {
         let at = pixels(&mut inst);
@@ -946,6 +980,7 @@ fn a_nested_artboard_with_a_count_is_a_list() {
         inst.set_number("b", b);
         inst.advance(0.0);
     };
+    // (Whether there is a property to read and to write: in a list, the copy has to be there.)
     let there = |inst: &Instance, names: [&str; 3]| names.map(|name| inst.property_type(name).is_some());
     let mut inst = play(&two(""));
     // The first list takes what room there is; the second still follows its own count,
@@ -955,6 +990,13 @@ fn a_nested_artboard_with_a_count_is_a_list() {
     assert_eq!(there(&inst, ["A/4090/t", "A/4091/t", "B/4/t"]), [true, false, true]);
     both(&mut inst, 5000.0, 0.0);
     assert_eq!(there(&inst, ["A/4095/t", "A/4096/t", "B/t"]), [true, false, false]);
+    // What every copy of a list has is the file's to say, whatever copies there are: an empty
+    // list's rows can be listed, with what kind each Property is (a number and a trigger).
+    // There is still none to read or to write, and a copy that is not there lists nothing.
+    assert_eq!((inst.properties("B").collect::<Vec<_>>(), inst.property_kinds("B").collect::<Vec<_>>()), (vec!["t", "go"], vec![0, 2]));
+    assert!(
+        inst.properties("B/0").next().is_none() && inst.property_kinds("B/0").next().is_none() && inst.number("B/t").is_none() && !inst.set_number("B/t", 1.0)
+    );
     // And the other way: the second grows into what the first gave up.
     both(&mut inst, 4000.0, 4000.0);
     assert_eq!(there(&inst, ["A/3999/t", "B/95/t", "B/96/t"]), [true, true, false]);
@@ -969,6 +1011,12 @@ fn a_nested_artboard_with_a_count_is_a_list() {
         inst.advance(0.0);
     }
     assert_eq!((inst.number("a"), inst.take_events().len()), (Some(4.0), 4));
+    // (A trigger that is bound `into` the copies can still be fired in one of them by the host: a
+    // trigger holds nothing that the artboard around it would write over.)
+    assert!(inst.fire("A/1/go"));
+    inst.advance(0.0);
+    inst.advance(0.0);
+    assert_eq!(inst.take_events().len(), 1);
     // Room that a list further down gives up is taken at the next advance, with nothing set.
     let deep = load(
         r##"{ "type": "Artboard", "name": "Main", "children": [
@@ -1052,16 +1100,23 @@ fn a_nested_artboard_with_a_count_is_a_list() {
             { "type": "Property", "name": "size", "valueType": "enum", "children": [ { "type": "Option", "name": "none" }, { "type": "Option", "name": "some" } ] } ] },
           { "type": "NestedArtboard", "name": "rows", "artboard": "Item", "children": [ { "type": "Bind", "source": "size", "property": "count", "mul": 3 } ] } ] },
         { "type": "Artboard", "name": "Item", "children": [
-          { "type": "ViewModel", "name": "vm", "children": [ { "type": "Property", "name": "t", "valueType": "number" } ] } ] }"##,
+          { "type": "ViewModel", "name": "vm", "children": [ { "type": "Property", "name": "t", "valueType": "number" },
+            { "type": "Property", "name": "kind", "valueType": "enum", "children": [ { "type": "Option", "name": "plain" }, { "type": "Option", "name": "bold" } ] } ] } ] }"##,
     );
     let mut inst = Instance::new(&sized, 0).unwrap();
+    // (The list is empty at first: what its rows have is told all the same, an enum's Options
+    // too; and there is none of it to read.)
+    assert_eq!(
+        (inst.property_kinds("card/rows").collect::<Vec<_>>(), inst.options("card/rows/kind").len(), inst.options("card/rows/0/kind").len()),
+        (vec![0, 5], 2, 0)
+    );
     assert!(inst.property_type("card/rows/t").is_none() && inst.set_string("card/size", "some"));
     assert_eq!(there(&inst, ["card/rows/2/t", "card/rows/3/t", "card/rows/t"]), [true, false, true]);
     // The host lists by path what there is to set: the properties of an artboard (this
     // one, a nested one, a copy of a list that is there) and the Options of an enum.
     let listed =
         ["", "card", "card/rows/2", "card/rows", "card/rows/3", "card/size", "nobody", "card/"].map(|artboard| inst.properties(artboard).collect::<Vec<_>>());
-    assert_eq!(listed, [vec![], vec!["size"], vec!["t"], vec!["t"], vec![], vec![], vec![], vec![]]);
+    assert_eq!(listed, [vec![], vec!["size"], vec!["t", "kind"], vec!["t", "kind"], vec![], vec![], vec![], vec![]]);
     let options = |name: &str| inst.options(name).iter().map(|o| o.to_string()).collect::<Vec<_>>();
     assert_eq!(["card/size", "card/rows/t", "size"].map(options), [vec!["none", "some"], vec![], vec![]]);
 
@@ -2907,7 +2962,16 @@ fn a_layout_let_go_of_goes_on_and_snaps() {
         assert_eq!((pos(&inst), inst.number("part").unwrap()), want, "{name} set to {set}");
     }
     // A Layout whose `scrollProgress` a Property says is not moved by hand, as with `scrolled`.
-    let led = load(&source("").replacen(r#""scrollProgress", "direction": "twoWay""#, r#""scrollProgress""#, 1));
+    // (`aside` moves a shape that has nothing to do with the list: for a layout in which nothing of the list was set.)
+    let led = source("")
+        .replacen(r#""scrollProgress", "direction": "twoWay""#, r#""scrollProgress""#, 1)
+        .replacen(r#"{ "type": "Property", "name": "pos""#, r#"{ "type": "Property", "name": "aside", "valueType": "number" }, { "type": "Property", "name": "pos""#, 1)
+        .replacen(
+            r#"{ "type": "Layout", "name": "list""#,
+            r#"{ "type": "Shape", "children": [ { "type": "Bind", "source": "aside", "property": "x" }, { "type": "Rectangle", "width": 2, "height": 2 } ] }, { "type": "Layout", "name": "list""#,
+            1,
+        );
+    let led = load(&led);
     let mut inst = play(&led);
     drop(pixels(&mut inst));
     inst.pointer(Pointer::Down, 30.0, 50.0);
@@ -2923,6 +2987,35 @@ fn a_layout_let_go_of_goes_on_and_snaps() {
     inst.advance(0.0);
     assert_eq!((inst.advance(0.0), inst.property(object(inst.file(), "list"), p::SCROLL_PROGRESS)), (false, Some(said)));
     assert!(near(pos(&inst), said * 55.0));
+    // (Where the list then has nothing to scroll, it is no part of the way: 0, also when how
+    // far it has gone is put to 0 in the same step. Here both are bound both ways, and `tall`
+    // is how tall the list is.)
+    let grown = source("")
+        .replacen(
+            r#"{ "type": "Property", "name": "pos""#,
+            r#"{ "type": "Property", "name": "tall", "valueType": "number", "value": 50 }, { "type": "Property", "name": "pos""#,
+            1,
+        )
+        .replacen(
+            r#"{ "type": "Bind", "source": "pos", "property": "scrolled", "direction": "twoWay" }"#,
+            r#"{ "type": "Bind", "source": "pos", "property": "scrolled", "direction": "twoWay" }, { "type": "Bind", "source": "tall", "property": "height" }"#,
+            1,
+        );
+    let mut fits = play(&load(&grown));
+    fits.set_number("part", 0.4);
+    fits.advance(0.0);
+    fits.advance(0.0);
+    assert_eq!((pos(&fits), fits.number("part")), (22.0, Some(0.4)));
+    fits.set_number("tall", 300.0);
+    fits.set_number("pos", 0.0);
+    for _ in 0..4 {
+        fits.advance(0.0);
+    }
+    assert_eq!((pos(&fits), fits.number("part")), (0.0, Some(0.0)));
+    // And stays so through a later layout in which it was not said again.
+    inst.set_number("aside", 5.0);
+    inst.advance(0.0);
+    assert_eq!((inst.property(object(inst.file(), "list"), p::SCROLL_PROGRESS), inst.advance(0.0)), (Some(said), false));
 
     // A Layout that takes its size in a second round (rows that wrap once the list has
     // stretched them: one line 20 tall at first, four after) can go as far as it then has to: 30.

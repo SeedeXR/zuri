@@ -54,6 +54,8 @@ int main(int argc, char **argv) {
     char fourth[16] = {0};
     CHECK(zuri_instance_property_count(inst, "", 0) == 5 && zuri_instance_property_name(inst, "", 0, 3, fourth, sizeof fourth) == 6 && !strcmp(fourth, "accent"));
     CHECK(zuri_instance_property_count(inst, "nobody", 6) == 0 && zuri_instance_property_name(inst, "nobody", 6, 0, NULL, 0) == 0);
+    /* The type of each, by its place in the list. */
+    CHECK(zuri_instance_property_type(inst, "", 0, 3) == ZURI_COLOR && zuri_instance_property_type(inst, "", 0, 5) == ZURI_NONE && zuri_instance_property_type(inst, "nobody", 6, 0) == ZURI_NONE);
     /* A path that is not UTF-8 is not the empty one, which is the instance's own artboard. */
     CHECK(zuri_instance_property_count(inst, "\xe9", 1) == 0 && zuri_instance_property_name(inst, "\xe9", 1, 0, NULL, 0) == 0);
     /* By name (or by a path into a nested artboard, of which this scene has none). */

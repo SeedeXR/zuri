@@ -48,6 +48,24 @@ struct VmVal {
 /// The Properties of an artboard, the NestedArtboard of it that an instance is made
 /// for, and which copy of it this one is.
 type Fed<'a> = (&'a [VmVal], &'a crate::file::Nest, usize);
+/// One step of a path, by the file: which of artboard `ab`'s NestedArtboards the path
+/// begins with (by name), the copy it then names if it names one ("rows/2/title": 2),
+/// and the rest of the path.
+// (On bytes: slicing a str brings its panic messages into the wasm.)
+fn hop<'a>(file: &File, ab: usize, path: &'a str) -> Option<(usize, Option<usize>, &'a str)> {
+    let bytes = path.as_bytes();
+    let cut = bytes.iter().position(|b| *b == b'/')?;
+    let (def, mut rest) = (&file.artboards[ab], path.get(cut + 1..)?);
+    let i = def.nests.iter().position(|nest| file.objects[def.nodes[nest.node as usize].obj as usize].bytes(p::NAME) == Some(&bytes[..cut]))?;
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let mut copy = None;
+    if digits > 0 && rest.as_bytes().get(digits) == Some(&b'/') {
+        // (More digits than a list can be long is past its end, and cannot overflow.)
+        copy = Some(rest.bytes().take(digits).fold(0, |n: usize, b| (n * 10 + (b - b'0') as usize).min(MAX_NESTED as usize)));
+        rest = rest.get(digits + 1..)?;
+    }
+    Some((i, copy, rest))
+}
 /// What an artboard binds `into` a nested one goes down into it: the values that differ,
 /// the copy's position `at`, and (with `fires`) a trigger fired this frame. True when
 /// anything went.
@@ -195,8 +213,10 @@ pub struct Instance {
     /// (NestedArtboard node, its instances: as many copies as its `count` says), parallel
     /// to `Artboard::nests`.
     pub(crate) nested: Vec<(u32, Vec<Instance>)>,
-    /// How many artboards this one is nested in.
+    /// How many artboards this one is nested in, and by which NestedArtboard of which
+    /// artboard (its place among that one's nests).
     depth: u32,
+    by: Option<(usize, usize)>,
     events: Vec<u32>,
     /// Artboard -> surface pixels, from the last render. Pointer input is mapped through it.
     pub(crate) view: Mat,
@@ -289,6 +309,7 @@ impl Instance {
             player: Player::None,
             nested: ab.nests.iter().map(|nest| (nest.node, Vec::new())).collect(),
             depth,
+            by: None,
             events: Vec::new(),
             view: Mat::IDENTITY,
             dirty: true,
@@ -1257,9 +1278,11 @@ impl Instance {
                 // and is left as it was said (what set it finds it so, and the scene settles).
                 self.part[l as usize] = part;
                 self.set(l, p::SCROLLED, PVal::F(part * far));
-            } else {
+            } else if set || far <= 0.0 || self.f(l, p::SCROLLED) != self.part[l as usize] * far {
                 // The properties are kept to where the content is, so that what reads them
                 // (a Bind both ways, for a host that adds to it) never has to unwind them.
+                // (Where it is where it was said to be, what was said is left alone; not
+                // where there is nothing to scroll, which is no part of the way.)
                 self.scroll_to(l, geom::within(if set { part * far } else { self.f(l, p::SCROLLED) }, 0.0, far));
             }
             let (gone, down) = (self.f(l, p::SCROLLED), (self.u(l, p::FLOW) == 1) != (self.u(l, p::WRAP) != 0));
@@ -1480,24 +1503,36 @@ impl Instance {
         self.def().vm.iter().position(|v| v.name == name && types.contains(&v.ty))
     }
     /// `card/title` is the property `title` of the artboard nested as `card`, and so on
-    /// down: the nested instance a path begins with, and the rest of the path.
-    // (On bytes: slicing a str brings its panic messages into the wasm.)
+    /// down: the nested instance a path begins with, and the rest of the path. In a list
+    /// a number may come next, which copy from 0 ("rows/2/title"); without one it is the first.
     fn child<'a>(&self, path: &'a str) -> Option<(usize, usize, &'a str)> {
-        let bytes = path.as_bytes();
-        let cut = bytes.iter().position(|b| *b == b'/')?;
-        let (ab, mut rest) = (self.def(), path.get(cut + 1..)?);
-        let named = |node: u32| self.file.objects[ab.nodes[node as usize].obj as usize].bytes(p::NAME) == Some(&bytes[..cut]);
-        let i = self.nested.iter().position(|(node, _)| named(*node))?;
-        // In a list a number comes next, which copy from 0: "rows/2/title". Without one it
-        // is the first.
-        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-        let mut copy = 0;
-        if digits > 0 && rest.as_bytes().get(digits) == Some(&b'/') {
-            // (More digits than a list can be long is past its end, and cannot overflow.)
-            copy = rest.bytes().take(digits).fold(0, |n: usize, b| (n * 10 + (b - b'0') as usize).min(MAX_NESTED as usize));
-            rest = rest.get(digits + 1..)?;
-        }
+        let (i, copy, rest) = hop(&self.file, self.ab, path)?;
+        let copy = copy.unwrap_or(0);
         (copy < self.nested[i].1.len()).then_some((i, copy, rest))
+    }
+    /// What a path names in the file: the artboard it ends in, and the property's own
+    /// name. As far as there are instances it is where `at` leads; from there on the
+    /// file says what is nested, whatever copies a list has just now, so a path that
+    /// names no copy ("rows/title") is answered for an empty list as well. One that names
+    /// a copy that is not there ("rows/2/title") is not followed: what is left of it is
+    /// no Property's name. Nor is one followed further down than instances are made.
+    fn named<'a>(&self, path: &'a str) -> (usize, &'a str) {
+        let (this, mut path) = self.at(path);
+        let (mut ab, mut depth) = (this.ab, this.depth);
+        while let Some((i, None, rest)) = hop(&self.file, ab, path).filter(|_| depth < 8) {
+            (ab, path, depth) = (self.file.artboards[ab].nests[i].artboard, rest, depth + 1);
+        }
+        (ab, path)
+    }
+    /// Whether a Property of this artboard is one that the artboard around it writes:
+    /// bound `into`, or given a copy's place in its list. It is written from there at
+    /// every advance, so the host's value would not last: a setter refuses it (and the
+    /// host sets the outer Property). A trigger so bound can still be fired.
+    fn given(&self, slot: usize) -> bool {
+        self.by.is_some_and(|(ab, i)| {
+            let nest = &self.file.artboards[ab].nests[i];
+            nest.indexed.contains(&slot) || nest.binds.iter().any(|bind| bind.1 == slot)
+        })
     }
     /// The instance a path ends in, and the property's own name there.
     fn at<'a>(&self, path: &'a str) -> (&Self, &'a str) {
@@ -1541,7 +1576,8 @@ impl Instance {
                     break;
                 }
                 *budget -= 1;
-                let Ok(child) = Instance::with_depth(&file, nest.artboard, self.depth + 1, budget, Some((&self.vm, nest, at))) else { break };
+                let Ok(mut child) = Instance::with_depth(&file, nest.artboard, self.depth + 1, budget, Some((&self.vm, nest, at))) else { break };
+                child.by = Some((self.ab, i));
                 self.short |= child.short;
                 self.nested[i].1.push(child);
             }
@@ -1577,37 +1613,50 @@ impl Instance {
         })
     }
     /// The type (0 number, 1 bool, 2 trigger, 3 color, 4 string, 5 enum) of the property a
-    /// name or a path refers to, if there is one.
+    /// name or a path refers to, if there is one to read and to write: in a list, the
+    /// copy has to be there (what a list's copies have, whether or not it has any, is
+    /// what `properties` and `property_kinds` say).
     pub fn property_type(&self, name: &str) -> Option<u32> {
         let (this, name) = self.at(name);
         this.def().vm.iter().find(|v| v.name.as_bytes() == name.as_bytes()).map(|v| v.ty)
     }
     /// Names of the view-model properties of an artboard, by its path: "" is this one,
-    /// "card" the one nested under that name, "rows/2" the third copy of a list ("rows"
-    /// is its first). None where nothing is nested by that path, which a list without
-    /// copies is too.
+    /// "card" the one nested under that name, "rows" what each copy of a list has (also
+    /// while it has none: the file says so), "rows/2" its third copy. None where nothing
+    /// is nested by that path, which a copy that is not there is too.
     pub fn properties(&self, artboard: &str) -> impl Iterator<Item = &str> {
+        self.listed(artboard).iter().map(|v| v.name.as_str())
+    }
+    /// The type of each of those, in the same order (see `property_type`).
+    pub fn property_kinds(&self, artboard: &str) -> impl Iterator<Item = u32> + '_ {
+        self.listed(artboard).iter().map(|v| v.ty)
+    }
+    fn listed(&self, artboard: &str) -> &[crate::file::VmProp] {
         // The path of a property there, less the property's name.
         // (Pushed, not `concat`ed: that costs the player 380 bytes.)
         let mut path = String::from(artboard);
         if !path.is_empty() {
             path.push('/');
         }
-        let (this, rest) = self.at(&path);
-        let found = rest.is_empty();
-        this.def().vm.iter().filter(move |_| found).map(|v| v.name.as_str())
+        // (A slice, empty or not: an iterator over an Option of one costs the player 370 bytes.)
+        let (ab, rest) = self.named(&path);
+        if rest.is_empty() {
+            &self.file.artboards[ab].vm
+        } else {
+            &[]
+        }
     }
     /// The names the enum Property a name or a path refers to can take, in order (its
     /// number is a position in this list). Empty for the other types.
     pub fn options(&self, name: &str) -> &[Arc<str>] {
-        let (this, name) = self.at(name);
-        this.def().vm.iter().find(|v| v.name.as_bytes() == name.as_bytes()).map_or(&[], |v| &v.options)
+        let (ab, name) = self.named(name);
+        self.file.artboards[ab].vm.iter().find(|v| v.name.as_bytes() == name.as_bytes()).map_or(&[], |v| &v.options)
     }
     /// Set a number or bool Property, or an enum Property to the Option at that position
     /// (refused when there is no such Option).
     pub fn set_number(&mut self, path: &str, v: f32) -> bool {
         let (this, name) = self.at_mut(path);
-        let Some(s) = this.slot(name, &[0, 1, 5]).filter(|_| v.is_finite()) else { return false };
+        let Some(s) = this.slot(name, &[0, 1, 5]).filter(|s| v.is_finite() && !this.given(*s)) else { return false };
         let options = this.def().vm[s].options.len();
         if this.def().vm[s].ty == 5 && !(v.fract() == 0.0 && v >= 0.0 && (v as usize) < options) {
             return false;
@@ -1632,7 +1681,7 @@ impl Instance {
     }
     pub fn set_color(&mut self, name: &str, argb: u32) -> bool {
         let (this, name) = self.at_mut(name);
-        let Some(s) = this.slot(name, &[3]) else { return false };
+        let Some(s) = this.slot(name, &[3]).filter(|s| !this.given(*s)) else { return false };
         this.dirty |= this.vm[s].color != argb;
         this.vm[s].color = argb;
         true
@@ -1649,7 +1698,7 @@ impl Instance {
             let option = this.def().vm[s].options.iter().position(|o| &**o == v);
             return option.is_some_and(|i| self.set_number(path, i as f32));
         }
-        let Some(s) = this.slot(name, &[4]) else { return false };
+        let Some(s) = this.slot(name, &[4]).filter(|s| !this.given(*s)) else { return false };
         this.dirty |= &*this.vm[s].text != v;
         this.vm[s].text = v.into();
         true

@@ -209,7 +209,8 @@ fn stage(a: &Args) -> Result<Stage> {
                 "a string",
                 "an enum: give one of its Options",
             ];
-            bail(&format!("--set {name}=\"{value}\": this property is {}", want.get(ty as usize).unwrap_or(&"of an unknown type")))?;
+            let hint = if name.contains('/') { " (or the artboard around it binds `into` it: then set the outer property)" } else { "" };
+            bail(&format!("--set {name}=\"{value}\": this property is {}{hint}", want.get(ty as usize).unwrap_or(&"of an unknown type")))?;
         }
     }
     for name in a.all("fire") {

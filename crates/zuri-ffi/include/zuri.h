@@ -121,16 +121,23 @@ bool zuri_instance_advance(ZuriInstance *inst, float dt);
  * the nested artboard is a list (it has a `count`), a number says which copy, from 0:
  * "rows/2/title"; a list whose `count` is bound to a property has its new length when
  * zuri_instance_set_number returns. A nested property that
- * the artboard around it binds `into` is written from there on every advance, so a value
- * set by path does not last: set the outer property.
- * zuri_instance_property_count / _name list the properties of an artboard, by its path:
- * "" is the instance's own, "card" the one nested under that name, "rows/2" the third
- * copy of a list ("rows" is its first). The count is 0 where nothing is nested by that
- * path, which a list without copies is too: give it its count first.
- * zuri_instance_get_string returns 0 for an empty string and for a missing property;
- * zuri_instance_property_type_of tells them apart (ZURI_NONE: no such property). */
+ * the artboard around it binds `into` (or gives a copy's place in its list) is written from
+ * there on every advance: its setters return false, as for a property that is not there,
+ * and the outer property is the one to set. A trigger so bound can still be fired.
+ * zuri_instance_property_count / _name / _type list the properties of an artboard, by
+ * its path, with the type of each: "" is the instance's own, "card" the one nested under
+ * that name, "rows" what every copy of a list has, "rows/2" its third copy. What a list's
+ * copies have is told from the file, whatever copies it has just now: an empty list's
+ * rows can be listed, and zuri_instance_property_option_* answers for their enums. With a
+ * copy's number a path lists that copy, and nothing where it is not there.
+ * zuri_instance_property_type_of asks the other question, whether there is such a
+ * property to read and to write: ZURI_NONE where there is none, which in a list is where
+ * the copy is not there ("rows/title" is the first copy's). So it tells an empty string
+ * from a missing one, for which zuri_instance_get_string returns 0 alike. */
 uint32_t zuri_instance_property_count(const ZuriInstance *inst, const char *artboard, size_t artboard_len);
 size_t zuri_instance_property_name(const ZuriInstance *inst, const char *artboard, size_t artboard_len, uint32_t index, char *buf, size_t cap);
+/* The type of property `index` of that artboard; ZURI_NONE if there is none. */
+uint32_t zuri_instance_property_type(const ZuriInstance *inst, const char *artboard, size_t artboard_len, uint32_t index);
 /* The type of the property a name or path refers to; ZURI_NONE if there is none. */
 uint32_t zuri_instance_property_type_of(const ZuriInstance *inst, const char *name, size_t name_len);
 /* The Options of the enum property a name or path refers to; none for the other types. */

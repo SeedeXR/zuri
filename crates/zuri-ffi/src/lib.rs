@@ -350,6 +350,16 @@ pub unsafe extern "C" fn zuri_instance_property_name(
     guard(0, || listed(inst, artboard, artboard_len).and_then(|mut names| names.nth(index as usize)).map_or(0, |n| str_out(n, buf, cap)))
 }
 
+/// The type of property `index` of that artboard, as `zuri_instance_property_type_of`
+/// gives one; `UINT32_MAX` if there is none.
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_property_type(inst: *const ZuriInstance, artboard: *const u8, artboard_len: usize, index: u32) -> u32 {
+    guard(u32::MAX, || {
+        let path = std::str::from_utf8(bytes_in(artboard, artboard_len)).ok();
+        inst.as_ref().zip(path).and_then(|(i, path)| i.inst.property_kinds(path).nth(index as usize)).unwrap_or(u32::MAX)
+    })
+}
+
 /// The names of the properties of the artboard at a path. A path that is not UTF-8 is
 /// no artboard's (`str_in` would make it "", which is the instance's own).
 unsafe fn listed<'a>(inst: *const ZuriInstance, artboard: *const u8, len: usize) -> Option<impl Iterator<Item = &'a str>> {
@@ -388,7 +398,7 @@ pub unsafe extern "C" fn zuri_instance_property_type_of(inst: *const ZuriInstanc
 pub unsafe extern "C" fn zuri_instance_set_number(inst: *mut ZuriInstance, name: *const u8, name_len: usize, value: f32) -> bool {
     guard(false, || {
         or_fail(inst.as_mut().is_some_and(|i| i.inst.set_number(str_in(name, name_len), value)), || {
-            format!("no number or bool view-model property \"{}\", or the value is not finite", str_in(name, name_len))
+            format!("no number or bool view-model property \"{}\" for the host to set (one that the artboard around it binds `into` is set through the outer property), or the value is not finite", str_in(name, name_len))
         })
     })
 }
@@ -403,7 +413,10 @@ pub unsafe extern "C" fn zuri_instance_get_number(inst: *const ZuriInstance, nam
 pub unsafe extern "C" fn zuri_instance_set_color(inst: *mut ZuriInstance, name: *const u8, name_len: usize, argb: u32) -> bool {
     guard(false, || {
         or_fail(inst.as_mut().is_some_and(|i| i.inst.set_color(str_in(name, name_len), argb)), || {
-            format!("no view-model property \"{}\"", str_in(name, name_len))
+            format!(
+                "no color view-model property \"{}\" for the host to set (one that the artboard around it binds `into` is set through the outer property)",
+                str_in(name, name_len)
+            )
         })
     })
 }
@@ -417,7 +430,7 @@ pub unsafe extern "C" fn zuri_instance_get_color(inst: *const ZuriInstance, name
 pub unsafe extern "C" fn zuri_instance_set_string(inst: *mut ZuriInstance, name: *const u8, name_len: usize, value: *const u8, value_len: usize) -> bool {
     guard(false, || {
         or_fail(inst.as_mut().is_some_and(|i| i.inst.set_string(str_in(name, name_len), str_in(value, value_len))), || {
-            format!("no string property \"{}\", and no enum of that name with that Option", str_in(name, name_len))
+            format!("no string property \"{}\" for the host to set, and no enum of that name with that Option (one that the artboard around it binds `into` is set through the outer property)", str_in(name, name_len))
         })
     })
 }

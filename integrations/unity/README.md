@@ -131,7 +131,7 @@ using (ZuriInstance instance = file.CreateInstance("Button"))
 | `LayerStates` | The object id of the state each layer of the playing state machine is in (`uint.MaxValue` for none). Empty while no state machine is playing. |
 | `DeclaredEvents` | Names of the events `PollEvents` can report: the artboard's own and those of artboards nested in it. |
 | `TryGetPropertyType(name, out type)` | Whether there is a view-model property of that name, and its type. A name can be a path into a nested artboard, `card/title` (or `rows/2/title` for the third copy of a list, a NestedArtboard with a `count`), here and in every getter and setter; `Properties` lists the outer artboard's. |
-| `PropertiesIn(artboard)` | The view-model properties of a nested artboard, by its path: `card`, or `rows/2` for the third copy of a list. Empty where nothing is nested by that path, which a list without copies is too. Read anew at every call. |
+| `PropertiesIn(artboard)` | The view-model properties of a nested artboard, by its path: `card`, `rows` for what every copy of a list has (also while it has none), or `rows/2` for its third copy. Empty where nothing is nested by that path, which a copy that is not there is too. Read anew at every call. |
 | `TryGetProperty(objectId, key, out value)`, `TryGetPropertyColor(objectId, key, out argb)` | What an object currently draws with, after animation and binds, for a schema property key. Object ids are file indices. |
 
 ## The frame loop and settling
@@ -288,7 +288,8 @@ properties read. They are the artboard's inputs and outputs.
 | Enum | `SetNumber(name, position)` or `SetString(name, optionName)` | `GetNumber(name)` or `GetString(name)` |
 | Trigger | `Fire(name)` | |
 
-- Setters return `false` if the artboard has no property with that name, or nothing is playing.
+- Setters return `false` if the artboard has no property with that name, if it is a nested
+  property that the artboard around it binds `into` (set the outer one), or nothing is playing.
   Getters throw in those cases (`ZuriException`, `InvalidOperationException`).
 - The runtime changes properties too (a listener can count clicks), so read them back whenever
   you need them.

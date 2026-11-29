@@ -151,7 +151,8 @@ namespace Zuri
                         properties[i] = new ZuriProperty
                         {
                             Name = name,
-                            Type = (ZuriPropertyType)ZuriNative.zuri_instance_property_type_of(ptr, pinnedPath, (nuint)path.Length),
+                            // (By its place in the list: the file's to say, so also for a list with no copy yet.)
+                            Type = (ZuriPropertyType)ZuriNative.zuri_instance_property_type(ptr, pinned, (nuint)prefix.Length, i),
                             Options = ZuriNative.ReadNames((handle, option, buf, cap) => ZuriNative.zuri_instance_property_option_name(handle, (byte*)to, (nuint)path.Length, option, buf, cap), ptr, ZuriNative.zuri_instance_property_option_count(ptr, pinnedPath, (nuint)path.Length)),
                         };
                     }
@@ -189,10 +190,10 @@ namespace Zuri
 
         /// <summary>
         /// The view-model properties of a nested artboard, by its path: "card" is the artboard
-        /// nested under that name, "rows/2" the third copy of a list ("rows" is its first).
-        /// Empty where nothing is nested by that path, which a list without copies is too.
-        /// Each is set as the path, "/" and its name. Read anew at every call: the copies
-        /// of a list come and go.
+        /// nested under that name, "rows" what every copy of a list has (also while it has
+        /// none), "rows/2" its third copy. Empty where nothing is nested by that path, which
+        /// a copy that is not there is too. Each is set as the path, "/" and its name. Read
+        /// anew at every call: the copies of a list come and go.
         /// </summary>
         public IReadOnlyList<ZuriProperty> PropertiesIn(string artboard)
         {
@@ -275,7 +276,8 @@ namespace Zuri
         }
 
         // ---- view model ----
-        // Setters return false when the artboard has no property with that name.
+        // Setters return false when the artboard has no property with that name, and for a
+        // nested property that the artboard around it binds `into` (set the outer one).
         // Getters throw, because there is no value to return.
         // An enum is a number (its Option's position, from 0) and a string (its Option's name).
 
@@ -606,7 +608,8 @@ namespace Zuri
         }
 
         /// <summary>
-        /// Whether the artboard has a view-model property of this name, and its type. The name
+        /// Whether the artboard has a view-model property of this name to read and to write
+        /// (in a list: the copy has to be there), and its type. The name
         /// can be a path into a nested artboard: "card/title" is the property "title" of the
         /// artboard nested under the name "card" (every getter and setter here takes one);
         /// <see cref="Properties"/> lists the outer artboard's, <see cref="PropertiesIn"/>

@@ -20,6 +20,7 @@ All notable changes to this package are documented here. The format follows
 - View-model paths: every property name can be a path into a nested artboard (`card/title`); `ZuriInstance.TryGetPropertyType`.
 - `ZuriInstance.SetDragThreshold`: how many texture pixels a press may go along a Layout that scrolls before it is a scroll. `ZuriRawImage` and `ZuriQuad` set it at every press from the EventSystem's `pixelDragThreshold`.
 - One pointer, one button: `ZuriInstance.Pointer` and `ZuriPlayer.Pointer` take the pointer's id and button and return whether the event was the scene's; the runtime follows the pointer that pressed, by its left button. `ZuriRawImage` and `ZuriQuad` pass them on, and end a press that came through them when they are disabled.
+- `PropertiesIn("rows")` lists what every copy of a list has, with each type, also while the list is empty. A setter returns false for a nested property that the artboard around it binds `into` (it was written over at the next advance): set the outer property.
 - The Zuri logo as the editor's icon for `ZuriPlayer`, `ZuriRawImage`, `ZuriQuad` and a `ZuriAsset` without a thumbnail of its own.
 - Native plugin for macOS (universal: arm64 and x86_64).
 - "Basic" sample: an interactive button and a looping animation.

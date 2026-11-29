@@ -116,8 +116,11 @@ function frame(seconds) {
 A property name can be a path into a nested artboard: `inst.setString('card/title', 'two')`
 sets `title` in the artboard nested as `card`, and `inst.propertyType('card/title')` says
 what kind it is (`null`: there is none). A Property that the outer artboard binds `into`
-(every one of the Meters' in `examples/components.json`) is written again each frame:
-set those through the outer artboard.
+(every one of the Meters' in `examples/components.json`) is written from there each frame:
+setting it by path is refused (the setter throws), so set those through the outer
+artboard. `inst.propertiesIn('rows')` lists what each copy of a list has, with the kind
+of each, also while the list is empty; `'rows/2'` is its third copy, and nothing where
+there is none. `inst.propertyType('rows/2/title')` asks whether that copy's is there.
 
 A press that goes far enough along a Layout that scrolls is a scroll, not a tap. How far
 is the host's to say: the player allows a mouse 4 CSS pixels and a finger or a pen 10,
