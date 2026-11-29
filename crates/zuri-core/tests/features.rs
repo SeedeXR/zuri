@@ -68,6 +68,25 @@ fn clip_restricts_a_subtree_to_another_shapes_outline() {
         [at(50, 50), at(50, 20), at(5, 5)]
     };
     assert_eq!([ring(""), ring(r#", "fillRule": "evenodd""#)], [[RED, RED, CLEAR], [CLEAR, RED, CLEAR]]);
+    // Inverted, a Clip cuts to all but its outline: a hole in the shape of it. With the
+    // even-odd rule, to all but the ring (the middle shows, and what is about the square).
+    assert_eq!(ring(r#", "invert": true"#), [CLEAR, CLEAR, RED]);
+    assert_eq!(ring(r#", "fillRule": "evenodd", "invert": true"#), [RED, CLEAR, RED]);
+    // (One in another: what is in the outer one and not in the hole. And a source with
+    // no outline at all cuts no hole.)
+    let nested = |inner: &str| {
+        let file = load(&format!(
+            r##"{{ "type": "Artboard", "width": 100, "height": 100, "children": [
+              {{ "type": "Shape", "name": "box", "x": 50, "y": 50, "children": [ {{ "type": "Rectangle", "width": 80, "height": 80 }} ] }},
+              {{ "type": "Shape", "name": "hole", "x": 50, "y": 50, "children": [ {inner} ] }},
+              {{ "type": "Node", "children": [ {{ "type": "Clip", "source": "box" }},
+                {{ "type": "Node", "children": [ {{ "type": "Clip", "source": "hole", "invert": true }},
+                  {{ "type": "Shape", "x": 50, "y": 50, "children": [ {{ "type": "Rectangle", "width": 100, "height": 100 }}, {{ "type": "Fill", "color": "#ff0000" }} ] }} ] }} ] }} ] }}"##
+        ));
+        let at = pixels(&mut play(&file));
+        [at(50, 50), at(50, 20), at(5, 5)]
+    };
+    assert_eq!([nested(r#"{ "type": "Ellipse", "width": 40, "height": 40 }"#), nested("")], [[CLEAR, RED, CLEAR], [RED, RED, CLEAR]]);
 
     // An Image clips with its box; what has no outline of its own is refused at compile time.
     let boxed = |source: &str| {

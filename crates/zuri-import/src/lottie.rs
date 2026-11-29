@@ -137,9 +137,10 @@ fn at(keys: &[Kf], p: f64, q: f64) -> Kf {
 /// within go by evenly, forwards or backwards, and before the first and after the
 /// last they stand.
 /// `room`: how many more numbers the file's remaps may write beyond those they were
-/// given (a key is as many as its value has); what is written is taken off it, and
-/// with none left the keys end where they are.
-fn remap(keys: &[Kf], knots: &[(f64, f64)], room: &mut usize) -> Vec<Kf> {
+/// given, a key being `weight` numbers; what is written is taken off it, and a
+/// stretch that would write more than is left is passed over (with none left there
+/// is no key more than was given: remaps in remaps would double them otherwise).
+fn remap(keys: &[Kf], knots: &[(f64, f64)], (room, weight): (&mut usize, usize)) -> Vec<Kf> {
     let stand = |t: f64, f: f64| Kf { t, hold: true, ease: None, ..at(keys, f, f) };
     // (Before any stretch, and where there is none: it stands at the first knot.)
     let mut out: Vec<Kf> = knots.first().map(|(t, f)| stand(*t, *f)).into_iter().collect();
@@ -154,13 +155,19 @@ fn remap(keys: &[Kf], knots: &[(f64, f64)], room: &mut usize) -> Vec<Kf> {
     };
     // A frame that is a key's but for a hair is the key's: the key keeps its own curve.
     let snap = |f: f64| keys.get(keys.partition_point(|k| k.t < f - 1e-6)).map(|k| k.t).filter(|t| (t - f).abs() < 1e-6).unwrap_or(f);
-    let weight = keys.first().map_or(1, |k| k.s.len().max(1));
-    let grown = |out: &Vec<Kf>| out.len().saturating_sub(keys.len()) * weight;
-    let mut before = knots.first().copied().unwrap_or_default();
+    let grown = |keys_now: usize| keys_now.saturating_sub(keys.len()) * weight;
+    let (mut before, mut spent) = (knots.first().copied().unwrap_or_default(), false);
     for &(tb, fb) in knots.iter().skip(1) {
         let ((ta, fa), fb) = ((before.0, snap(before.1)), snap(fb));
-        // (A knot before the last one that was taken is passed over.)
-        if tb < ta || grown(&out) > *room {
+        // The keys the stretch goes over, found by halving: a remap that goes back and
+        // forth looks at its own each time, not at all of them.
+        let (lo, hi) = (fa.min(fb), fa.max(fb));
+        let from = keys.partition_point(|k| k.t <= lo);
+        let within = &keys[from..keys.partition_point(|k| k.t < hi).max(from)];
+        // (A knot before the last one that was taken is passed over. So is a stretch
+        // that there is no room for, and then there is room for no more.)
+        if tb < ta || grown(out.len() + within.len() + 2) > *room {
+            spent |= tb >= ta;
             continue;
         }
         before = (tb, fb);
@@ -173,11 +180,6 @@ fn remap(keys: &[Kf], knots: &[(f64, f64)], room: &mut usize) -> Vec<Kf> {
             continue;
         }
         if fa != fb {
-            let (lo, hi) = (fa.min(fb), fa.max(fb));
-            // (The keys the stretch goes over, found by halving: a remap that goes back
-            // and forth looks at its own each time, not at all of them.)
-            let from = keys.partition_point(|k| k.t <= lo);
-            let within = &keys[from..keys.partition_point(|k| k.t < hi).max(from)];
             let mut marks: Vec<f64> = [lo].into_iter().chain(within.iter().map(|k| k.t)).chain([hi]).collect();
             marks.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
             if fb < fa {
@@ -206,16 +208,16 @@ fn remap(keys: &[Kf], knots: &[(f64, f64)], room: &mut usize) -> Vec<Kf> {
         }
         push(&mut out, stand(tb, fb));
     }
-    *room = room.saturating_sub(grown(&out));
+    *room = if spent { 0 } else { room.saturating_sub(grown(out.len())) };
     out
 }
 
 /// The keys of a composition on the artboard's timeline. `room`: see `remap`.
-fn retime(mut keys: Vec<Kf>, time: &Time, room: &mut usize) -> Vec<Kf> {
+fn retime(mut keys: Vec<Kf>, time: &Time, room: (&mut usize, usize)) -> Vec<Kf> {
     for pace in time {
         match pace {
             Pace::Line { at, pace } => keys.iter_mut().for_each(|k| k.t = at + pace * k.t),
-            Pace::Knots(knots) => keys = remap(&keys, knots, room),
+            Pace::Knots(knots) => keys = remap(&keys, knots, (&mut *room.0, room.1)),
         }
     }
     keys
@@ -367,20 +369,15 @@ type Time = [Pace];
 /// What a layer is cut to: Shapes by name, each with whether its rule is even-odd.
 type Cuts = Vec<(String, bool)>;
 
-/// A layer as it is made: what it draws; of a matte, what its alpha is the outline of;
-/// and, of a matte that something shows outside of, the outline of what is outside it.
-type Made = (Vec<J>, Option<Cuts>, Option<Cuts>);
-
-/// The layer that is the matte of layer `i`: the one it names, or else the one before it.
-fn matte_of(layers: &[J], i: usize) -> Option<usize> {
-    layers[i]["tp"].as_i64().and_then(|ind| layers.iter().position(|l| l["ind"].as_i64() == Some(ind))).or(i.checked_sub(1))
-}
-
-fn clip((source, evenodd): &(String, bool)) -> J {
+/// A Clip to a cut; `invert`: to all but it.
+fn clip((source, evenodd): &(String, bool), invert: bool) -> J {
     let mut clip = obj("Clip");
     clip.insert("source".into(), json!(source));
     if *evenodd {
         clip.insert("fillRule".into(), json!("evenodd"));
+    }
+    if invert {
+        clip.insert("invert".into(), json!(true));
     }
     J::Object(clip)
 }
@@ -424,12 +421,11 @@ struct Lottie<'a> {
     again: (u32, usize),
     /// How many repeaters deep this is: one after another in a list is one in another.
     deep: u32,
-    /// The matte being made is to be the outline of what is outside it.
-    outside: bool,
     /// How many more numbers time remaps may write beyond what they are given: one that
     /// goes back and forth over a property with many keys writes as many keys as the
-    /// two multiplied, and a key of a path is as long as the path.
-    remapped: usize,
+    /// two multiplied, and a key of a path is as long as the path. And how many more
+    /// times they may make a layer come or go.
+    remapped: (usize, usize),
     tracks: Vec<J>,
     /// The ImageAssets that image layers show.
     images: Vec<J>,
@@ -460,9 +456,11 @@ impl Lottie<'_> {
     /// `value` gives the Key's field and what goes in it; `dim` is which of a keyframe's
     /// curves is its own.
     fn track(&mut self, target: &str, property: &str, keys: &[Kf], dim: usize, time: &Time, value: &dyn Fn(&Kf) -> (&'static str, J)) {
-        let keys = retime(keys.to_vec(), time, &mut self.remapped);
-        if self.remapped == 0 {
-            self.notes.insert("keys made by time remaps beyond 200000 numbers in a file (what is keyed past them stands still)");
+        // (A key of a path is as many numbers as the path; of anything else, one.)
+        let weight = if property == "d" { keys[0].s.len().max(1) } else { 1 };
+        let keys = retime(keys.to_vec(), time, (&mut self.remapped.0, weight));
+        if self.remapped.0 == 0 {
+            self.notes.insert("keys made by time remaps beyond 100000 numbers in a file (what is keyed past them stands still)");
         }
         let key = |(n, k): (usize, &Kf)| {
             let (field, v) = value(k);
@@ -965,7 +963,7 @@ impl Lottie<'_> {
         if cuts.is_empty() {
             return (content, cuts);
         }
-        let children: Vec<J> = cuts.iter().map(clip).chain(shapes).chain(content).collect();
+        let children: Vec<J> = cuts.iter().map(|cut| clip(cut, false)).chain(shapes).chain(content).collect();
         (vec![json!({ "type": "Node", "children": children })], cuts)
     }
 
@@ -974,19 +972,9 @@ impl Lottie<'_> {
         // The mattes first: what they cut asks for their outlines.
         let mut order: Vec<usize> = (0..layers.len()).collect();
         order.sort_by_key(|i| layers[*i]["td"] != 1);
-        // The mattes that a layer shows outside of (`tt` 2): each is written a second
-        // time, as the outline of what is outside it. Not one with masks of its own: it
-        // is where several outlines are all at once, and what is outside that is no one outline.
-        let outside = |j: &usize| layers[*j]["tt"] == 2 && layers[*j]["hd"] != true && layers[*j]["td"] != 1;
-        let inverted: BTreeSet<usize> = (0..layers.len()).filter(outside).filter_map(|j| matte_of(layers, j)).collect();
-        let mut made: Vec<Made> = vec![Default::default(); layers.len()];
+        let mut made: Vec<(Vec<J>, Option<Cuts>)> = vec![Default::default(); layers.len()];
         for i in order {
-            let (mut nodes, cuts) = self.layer(layers, i, &made, time, size, depth).unwrap_or_default();
-            self.outside = inverted.contains(&i) && cuts.as_ref().is_some_and(|cuts| cuts.len() == 1);
-            let (more, outside) = if self.outside { self.layer(layers, i, &made, time, size, depth).unwrap_or_default() } else { Default::default() };
-            self.outside = false;
-            nodes.extend(more);
-            made[i] = (nodes, cuts, outside);
+            made[i] = self.layer(layers, i, &made, time, size, depth).unwrap_or_default();
         }
         made.into_iter().rev().flat_map(|layer| layer.0).collect()
     }
@@ -999,15 +987,19 @@ impl Lottie<'_> {
     // to each other in that order could share one. A matte cuts as its outline, at any
     // time: its own opacity, and when it comes in and goes, are not looked at. Its
     // paints, and their Tracks, are written though they are never seen.
-    fn layer(&mut self, layers: &[J], i: usize, made: &[Made], time: &Time, size: (f64, f64), depth: u32) -> Option<(Vec<J>, Option<Cuts>)> {
+    fn layer(&mut self, layers: &[J], i: usize, made: &[(Vec<J>, Option<Cuts>)], time: &Time, size: (f64, f64), depth: u32) -> Option<(Vec<J>, Option<Cuts>)> {
         let layer = &layers[i];
         let hint = layer["nm"].as_str().unwrap_or("layer");
         // When it shows, on the artboard's timeline: one that never does is left out.
         let far = 1e12;
         let show = |frame: f64, shown: bool| Kf { t: frame, s: vec![shown as u8 as f64], hold: true, ease: None };
-        // (Three keys a layer, whatever the remaps have written by now: when a layer is there is not what gives out.)
+        // (With a budget of its own: when a layer is there does not give out because the
+        // keys of the file's properties have, nor the other way about.)
         let ends = vec![show(-far, false), show(layer["ip"].as_f64().unwrap_or(-far / 2.0), true), show(layer["op"].as_f64().unwrap_or(far), false)];
-        let shows = retime(ends, time, &mut { usize::MAX });
+        let shows = retime(ends, time, (&mut self.remapped.1, 1));
+        if self.remapped.1 == 0 {
+            self.notes.insert("layers that come and go through time remaps more than 50000 times in a file (a layer past that stays as it is)");
+        }
         let shown = |k: &Kf| k.s[0] > 0.0;
         let first = shows.iter().rfind(|k| k.t <= 0.0).or(shows.first()).is_some_and(shown);
         let mut turns: Vec<(f64, bool)> =
@@ -1084,7 +1076,7 @@ impl Lottie<'_> {
                 } else {
                     let mut frame = json!({ "type": "Shape", "x": w / 2.0, "y": h / 2.0, "children": [{ "type": "Rectangle", "width": w, "height": h }] });
                     let name = self.name(frame.as_object_mut()?, "frame");
-                    let children: Vec<J> = [clip(&(name, false)), frame].into_iter().chain(inner).collect();
+                    let children: Vec<J> = [clip(&(name, false), false), frame].into_iter().chain(inner).collect();
                     vec![json!({ "type": "Node", "children": children })]
                 }
             }
@@ -1143,7 +1135,7 @@ impl Lottie<'_> {
             painted(&mut content, &mut shapes);
             let fill =
                 |shape: &Obj| shape["children"].as_array().and_then(|c| c.iter().find(|c| c["type"] == "Fill")).map(|fill| fill["fillRule"] == "evenodd");
-            let Some((shape, mut evenodd)) = shapes.pop().filter(|_| shapes.is_empty()).and_then(|shape| fill(shape).map(|rule| (shape, rule))) else {
+            let Some((shape, evenodd)) = shapes.pop().filter(|_| shapes.is_empty()).and_then(|shape| fill(shape).map(|rule| (shape, rule))) else {
                 self.tracks.truncate(mark);
                 self.notes.insert(MATTES);
                 return None;
@@ -1152,26 +1144,6 @@ impl Lottie<'_> {
                 self.notes.insert("a matte's stroke (it cuts by its fill alone)");
             }
             shape.insert("opacity".into(), json!(0));
-            // What is outside it: where it and a rectangle far larger than anything are
-            // not both, by the even-odd rule.
-            // ponytail: right for a matte that is filled by the even-odd rule, or whose
-            // paths do not lie on each other; where they do, the overlap counts as outside
-            // (said in a note where the matte has several paths: one outline of them all,
-            // worked out, would be right). And the rectangle is in the matte's Shape, so
-            // it is no larger than the matte is scaled: at a scale of nothing there is no
-            // outside (said where the layer's own scale has a 0 at a key; a Clip that
-            // cuts to all but its source would need neither).
-            if let Some(children) = shape["children"].as_array_mut().filter(|_| self.outside) {
-                if !evenodd && children.iter().filter(|c| matches!(c["type"].as_str(), Some("Rectangle" | "Ellipse" | "Star" | "Polygon" | "Path"))).count() > 1
-                {
-                    self.notes.insert("what is outside a matte of several paths that lie on each other (the overlap counts as outside)");
-                }
-                if keys(&layer["ks"]["s"]).iter().any(|k| k.s.contains(&0.0)) {
-                    self.notes.insert("what is outside a matte while the matte is scaled to nothing (nothing shows then)");
-                }
-                children.insert(0, json!({ "type": "Rectangle", "width": 1e6, "height": 1e6 }));
-                evenodd = true;
-            }
             cuts.insert(0, (self.name(shape, "matte"), evenodd));
             outline = Some(cuts);
         }
@@ -1183,11 +1155,15 @@ impl Lottie<'_> {
             nodes = self.transform(&above["ks"], above["nm"].as_str().unwrap_or("layer"), false, time, nodes);
             parent = above["parent"].as_i64();
         }
-        // It shows where its matte does (`tt` 1), or where it does not (2).
+        // It shows where its matte does (`tt` 1), or where it does not (2): the matte is
+        // the layer it names, or else the one before it. Outside a matte is all but its
+        // outline; one with masks of its own is where several outlines all are, and what
+        // is outside that is no one Clip.
         if layer["tt"].as_i64().is_some_and(|tt| tt != 0) && !matte {
-            let by = matte_of(layers, i).map(|by| &made[by]);
-            match by.and_then(|by| if layer["tt"] == 1 { by.1.as_ref() } else { by.2.as_ref().filter(|_| layer["tt"] == 2) }) {
-                Some(cuts) => nodes = vec![json!({ "type": "Node", "children": cuts.iter().map(clip).chain(nodes).collect::<Vec<J>>() })],
+            let by = layer["tp"].as_i64().and_then(|ind| layers.iter().position(|l| l["ind"].as_i64() == Some(ind))).or(i.checked_sub(1));
+            let invert = layer["tt"] == 2;
+            match by.and_then(|by| made[by].1.as_ref()).filter(|cuts| layer["tt"] == 1 || invert && cuts.len() == 1) {
+                Some(cuts) => nodes = vec![json!({ "type": "Node", "children": cuts.iter().map(|cut| clip(cut, invert)).chain(nodes).collect::<Vec<J>>() })],
                 None => drop(self.notes.insert(MATTES)),
             }
         }
@@ -1226,8 +1202,7 @@ pub fn lottie(data: &[u8], name: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>) -
         room: 20_000,
         again: (20_000, 16 << 20),
         deep: 0,
-        remapped: 200_000,
-        outside: false,
+        remapped: (100_000, 50_000),
         tracks: Vec::new(),
         images: Vec::new(),
         notes: BTreeSet::new(),

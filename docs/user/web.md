@@ -176,7 +176,8 @@ Finer control:
 | `zuri-editor.wasm` | + JSON compile / decompile / schema | 185 KB |
 
 The lite build has no text: a Text draws nothing there, and so does anything clipped by a
-Text (an empty outline clips everything away).
+Text (an empty outline clips everything away; a Clip with `invert` cuts no hole there, and
+shows everything).
 
 ```ts
 // With a bundler that follows this pattern (seen with Vite 8):

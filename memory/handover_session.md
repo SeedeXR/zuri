@@ -5,6 +5,77 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 19:13:35 - Session 4 (continued): a Clip that cuts to all but its source
+
+**Found at the start of this unit.** 19b1888 (a Lottie layer shows where its matte is
+not) was in CI and in the engines gate while this was made, and went to `main`: CI
+`success` on the three systems, the engines gate exit 0.
+
+**Why.** The unit before imported an inverted matte by writing the matte a second
+time with a huge rectangle, and had to say in notes where that is wrong (paths that
+lie on each other; a matte scaled to nothing, which is every iris that opens from a
+point). Its review named the mending: a Clip that cuts to all but its source. That
+is a few lines in the rasterizer, and a thing of use to anyone drawing a hole.
+
+**Done.**
+- Runtime: `invert` (key 168, which was there) on a Clip. `raster.rs: push_clip` takes
+  it: the scissor is not narrowed to the outline's box, and the mask is what is left
+  of full where the outline is. `draw.rs` hands it on. The schema, the format guide
+  and the parity table say so. No ABI, wrapper or editor change (the inspector is
+  made from the schema).
+- Importer: a layer with `tt` 2 gets its matte's Clip with `invert`. The second copy
+  of the matte, the flag that made it, the set of mattes to copy and the two notes of
+  the unit before are gone (19 lines for 53 in `lottie.rs`); what they said was wrong is right now.
+  Outside a matte with masks is still not taken (the note stays).
+
+**Verified.** `features.rs: clip_restricts_a_subtree_to_another_shapes_outline`: a
+ring's Clip inverted by each rule; an inverted Clip inside a plain one; a source with
+no outline (no hole). `import.rs: a_lottie_animation_keeps_its_masks_mattes_and_time`:
+the checks of the unit before, and in place of its two notes two pictures: outside
+two bars that cross is outside both, and outside a matte scaled to nothing is
+everywhere (at 0 s; a hole at 1 s). Mutation checks: 9 one-line changes, all failing
+a test. For the budgets (in the same test): a layer that comes and goes inside four
+remaps that each go back and forth 60 times; a path of 2,000 points that morphs
+inside eleven remaps that each go there and back; a remap with a key back in time
+says nothing is left out.
+
+**Size.** Lite wasm 90,248 to 90,297 bytes brotli (49 bytes, by `node
+scripts/build.mjs`). `LITE_LIMIT` stays 90,500 (116 bytes of room for what CI
+measures more, 87 at the most so far). The default build 148,331, the editor's
+203,127.
+
+**Reviews.** Ponytail review: three shortenings, two taken (the guide no longer tells
+of the large rectangle that `invert` replaces; a count in the test that held the
+second copy, which nothing can write now). The third, to drop the two bars that
+cross, is refused: it is the picture of what the unit before said in a note it could
+not do. Code review (high), eight findings: none in the Clip or in what the importer
+makes of it; the two that matter are in 19b1888's remap budgets, both seen in
+probes. Fixed, each with a check. (1) When a layer shows had been taken out of the
+budget and given none: remaps in remaps multiplied it (205,380 keys from 15 KB at
+three deep): it has a budget of its own (50,000 comings and goings a file, with a
+note). (2) A spent budget did not stop a remap from doubling a property's keys at
+every level (24.6 million numbers against 200,000): a stretch that would write more
+than is left is passed over, and then nothing more is written. (7) A key of a
+position was charged for all its numbers on each of its Tracks, which write one: a
+key is one number but for a path's (the budget is 100,000 numbers, and the note says
+so). (8) In an archive with something after its end and the record's mark in its
+comment, the last mark was taken for the record: the record is the one its directory
+ends at. In the docs: (3) the importing guide still said a `.lottie` is not read,
+and that the editor opens a `.json` only: both put right. (5) The comparison with
+lottie-web (0.32 % at the most) is from before inverted mattes, rounded corners,
+repeaters and eased remaps were imported, and the page that made it is not kept: the
+guide says so. (6) The web guide's line on the lite build said what a Text clips
+draws nothing: an inverted Clip by a Text shows everything there, which it now
+says. (4) The placeholders. Mutation checks on these: 10, all failing a test.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (149 `ok` lines; lite
+wasm 90,297 bytes brotli under the 90,500 tripwire; the default build 148,331; the
+editor's 203,127). The engines gate (from a worktree of the commit) and CI on the
+three systems run on the commit before it goes to `main`; what they said is at the
+top of the next entry.
+
+---
+
 ## 2026-11-29 18:44:54 - Session 4 (continued): a layer shows where its matte is not
 
 **Found at the start of this unit.** 507497d (an eased time remap goes along its

@@ -35,10 +35,11 @@ impl<'a> Zip<'a> {
         // The record at the end: 22 bytes and a comment of up to 65535 after them, which
         // it says the length of. The comment may have the record's mark in it: the
         // record is the one whose comment ends the file, or else (a file with something
-        // more after it) the last mark there is.
+        // more after it) the one that the directory it names ends at.
         let marks = || (0..=data.len().saturating_sub(22)).rev().take(1 << 16).filter(|at| data[*at..].starts_with(b"PK\x05\x06"));
         let ends = |at: &usize| number(data, at + 20, 2).is_some_and(|comment| at + 22 + comment == data.len());
-        let end = marks().find(ends).or_else(|| marks().next()).ok_or_else(broken)?;
+        let follows = |at: &usize| number(data, at + 12, 4).zip(number(data, at + 16, 4)).is_some_and(|(size, start)| start.checked_add(size) == Some(*at));
+        let end = marks().find(ends).or_else(|| marks().find(follows)).ok_or_else(broken)?;
         let (count, mut at) = (number(data, end + 10, 2).ok_or_else(broken)?, number(data, end + 16, 4).ok_or_else(broken)?);
         // (A directory said to be past the end is none: and no sum below goes past what a number holds.)
         if at > data.len() {

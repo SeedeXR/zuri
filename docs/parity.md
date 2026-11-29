@@ -24,7 +24,7 @@ Last updated 2026-11-29.
 | Trim path | Done | Sequential and synced modes, offset with wrap-around (`features.rs: synced_trim...`). |
 | Dashes (with animatable offset) | Done | `features.rs: dashed_strokes...`, `geom.rs: dash_cuts_by_arc_length` |
 | Blend modes | Done | The 16 W3C modes: 12 separable, plus hue, saturation, color, luminosity (`raster.rs` test against hand-worked values). |
-| Clipping by a shape | Done | `features.rs: clip_restricts_a_subtree...` |
+| Clipping by a shape | Done | To a Shape's outline (non-zero or even-odd), or `invert`ed to all but it (`features.rs: clip_restricts_a_subtree...`). |
 | Feather (soft edges, glows, shadows) | Done | Gaussian feather of a paint's coverage, outward or inward (`featherInner`), with an offset (`featherX`, `featherY`) (`raster.rs`, `features.rs: synced_trim...`). Blurred pixels, not Rive's analytic feather: see `docs/dev/rendering.md`. |
 | Images | Partial | Draws host-decoded pixels (`features.rs: images_draw...`). No mesh deformation of images. |
 | Nested artboards (components) | Partial | Live instances that play the state machine or animation the parent names (`play`), receive pointer input, bubble their events to the host, and take data from the parent's view model (`Bind` with `into`) (`features.rs: nested_artboards...`). The host reads and writes a nested artboard's view model by path, `card/title` (`features.rs: the_host_reaches...`, web `runtime.test.mjs`). With a `count` it is a list of components (row "Lists"). |

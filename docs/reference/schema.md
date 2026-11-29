@@ -200,12 +200,13 @@ One color along a gradient. Lives inside LinearGradient, RadialGradient.
 
 ## Clip
 
-Clips its parent (and everything inside it) to the outline of `source`: a Shape, a Text, or the box of an Image or Model. With `fillRule` `evenodd`, to where an odd number of the outline's paths overlap: one path in another cuts a hole. Lives inside Node, Shape, Image, Text, NestedArtboard, Model, Bone, Layout.
+Clips its parent (and everything inside it) to the outline of `source`: a Shape, a Text, or the box of an Image or Model. With `fillRule` `evenodd`, to where an odd number of the outline's paths overlap: one path in another cuts a hole. With `invert`, to everything but the outline. Lives inside Node, Shape, Image, Text, NestedArtboard, Model, Bone, Layout.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `source` | reference |  | Clip: the Shape (or Text, Image, Model) whose outline clips. Bind: the view-model Property to read. |
 | `fillRule` | `nonzero` `evenodd` | `nonzero` | Which regions of a self-overlapping path are inside. |
+| `invert` | boolean | `false` | `ik` Constraint: the chain bends the other way. Modifier: it changes what is outside its range and leaves what is inside. Clip: it cuts to all but the outline of its `source` (a hole in the shape of it). |
 
 ## Image
 
@@ -369,7 +370,7 @@ Makes its parent follow another object: its position, rotation or scale, a dista
 | `position` | number | `0.0` | Gradient stop position, 0..1. `followPath` Constraint: where along the target's outline, 0..1 (it wraps, so it can be animated past 1). Text with `follow`: where along the outline the text sits. |
 | `orient` | boolean | `true` | `followPath` Constraint: turn to face along the path. |
 | `bones` | integer | `2.0` | `ik` Constraint: how many bones turn to reach the target, counting the bone the Constraint is on and then its parents. |
-| `invert` | boolean | `false` | `ik` Constraint: the chain bends the other way. Modifier: it changes what is outside its range and leaves what is inside. |
+| `invert` | boolean | `false` | `ik` Constraint: the chain bends the other way. Modifier: it changes what is outside its range and leaves what is inside. Clip: it cuts to all but the outline of its `source` (a hole in the shape of it). |
 
 ## Bone
 
@@ -431,7 +432,7 @@ Changes some of the letters of its Text (in a Run: of that Run alone). Its range
 | `easeX2` | number | `0.5799999833106995` | Cubic easing control point 2 x. |
 | `easeY2` | number | `1.0` | Cubic easing control point 2 y. |
 | `strength` | number | `1.0` | How much of the constraint applies, 0..1. Animate it to blend a constraint in and out. Modifier: how much of its change applies. |
-| `invert` | boolean | `false` | `ik` Constraint: the chain bends the other way. Modifier: it changes what is outside its range and leaves what is inside. |
+| `invert` | boolean | `false` | `ik` Constraint: the chain bends the other way. Modifier: it changes what is outside its range and leaves what is inside. Clip: it cuts to all but the outline of its `source` (a hole in the shape of it). |
 | `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
 | `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
 | `rotation` | number | `0.0` | Rotation in degrees, clockwise. Modifier: how far it turns a unit. |

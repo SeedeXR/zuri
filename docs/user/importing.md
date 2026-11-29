@@ -120,8 +120,8 @@ What is imported:
   add, subtract, intersect and take the difference, and inverted ones.
 - Track mattes by alpha, where the matte is a solid or one filled shape (with its
   masks): what it cuts is clipped to its outline, and the matte is not drawn. A layer
-  that shows where its matte is not (an inverted matte) is clipped to what is outside
-  the outline: the matte is written a second time for that, with its keys.
+  that shows where its matte is not (an inverted matte) is clipped to all but the
+  outline (a Clip with `invert`).
 - A precomposition's time: where it starts, how fast it goes (time stretch), and a time
   remap, forwards, backwards and standing still (an eased remap goes in twelve straight
   pieces from key to key); the keys in it are moved to where they
@@ -137,9 +137,7 @@ What is not imported: the command says which of these a file has ("not imported:
 
 - Text layers, effects, expressions (the keys under them are kept), blend modes of
   layers, auto-orient, 3D layers (the turn about z is kept).
-- Track mattes by brightness; what is outside a matte that has masks, whose paths
-  lie on each other (the overlap counts as outside), or while it is scaled to nothing
-  (nothing shows then); and mattes that are neither a solid
+- Track mattes by brightness; what is outside a matte that has masks; and mattes that are neither a solid
   nor one filled shape (a stroke, several shapes, a precomposition): what they cut is
   drawn whole. A matte's stroke about its fill (it cuts by the fill). A mask's opacity, feather and expansion; masks that lighten or darken.
 - Skew; a motion path's curve (the way from key to key is straight).
@@ -151,8 +149,8 @@ What is not imported: the command says which of these a file has ("not imported:
   opacities (they are as at the first key); a repeater that sizes its copies unevenly
   and turns them (each is turned after it is sized); copies beyond 1,000 a repeater,
   or 20,000 copies or 16 MB of shapes written again a file, and repeaters more than 16
-  deep; keys made by time remaps beyond 200,000 numbers a file (what is keyed past them
-  stands still); rounded corners on stars and polygons; keys on the rounding of a path that is keyed itself (it is as
+  deep; keys made by time remaps beyond 100,000 numbers a file (what is keyed past them
+  stands still), and layers that come and go through remaps more than 50,000 times; rounded corners on stars and polygons; keys on the rounding of a path that is keyed itself (it is as
   round as at the first), a keyed rounding's keys beyond those for the 32 shortest
   sides of a path, and a point of such a path that is a corner at some keys
   only (it is not rounded); a trim on a fill, or on some only of the shapes a stroke
@@ -170,14 +168,17 @@ after one that subtracts adds back in Lottie, and not here); a matte cuts as its
 outline at any time, whatever its own opacity and its in and out points (and its
 paints are written, at an opacity of 0, though they are never seen); a style in a
 group around another group paints that group's shapes from inside it, under what the
-group draws itself; `.lottie` (a zip) is not read: unzip it and import the `.json` in
-it. The desktop editor opens a Lottie `.json` with File > Open, as a new document, and
-says what was not imported; in a browser the editor cannot (the importer is not in it).
+group draws itself. The desktop editor opens a Lottie `.json` or `.lottie` with File >
+Open, as a new document, and says what was not imported; in a browser the editor cannot
+(the importer is not in it).
 
 Checked against lottie-web 5.12.2 on five of its demo animations (2026-11-29, two to
 four frames each, fourteen in all, counting the pixels that differ visibly): 0.32 % at
 the most (a file with an inverted matte, at a frame that shows it), 0.17 % or less for
-the other thirteen. How a precomposition's start, pace and time remap fall on the
+the other thirteen. That was before inverted mattes, rounded corners on paths,
+repeaters and the easing of a time remap were imported: those were taken from
+lottie-web's source and are tested against numbers worked out from it, and the five
+files have not been compared again since. How a precomposition's start, pace and time remap fall on the
 timeline was measured in lottie-web with small files made for it, and the tests hold
 the importer to those numbers.
 

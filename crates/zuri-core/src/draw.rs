@@ -53,7 +53,7 @@ impl Instance {
             } else {
                 let mut cs = self.contours(0, TOLERANCE);
                 geom::transform_contours(&mut cs, &view);
-                r.push_clip(&cs, false);
+                r.push_clip(&cs, false, false);
                 clipped = true;
             }
         }
@@ -95,7 +95,7 @@ impl Instance {
                     let sm = view.mul(&self.world[src as usize]);
                     let mut cs = self.contours(src, TOLERANCE / sm.max_scale().max(1e-6));
                     geom::transform_contours(&mut cs, &sm);
-                    r.push_clip(&cs, self.u(c, p::FILL_RULE) == 1);
+                    r.push_clip(&cs, self.u(c, p::FILL_RULE) == 1, self.u(c, p::INVERT) != 0);
                     clips += 1;
                 }
             }
@@ -122,7 +122,7 @@ impl Instance {
                 if self.u(n, p::OVERFLOW) == 2 && h > 0.0 && flat {
                     let (x0, x1) = if w > 0.0 { (0.0, w) } else { (-far, far) };
                     let frame = [pt(x0, 0.0), pt(x1, 0.0), pt(x1, h), pt(x0, h)].map(|corner| m.apply(corner));
-                    r.push_clip(&[Contour { pts: frame.to_vec(), closed: true }], false);
+                    r.push_clip(&[Contour { pts: frame.to_vec(), closed: true }], false, false);
                     clips += 1;
                 }
                 // Letters that a Modifier fades one by one are painted in stretches of one opacity.
@@ -220,7 +220,7 @@ impl Instance {
         if node.ty == t::LAYOUT && self.u(n, p::SCROLL) != 0 {
             let mut cs = self.contours(n, TOLERANCE / m.max_scale().max(1e-6));
             geom::transform_contours(&mut cs, &m);
-            r.push_clip(&cs, false);
+            r.push_clip(&cs, false, false);
             clips += 1;
         }
         for &c in self.drawn_children(ab, n).iter() {

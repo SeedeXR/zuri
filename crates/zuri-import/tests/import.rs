@@ -769,6 +769,7 @@ fn a_dot_lottie_archive_is_its_first_animation() {
     assert!(has(&import(&commented).unwrap().0, 40.0));
     // (And an archive with something after its end is read as other tools read it.)
     assert!(has(&import(&[&bom[..], b"\n"].concat()).unwrap().0, 40.0));
+    assert!(has(&import(&[&commented[..], b"\n"].concat()).unwrap().0, 40.0), "with the mark in its comment too");
     // What is no archive, or not all there, is refused and said: no bytes of it panic.
     let refused = |archive: &[u8]| import(archive).unwrap_err();
     assert!(refused(b"{}").contains("not a ZIP archive"));
@@ -877,10 +878,6 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     // A matte that is one filled shape, under what it cuts, which names it: a green square of 20 at (100, 60).
     let under = || with(with(square([100.0, 60.0], GREEN), "td", json!(1)), "ind", json!(7));
     assert_eq!(matted(json!([with(whole(1), "tp", json!(7)), under()])), ([none, red, none], 0));
-    // (And it is written once: the rectangle of what is outside it is for a layer that shows there.)
-    let large = r#""width": 1000000.0"#;
-    assert!(!imported("matte.json", json!([]), json!([with(whole(1), "tp", json!(7)), under()])).0.contains(large));
-    assert!(imported("matte.json", json!([]), json!([with(whole(2), "tp", json!(7)), under()])).0.contains(large));
     // One whose fill goes by the even-odd rule has its hole: a square of 120 with one of 40 in it, about (100, 100).
     let ring = layer([100.0, 100.0], json!([rect([0.0, 0.0], 120.0), rect([0.0, 0.0], 40.0), { "ty": "fl", "c": v(GREEN), "o": v(100), "r": 2 }]));
     let px = render(&imported("ring.json", json!([]), json!([with(ring.clone(), "td", json!(1)), whole(1)])).0, 200, 200, 0.0);
@@ -911,30 +908,20 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
         ([red, red, red], 1),
         "also where another layer shows outside the same matte"
     );
-    // (Not for a layer that is hidden. And what cannot be right is said: a matte of two
-    // bars that cross, filled the usual way; one that is scaled to nothing at a key.)
-    assert!(!imported("matte.json", json!([]), json!([with(with(whole(2), "tp", json!(7)), "hd", json!(true)), with(whole(1), "tp", json!(7)), under()]))
-        .0
-        .contains(large));
-    let plus = with(
-        layer(
-            [100.0, 100.0],
-            json!([{ "ty": "rc", "p": v([0, 0]), "s": v([120, 40]), "r": v(0) }, { "ty": "rc", "p": v([0, 0]), "s": v([40, 120]), "r": v(0) }, fill(GREEN)]),
-        ),
-        "td",
-        json!(1),
-    );
-    assert_eq!(
-        imported("matte.json", json!([]), json!([plus, whole(2)])).1,
-        ["what is outside a matte of several paths that lie on each other (the overlap counts as outside)"]
-    );
+    // (Outside two bars that cross, filled the usual way, is outside both: not the middle
+    // of the cross, not an arm of it, and the corner beyond them. And outside a matte
+    // that is scaled to nothing is everywhere: an iris that opens from nothing.)
+    let bar = |w: f64, h: f64| json!({ "ty": "rc", "p": v([0, 0]), "s": v([w, h]), "r": v(0) });
+    let plus = with(layer([100.0, 100.0], json!([bar(120.0, 40.0), bar(40.0, 120.0), fill(GREEN)])), "td", json!(1));
+    let (source, notes) = imported("matte.json", json!([]), json!([plus, whole(2)]));
+    let px = render(&source, 200, 200, 0.0);
+    assert_eq!(([is(&px, 100, 100), is(&px, 150, 100), is(&px, 150, 150)], notes.len()), ([none, none, red], 0));
     let mut iris = under();
     iris["ks"]["s"] = keyed((0.0, json!([0, 0])), (30.0, json!([100, 100])), None);
-    assert_eq!(
-        imported("matte.json", json!([]), json!([with(whole(2), "tp", json!(7)), iris])).1,
-        ["what is outside a matte while the matte is scaled to nothing (nothing shows then)"]
-    );
-    // (A matte that moves is followed by what is outside it as well: its keys are written for both.)
+    let (source, notes) = imported("matte.json", json!([]), json!([with(whole(2), "tp", json!(7)), iris]));
+    let at = |seconds: f32| is(&render(&source, 200, 200, seconds), 100, 60);
+    assert_eq!((at(0.0), at(1.0), notes.len()), (red, none, 0));
+    // (A matte that moves is followed by what is outside it as well.)
     let mut moving = under();
     moving["ks"]["p"] = keyed((0.0, json!([100, 60])), (30.0, json!([100, 150])), None);
     let (source, notes) = imported("matte.json", json!([]), json!([with(whole(2), "tp", json!(7)), moving]));
@@ -1034,8 +1021,9 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     let muddled = pre(json!({ "tm": { "a": 1, "k": [even(0.0, 0.0), even(40.0, 10.0), even(10.0, 5.0), even(60.0, 20.0)] } }));
     let frames: Vec<f64> = keys_of(moving(None), muddled.clone()).iter().map(|key| key.0).collect();
     assert!(frames.len() > 1 && frames.windows(2).all(|pair| pair[0] <= pair[1]), "{frames:?}");
-    assert_eq!(middles(moving(None), muddled, &[20.0, 40.0, 50.0, 59.0]), [70, 100, 130, 157]);
-    let spent = "keys made by time remaps beyond 200000 numbers in a file (what is keyed past them stands still)";
+    assert_eq!(middles(moving(None), muddled.clone(), &[20.0, 40.0, 50.0, 59.0]), [70, 100, 130, 157]);
+    assert!(imported("keys.json", moving(None), json!([muddled])).1.is_empty(), "and nothing is said to be left out");
+    let spent = "keys made by time remaps beyond 100000 numbers in a file (what is keyed past them stands still)";
     // (A remap that goes back and forth over many keys makes no more than a file means, and says so.)
     let zigzag: Vec<Value> =
         (0..400).map(|n| json!({ "t": n, "s": [40 + (n % 2) * 100, 100], "o": { "x": [0], "y": [0] }, "i": { "x": [1], "y": [1] } })).collect();
@@ -1072,6 +1060,33 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     let comp = json!([{ "id": "comp", "layers": [with(with(morph, "ip", json!(-100)), "op", json!(900))] }]);
     let (source, notes) = imported("keys.json", comp, json!([pre(json!({ "tm": { "a": 1, "k": wave } }))]));
     assert!(source.matches(r#""type": "Key""#).count() < 40 && notes == [spent], "{notes:?}");
+    // (Remaps in remaps multiply what they make at every level: both budgets hold through
+    // them. `nested`: `inner` in `depth` precompositions, each remapped by `turns`.)
+    let nested = |inner: Value, depth: usize, turns: &[Value]| {
+        let mut assets = vec![json!({ "id": "c0", "layers": [inner] })];
+        for n in 1..depth {
+            let around = json!({ "ty": 0, "refId": format!("c{}", n - 1), "ip": 0, "op": 60, "st": 0, "w": 200, "h": 200, "ks": ks([0.0, 0.0]), "tm": { "a": 1, "k": turns } });
+            assets.push(json!({ "id": format!("c{n}"), "layers": [around] }));
+        }
+        let outer = json!({ "ty": 0, "refId": format!("c{}", depth - 1), "ip": 0, "op": 60, "st": 0, "w": 200, "h": 200, "ks": ks([0.0, 0.0]), "tm": { "a": 1, "k": turns } });
+        imported("keys.json", json!(assets), json!([outer]))
+    };
+    let back_and_forth: Vec<Value> = (0..60).map(|n| even(n as f64, if n % 2 == 0 { 0.0 } else { 59.0 })).collect();
+    let (source, notes) = nested(with(with(square([0.0, 0.0], RED), "ip", json!(30)), "op", json!(400)), 4, &back_and_forth);
+    let comes = "layers that come and go through time remaps more than 50000 times in a file (a layer past that stays as it is)";
+    assert!(source.matches(r#""type": "Key""#).count() < 60_000 && notes == [comes], "{} {notes:?}", source.matches(r#""type": "Key""#).count());
+    let there_and_back = [even(0.0, 0.0), even(30.0, 60.0), even(60.0, 0.0)];
+    let morphing = with(
+        with(
+            layer([0.0, 0.0], json!([{ "ty": "sh", "ks": keyed((0.0, json!([long(0.0)])), (60.0, json!([long(5.0)])), None) }, fill(RED)])),
+            "ip",
+            json!(-100),
+        ),
+        "op",
+        json!(900),
+    );
+    let (source, notes) = nested(morphing, 11, &there_and_back);
+    assert!(source.matches(r#""type": "Key""#).count() < 40 && notes == [spent], "{} {notes:?}", source.matches(r#""type": "Key""#).count());
     // (A remap knot a hair short of a key of the precomposition is at that key, which keeps its own curve.)
     let curved = waits(json!([
         { "t": 0, "s": [40, 100], "o": { "x": [0], "y": [0] }, "i": { "x": [1], "y": [1] } },
