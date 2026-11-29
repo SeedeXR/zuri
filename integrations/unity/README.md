@@ -18,7 +18,7 @@ renders on the CPU into a `Texture2D`; a GPU-native renderer is on the roadmap.
 - [View-model binding](#view-model-binding)
 - [Supported platforms](#supported-platforms)
 - [Limitations](#limitations)
-- [Rebuilding the native plugin](#rebuilding-the-native-plugin)
+- [Building the native plugin](#building-the-native-plugin)
 - [Tests](#tests)
 
 ## Install

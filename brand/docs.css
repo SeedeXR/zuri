@@ -1,0 +1,52 @@
+/*
+ * The docs site (scripts/build-docs.mjs). Colour, type and radius come from ./tokens.css;
+ * nothing is hard-coded here but sizes.
+ */
+:root { color-scheme: dark; font: 16px/1.6 var(--zuri-font-ui); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--zuri-bg-app); color: var(--zuri-fg); }
+a { color: var(--zuri-accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+a:focus-visible { outline: 2px solid var(--zuri-accent); outline-offset: 2px; border-radius: var(--zuri-radius-s); }
+
+header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 20px; background: var(--zuri-bg-panel); border-bottom: 1px solid var(--zuri-line); }
+header a { color: var(--zuri-fg-dim); font-size: 14px; }
+header .home { display: flex; align-items: center; gap: 10px; color: var(--zuri-fg); font-size: 18px; font-weight: 600; }
+/* The logo as a mask takes the text colour in every browser (see ./README.md). The build
+   adds the mask itself, as a rule at the end of the site's copy of this file. */
+.logo { width: 26px; height: 26px; background: currentColor; mask: center / contain no-repeat; }
+
+.frame { display: grid; grid-template-columns: 260px minmax(0, 1fr); }
+nav { position: sticky; top: 56px; align-self: start; max-height: calc(100vh - 56px); overflow-y: auto; padding: 20px; border-right: 1px solid var(--zuri-line); font-size: 14px; }
+nav h2 { margin: 18px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--zuri-fg-dim); }
+nav h2:first-child { margin-top: 0; }
+nav ul { margin: 0; padding: 0; list-style: none; }
+nav a { display: block; padding: 4px 10px; border-radius: var(--zuri-radius-s); color: var(--zuri-fg-dim); }
+nav a:hover { background: var(--zuri-bg-raised); color: var(--zuri-fg); text-decoration: none; }
+nav a[aria-current] { background: var(--zuri-bg-input); color: var(--zuri-fg); }
+
+main { min-width: 0; max-width: 860px; padding: 32px 40px 80px; }
+main h1 { margin: 0 0 20px; font-size: 32px; line-height: 1.2; }
+main h2 { margin: 40px 0 12px; padding-top: 20px; border-top: 1px solid var(--zuri-line); font-size: 22px; line-height: 1.3; }
+main h3 { margin: 28px 0 8px; font-size: 17px; }
+main :is(h1, h2, h3) { scroll-margin-top: 72px; }
+main p, main ul, main ol { margin: 0 0 16px; }
+main li { margin: 4px 0; }
+main img { max-width: 100%; border: 1px solid var(--zuri-line); border-radius: var(--zuri-radius-m); }
+code { font: 0.875em var(--zuri-font-mono); padding: 1px 5px; background: var(--zuri-bg-input); border-radius: var(--zuri-radius-s); }
+pre { margin: 0 0 16px; padding: 14px 16px; overflow-x: auto; background: var(--zuri-bg-panel); border: 1px solid var(--zuri-line); border-radius: var(--zuri-radius-m); line-height: 1.5; }
+pre code { padding: 0; background: none; }
+.table { margin: 0 0 16px; overflow-x: auto; }
+table { border-collapse: collapse; font-size: 14px; }
+th, td { padding: 6px 12px; border: 1px solid var(--zuri-line-strong); text-align: left; vertical-align: top; }
+th { background: var(--zuri-bg-panel); }
+
+header .pages { display: none; }
+
+/* On a narrow screen the page comes first and the list of pages after it; the header has a way there. */
+@media (max-width: 800px) {
+  header .pages { display: inline; margin: 0 16px 0 auto; }
+  .frame { display: flex; flex-direction: column; }
+  nav { order: 1; position: static; max-height: none; border-right: 0; border-top: 1px solid var(--zuri-line); scroll-margin-top: 56px; }
+  main { padding: 24px 16px 60px; }
+}

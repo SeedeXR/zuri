@@ -1,0 +1,44 @@
+# Builds the docs site (scripts/build-docs.mjs: the pages of docs/ and the READMEs of the
+# Unity package, the Unreal plugin and the editor, in the brand) and puts it on GitHub
+# Pages, at https://seedexr.github.io/zuri/: on every push to main, and by hand (Actions >
+# docs > Run workflow).
+#
+# Needs, once: Settings > Pages > Source: "GitHub Actions". The build is also a step of
+# scripts/verify.sh, so a page that does not build or a link that leads nowhere fails the
+# gate before it gets here.
+name: docs
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deploy at a time; one that has begun is let finish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/build-docs.mjs
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: target/site
+      - id: deploy
+        uses: actions/deploy-pages@v5

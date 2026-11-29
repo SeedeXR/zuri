@@ -47,7 +47,7 @@ Last updated: 2026-11-29 (audited against the tree on 2026-11-16).
 - [x] `brand/`: logo (`zuri-logo.svg`, black or white as the page is light or dark; icon PNGs rendered by Zuri itself), tokens (`tokens.css`), Tailwind v4 theme (`tailwind.css`), rules (`README.md`). Palette borrowed from Rive: values read from rive.app's page source; contrast ratios computed.
 - [x] Demo page uses the brand tokens and logo; Unreal plugin icon is the logo
 - [x] Editor restyled with Tailwind v4 + brand tokens + logo; Tauri app icons generated from the logo (build passes; screenshots in `apps/editor/docs/screenshots`)
-- [ ] Unity package icon / docs site use the brand
+- [x] Unity package icon / docs site use the brand (2026-11-29, the owner's word). Unity: a package has no icon of its own (Unity's manual on the package layout and manifest, read 2026-11-29: no such file or field), so the logo is the editor's icon for Zuri's components and asset type (`[Icon]` on `ZuriPlayer`, `ZuriPointerSurface`, `ZuriAsset`; `Editor/Icons/Zuri.png` is `brand/zuri-logo-128.png`, as the Unreal plugin's and the editor app's icons are; `ZuriEditModeTests.ComponentsAndAssets_CarryTheLogo`). Docs site: `scripts/build-docs.mjs` (the Markdown as it is, by `marked`, in `brand/docs.css` on the tokens), a step of `verify.sh`; `.github/workflows/docs.yml` deploys it to GitHub Pages on every push to `main` (the owner's yes, 2026-11-29; Pages is on for the repository, source GitHub Actions, address `https://seedexr.github.io/zuri/`). Not done: a search box, code colouring, a light theme (the brand's surfaces are dark), the demo page's live players on the site
 
 ### Project hygiene
 - [x] `scripts/verify.sh` (format, lint, tests, examples, generated docs, web, browser, graphify)

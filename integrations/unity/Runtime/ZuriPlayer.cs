@@ -32,6 +32,7 @@ namespace Zuri
     /// </remarks>
     [ExecuteAlways]
     [AddComponentMenu("Zuri/Zuri Player")]
+    [Icon(ZuriAsset.Icon)]
     public sealed class ZuriPlayer : MonoBehaviour
     {
         // The runtime's limit on a render target's side.

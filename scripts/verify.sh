@@ -54,6 +54,13 @@ pnpm --filter @seedexr/zuri build
 pnpm --filter @seedexr/zuri test
 pnpm --filter @seedexr/zuri-react build
 
+step "docs site: every page builds, and every link in it leads somewhere"
+node scripts/build-docs.mjs
+
+step "brand: the icons the engines ship are the logo"
+cmp brand/zuri-logo-128.png integrations/unity/Editor/Icons/Zuri.png
+cmp brand/zuri-logo-128.png integrations/unreal/Zuri/Resources/Icon128.png
+
 step "browser: player, pointer input, WebGL2 shader paints, text, 3D, custom element, React bindings (headless Chrome)"
 node packages/web/test/browser.mjs
 node packages/react/test/browser.mjs

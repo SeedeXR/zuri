@@ -16,6 +16,15 @@ contradicts the code is a bug.
 | What changed and what is open | `memory/handover_session.md`, `memory/todo.md` |
 | Feature status against Rive | `docs/parity.md` |
 
+The docs site is these same files: `node scripts/build-docs.mjs` turns `docs/**/*.md` and
+the READMEs of the Unity package, the Unreal plugin and the editor into pages in the
+brand (`brand/tokens.css`, `brand/docs.css`), in `target/site`; `.github/workflows/docs.yml`
+puts them on GitHub Pages (`https://seedexr.github.io/zuri/`) at every push to `main`. Nothing is written for the site alone. A relative link to
+another page stays a link to that page; one to anything else in the repository goes to
+GitHub; the build fails on a link to a file or a heading that is not there. A new page
+under `docs/` is on the site once `docs/README.md` links to it (that is its place in
+the list of pages; unlinked, it comes last in its group).
+
 ## Rules
 1. **One home per fact.** Link to it; do not copy it. Generated docs are generated
    (`docs/reference/schema.md`), and `verify.sh` fails when they are stale.

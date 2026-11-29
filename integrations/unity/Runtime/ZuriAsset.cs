@@ -34,8 +34,12 @@ namespace Zuri
     /// Dropping a <c>.zur</c> into the project creates one; <see cref="Create"/> makes one at
     /// runtime, for example from downloaded bytes.
     /// </summary>
+    [Icon(ZuriAsset.Icon)]
     public sealed class ZuriAsset : ScriptableObject
     {
+        /// <summary>The Zuri logo (brand/zuri-logo-128.png), which the editor shows for Zuri's components and for an asset without a picture of its own.</summary>
+        internal const string Icon = "Packages/com.seedexr.zuri/Editor/Icons/Zuri.png";
+
         [SerializeField, HideInInspector] byte[] bytes = Array.Empty<byte>();
         [SerializeField] ZuriArtboardInfo[] artboards = Array.Empty<ZuriArtboardInfo>();
 

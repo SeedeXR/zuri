@@ -8,6 +8,7 @@ namespace Zuri
     /// EventSystem pointer events (enter, exit, move, down, up, scroll) to it, mapped into the
     /// player's pixel space. See <see cref="ZuriRawImage"/> and <see cref="ZuriQuad"/>.
     /// </summary>
+    [Icon(ZuriAsset.Icon)]
     public abstract class ZuriPointerSurface : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerMoveHandler, IPointerDownHandler, IPointerUpHandler, IScrollHandler
     {
         [SerializeField, Tooltip("The player to show. Empty uses the ZuriPlayer on this GameObject.")]

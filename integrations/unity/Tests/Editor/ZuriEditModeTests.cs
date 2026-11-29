@@ -49,6 +49,23 @@ namespace Zuri.Tests
         }
 
         [Test]
+        public void ComponentsAndAssets_CarryTheLogo()
+        {
+            // The icon the editor shows for an object is the one its class names (the brand's logo),
+            // which is in the package: a path that led nowhere would leave Unity's own icon.
+            var logo = AssetDatabase.LoadAssetAtPath<Texture2D>("Packages/com.seedexr.zuri/Editor/Icons/Zuri.png");
+            Assert.IsNotNull(logo, "the logo is not in the package");
+            var view = new GameObject("View", typeof(RawImage), typeof(ZuriPlayer), typeof(ZuriRawImage));
+            _created.Add(view);
+            var asset = ScriptableObject.CreateInstance<ZuriAsset>();
+            _created.Add(asset);
+            foreach (Object shown in new Object[] { view.GetComponent<ZuriPlayer>(), view.GetComponent<ZuriRawImage>(), asset })
+            {
+                Assert.AreSame(logo, AssetPreview.GetMiniThumbnail(shown), shown.GetType().Name);
+            }
+        }
+
+        [Test]
         public void Create_RejectsGarbageWithTheRuntimesMessage()
         {
             var error = Assert.Throws<ZuriException>(() => ZuriAsset.Create(new byte[] { 1, 2, 3, 4 }));

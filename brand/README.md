@@ -6,6 +6,7 @@
 | `zuri-logo-1024.png`, `zuri-logo-128.png` | Black on white, rendered from the SVG by Zuri itself (`zuri import` + `zuri render`). Source for app icons. |
 | `tokens.css` | Colour, type and radius tokens as CSS custom properties. The single source of truth. |
 | `tailwind.css` | Tailwind v4 `@theme` that maps the tokens onto utilities (`bg-panel`, `text-fg-dim`, `ring-accent`, ...). |
+| `docs.css` | The docs site's layout and type, on the tokens (`node scripts/build-docs.mjs` writes the site to `target/site`). |
 
 ## Palette
 

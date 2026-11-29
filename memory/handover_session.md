@@ -5,6 +5,88 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 12:04:02 - Session 4 (continued): the logo in Unity, and a docs site in the brand
+
+**Found at the start of this unit.** 9ccb57a (a list that is let go of) went to `main`
+while this was being made: CI `success` on the three systems at the first run (run
+46244733586), and the engines gate exit 0.
+
+**Why.** The owner, 2026-11-29: "Unity package icon / docs site use the brand".
+
+**Unity.** A package has no icon of its own: Unity's manual on the package layout and
+on the manifest (read 2026-11-29 through a fetch agent) names no icon file and no
+field. What the editor does show is an icon for each component and asset type, so
+`ZuriPlayer`, `ZuriPointerSurface` (so `ZuriRawImage` and `ZuriQuad`) and `ZuriAsset`
+have `[Icon("Packages/com.seedexr.zuri/Editor/Icons/Zuri.png")]`; the file is
+`brand/zuri-logo-128.png`, byte for byte what the Unreal plugin and the editor app use
+(black on a white tile: it reads on both of Unity's skins). Unity's page on
+`IconAttribute` says "a project-relative path to a texture" and nothing of packages or
+of a dark variant, so it was tried: `ComponentsAndAssets_CarryTheLogo` (EditMode) asks
+`AssetPreview.GetMiniThumbnail` for each. 20 of 20 pass with the path as it is, and
+that test fails with the path changed to a file that is not there (run and put back).
+A `.zur` in the project keeps its own picture (its first frame), as before. The
+`.meta` files of the icon are Unity's own, written by the gate's run.
+
+**Docs site.** `scripts/build-docs.mjs`: every `docs/**/*.md` and the three READMEs
+(Unity, Unreal, editor) as pages, rendered by `marked` 18.2.0 (a root devDependency,
+pinned; MIT, no dependencies of its own; three weeks out when added: the newest, 18.3.0,
+was five days old), in `brand/docs.css` on `brand/tokens.css`, with the logo as a mask
+(the brand's rule; written into the site's stylesheet as a `data:` address, because
+Chrome does not load a mask from another file of a site opened from a folder: seen in
+review, and looked at again from `file://`). Dark only, as the brand's surfaces are.
+No web fonts and no script on the pages: nothing is fetched from anywhere else. Links
+are relative, so the site works from a folder, from a server and under `/zuri/`. A link to another page stays
+one; one to anything else in the repository goes to GitHub; the build fails on a link
+to a file that git does not have (so what is ignored, or differs in case, is not
+there), on one to a heading that is not there (repeated headings get `-1`, `-2` as on
+GitHub), and on a link or picture written as HTML, which it would not see (each tried
+with a throwaway page: nine cases, each as meant). It found one real one at
+once: the Unity README's contents linked to "#rebuilding-the-native-plugin", a heading
+that is called "Building the native plugin" (fixed). The build is a step of
+`verify.sh`. Looked at in Chromium at 1280 and 390 wide (the format page, the schema
+reference with its 47 tables, the Unity page): no sideways scrolling of the page, the
+tables scroll by themselves, on a narrow screen the list of pages comes after the page
+and the header has a link to it.
+
+**Published.** The owner was asked and said "Publish on Pages". `.github/workflows/docs.yml`
+builds and deploys on a push to `main` that touches what the site is made from, or by
+hand (every push: a list of paths would be a second, hand-kept list of what the site is
+made from). Pages was then switched on for the repository by its API (`build_type`
+`workflow`; it answered `https://seedexr.github.io/zuri/`, public, HTTPS). Nothing is
+there until the first deploy, which is the push of this commit to `main`: what that
+run said, and whether the address answers, is at the top of the next entry.
+
+**The two path items the owner pasted** (listing a list's row before it has rows; a
+setter that says yes to what the outer artboard then overwrites) are the next unit:
+decided to list from the file's artboards, and to refuse the setters.
+
+**Reviews.** Code review (high), ten findings. Fixed here: Pages was not on, and the
+workflow's comment said it was (switched on, by the owner's yes, before the push;
+the comment says what is needed); the logo was missing from a folder (above); a title
+went into the list of pages unescaped; links written as HTML were not seen; anchors
+were not GitHub's for a repeated heading; the link check asked the disk, not git; a
+rebuild left the pages of files since removed (the folder is emptied first); the
+notes ran ahead of what was observed (the todo says what is so); the Unity icon is a
+copy of the brand's that nothing checked (`verify.sh` compares it, and the Unreal
+plugin's, with `cmp`). Not here but in the next unit, which is in `crates/`: its one
+finding in the scrolling code (a `scrollProgress` that was said is written back a bit
+off at a later layout in which it was not said again). Ponytail review, thirteen
+cuts, all taken: the dead `rmSync` (now the one that empties the folder), marked's own
+table inside the wrapper, `blob` for folders too (GitHub sends it on to `tree`: the
+reviewer tried it; no link here is to a folder today), no `sort` before the real one,
+no `mkdir` before `cp`, the slug from the rendered text, `URL.canParse`, `posix.join`
+alone, `Object.values(beside)`, two CSS rules nothing uses, the lockfile and then the
+whole list of paths out of the workflow, and the Unity test's check of Unity's own
+icon. Refused: nothing.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (143 `ok` lines, with the
+two new steps: the docs site, 15 pages; the engines' icons are the logo). The Unity
+gate alone was run twice while this was made (20 of 20 EditMode with the icon; 19 of
+20 with its path spoiled). The engines gate in full and CI on the three systems run
+on the commit before it goes to `main`; what they said is at the top of the next entry.
+
+---
+
 ## 2026-11-29 11:16:18 - Session 4 (continued): a list that is let go of
 
 **Found at the start of this unit.** d585129 (a Text keeps to its box) went to `main`.

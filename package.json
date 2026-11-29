@@ -8,5 +8,8 @@
     "test": "pnpm -r test",
     "verify": "bash scripts/verify.sh"
   },
-  "packageManager": "pnpm@10.33.2"
+  "packageManager": "pnpm@10.33.2",
+  "devDependencies": {
+    "marked": "18.2.0"
+  }
 }
