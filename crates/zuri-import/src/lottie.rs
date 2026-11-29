@@ -136,24 +136,42 @@ fn at(keys: &[Kf], p: f64, q: f64) -> Kf {
 /// within shows at a frame of the composition around: between two knots the frames
 /// within go by evenly, forwards or backwards, and before the first and after the
 /// last they stand.
-fn remap(keys: &[Kf], knots: &[(f64, f64)]) -> Vec<Kf> {
+/// `room`: how many more keys the file's remaps may make; what is made is taken off it,
+/// and with none left the keys end where they are.
+fn remap(keys: &[Kf], knots: &[(f64, f64)], room: &mut usize) -> Vec<Kf> {
     let stand = |t: f64, f: f64| Kf { t, hold: true, ease: None, ..at(keys, f, f) };
     // (Before any stretch, and where there is none: it stands at the first knot.)
     let mut out: Vec<Kf> = knots.first().map(|(t, f)| stand(*t, *f)).into_iter().collect();
     let push = |out: &mut Vec<Kf>, key: Kf| {
+        // (A key that stands where the one before it stands says nothing.)
+        if key.hold && out.last().is_some_and(|last| last.hold && last.s == key.s) {
+            return;
+        }
         // (Where one stretch ends the next begins: its key is the one that says how to go on.)
         out.pop_if(|last| last.t >= key.t);
         out.push(key);
     };
     for pair in knots.windows(2) {
         let ((ta, fa), (tb, fb)) = (pair[0], pair[1]);
+        if out.len() > *room {
+            break;
+        }
+        // Two knots at one time are a jump: two keys there, what it came to and what it
+        // is from there on. (A knot before the one before it is passed over.)
         if tb <= ta {
+            if tb == ta && fa != fb {
+                out.push(stand(tb, fb));
+            }
             continue;
         }
         if fa != fb {
             let (lo, hi) = (fa.min(fb), fa.max(fb));
-            let mut marks: Vec<f64> = [lo].into_iter().chain(keys.iter().map(|k| k.t).filter(|t| lo < *t && *t < hi)).chain([hi]).collect();
-            marks.dedup();
+            // (The keys the stretch goes over, found by halving: a remap that goes back
+            // and forth looks at its own each time, not at all of them.)
+            let from = keys.partition_point(|k| k.t <= lo);
+            let within = &keys[from..keys.partition_point(|k| k.t < hi).max(from)];
+            let mut marks: Vec<f64> = [lo].into_iter().chain(within.iter().map(|k| k.t)).chain([hi]).collect();
+            marks.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
             if fb < fa {
                 marks.reverse();
             }
@@ -180,15 +198,16 @@ fn remap(keys: &[Kf], knots: &[(f64, f64)]) -> Vec<Kf> {
         }
         push(&mut out, stand(tb, fb));
     }
+    *room = room.saturating_sub(out.len());
     out
 }
 
-/// The keys of a composition on the artboard's timeline.
-fn retime(mut keys: Vec<Kf>, time: &Time) -> Vec<Kf> {
+/// The keys of a composition on the artboard's timeline. `room`: see `remap`.
+fn retime(mut keys: Vec<Kf>, time: &Time, room: &mut usize) -> Vec<Kf> {
     for pace in time {
         match pace {
             Pace::Line { at, pace } => keys.iter_mut().for_each(|k| k.t = at + pace * k.t),
-            Pace::Knots(knots) => keys = remap(&keys, knots),
+            Pace::Knots(knots) => keys = remap(&keys, knots, room),
         }
     }
     keys
@@ -388,6 +407,9 @@ struct Lottie<'a> {
     again: (u32, usize),
     /// How many repeaters deep this is: one after another in a list is one in another.
     deep: u32,
+    /// How many more keys time remaps may make: one that goes back and forth over a
+    /// property with many keys makes as many as the two multiplied.
+    remapped: usize,
     tracks: Vec<J>,
     /// The ImageAssets that image layers show.
     images: Vec<J>,
@@ -418,7 +440,10 @@ impl Lottie<'_> {
     /// `value` gives the Key's field and what goes in it; `dim` is which of a keyframe's
     /// curves is its own.
     fn track(&mut self, target: &str, property: &str, keys: &[Kf], dim: usize, time: &Time, value: &dyn Fn(&Kf) -> (&'static str, J)) {
-        let keys = retime(keys.to_vec(), time);
+        let keys = retime(keys.to_vec(), time, &mut self.remapped);
+        if self.remapped == 0 {
+            self.notes.insert("keys made by time remaps beyond 100000 in a file (what is keyed past them stands still)");
+        }
         let key = |(n, k): (usize, &Kf)| {
             let (field, v) = value(k);
             let mut key = obj("Key");
@@ -950,8 +975,11 @@ impl Lottie<'_> {
         // When it shows, on the artboard's timeline: one that never does is left out.
         let far = 1e12;
         let show = |frame: f64, shown: bool| Kf { t: frame, s: vec![shown as u8 as f64], hold: true, ease: None };
-        let shows =
-            retime(vec![show(-far, false), show(layer["ip"].as_f64().unwrap_or(-far / 2.0), true), show(layer["op"].as_f64().unwrap_or(far), false)], time);
+        let shows = retime(
+            vec![show(-far, false), show(layer["ip"].as_f64().unwrap_or(-far / 2.0), true), show(layer["op"].as_f64().unwrap_or(far), false)],
+            time,
+            &mut self.remapped,
+        );
         let shown = |k: &Kf| k.s[0] > 0.0;
         let first = shows.iter().rfind(|k| k.t <= 0.0).or(shows.first()).is_some_and(shown);
         let mut turns: Vec<(f64, bool)> =
@@ -995,15 +1023,26 @@ impl Lottie<'_> {
                 } else {
                     let keys = self.keys(&layer["tm"]);
                     let eased = |k: &Kf| !k.hold && [(0, 1), (2, 3)].iter().any(|(x, y)| (curve(k, 0)[*x] - curve(k, 0)[*y]).abs() > 0.01);
-                    if keys.iter().any(eased) {
-                        self.notes.insert("the easing of a time remap (the time goes evenly from key to key)");
-                    }
+                    let frame = |k: &Kf| k.s.first().copied().unwrap_or(0.0) * self.fps;
                     let mut knots = Vec::new();
                     for (n, k) in keys.iter().enumerate() {
-                        let frame = k.s.first().copied().unwrap_or(0.0) * self.fps;
-                        knots.push((k.t, frame));
+                        knots.push((k.t, frame(k)));
+                        let Some(next) = keys.get(n + 1) else { continue };
                         // (A key that holds: the same frame until the next key.)
-                        knots.extend(keys.get(n + 1).filter(|_| k.hold).map(|next| (next.t, frame)));
+                        knots.extend(k.hold.then_some((next.t, frame(k))));
+                        // ponytail: the time goes evenly between knots, so an eased way to
+                        // the next key is twelve straight pieces, even along the curve
+                        // itself (so that they are short where it bends). Off by 0.5 % of
+                        // the way at the most for an ease in and out, 1.1 % for a hard one
+                        // (0.9, 0, 0.1, 1), 4.8 % for the hardest there is (1, 0, 0, 1):
+                        // worked out. More pieces, or the two curves put together, if a
+                        // remap shows its corners.
+                        let [x1, y1, x2, y2] = curve(k, 0);
+                        let along = |a: f64, b: f64, s: f64| 3.0 * (1.0 - s) * (1.0 - s) * s * a + 3.0 * (1.0 - s) * s * s * b + s * s * s;
+                        for piece in (1..12).filter(|_| eased(k)) {
+                            let s = piece as f64 / 12.0;
+                            knots.push((k.t + (next.t - k.t) * along(x1, x2, s), frame(k) + (frame(next) - frame(k)) * along(y1, y2, s)));
+                        }
                     }
                     Pace::Knots(knots)
                 };
@@ -1122,7 +1161,8 @@ impl Lottie<'_> {
 /// A Lottie animation as a Zuri document, and what of it was not imported.
 /// `read`: the bytes of a picture file it names, by the path it names it by.
 pub fn lottie(data: &[u8], name: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<(J, Vec<String>)> {
-    let root: J = serde_json::from_slice(data).map_err(|e| Error(format!("this is not JSON: {e}")))?;
+    // (Some tools begin a file with a byte order mark, which is no JSON.)
+    let root: J = serde_json::from_slice(data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data)).map_err(|e| Error(format!("this is not JSON: {e}")))?;
     let (Some(layers), Some(w), Some(h)) = (root["layers"].as_array(), root["w"].as_f64(), root["h"].as_f64()) else {
         return Err(Error("this JSON is not a Lottie animation: it has no `layers`, `w` and `h`".into()));
     };
@@ -1138,6 +1178,7 @@ pub fn lottie(data: &[u8], name: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>) -
         room: 20_000,
         again: (20_000, 16 << 20),
         deep: 0,
+        remapped: 100_000,
         tracks: Vec::new(),
         images: Vec::new(),
         notes: BTreeSet::new(),

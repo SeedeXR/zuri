@@ -5,6 +5,73 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 18:19:38 - Session 4 (continued): a time remap's easing
+
+**Found at the start of this unit.** 2b3251d (`zuri import` reads dotLottie archives)
+was in CI and in the engines gate while this was made, and went to `main`: CI
+`success` on the three systems, the engines gate exit 0.
+
+**Why.** The todo's Lottie item: "the easing of a time remap". The importer took the
+time to go evenly from one remap key to the next and said so in a note; an eased
+remap (a precomposition slowed into a stop) is common, and was plainly wrong
+half way.
+
+**Done** (`lottie.rs: layer`, where a remap's knots are made). The way from an eased
+remap key to the next is eleven knots more: twelve straight pieces, even along the
+curve itself (its own parameter), so that they are short where it bends; a knot is
+the time and the frame the curve has there. The note is gone, and the guide says
+"twelve straight pieces". Worked out by a script over 4,000 places along each curve:
+off by 0.5 % of the way at the most for CSS's ease in and out (0.42, 0, 0.58, 1),
+1.1 % for a hard one (0.9, 0, 0.1, 1), 4.8 % for the hardest there is (1, 0, 0, 1).
+(As first written: eight pieces even in time, 0.86 %, 11.5 % and 18 %; the review's
+second finding.)
+
+**Found on the way** (the mutation check for a line this unit only moved): a remap
+key that holds and is followed by the remap's last key never came to that last key:
+`remap` passed over two knots at one time, where the second is a jump to land on.
+There are two keys there now: what it had come to, and what it is from then on. In
+`main` since the remap was written (2026-11-18).
+
+**Verified.** `import.rs: a_lottie_animation_keeps_its_masks_mattes_and_time`: a square
+that moves evenly in a precomposition, remapped with CSS's ease-in-out over 20
+frames: where it is at seven frames, against numbers worked out from the curve
+(within a pixel), and no note; the same with a hard ease (within two); a remap that
+holds and then jumps; one that moves and then jumps; one whose keys go back in time;
+what stands still through an eased remap (four keys at the most); a remap that goes
+back and forth 600 times over 400 keys (the budget, and its note). In the archive's
+test: byte order marks, and the record's mark in a comment. Mutation checks: 15
+one-line changes, all failing a test.
+
+**Reviews.** Ponytail review: one shortening (the jump folded into the two branches),
+taken, and then undone by the code review's first finding, which gives the jump a
+branch of its own again. Code review (high), ten findings; six seen in probes, one
+worked out from the curves. Fixed, each with a check. (1) My jump went through
+`push`, which takes away the key before it at the same time: a remap that moves and
+then jumps went straight to where it jumps to. A jump adds its key and takes none
+away. (7) A knot before the one before it was taken for a jump: passed over, as it
+was. (2) Eight pieces even in time were far off for hard eases with no note left to
+say so: twelve, even along the curve. (8) A piece that ends a hair from a key of
+the precomposition wrote that key twice: marks are the same within a millionth of a
+frame. (9) What stands still got a key a piece: a key that stands where the one
+before it stands is left out. Older, and found by reading on from this unit: (3) a
+remap that goes back and forth over a property with many keys made as many keys as
+the two multiplied (330 MB from 240 KB): a file's remaps make 100,000 keys and no
+more, said in a note, and a stretch finds the keys it goes over by halving, not by
+looking at all of them. In 2b3251d's archive reader: (4) a byte order mark at the
+start of the manifest or of an animation was "not JSON": passed over. (5) An archive
+with the record's own mark in its comment was refused: the record is the one whose
+comment ends the file. (6) On a system with 32-bit numbers a made-up directory
+offset could take a sum past what a number holds: a directory said to be past the
+end is refused first (not checked by a test: it cannot happen where the tests run).
+(10) The placeholders.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (149 `ok` lines; the
+runtime is as it was: lite wasm 90,248 bytes brotli under the 90,500 tripwire). The
+engines gate (from a worktree of the commit) and CI on the three systems run on the
+commit before it goes to `main`; what they said is at the top of the next entry.
+
+---
+
 ## 2026-11-29 17:53:53 - Session 4 (continued): dotLottie archives
 
 **Found at the start of this unit.** be29a65 (a Lottie repeater draws its shapes

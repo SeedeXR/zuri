@@ -76,7 +76,7 @@ fn dot_lottie(bytes: &[u8], name: &str) -> Result<(serde_json::Value, Vec<String
     let zip = zip::Zip::open(bytes)?;
     let manifest: serde_json::Value = zip
         .read("manifest.json")
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .and_then(|bytes| serde_json::from_slice(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes)).ok())
         .ok_or_else(|| Error("this is not a dotLottie archive: it has no `manifest.json` that can be read".into()))?;
     let listed: Vec<&str> = manifest["animations"].as_array().into_iter().flatten().filter_map(|animation| animation["id"].as_str()).collect();
     let named = [&manifest["initial"]["animation"], &manifest["activeAnimationId"]].into_iter().find_map(|id| id.as_str());

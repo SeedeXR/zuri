@@ -755,6 +755,18 @@ fn a_dot_lottie_archive_is_its_first_animation() {
     assert!(has(&source, 40.0), "{source}");
     assert_eq!(notes, [r#"the other animations of the archive (2 in all: "one" is the one it starts with)"#, "the themes and state machines of the archive"]);
 
+    // (A byte order mark at the start of the manifest or of the animation is passed over;
+    // and so is the record's own mark in the comment at the end of the archive.)
+    let marked = |bytes: &[u8]| [b"\xEF\xBB\xBF", bytes].concat();
+    let bom =
+        zip(&[("manifest.json", &marked(br#"{ "animations": [{ "id": "one" }] }"#), false), ("a/one.json", &marked(&only), true), ("i/b.png", png, false)]);
+    assert!(has(&import(&bom).unwrap().0, 40.0));
+    let mut commented = bom.clone();
+    let comment = b"made with PK\x05\x06 tools, and a word or two more after them";
+    let end = commented.len();
+    commented[end - 2] = comment.len() as u8;
+    commented.extend(comment);
+    assert!(has(&import(&commented).unwrap().0, 40.0));
     // What is no archive, or not all there, is refused and said: no bytes of it panic.
     let refused = |archive: &[u8]| import(archive).unwrap_err();
     assert!(refused(b"{}").contains("not a ZIP archive"));
@@ -915,6 +927,63 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     // A time remap: frames 10 to 30 show its frames 0 to 20, whatever its start is said to be; before and after it stands.
     let forwards = pre(json!({ "st": 5, "tm": seconds((10.0, 0.0), (30.0, 20.0)) }));
     assert_eq!(middles(moving(None), forwards.clone(), &[0.0, 10.0, 15.0, 20.0, 30.0, 40.0]), [40, 40, 70, 100, 160, 160]);
+    // An eased remap takes its time along the curve (a quarter of the way through it is
+    // an eighth of the way along, not a quarter), and nothing is said to be left out.
+    let slow = pre(json!({ "tm": keyed((10.0, json!([0.0])), (30.0, json!([20.0 / 30.0])), Some([0.42, 0.0, 0.58, 1.0])) }));
+    let eased = middles(moving(None), slow.clone(), &[10.0, 12.5, 15.0, 16.0, 20.0, 25.0, 30.0]);
+    for (seen, wanted) in eased.iter().zip([40, 44, 56, 63, 100, 145, 160]) {
+        assert!((seen - wanted).abs() <= 1, "{eased:?}");
+    }
+    assert!(imported("time.json", moving(None), json!([slow])).1.is_empty());
+    // (A remap key that holds shows its frame until the next key, and that one's from then.)
+    let stepped = pre(json!({ "tm": { "a": 1, "k": [{ "t": 10, "s": [0.0], "h": 1 }, { "t": 30, "s": [20.0 / 30.0] }] } }));
+    assert_eq!(middles(moving(None), stepped, &[10.0, 15.0, 25.0, 30.0, 40.0]), [40, 40, 40, 160, 160]);
+    // (Two remap keys at one frame are a jump from what it had come to: all but half way at frame 29.5, and at the end from 30.)
+    let even = |t: f64, frame: f64| json!({ "t": t, "s": [frame / 30.0], "o": { "x": [0], "y": [0] }, "i": { "x": [1], "y": [1] } });
+    let leaps = pre(json!({ "tm": { "a": 1, "k": [even(10.0, 0.0), even(30.0, 10.0), even(30.0, 20.0)] } }));
+    assert_eq!(middles(moving(None), leaps, &[10.0, 20.0, 29.5, 30.0, 40.0]), [40, 70, 98, 160, 160]);
+    // (A hard ease is followed too: its pieces are short where it bends. Within two of the curve's own numbers.)
+    let hard = pre(json!({ "tm": keyed((10.0, json!([0.0])), (30.0, json!([20.0 / 30.0])), Some([0.9, 0.0, 0.1, 1.0])) }));
+    let snapped = middles(moving(None), hard, &[14.0, 18.0, 19.0, 20.0, 21.0, 22.0, 26.0]);
+    for (seen, wanted) in snapped.iter().zip([43, 57, 68, 100, 132, 143, 157]) {
+        assert!((seen - wanted).abs() <= 2, "{snapped:?}");
+    }
+    // The keys of what is inside, as they come out: (frame, x) of the square's Track.
+    let keys_of = |assets: Value, layer: Value| {
+        let doc: Value = serde_json::from_str(&imported("keys.json", assets, json!([layer])).0).unwrap();
+        let (mut found, mut walk) = (Vec::new(), vec![&doc]);
+        while let Some(node) = walk.pop() {
+            walk.extend(node["children"].as_array().into_iter().flatten());
+            if node["type"] == "Track" && node["property"] == "x" {
+                found = node["children"].as_array().unwrap().iter().map(|key| (key["frame"].as_f64().unwrap(), key["value"].as_f64().unwrap())).collect();
+            }
+        }
+        found
+    };
+    // (What stands still through an eased remap has a key where it starts to and one where it has: not one a piece.)
+    let waits = |keys: Value| {
+        let mut square = with(with(square([0.0, 0.0], RED), "ip", json!(-100)), "op", json!(400));
+        square["ks"]["p"] = json!({ "a": 1, "k": keys });
+        json!([{ "id": "comp", "layers": [square] }])
+    };
+    let held = waits(json!([{ "t": 0, "s": [40, 100], "h": 1 }, { "t": 19, "s": [160, 100] }]));
+    let slowly = pre(json!({ "tm": keyed((10.0, json!([0.0])), (30.0, json!([20.0 / 30.0])), Some([0.42, 0.0, 0.58, 1.0])) }));
+    let kept = keys_of(held, slowly);
+    assert!(kept.len() <= 4 && kept.first().is_some_and(|key| key.1 == 40.0) && kept.last().is_some_and(|key| key.1 == 160.0), "{kept:?}");
+    // (Remap keys that go back in time make no keys that do.)
+    let muddled = pre(json!({ "tm": { "a": 1, "k": [even(0.0, 0.0), even(40.0, 20.0), even(20.0, 10.0)] } }));
+    let frames: Vec<f64> = keys_of(moving(None), muddled).iter().map(|key| key.0).collect();
+    assert!(frames.len() > 1 && frames.windows(2).all(|pair| pair[0] <= pair[1]), "{frames:?}");
+    // (A remap that goes back and forth over many keys makes no more than a file means, and says so.)
+    let zigzag: Vec<Value> =
+        (0..400).map(|n| json!({ "t": n, "s": [40 + (n % 2) * 100, 100], "o": { "x": [0], "y": [0] }, "i": { "x": [1], "y": [1] } })).collect();
+    let shuttle: Vec<Value> = (0..600).map(|n| even(n as f64, if n % 2 == 0 { 0.0 } else { 399.0 })).collect();
+    let (source, notes) = imported("keys.json", waits(json!(zigzag)), json!([pre(json!({ "tm": { "a": 1, "k": shuttle } }))]));
+    let made = source.matches(r#""type": "Key""#).count();
+    assert!(
+        made > 90_000 && made < 110_000 && notes == ["keys made by time remaps beyond 100000 in a file (what is keyed past them stands still)"],
+        "{made} {notes:?}"
+    );
     // (What is there throughout is not keyed to be, and a move that is even stays even.)
     let source = imported("even.json", moving(None), json!([forwards])).0;
     assert!(!source.contains(r#""property": "opacity""#) && !source.contains("cubic"), "{source}");

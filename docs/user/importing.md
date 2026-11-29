@@ -121,7 +121,8 @@ What is imported:
 - Track mattes by alpha, where the matte is a solid or one filled shape (with its
   masks): what it cuts is clipped to its outline, and the matte is not drawn.
 - A precomposition's time: where it starts, how fast it goes (time stretch), and a time
-  remap, forwards, backwards and standing still; the keys in it are moved to where they
+  remap, forwards, backwards and standing still (an eased remap goes in twelve straight
+  pieces from key to key); the keys in it are moved to where they
   fall on the artboard's timeline, and one that falls inside an eased move has that
   part of its curve. It shows what is in its own box, as a Clip.
 - An image is an `ImageAsset` with its bytes: those in the file, or those of the
@@ -137,8 +138,7 @@ What is not imported: the command says which of these a file has ("not imported:
 - Track mattes that are inverted or by brightness, and mattes that are neither a solid
   nor one filled shape (a stroke, several shapes, a precomposition): what they cut is
   drawn whole. A matte's stroke about its fill (it cuts by the fill). A mask's opacity, feather and expansion; masks that lighten or darken.
-- The easing of a time remap (the time goes evenly from key to key); skew; a motion
-  path's curve (the way from key to key is straight).
+- Skew; a motion path's curve (the way from key to key is straight).
 - A group's opacity, and a repeater's fade, on shapes that a fill or stroke after the
   group paints, and the group's scale on such a stroke's width: lottie-web gives those
   the group's place and nothing else, and here they are in the group with the rest.
@@ -147,7 +147,8 @@ What is not imported: the command says which of these a file has ("not imported:
   opacities (they are as at the first key); a repeater that sizes its copies unevenly
   and turns them (each is turned after it is sized); copies beyond 1,000 a repeater,
   or 20,000 copies or 16 MB of shapes written again a file, and repeaters more than 16
-  deep; rounded corners on stars and polygons; keys on the rounding of a path that is keyed itself (it is as
+  deep; keys made by time remaps beyond 100,000 a file (what is keyed past them stands
+  still); rounded corners on stars and polygons; keys on the rounding of a path that is keyed itself (it is as
   round as at the first), a keyed rounding's keys beyond those for the 32 shortest
   sides of a path, and a point of such a path that is a corner at some keys
   only (it is not rounded); a trim on a fill, or on some only of the shapes a stroke
