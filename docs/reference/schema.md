@@ -266,7 +266,7 @@ Text set in a FontAsset, painted by its Fill/Stroke children. `width` > 0 wraps 
 
 ## NestedArtboard
 
-A live instance of another artboard (a reusable component). Bind children with `into` pass it data. With a `count` it is a list: that many copies in a row or a column, or with `wrapAfter` in a grid. Lives inside Artboard, Node, Shape, Bone, Layout.
+A live instance of another artboard (a reusable component). Bind children with `into` pass it data. With a `count` it is a list: that many copies in a row or a column, or in a grid: with `wrapAfter` so many to a line, with `maxWidth` (`maxHeight` in a column) as many as fit. Lives inside Artboard, Node, Shape, Bone, Layout.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
@@ -286,6 +286,8 @@ A live instance of another artboard (a reusable component). Bind children with `
 | `flow` | `row` `column` | `row` | Layout: whether its children stand side by side (`row`) or one under the other (`column`). NestedArtboard with a `count`: the same for its copies. |
 | `gap` | number | `0.0` | Stroke: length of the gap between dashes (0 uses the dash length). Layout: the space between one child and the next. NestedArtboard with a `count`: the space between one copy and the next. |
 | `wrapAfter` | integer | `0.0` | NestedArtboard with a `count`: how many copies go on a line along `flow` before the next line starts across it, `gap` away (a grid of cards: 3 makes rows of three, or with a column `flow`, columns of three). Each line is as large across as its largest copy. 0, the default: all on one line. |
+| `maxWidth` | number | `1000000000.0` | Layout: the most it is wide, whatever it holds or is given (the default is far above anything in a scene, which is no limit). One that wraps and fits its content breaks its lines there. Where it is under `minWidth`, this wins. NestedArtboard with a `count` in a row: a copy that would end past this starts the next line (a grid that fills a width: key it, or bind it to a number the host sets). |
+| `maxHeight` | number | `1000000000.0` | Layout: the most it is tall (no limit by default). Keyed down to 0 it folds the Layout away. NestedArtboard with a `count` in a column: a copy that would end past this starts the next column. |
 
 ## Model
 
@@ -461,9 +463,9 @@ A box that arranges what is inside it in a row or a column, like a CSS flex cont
 | `width` | number | `0.0` | Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds. |
 | `height` | number | `0.0` | Height in artboard units. |
 | `minWidth` | number | `0.0` | Layout: the least it is wide, whatever it holds or is given. |
-| `maxWidth` | number | `1000000000.0` | Layout: the most it is wide, whatever it holds or is given (the default is far above anything in a scene, which is no limit). One that wraps and fits its content breaks its lines there. Where it is under `minWidth`, this wins. |
+| `maxWidth` | number | `1000000000.0` | Layout: the most it is wide, whatever it holds or is given (the default is far above anything in a scene, which is no limit). One that wraps and fits its content breaks its lines there. Where it is under `minWidth`, this wins. NestedArtboard with a `count` in a row: a copy that would end past this starts the next line (a grid that fills a width: key it, or bind it to a number the host sets). |
 | `minHeight` | number | `0.0` | Layout: the least it is tall. |
-| `maxHeight` | number | `1000000000.0` | Layout: the most it is tall (no limit by default). Keyed down to 0 it folds the Layout away. |
+| `maxHeight` | number | `1000000000.0` | Layout: the most it is tall (no limit by default). Keyed down to 0 it folds the Layout away. NestedArtboard with a `count` in a column: a copy that would end past this starts the next column. |
 | `scroll` | boolean | `false` | Layout: its children show inside its box only, and what does not fit along the flow (across it, in one that wraps) is brought in by scrolling: a drag with the pointer, or `scrolled`. |
 | `scrolled` | number | `0.0` | Layout that scrolls: how far its content has gone, in its own units, between 0 and what does not fit. A drag sets it; key it, or bind it (`twoWay` to read where a drag left it). |
 | `momentum` | number | `0.0` | Layout that scrolls: let go of in a drag, its content goes on the way it was going and slows to rest. It goes as far again as its speed would take it in this many seconds, covering about two thirds of what is left in each such time (0.5 is like a phone's list; 0, the default, stops it where it is let go). |

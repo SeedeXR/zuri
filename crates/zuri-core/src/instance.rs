@@ -1764,18 +1764,24 @@ impl Instance {
     }
     /// Where each copy of a NestedArtboard stands from the first: one after the other
     /// along its `flow`, each as long as it is, with its `gap` between them; in lines of
-    /// `wrapAfter`, where it has one.
+    /// `wrapAfter`, where it has one, and no longer than its `maxWidth` (in a column, its
+    /// `maxHeight`).
     pub(crate) fn spots<'a>(&self, node: u32, copies: &'a [Instance]) -> impl Iterator<Item = Mat> + 'a {
-        let (column, gap, per) = (self.u(node, p::FLOW) == 1, self.f(node, p::GAP), self.u(node, p::WRAP_AFTER) as usize);
-        // Where the next copy goes along the line, where the line is across, and how large it is across so far.
-        let (mut at, mut line, mut tall) = (0.0, 0.0, 0.0f32);
-        copies.iter().enumerate().map(move |(i, c)| {
-            // (`wrapAfter` of them to a line: then the next line, a gap further across.)
-            if per > 0 && i > 0 && i % per == 0 {
-                (at, line, tall) = (0.0, line + tall + gap, 0.0);
+        let (column, gap, per) = (self.u(node, p::FLOW) == 1, self.f(node, p::GAP), self.u(node, p::WRAP_AFTER));
+        let most = self.f(node, if column { p::MAX_HEIGHT } else { p::MAX_WIDTH });
+        // Where the next copy goes along the line, where the line is across, how large it
+        // is across so far, and how many copies are on it.
+        let (mut at, mut line, mut tall, mut on) = (0.0, 0.0, 0.0f32, 0);
+        copies.iter().map(move |c| {
+            let (long, wide) = if column { (c.height(), c.width()) } else { (c.width(), c.height()) };
+            // (`wrapAfter` of them to a line, or as many as fit, and one at the least:
+            // then the next line, a gap further across. One that ends at the width fits,
+            // though sizes that are no whole numbers add up to a hair over it.)
+            if on > 0 && (on == per || at + long > most + 1e-3) {
+                (at, line, tall, on) = (0.0, line + tall + gap, 0.0, 0);
             }
-            let (long, wide, tx, ty) = if column { (c.height(), c.width(), line, at) } else { (c.width(), c.height(), at, line) };
-            (at, tall) = (at + gap + long, tall.max(wide));
+            let (tx, ty) = if column { (line, at) } else { (at, line) };
+            (at, tall, on) = (at + gap + long, tall.max(wide), on + 1);
             Mat { tx, ty, ..Mat::IDENTITY }
         })
     }

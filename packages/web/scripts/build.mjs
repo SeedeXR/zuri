@@ -14,7 +14,7 @@ const dist = join(pkg, 'dist');
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 
-const LITE_LIMIT = 90_500; // bytes, brotli: a tripwire, not the budget (100 KB)
+const LITE_LIMIT = 91_000; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

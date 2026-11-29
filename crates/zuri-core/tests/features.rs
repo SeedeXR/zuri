@@ -878,10 +878,12 @@ fn a_nested_artboard_with_a_count_is_a_list() {
             r##"{{ "type": "Artboard", "name": "Main", "width": 100, "height": 100, "children": [
               {{ "type": "ViewModel", "name": "vm", "children": [
                 {{ "type": "Property", "name": "n", "valueType": "number", "value": 3 }},
+                {{ "type": "Property", "name": "room", "valueType": "number", "value": 1000000 }},
                 {{ "type": "Property", "name": "theme", "valueType": "string", "value": "dark" }} ] }},
               {{ "type": "Layout", "name": "list", "x": 10, "y": 10, "children": [
                 {{ "type": "NestedArtboard", "name": "rows", "artboard": "Row", {rows} "children": [
                   {{ "type": "Bind", "source": "n", "property": "count" }}, {{ "type": "Bind", "source": "theme", "into": "label" }},
+                  {{ "type": "Bind", "source": "room", "property": "maxWidth" }},
                   {{ "type": "Bind", "into": "at", "index": true }} ] }} ] }} ] }},
             {{ "type": "Artboard", "name": "Row", "width": 40, "height": 10, "children": [
               {{ "type": "ViewModel", "name": "vm", "children": [
@@ -975,6 +977,43 @@ fn a_nested_artboard_with_a_count_is_a_list() {
         (rows.take_sourced().iter().map(|report| report.1.clone()).collect::<Vec<_>>(), rows.number("rows/3/on")),
         (vec!["rows/3".to_string()], Some(1.0))
     );
+    // With `maxWidth` (bound here to `room`: the host says how wide there is) a line is as
+    // many as fit, and one at the least: of Rows 40 wide and 4 apart, two in 100 (the third
+    // would end at 128), three in 128, one in 30. In a column it is `maxHeight`: two
+    // Rows of 10 in 30. With `wrapAfter` too, whichever is fewer.
+    let fitted = |how: &str, room: f32| {
+        let mut inst = play(&scene(&format!(r#""gap": 4, {how}"#)));
+        inst.set_number("n", 5.0);
+        inst.set_number("room", room);
+        inst.advance(0.0);
+        boxes(&inst, &["list"])[0]
+    };
+    assert_eq!([fitted("", 100.0), fitted("", 128.0), fitted("", 30.0)], [[10., 10., 94., 48.], [10., 10., 138., 34.], [10., 10., 50., 76.]]);
+    assert_eq!(fitted(r#""maxHeight": 5,"#, 100.0), [10., 10., 94., 48.], "across, the height is not asked");
+    assert_eq!(fitted(r#""flow": "column", "maxHeight": 30,"#, 50.0), [10., 10., 138., 34.], "down, the height and not the width");
+    assert_eq!([fitted(r#""wrapAfter": 2,"#, 130.0), fitted(r#""wrapAfter": 4,"#, 100.0)], [[10., 10., 94., 48.]; 2]);
+    // (A line that the width ended starts the count again: with three to a line and room
+    // for two, the five are two, two and one, not two, one and two.)
+    assert_eq!(fitted(r#""wrapAfter": 3,"#, 100.0), [10., 10., 94., 48.]);
+    // (And one that ends at the width fits also where the sizes are no whole numbers: five
+    // Rows with gaps of 0.3 come to 201.2, by sums that are a hair more. All on one line.)
+    let exact = {
+        let mut inst = play(&scene(r#""gap": 0.3,"#));
+        inst.set_number("n", 5.0);
+        inst.set_number("room", 201.2);
+        inst.advance(0.0);
+        boxes(&inst, &["list"])[0]
+    };
+    assert_eq!(exact[3], 20.0, "{exact:?}");
+    // (And the grid follows the number as it changes.)
+    let mut wide = play(&scene(r#""gap": 4,"#));
+    wide.set_number("n", 5.0);
+    let mut lines = |room: f32| {
+        wide.set_number("room", room);
+        wide.advance(0.0);
+        boxes(&wide, &["list"])[0]
+    };
+    assert_eq!([lines(100.0), lines(240.0), lines(100.0)], [[10., 10., 94., 48.], [10., 10., 226., 20.], [10., 10., 94., 48.]]);
     let mut columns = grid("column");
     assert_eq!(boxes(&columns, &["list"]), [[10., 10., 138., 34.]]);
     assert!(columns.set_color("rows/1/tint", 0xff00_ff00) && columns.set_color("rows/2/tint", 0xff00_00ff));

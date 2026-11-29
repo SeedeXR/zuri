@@ -5,6 +5,69 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 19:39:55 - Session 4 (continued): a list wraps at a width
+
+(Written at 19:39, stopped by a usage limit before its code review, taken up again
+and finished later the same day.)
+
+**Found at the start of this unit.** 7b201ed (a Clip that cuts to all but its source)
+was in CI and in the engines gate while this was made, and went to `main`: CI
+`success` on the three systems, the engines gate exit 0.
+
+**Why.** The todo's list item: "a grid that wraps at a width". `wrapAfter` makes a grid
+of so many to a line; a grid that fills what room there is (three cards across on a
+wide screen, one on a narrow one) needs the other rule, and a host that can say the
+room.
+
+**Done** (`instance.rs: spots`; no new key: `maxWidth`, 135, and `maxHeight`, 137, are
+a NestedArtboard's now too). A copy that would end past `maxWidth` starts the next
+line, and a line has one copy at the least; in a column `flow` it is `maxHeight`.
+With `wrapAfter` as well, a line ends at whichever comes first: the copies on a line
+are counted, from nothing at each new line. One that ends at the width fits, within
+a thousandth (sizes that are no whole numbers add up to a hair over). Keyed or bound like
+any number: a Bind of a host's number onto `maxWidth` makes the grid follow it.
+
+**Decided.** The list is told its room; it does not take it from the Layout it is in
+(a NestedArtboard takes the room of its copies there, and a Layout that fits its
+content asks them how large they are: taking the room back would go round). That
+stays in the todo for a list that should fill a Layout of a given width.
+
+**Verified.** `features.rs: a_nested_artboard_with_a_count_is_a_list`: five Rows of 40
+by 10, 4 apart, at a width of 100 (two a line), 128 (three: one that ends at the
+width fits), 30 (one); the height not asked across; a column at a height of 30 and a
+width of 50; with `wrapAfter` 2 at 130, 4 at 100 and 3 at 100 (two, two and one);
+five with gaps of 0.3 at 201.2 (one line: the sums come to a hair more, worked out
+in single precision before the case was chosen); and the width bound to a number
+that goes 100, 240, 100. Mutation checks: 8 one-line changes on the rule as it
+ends, all failing the test (on its first form one showed a guard to be doing
+nothing, and it went).
+
+**Size.** Lite wasm 90,297 to 90,431 bytes brotli (134 bytes, by `node
+scripts/build.mjs`). `LITE_LIMIT` 90,500 to 91,000. The default build 148,444, the
+editor's 203,035.
+
+**Reviews.** Ponytail review, done: three trims of the test, two taken (a case of 130
+that 128 covers; a column case at a width of a million that the one at 50 covers).
+The third, not to go back to 100 after 240, is refused: it is the check that a
+grid made wider is made narrow again. Code review (high; the first run was stopped
+unread at the usage limit, and it was run again on the same tree): four findings.
+Fixed, each with a check. (1) With `wrapAfter` and a width that fits fewer, the lines
+came out ragged (two, one, two, one): `wrapAfter` was asked of a copy's place in the
+list, not of how many are on its line. The copies on a line are counted. (2) A copy
+that ends at the width to the last digit could be put on the next line where sizes
+are no whole numbers: a thousandth of slack. (3) This entry said a case of 130 was
+checked that the ponytail trim had taken out: put right. (4) The guide and the
+parity table did not say that a list is told its room and does not take it from
+its Layout: both say so.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (149 `ok` lines; lite
+wasm 90,431 bytes brotli under the 91,000 tripwire; the default build 148,444; the
+editor's 203,035). The engines gate (from a worktree of the commit) and CI on the
+three systems run on the commit before it goes to `main`; what they said is at the
+top of the next entry.
+
+---
+
 ## 2026-11-29 19:13:35 - Session 4 (continued): a Clip that cuts to all but its source
 
 **Found at the start of this unit.** 19b1888 (a Lottie layer shows where its matte is

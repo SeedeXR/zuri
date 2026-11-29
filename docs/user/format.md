@@ -724,7 +724,12 @@ the other along its `flow` (`row`, the default, or `column`) with its `gap` betw
   a Layout that scrolls around it is a scrolling list.
 - `"wrapAfter": 3` makes a grid of them: three copies to a line along the `flow`, then
   the next line across it, `gap` away (rows of three; with a column `flow`, columns of
-  three). Each line is as large across as its largest copy.
+  three). Each line is as large across as its largest copy. `"maxWidth": 320` makes a
+  grid that fills a width: a copy that would end past it starts the next line, and a
+  line has one copy at the least (in a column `flow` it is `maxHeight`). Bind it to a
+  number the host sets, and the grid follows the room there is. With both, a line ends
+  at whichever comes first. (A list is told its room: it does not take it from the
+  Layout it is in.)
 - Because a number in a path is a position, a NestedArtboard's name cannot be one.
 
 [`examples/rows.json`](../../examples/rows.json) is a scrolling list of rows that are
