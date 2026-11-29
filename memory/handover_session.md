@@ -5,6 +5,126 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 22:44:26 - Session 4 (continued): a Rive file's state machines come in
+
+**Found at the start of this unit.** 4262174 (a Rive file's animations come in) went to
+`main` while this was made: CI `success` on the three systems, the engines gate exit 0.
+
+**Why.** The todo's "Importer: `.riv`, what is left", its next part. A Rive file is
+mostly played through its state machine: without it the file's animations are there
+and nothing chooses between them.
+
+**Read first** (rive-runtime at the commit `riv_keys.rs` names): the generated headers
+of the state machine's classes (keys, and what each is unsaid: a transition's
+`interpolationType` is 1, straight, where a keyframe's is 0; a bool change is 1; a
+direct blend's `mixValue` 100); `state_transition_flags.hpp` (1 off, 2 the fade is a
+part of the animation, 4 the wait is on, 8 it is a part too, 16 held);
+`state_transition.cpp: mixTime, exitTimeSeconds`; `transition_condition_op.hpp`;
+`transition_bool_condition.cpp` (true for equal where the bool is so, for not equal
+where it is not); `listener_type.hpp`; `layer_state_flags.hpp` (1: draws lots);
+`state_machine_fire_action.cpp: import` (an event that is fired is the transition's
+or the state's it comes after); `artboard.cpp: defaultScene` (the machine the
+artboard names, else the first, else the first animation). And dumps of five of the
+runtime's test files with machines (`light_switch`, `multiple_state_machines`,
+`blend_test`, `click_event`, `electrified_button_simple`): a machine's objects follow
+it flat, each kind after what it is of.
+
+**Done** (`zuri-import/src/riv.rs`).
+- `machines` reads that run into `Part`s by how deep each kind is (machine; input,
+  layer, listener; state, what a listener does; transition, what a state blends;
+  condition). Every kind of state counts, known or not: a transition names its state
+  by number.
+- `Riv::machine` and `transition` make the StateMachine: inputs as Properties of a
+  ViewModel called `inputs`, Layers, States (named: Zuri's have names), Transitions
+  with Conditions, Listeners with Actions.
+- Events: an artboard's Events by name, a keyed one as a Cue, `emit` where a
+  transition or a listener fires one.
+- What a listener is on, and what it brings to the pointer, is named as what is
+  keyed is; a machine's and a Layer's name count among the names of the artboard
+  (they are found among the same names in Zuri).
+- Docs: the importing guide, parity, the todo.
+
+**Decided.**
+- Inputs are Properties of the artboard, since that is what Zuri's conditions test:
+  a host calls `setBool("hover", ...)` on the artboard where with Rive it finds the
+  machine first. Two machines with an input of one name cannot both have it: the
+  later is renamed and the command says so.
+- A transition with a condition that is not imported is left out whole and said:
+  with the condition dropped it would fire always.
+- A condition on an input the machine has not is dropped and the transition kept:
+  Rive's runtime holds such a condition true.
+- A direct blend by an input comes in though its number means a hundred times less:
+  a state that is there and reads its number wrong is nearer than one that is not,
+  and the command says what to do.
+
+**Verified.** By eye: `light_switch.riv` with `On` true and false (the lamp bright,
+dim); `electrified_button_simple.riv` (820 KB, 9 animations, 4 layers) at rest and
+with `hover` set: the button, then the button lit with its electric outline. All
+five files build. Kept: `import.rs: a_rive_file_comes_in_with_its_state_machines`,
+from bytes it writes, played: a lamp that is out, a press on a pad (the pointer, at
+the pad), half lit a quarter of a second into a fade of half a second, the number
+set, the event told, lit; a press beside the pad doing nothing; a press on it again,
+out at once and the transition's event told with the listener's. Then by what the
+document says: a transition with every part (fade and wait as parts of the
+animation and in time, held, along a curve, switching at the end, lots), conditions
+on a number, a trigger, an input the machine has not; a transition that is off, one
+with a condition of a view model (left out, said); states of one name; a blend along
+a number and a direct one; a listener that fires a trigger and brings a Shape to the
+pointer, the Shape renamed because the machine has its name; a listener for an event
+(said); two machines, the artboard's own first, an input renamed (said); a Cue,
+which is reported as its animation plays, and an event with a link.
+Also kept: a layer with no entry state and a listener on a Shape that a Solo does not
+show (both left out, both said), and a Cue in an animation with a work area.
+Mutation checks: 64 one-line changes over this unit's code (43 before the reviews,
+21 over what they changed), all failing the test (six did not at first: the two just
+named, the Cue's frame and its being inside the work area, a wait that is not on,
+and a branch that closed a machine at a LinearAnimation, which nothing needed: it
+is gone).
+
+**Reviews.** Both were cut off by the usage limit at their first run and run again
+whole after the owner's `/login`.
+Ponytail: six cuts, all taken (the wait's arithmetic out of the call that rustfmt
+spread over fifteen lines; `Vec::pop_if`; one arm for every part of a machine that
+is one deep; a closure used once; `curve` through `place_of`; names read one way,
+through `called`). It also pointed at a thing outside its brief: a transition that
+fires a trigger of a view model was left out whole as if that were a condition. It
+is kept now, and the trigger said.
+Code review (high): ten findings, all fixed, and the three its cap cut.
+- An input with a "/" in its name made a document that did not build: it is a "-",
+  and said.
+- A listener that brings a path or a paint to the pointer did the same: only a group
+  or a Shape is brought (`Riv::group`, which the listener's own target goes through).
+- A wait before a blend state is left was dropped unsaid (Zuri's runtime waits on a
+  state's own animation only; Rive on the blend's `exitBlendAnimationId`): said, and
+  in the todo.
+- A way with no lot out of a state that draws lots was taken always (Zuri reads a
+  chance of 0 as no lots): left out, as Rive never draws it (`findRandomTransition`,
+  read).
+- Listeners of the newer class (654, with a `ListenerInputType` object for each
+  thing listened for) were all dropped: read, a Listener for each pointer kind, and
+  `drag` with them. None of the five files tried has one: verified by the test's own
+  bytes only, against `state_machine_listener.cpp`.
+- A change or a condition of another kind than its input (a bool change on a
+  trigger) made a document that did not build: the change is left out and named,
+  the transition left out as with any condition that is not imported.
+- The machine that plays had its input renamed where another has the name: it is
+  made first now.
+- What an Event holds and where its link opens were dropped unsaid: said. (The
+  target is not mapped: the runtime hands the number to the host and I did not find
+  what the numbers mean in it.)
+- An assertion that looked at the document before it.
+- A Shape got a number after its name where an input had the name: only Layers
+  are among a Shape's names.
+- An event fired after one of a blend's animations is the state's, not lost.
+- The direct blend by an input has its `ponytail:` line.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree. Lite wasm 90,348
+bytes brotli, as it was (the runtime is not touched). The engines gate (from a
+worktree of the commit) and CI on the three systems run on the commit before it
+goes to `main`; what they said is at the top of the next entry.
+
+---
+
 ## 2026-11-29 22:07:02 - Session 4 (continued): a Rive file's animations come in
 
 **Found at the start of this unit.** 921866c (Rive files come in as they stand) went to

@@ -6,7 +6,7 @@ build. The editor's Assets tab calls the same code.
 ```bash
 zuri import logo.svg  -o logo.json      # an Artboard of Shapes, in Nodes for the SVG's groups
 zuri import wave.json                   # a Lottie animation -> wave.zuri.json: its layers, and an Animation of its keys
-zuri import hero.riv  -o hero.json      # a Rive file: its artboards, with their shapes, paints and animations
+zuri import hero.riv  -o hero.json      # a Rive file: its artboards, their animations and state machines
 zuri import robot.glb -o robot.json     # a MeshAsset + an Artboard showing it, with a turntable animation
 zuri build robot.json                   # -> robot.zur
 ```
@@ -186,8 +186,8 @@ the importer to those numbers.
 ## Rive
 
 A Rive file (`.riv`, version 7 of its runtime format) becomes a Zuri document with each of
-its artboards, as they stand in the design, and their animations. State machines
-do not come in yet: an animation is played by its name.
+its artboards, as they stand in the design, their animations and their state
+machines.
 
 What is imported:
 
@@ -226,11 +226,46 @@ What is imported:
   keys of a point more than 10000 frames apart are not looked between: a path
   beyond either stands still, and is named.
 
+- State machines. A machine's inputs (numbers, bools, triggers) are Properties of
+  the artboard's view model, which is called `inputs`: a host sets them by name, as
+  it sets a Rive input. Two machines of one artboard with an input of one name share
+  no Property: the one that is played keeps the name, the other's has a number after
+  it, and that is said. A "/" in an input's name is a "-" (said too: Zuri parts a
+  path there). Layers
+  and their states: one that plays an animation (with its speed), the entry, any and
+  exit states, a blend along a number, a direct blend with weights of its own. Zuri's
+  states have names and Rive's have not: a state is called what its animation is, or
+  `entry`, `any`, `exit`, `blend`, with a number where that is taken.
+- Transitions: where to, the fade (in seconds, also where the file has it as a part
+  of the animation), the wait before it as a part of the animation (also where the
+  file has it in time), whether the state being left is held, a fade along a cubic
+  curve or one that switches at the end, and the lots a state draws between its ways
+  out. Conditions on a number (the six comparisons), a bool and a trigger. A
+  transition that is off is left out, and so is one with no lot where lots are drawn.
+- Listeners for the pointer on a group or a Shape (enter, exit, down, up, move,
+  click, drag), as older files write them and as newer ones do (one that listens for
+  several things is a Listener for each): they set or turn over a bool, set a number,
+  fire a trigger, report an event, and bring a group or a Shape to the pointer.
+- Events, by their names; one that opens a link has its address. An event keyed in
+  an animation is a Cue of it; a transition and a listener report the one they fire.
+- The machine an artboard says is played is the first, which is the one Zuri plays.
+
 What is not imported: the command says which of these a file has ("not imported: ...";
 `notes` with `--json` and from the MCP tool).
 
-- State machines, with their inputs, listeners and events; view models and data
-  binding.
+- In state machines: a direct blend by an input goes by a number up to 1, where
+  Rive's goes to 100 (it comes in, and is said: give it a hundredth); events a state
+  fires as it is come to or left, and a second event of one transition or listener;
+  a trigger of a view model that a transition fires; the wait before a blend is left
+  (Rive waits on one of the blend's animations, Zuri on a state's own: it is left at
+  once); transitions with a condition on a view model, on anything else that is no
+  input, or of another kind than its input (left out whole: they would hold
+  always); listeners for anything but the pointer (events, keys, view models) or for
+  a button that is not the first, and what a listener does to a nested artboard, a
+  view model, or an input of another kind; what an event holds for a host to read,
+  where its link opens, and its sound. A transition may fire during a fade in Zuri,
+  and in Rive only where it is allowed to leave early: that is not told apart.
+- View models and data binding.
 - In animations ("keys of ..." names the object and the property): keys that are not
   numbers or colors (which of a Solo's groups shows, what is hidden, events), a bone's
   length, the ends of a round gradient, a gradient's own opacity, every key of a

@@ -26,7 +26,8 @@ use zuri_core::{Error, Result};
 ///   Model with a looping turntable animation.
 /// - `.json` is a Lottie animation: an Artboard of its layers and an Animation of its keys.
 /// - `.lottie` is a dotLottie archive: the animation it starts with, as a Lottie animation.
-/// - `.riv` is a Rive file: each of its artboards as it stands, and its animations.
+/// - `.riv` is a Rive file: each of its artboards as it stands, its animations and its
+///   state machines.
 pub fn import_file(path: &Path) -> Result<String> {
     import_with_notes(path).map(|(source, _)| source)
 }

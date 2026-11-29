@@ -1247,6 +1247,305 @@ fn a_rive_file_comes_in_with_its_animations() {
 }
 
 #[test]
+fn a_rive_file_comes_in_with_its_state_machines() {
+    use serde_json::json;
+    use zuri_core::Pointer;
+    use Rv::*;
+    let (parent, name) = (5, 4);
+    // An artboard of 200 by 100: a red pad at (50, 50) (places 1 to 4), a blue lamp at
+    // (150, 50) (5 to 8), an event (9), a curve (10). Two animations of a second: the
+    // lamp out, the lamp lit. Then what `more` adds; `first` is the machine the artboard
+    // says plays.
+    let boxed = |first: u64, called: &'static str, at: f32, color: u32| {
+        [
+            (3, vec![(parent, U(0)), (name, S(called)), (13, F(at)), (14, F(50.0))]),
+            (7, vec![(parent, U(first)), (20, F(40.0)), (21, F(40.0))]),
+            (20, vec![(parent, U(first))]),
+            (18, vec![(parent, U(first + 2)), (37, C(color))]),
+        ]
+    };
+    let lit = |called: &'static str, opacity: f32| {
+        [(31, vec![(55, S(called)), (56, U(10)), (57, U(10))]), (25, vec![(51, U(5))]), (26, vec![(53, U(18))]), (30, vec![(70, F(opacity))])]
+    };
+    let scene = |first: Option<u64>, more: Vec<(u64, Vec<(u64, Rv)>)>| {
+        let mut objects = vec![(1, [vec![(7, F(200.0)), (8, F(100.0))], first.map(|first| (236, U(first))).into_iter().collect()].concat())];
+        objects.extend(boxed(1, "pad", 50.0, 0xffff_0000));
+        objects.extend(boxed(5, "lamp", 150.0, 0xff00_00ff));
+        objects.extend([(128, vec![(parent, U(0)), (name, S("ping"))]), (28, vec![])]);
+        objects.extend(lit("out", 0.0));
+        objects.extend(lit("lit", 1.0));
+        objects.extend(more);
+        import_bytes("machine.riv", &riv_bytes(7, &[], &objects)).unwrap()
+    };
+    // What the objects of a kind in a document are, in its order.
+    fn of_kind(under: &serde_json::Value, kind: &str, found: &mut Vec<serde_json::Value>) {
+        if under["type"] == kind {
+            found.push(under.clone());
+        }
+        for child in under["children"].as_array().into_iter().flatten() {
+            of_kind(child, kind, found);
+        }
+    }
+    let all = |source: &str, kind: &str| {
+        let mut found = Vec::new();
+        of_kind(&serde_json::from_str(source).unwrap(), kind, &mut found);
+        found
+    };
+
+    // A switch: a bool (not on), a number and a trigger; a layer that starts with the
+    // lamp out, goes to lit over half a second when On, and back at once when not,
+    // saying "ping". A press on the pad turns On over, sets the number to 5 and says
+    // "ping".
+    let switch = vec![
+        (53, vec![(138, S("Switch"))]),
+        (59, vec![(138, S("On"))]),
+        (56, vec![(138, S("level")), (140, F(2.0))]),
+        (58, vec![(138, S("go"))]),
+        (57, vec![(138, S("main"))]),
+        (61, vec![(149, U(0))]),
+        (65, vec![(151, U(1)), (158, U(500))]),
+        (71, vec![(155, U(0))]),
+        (61, vec![(149, U(1))]),
+        // (A wait that is not on is none.)
+        (65, vec![(151, U(0)), (160, U(700))]),
+        (71, vec![(155, U(0)), (156, U(1))]),
+        (169, vec![(392, U(9))]),
+        (614, vec![]),
+        (62, vec![]),
+        (63, vec![]),
+        (65, vec![(151, U(0))]),
+        (64, vec![]),
+        (114, vec![(224, U(1)), (225, U(2))]),
+        (117, vec![(227, U(0)), (228, U(2))]),
+        (118, vec![(227, U(1)), (229, F(5.0))]),
+        (168, vec![(389, U(9))]),
+    ];
+    let (source, notes) = scene(None, switch);
+    // (What a transition fires that is no event, a trigger of a view model, is said: the transition is kept.)
+    assert_eq!(notes, ["StateMachineFireTrigger"]);
+    assert!(!source.contains("exitTime"), "{source}");
+    let bytes = zuri_import::build(&source, &assets()).unwrap();
+    let file = File::load(&bytes).unwrap();
+    let mut inst = Instance::new(&file, 0).unwrap();
+    inst.autoplay();
+    let lamp = |inst: &mut Instance| {
+        let mut px = vec![0u8; 200 * 100 * 4];
+        let view = inst.fit(Fit::Contain, 0.5, 0.5, 200.0, 100.0);
+        inst.render(&mut Raster::default(), &mut px, 200, 100, view);
+        raster::unpremultiply(&mut px);
+        pixel(&px, 200, 150, 50)
+    };
+    inst.advance(0.1);
+    assert_eq!((lamp(&mut inst)[3], inst.number("level"), inst.take_events().len()), (0, Some(2.0), 0), "{source}");
+    inst.pointer(Pointer::Down, 50.0, 50.0);
+    inst.pointer(Pointer::Up, 50.0, 50.0);
+    inst.advance(0.25);
+    assert!((90..170).contains(&lamp(&mut inst)[3]), "half lit: {:?}", lamp(&mut inst));
+    assert_eq!((inst.number("level"), inst.number("On"), inst.take_events()), (Some(5.0), Some(1.0), vec!["ping".to_string()]));
+    inst.advance(1.0);
+    assert_eq!(lamp(&mut inst), [0, 0, 255, 255]);
+    // (A press beside the pad is none of its.)
+    inst.pointer(Pointer::Down, 100.0, 90.0);
+    inst.pointer(Pointer::Up, 100.0, 90.0);
+    inst.advance(0.1);
+    assert_eq!((lamp(&mut inst)[3], inst.take_events().len()), (255, 0));
+    inst.pointer(Pointer::Down, 50.0, 50.0);
+    inst.pointer(Pointer::Up, 50.0, 50.0);
+    inst.advance(0.1);
+    assert_eq!((lamp(&mut inst)[3], inst.take_events()), (0, vec!["ping".to_string(), "ping".to_string()]));
+
+    // What a transition says, and what a state is. A machine called what a Shape is:
+    // the Shape, which a listener moves, gets another name. The first state draws lots
+    // (536) between its ways out: to the second (its name is the first's, so it has a
+    // number) when the number is 3 or more and the trigger fired, after half the
+    // animation, over half of it, the state held, along the curve, three times as
+    // likely; one that is off (flag 1), one with a condition that is not imported, and
+    // one to the blend after 500 thousandths of a second, switching at the end.
+    let ways = vec![
+        (53, vec![(138, S("pad"))]),
+        (59, vec![(138, S("On"))]),
+        (56, vec![(138, S("level"))]),
+        (58, vec![(138, S("go"))]),
+        (57, vec![]),
+        (61, vec![(149, U(0)), (536, U(1))]),
+        (65, vec![(151, U(1)), (152, U(30)), (158, U(50)), (160, U(50)), (349, U(2)), (350, U(10)), (537, U(3))]),
+        (70, vec![(155, U(1)), (156, U(3)), (157, F(3.0))]),
+        (68, vec![(155, U(2))]),
+        (70, vec![(155, U(7)), (157, F(1.0))]),
+        (65, vec![(151, U(1)), (152, U(1))]),
+        (65, vec![(151, U(1))]),
+        (482, vec![]),
+        (65, vec![(151, U(2)), (152, U(4)), (160, U(500)), (349, U(0))]),
+        (61, vec![(149, U(0))]),
+        // A blend along the number, of the two animations at 0 and at 10.
+        (76, vec![(167, U(1))]),
+        (75, vec![(165, U(0))]),
+        (75, vec![(165, U(1)), (166, F(10.0))]),
+        // A direct blend: one at half its weight, one by the number.
+        (73, vec![]),
+        (77, vec![(165, U(1)), (297, F(50.0)), (298, U(1))]),
+        (77, vec![(165, U(0)), (168, U(1))]),
+        (63, vec![]),
+        (65, vec![(151, U(0))]),
+        // The pointer coming over the lamp fires the trigger and brings the pad to the
+        // pointer, as far from it as it was; and a listener for an event, which Zuri has not.
+        (114, vec![(224, U(5)), (225, U(0))]),
+        (115, vec![(227, U(2))]),
+        (126, vec![(240, U(1)), (541, B(true))]),
+        (114, vec![(224, U(5)), (225, U(5))]),
+    ];
+    let (source, notes) = scene(None, ways);
+    zuri_import::build(&source, &assets()).unwrap();
+    let said = [
+        "direct blends by an input: Rive's goes to 100, Zuri's to 1 (give it a hundredth)",
+        "listeners for what is not a pointer on a group or a Shape",
+        "transitions with a condition that is not imported",
+    ];
+    assert_eq!(notes, said);
+    let transitions = all(&source, "Transition");
+    let first = json!({ "type": "Transition", "to": "out 2", "blend": 0.5, "exitTime": 0.5, "pause": true, "chance": 3.0,
+        "interp": "cubic", "easeX1": 0.42, "easeY1": 0.0, "easeX2": 0.58, "easeY2": 1.0,
+        "children": [{ "type": "Condition", "input": "level", "op": "ge", "value": 3.0 }, { "type": "Condition", "input": "go" }] });
+    let third = json!({ "type": "Transition", "to": "blend", "exitTime": 0.5, "interp": "hold", "chance": 1.0, "children": [] });
+    assert_eq!(transitions, [first, third, json!({ "type": "Transition", "to": "out", "children": [] })], "{source}");
+    let states: Vec<_> = all(&source, "State").into_iter().map(|state| (state["name"].clone(), state["kind"].clone(), state["input"].clone())).collect();
+    let (none, text) = (serde_json::Value::Null, |text: &str| json!(text));
+    let wanted = [
+        ("out", &none, &none),
+        ("out 2", &none, &none),
+        ("blend", &text("blend"), &text("level")),
+        ("blend 2", &text("direct"), &none),
+        ("entry", &text("entry"), &none),
+    ];
+    assert_eq!(states, wanted.map(|(name, kind, input)| (json!(name), kind.clone(), input.clone())), "{source}");
+    let blends = [
+        json!({ "type": "BlendAnimation", "animation": "out", "value": 0.0 }),
+        json!({ "type": "BlendAnimation", "animation": "lit", "value": 10.0 }),
+        json!({ "type": "BlendAnimation", "animation": "lit", "value": 0.5 }),
+        json!({ "type": "BlendAnimation", "animation": "out", "input": "level" }),
+    ];
+    assert_eq!(all(&source, "BlendAnimation"), blends);
+    let listener =
+        json!({ "type": "Listener", "target": "lamp", "event": "enter", "input": "go", "action": "fire", "alignTarget": "pad 2", "preserveOffset": true });
+    assert_eq!(all(&source, "Listener"), [listener], "{source}");
+    assert_eq!(all(&source, "StateMachine")[0]["name"], "pad");
+
+    // What Rive does and a plain reading would not. An input with a "/" in its name
+    // (Zuri parts paths there), one called what a Shape is (the Shape keeps its name:
+    // they are not found among the same names), a number. A state that draws lots: a
+    // way with no lot is never taken; one with a condition of another kind than its
+    // input is none. A blend, after one of whose animations an event is fired (the
+    // state's, which is said), left after a wait (Zuri waits on a state's own
+    // animation: said). A listener of the newer kind, with an object for each thing
+    // it listens for (a press, the pointer coming over, a press of the second button,
+    // which Zuri has none for): it turns a trigger over (not done), brings a
+    // rectangle to the pointer (not done), fires the trigger.
+    let fixes = vec![
+        (53, vec![(138, S("M"))]),
+        (59, vec![(138, S("on/off"))]),
+        (58, vec![(138, S("pad"))]),
+        (56, vec![(138, S("level"))]),
+        (57, vec![]),
+        (61, vec![(149, U(0)), (536, U(1))]),
+        (65, vec![(151, U(1)), (537, U(0))]),
+        (65, vec![(151, U(1))]),
+        (71, vec![(155, U(1))]),
+        (65, vec![(151, U(1)), (537, U(2))]),
+        (76, vec![(167, U(2))]),
+        (75, vec![(165, U(0))]),
+        (169, vec![(392, U(9))]),
+        (78, vec![(151, U(0)), (152, U(12)), (160, U(100))]),
+        (63, vec![]),
+        (654, vec![(224, U(1))]),
+        (155, vec![(965, U(2))]),
+        (658, vec![(965, U(0))]),
+        (155, vec![(965, U(3)), (468, U(1))]),
+        (117, vec![(227, U(1))]),
+        (126, vec![(240, U(2))]),
+        (115, vec![(227, U(1))]),
+    ];
+    let (source, notes) = scene(None, fixes);
+    zuri_import::build(&source, &assets()).unwrap();
+    let said = [
+        "ListenerAlignTarget",
+        "ListenerBoolChange",
+        "events a state fires as it is come to or left",
+        "inputs with a / in their name (it is a -)",
+        "listeners for what is not a pointer on a group or a Shape",
+        "transitions with a condition that is not imported",
+        "waits before a blend is left (it is left at once)",
+    ];
+    assert_eq!(notes, said);
+    let names = |source: &str, kind: &str| all(source, kind).into_iter().map(|of| of["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(names(&source, "Property"), ["on-off", "pad", "level"]);
+    let ways = [json!({ "type": "Transition", "to": "blend", "chance": 2.0, "children": [] }), json!({ "type": "Transition", "to": "out", "children": [] })];
+    assert_eq!(all(&source, "Transition"), ways, "{source}");
+    let heard = ["down", "enter"].map(|event| json!({ "type": "Listener", "target": "pad", "event": event, "input": "pad", "action": "fire" }));
+    assert_eq!(all(&source, "Listener"), heard, "{source}");
+
+    // Two machines in one artboard: the one it says plays is first, as Zuri plays the
+    // first, and its inputs have their names; an input of the other that is called
+    // the same is given a number, and that is said.
+    let mini = |called: &'static str| {
+        [(53, vec![(138, S(called))]), (59, vec![(138, S("On"))]), (57, vec![]), (63, vec![]), (114, vec![(224, U(1)), (225, U(2))]), (117, vec![(227, U(0))])]
+    };
+    let (source, notes) = scene(Some(1), [mini("A"), mini("B")].concat());
+    zuri_import::build(&source, &assets()).unwrap();
+    let inputs: Vec<_> = all(&source, "Listener").into_iter().map(|listener| listener["input"].clone()).collect();
+    assert_eq!(
+        (names(&source, "StateMachine"), names(&source, "Property"), names(&source, "State")),
+        (vec!["B".into(), "A".into()], vec!["On".to_string(), "On 2".into()], vec!["entry".to_string(), "entry 2".into()])
+    );
+    assert_eq!(inputs, [json!("On"), json!("On 2")]);
+    assert_eq!(notes, ["inputs of a name another state machine of the artboard has (they have a number after it)"]);
+
+    // A layer with no state to start in is left out, and so is a listener on what is not
+    // in the document (a Shape in a Solo that does not show it: places 11 and 12). Both
+    // are said, and the document builds.
+    let odd = vec![
+        (147, vec![(parent, U(0))]),
+        (3, vec![(parent, U(11)), (name, S("unseen"))]),
+        (53, vec![]),
+        (59, vec![(138, S("On"))]),
+        (57, vec![]),
+        (61, vec![(149, U(0))]),
+        (114, vec![(224, U(12)), (225, U(2))]),
+        (117, vec![(227, U(0))]),
+    ];
+    let (source, notes) = scene(None, odd);
+    zuri_import::build(&source, &assets()).unwrap();
+    assert_eq!(notes, ["layers with no state to start in", "listeners for what is not a pointer on a group or a Shape"]);
+    assert_eq!((all(&source, "StateMachine").len(), all(&source, "Layer").len(), all(&source, "Listener").len()), (1, 0, 0));
+    assert_eq!(all(&source, "StateMachine")[0]["name"], "State Machine");
+
+    // An event keyed in an animation is a Cue of it, and is reported as it plays (here
+    // an animation that is its frames 2 to 8: the event at 5 is at 3 of it, and the one
+    // at 9 is not in it); an event that opens a link has it. What an event holds for a
+    // host, and where its link is to open, are said to be left.
+    let cued = vec![
+        (131, vec![(parent, U(0)), (name, S("link")), (248, S("https://example.com")), (249, U(1))]),
+        (127, vec![(parent, U(11))]),
+        (31, vec![(56, U(10)), (57, U(10)), (60, U(2)), (61, U(8)), (62, B(true))]),
+        (25, vec![(51, U(9))]),
+        (26, vec![(53, U(395))]),
+        (171, vec![(67, U(5))]),
+        (171, vec![(67, U(9))]),
+    ];
+    let (source, notes) = scene(None, cued);
+    assert_eq!(notes, ["CustomPropertyNumber", "where the link of an event opens (in a new tab)"]);
+    assert_eq!(all(&source, "Cue"), [json!({ "type": "Cue", "frame": 3.0, "emit": "ping" })]);
+    assert_eq!(all(&source, "Event"), [json!({ "type": "Event", "name": "ping" }), json!({ "type": "Event", "name": "link", "url": "https://example.com" })]);
+    let bytes = zuri_import::build(&source, &assets()).unwrap();
+    let file = File::load(&bytes).unwrap();
+    let mut inst = Instance::new(&file, 0).unwrap();
+    inst.play_animation(2);
+    inst.advance(0.2);
+    assert!(inst.take_events().is_empty());
+    inst.advance(0.2);
+    assert_eq!(inst.take_events(), ["ping"]);
+}
+
+#[test]
 fn a_dot_lottie_archive_is_its_first_animation() {
     use lot::*;
     // A ZIP of `files` (name, bytes, deflated or stored as it is): each with its local

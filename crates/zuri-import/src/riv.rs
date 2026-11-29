@@ -1,6 +1,6 @@
 //! Rive's runtime format (`.riv`) to Zuri source: each artboard with its groups, shapes,
-//! paths and paints, as they stand in the design, and its animations. What Zuri has
-//! nothing for yet (and, for now, every state machine) is left out and named in the notes.
+//! paths and paints, as they stand in the design, its animations and its state machines.
+//! What Zuri has nothing for yet is left out and named in the notes.
 //!
 //! Read against Rive's description of the format (rive.app/docs/runtimes/advanced-topic/
 //! format, 2026-11-29) and, for what a page cannot say (which number is which property,
@@ -185,6 +185,9 @@ enum Turn {
 // of the points themselves, in the runtime, would need neither figure (the todo has it).
 const OUTLINES: usize = 8 << 20;
 
+/// Rive's comparisons of a number, by Zuri's names.
+const OPS: [&str; 6] = ["eq", "ne", "le", "ge", "lt", "gt"];
+
 const SPENT: &str = "paths keyed past what a file may have of outlines (they stand still)";
 
 /// How many frames apart two keys of a path's points may be for the outlines between
@@ -341,17 +344,18 @@ impl Riv<'_> {
         o.insert("type".into(), json!("Key"));
         o.insert("frame".into(), num(from.u("frame", 0) as f64 - start));
         o.insert("value".into(), value);
-        if let Some(kind) = self.eased(&mut o, k, places) {
+        if let Some(kind) = self.eased(&mut o, k, places, 0) {
             self.leave(&format!("eases that are a {kind} (they go straight)"));
         }
         Some(J::Object(o))
     }
 
-    /// Gives the Key `o` the way the keyframe `k` goes to the next: not at all (0, and
-    /// what a key is unless it says), along its curve, or straight where it names none
-    /// or one that is no cubic curve, whose kind is then given back.
-    fn eased(&self, o: &mut Map<String, J>, k: usize, places: &[usize]) -> Option<&'static str> {
-        match (self.objects[k].u("interpolationType", 0), self.curve(k, places)) {
+    /// Gives the Key `o` the way the keyframe `k` goes to the next (or the Transition `o`
+    /// the way `k` fades): not at all (0: what a key is unless it says, where a
+    /// transition is `unsaid` 1), along its curve, or straight where it names none or
+    /// one that is no cubic curve, whose kind is then given back.
+    fn eased(&self, o: &mut Map<String, J>, k: usize, places: &[usize], unsaid: u64) -> Option<&'static str> {
+        match (self.objects[k].u("interpolationType", unsaid), self.curve(k, places)) {
             (0, _) => drop(o.insert("interp".into(), json!("hold"))),
             (_, Some(Ok(ease))) => {
                 o.insert("interp".into(), json!("cubic"));
@@ -379,7 +383,7 @@ impl Riv<'_> {
     /// handles of a cubic ease, or the name of what it is instead.
     fn curve(&self, k: usize, places: &[usize]) -> Option<std::result::Result<[f64; 4], &'static str>> {
         let from = &self.objects[k];
-        let curve = &self.objects[*from.get("interpolatorId").and_then(|_| places.get(from.u("interpolatorId", 0) as usize))?];
+        let curve = &self.objects[place_of(from, "interpolatorId", places)?];
         Some(if curve.name() == "CubicEaseInterpolator" {
             Ok([("x1", 0.42), ("y1", 0.0), ("x2", 0.58), ("y2", 1.0)].map(|(of, rest)| curve.f(of, rest)))
         } else {
@@ -399,6 +403,267 @@ impl Riv<'_> {
         }
         let from = next - 1;
         value(from) + (value(next) - value(from)) * self.along(keys[from], places, (frame - at(from)) / (at(next) - at(from)))
+    }
+
+    /// The name in the document of the group or Shape at `at`, if it is in the document:
+    /// what a listener is on, and what it may bring to the pointer.
+    fn group(&self, at: Option<usize>) -> Option<String> {
+        let at = at.filter(|at| self.made.contains(at) && matches!(self.objects[*at].name(), "Node" | "Shape" | "RootBone" | "Bone" | "Solo"))?;
+        self.names.get(&at).cloned()
+    }
+
+    /// The state machine `part` as a StateMachine called `name`; its inputs are added to
+    /// `properties`. `given` are the names of the artboard's Properties and States so far.
+    fn machine(&mut self, part: &Part, name: &str, told: Told, given: &mut (Names, Names), properties: &mut Vec<J>) -> J {
+        let (objects, (places, animations, events)) = (self.objects, told);
+        let kind = |part: &Part| objects[part.at].name();
+        let place = |of: &Obj, id: &str| place_of(of, id, places);
+        // Zuri's inputs are Properties of the artboard's view model, by name: an input is
+        // a number among its machine's.
+        let mut inputs = Vec::new();
+        for input in part.parts.iter().filter(|input| matches!(kind(input), "StateMachineNumber" | "StateMachineBool" | "StateMachineTrigger")) {
+            let from = &objects[input.at];
+            // (A "/" in a Property's name is what parts a host's path to a nested artboard's.)
+            let said = self.called(input.at).unwrap_or_else(|| "input".into());
+            let wanted = said.replace('/', "-");
+            if wanted != said {
+                self.leave("inputs with a / in their name (it is a -)");
+            }
+            let called = given.0.give(&wanted, &|_| true);
+            if called != wanted {
+                self.leave("inputs of a name another state machine of the artboard has (they have a number after it)");
+            }
+            let mut o = json!({ "type": "Property", "name": called, "valueType": "trigger" });
+            match from.name() {
+                "StateMachineNumber" => (o["valueType"], o["value"]) = (json!("number"), num(from.f("value", 0.0))),
+                "StateMachineBool" => (o["valueType"], o["value"]) = (json!("bool"), json!(from.u("value", 0) != 0)),
+                _ => {}
+            }
+            properties.push(o);
+            inputs.push((called, from.name()));
+        }
+        // The input an object names, and what kind it is: a condition or a change of
+        // another kind than its input is none Rive would load.
+        let input = |of: &Obj| of.get("inputId").and_then(|_| inputs.get(of.u("inputId", 0) as usize)).cloned();
+        let animation = |of: &Obj| of.get("animationId").and_then(|_| animations.get(of.u("animationId", 0) as usize));
+        let mut children = Vec::new();
+        for layer in part.parts.iter().filter(|layer| kind(layer) == "StateMachineLayer") {
+            if !layer.parts.iter().any(|state| kind(state) == "EntryState") {
+                self.leave("layers with no state to start in");
+                continue;
+            }
+            // A transition names the state it goes to by its number in the layer. Zuri's
+            // States have names, which Rive's have not: an animation's, or what it is.
+            let wanted = |state: &Part| match kind(state) {
+                "EntryState" => "entry",
+                "AnyState" => "any",
+                "ExitState" => "exit",
+                "AnimationState" => animation(&objects[state.at]).map_or("state", |animation| &animation.0),
+                _ => "blend",
+            };
+            let states: Vec<String> = layer.parts.iter().map(|state| given.1.give(wanted(state), &|_| true)).collect();
+            let mut made = Vec::new();
+            for (state, called) in layer.parts.iter().zip(&states) {
+                let from = &objects[state.at];
+                let mut o = Map::from_iter([("type".to_string(), json!("State")), ("name".to_string(), json!(called))]);
+                match from.name() {
+                    "EntryState" | "AnyState" | "ExitState" => drop(o.insert("kind".into(), json!(wanted(state)))),
+                    "AnimationState" => {
+                        o.extend(animation(from).map(|animation| ("animation".to_string(), json!(animation.0))));
+                        put(&mut o, "speed", num(from.f("speed", 1.0)), 1.0);
+                    }
+                    "BlendState1DInput" => {
+                        o.insert("kind".into(), json!("blend"));
+                        o.extend(input(from).filter(|input| input.1 == "StateMachineNumber").map(|input| ("input".to_string(), json!(input.0))));
+                    }
+                    "BlendStateDirect" => drop(o.insert("kind".into(), json!("direct"))),
+                    // (It keeps its number among the states, and does nothing.)
+                    _ => self.pass(state.at),
+                }
+                // How long the state is: a transition may count in parts of it.
+                let long = animation(from).map(|animation| animation.1);
+                let mut inside = Vec::new();
+                for of in &state.parts {
+                    let with = &objects[of.at];
+                    match (with.name(), animation(with)) {
+                        ("BlendAnimation1D", Some(animation)) => {
+                            inside.push(json!({ "type": "BlendAnimation", "animation": animation.0, "value": num(with.f("value", 0.0)) }))
+                        }
+                        // (Its weight is a number it has, out of 100, or an input.)
+                        ("BlendAnimationDirect", Some(animation)) if with.u("blendSource", 0) == 1 => {
+                            inside.push(json!({ "type": "BlendAnimation", "animation": animation.0, "value": num(with.f("mixValue", 100.0) / 100.0) }))
+                        }
+                        ("BlendAnimationDirect", Some(animation)) => {
+                            // ponytail: the input is used as it is, a hundred times what Zuri takes it
+                            // for: a Property of its own, bound to the input through a hundredth,
+                            // would be the same without the host doing anything.
+                            self.leave("direct blends by an input: Rive's goes to 100, Zuri's to 1 (give it a hundredth)");
+                            let mut blend = json!({ "type": "BlendAnimation", "animation": animation.0 });
+                            match input(with).filter(|input| input.1 == "StateMachineNumber") {
+                                Some(input) => blend["input"] = json!(input.0),
+                                None => blend["value"] = json!(0.0),
+                            }
+                            inside.push(blend);
+                        }
+                        ("StateTransition" | "BlendStateTransition", _) => inside.extend(self.transition(of, (from, long), &states, &input, told)),
+                        ("StateMachineFireEvent", _) => self.leave("events a state fires as it is come to or left"),
+                        _ => self.pass(of.at),
+                    }
+                }
+                o.insert("children".into(), J::Array(inside));
+                made.push(J::Object(o));
+            }
+            let mut o = json!({ "type": "Layer", "children": made });
+            if let Some(name) = self.called(layer.at) {
+                o["name"] = json!(name);
+            }
+            children.push(o);
+        }
+        for listener in part.parts.iter().filter(|listener| kind(listener).starts_with("StateMachineListener")) {
+            let from = &objects[listener.at];
+            // What it listens for: an older file says in the listener, a newer one in
+            // objects of the listener, one for each. Zuri has a Listener for each, and
+            // none for a button that is not the first.
+            let mut heard: Vec<u64> = listener
+                .parts
+                .iter()
+                .map(|of| &objects[of.at])
+                .filter(|of| of.name().starts_with("ListenerInputType"))
+                .map(|of| of.u("listenerTypeValue", 0) + 100 * of.u("pointerButtonValue", 0))
+                .collect();
+            if from.name() == "StateMachineListenerSingle" {
+                heard.push(from.u("listenerTypeValue", 0));
+            }
+            let kinds: Vec<&str> = heard
+                .iter()
+                .filter_map(|kind| {
+                    Some(
+                        [(0, "enter"), (1, "exit"), (2, "down"), (3, "up"), (4, "move"), (6, "click"), (12, "drag")]
+                            .into_iter()
+                            .find(|event| event.0 == *kind)?
+                            .1,
+                    )
+                })
+                .collect();
+            let target = self.group(place(from, "targetId")).filter(|_| !kinds.is_empty());
+            if target.is_none() || kinds.len() < heard.len() {
+                self.leave("listeners for what is not a pointer on a group or a Shape");
+            }
+            let Some(target) = target else { continue };
+            let mut o = Map::from_iter([("type".to_string(), json!("Listener")), ("target".to_string(), json!(target))]);
+            let mut more = Vec::new();
+            for action in &listener.parts {
+                let does = &objects[action.at];
+                // What it does to an input: the first is the Listener's own, the others Actions of it.
+                let change = match (does.name(), input(does).filter(|_| does.get("nestedInputId").is_none())) {
+                    ("ListenerInputType" | "ListenerInputTypePointerButton", _) => continue,
+                    ("ListenerBoolChange", Some((input, "StateMachineBool"))) if does.u("value", 1) == 2 => {
+                        vec![("input", json!(input)), ("action", json!("toggle"))]
+                    }
+                    ("ListenerBoolChange", Some((input, "StateMachineBool"))) => {
+                        vec![("input", json!(input)), ("action", json!("set")), ("value", json!(does.u("value", 1)))]
+                    }
+                    ("ListenerNumberChange", Some((input, "StateMachineNumber"))) => {
+                        vec![("input", json!(input)), ("action", json!("set")), ("value", num(does.f("value", 0.0)))]
+                    }
+                    ("ListenerTriggerChange", Some((input, "StateMachineTrigger"))) => vec![("input", json!(input)), ("action", json!("fire"))],
+                    ("ListenerFireEvent", _) => match place(does, "eventId").and_then(|event| events.get(&event)).filter(|_| !o.contains_key("emit")) {
+                        Some(event) => vec![("emit", json!(event))],
+                        None => vec![],
+                    },
+                    ("ListenerAlignTarget", _) => match self.group(place(does, "targetId")).filter(|_| !o.contains_key("alignTarget")) {
+                        Some(to) => vec![("alignTarget", json!(to)), ("preserveOffset", json!(does.u("preserveOffset", 0) != 0))],
+                        None => vec![],
+                    },
+                    _ => vec![],
+                };
+                let second = o.contains_key("input") && change.first().is_some_and(|first| first.0 == "input");
+                let change = change.into_iter().map(|(of, value)| (of.to_string(), value));
+                match change.len() {
+                    0 => self.pass(action.at),
+                    _ if second => more.push(J::Object(std::iter::once(("type".to_string(), json!("Action"))).chain(change).collect())),
+                    _ => o.extend(change),
+                }
+            }
+            if !more.is_empty() {
+                o.insert("children".into(), J::Array(more));
+            }
+            for event in kinds {
+                o.insert("event".into(), json!(event));
+                children.push(J::Object(o.clone()));
+            }
+        }
+        json!({ "type": "StateMachine", "name": name, "children": children })
+    }
+
+    /// The transition `part` out of the state `from` (the object, and how many seconds
+    /// its animation is, if it has one), as a Transition: none where it is off, goes
+    /// nowhere, is never drawn, or has a condition that is not imported (it would hold always).
+    fn transition(
+        &mut self,
+        part: &Part,
+        from: (&Obj, Option<f64>),
+        states: &[String],
+        input: &dyn Fn(&Obj) -> Option<(String, &'static str)>,
+        told: Told,
+    ) -> Option<J> {
+        let (objects, (places, _, events)) = (self.objects, told);
+        let (of, (state, long)) = (&objects[part.at], from);
+        let flags = of.u("flags", 0);
+        // (A state that draws which way to go, in proportion: a way with no lot is never drawn.)
+        let lots = (state.u("flags", 0) & 1 != 0).then(|| of.u("randomWeight", 1));
+        let to = of.get("stateToId").and_then(|_| states.get(of.u("stateToId", 0) as usize)).filter(|_| flags & 1 == 0 && lots != Some(0))?;
+        let mut o = Map::from_iter([("type".to_string(), json!("Transition")), ("to".to_string(), json!(to))]);
+        // The fade is in thousandths of a second, or (flag 2) hundredths of the state's
+        // animation; the wait before it (if flag 4 has it on) likewise (flag 8), and
+        // Zuri's is a part of the animation.
+        put(&mut o, "blend", num(of.u("duration", 0) as f64 * if flags & 2 != 0 { long.unwrap_or(0.0) / 100.0 } else { 0.001 }), 0.0);
+        match (of.u("exitTime", 0) as f64, long) {
+            (wait, _) if flags & 4 == 0 || wait == 0.0 => {}
+            (wait, Some(long)) => {
+                let seconds = if long > 0.0 { wait / 1000.0 / long } else { 0.0 };
+                put(&mut o, "exitTime", num(if flags & 8 != 0 { wait / 100.0 } else { seconds }), 0.0);
+            }
+            // (Rive waits on one of the animations of a blend; Zuri waits on a state's own.)
+            _ => self.leave("waits before a blend is left (it is left at once)"),
+        }
+        if flags & 16 != 0 {
+            o.insert("pause".into(), json!(true));
+        }
+        if let Some(kind) = self.eased(&mut o, part.at, places, 1) {
+            self.leave(&format!("eases that are a {kind} (they go straight)"));
+        }
+        o.extend(lots.map(|lots| ("chance".to_string(), num(lots as f64))));
+        let mut tests = Vec::new();
+        for test in &part.parts {
+            let with = &objects[test.at];
+            let (op, known) = (with.u("opValue", 0) as usize, input(with));
+            match (with.name(), known) {
+                ("TransitionNumberCondition", Some((input, "StateMachineNumber"))) if op < 6 => {
+                    tests.push(json!({ "type": "Condition", "input": input, "op": OPS[op], "value": num(with.f("value", 0.0)) }))
+                }
+                // (A bool is tested for being so, or for not being so.)
+                ("TransitionBoolCondition", Some((input, "StateMachineBool"))) if op < 2 => {
+                    tests.push(json!({ "type": "Condition", "input": input, "value": 1 - op }))
+                }
+                ("TransitionTriggerCondition", Some((input, "StateMachineTrigger"))) => tests.push(json!({ "type": "Condition", "input": input })),
+                // (A condition on an input the machine has not holds, in Rive.)
+                ("TransitionNumberCondition" | "TransitionBoolCondition" | "TransitionTriggerCondition", None) => {}
+                // (What a transition fires is no condition of it: a trigger of a view model is left out.)
+                (fires, _) if fires.starts_with("StateMachineFire") => {
+                    match place_of(with, "eventId", places).and_then(|event| events.get(&event)).filter(|_| !o.contains_key("emit")) {
+                        Some(event) => drop(o.insert("emit".into(), json!(event))),
+                        None => self.pass(test.at),
+                    }
+                }
+                _ => {
+                    self.leave("transitions with a condition that is not imported");
+                    return None;
+                }
+            }
+        }
+        o.insert("children".into(), J::Array(tests));
+        Some(J::Object(o))
     }
 
     /// The name, place, turn, size and (with `fades`) opacity of a Rive node.
@@ -481,7 +746,8 @@ impl Riv<'_> {
                 }
                 None
             }
-            "Fill" | "Stroke" => None,
+            // (An artboard's events are with its animations, whatever group they are in.)
+            "Fill" | "Stroke" | "Event" | "OpenUrlEvent" | "AudioEvent" => None,
             // (Type 9 was the PathComposer of older files: every Shape has one, and it draws nothing.)
             "" if from.ty == 9 => None,
             _ => {
@@ -733,6 +999,65 @@ impl Riv<'_> {
     }
 }
 
+/// What the numbers in a state machine mean: the artboard's places, its animations
+/// (name, seconds) and its events by where they are.
+type Told<'a> = (&'a [usize], &'a [(String, f64)], &'a BTreeMap<usize, String>);
+
+/// The object the id `id` of `of` names: a place among `places`.
+fn place_of(of: &Obj, id: &str, places: &[usize]) -> Option<usize> {
+    of.get(id).and_then(|_| places.get(of.u(id, 0) as usize)).copied()
+}
+
+/// An object of a state machine, and the objects that are its own: they follow it in
+/// the file. A machine's are its inputs, layers and listeners; a layer's its states; a
+/// state's its transitions and what it blends; a transition's its conditions; a
+/// listener's what it does.
+struct Part {
+    at: usize,
+    parts: Vec<Part>,
+}
+
+/// The state machines of the artboard whose places are `places` and whose objects go on
+/// to `end`.
+fn machines(objects: &[Obj], places: &[usize], end: usize) -> Vec<Part> {
+    // What is open, each with how deep it is: an object is of the last one that is one
+    // less deep than it.
+    let (mut open, mut done): (Vec<(usize, Part)>, Vec<Part>) = (Vec::new(), Vec::new());
+    let close = |open: &mut Vec<(usize, Part)>, done: &mut Vec<Part>, deep: usize| {
+        while let Some((_, part)) = open.pop_if(|last| last.0 >= deep) {
+            match open.last_mut() {
+                Some(above) => above.1.parts.push(part),
+                None => done.push(part),
+            }
+        }
+    };
+    for (at, o) in objects.iter().enumerate().take(end).skip(places[0]) {
+        let name = o.name();
+        let deep = match name {
+            "StateMachine" => 0,
+            // An event that is fired is the transition's it comes after, or the state's.
+            // (What a state blends has none: after it, the state's.)
+            _ if name.starts_with("StateMachineFire") => match open.last() {
+                Some(last) if last.0 >= 3 && !objects[last.1.at].name().starts_with("BlendAnimation") => 4,
+                _ => 3,
+            },
+            // (An input, a layer, a listener.)
+            _ if name.starts_with("StateMachine") => 1,
+            _ if name.ends_with("Transition") || name.starts_with("BlendAnimation") => 3,
+            // (Every kind of state, known here or not: a transition counts them.)
+            _ if name.ends_with("State") || name.starts_with("BlendState") || name.starts_with("Listener") => 2,
+            _ if name.ends_with("Condition") => 4,
+            _ => continue,
+        };
+        close(&mut open, &mut done, deep);
+        if deep == 0 || open.last().is_some_and(|last| last.0 + 1 == deep) {
+            open.push((deep, Part { at, parts: Vec::new() }));
+        }
+    }
+    close(&mut open, &mut done, 0);
+    done
+}
+
 /// The animations of the artboard whose places are `places` and whose objects go on to
 /// `end`: after a LinearAnimation come the objects it keys, each with the properties
 /// keyed, each of those with its keyframes.
@@ -832,25 +1157,45 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
     for (n, places) in boards.iter().enumerate() {
         let (i, from) = (places[0], &objects[places[0]]);
         // (Zuri's artboards are told apart by name.)
-        let name = names.give(&from.text("name").filter(|name| !name.is_empty()).unwrap_or_else(|| "Artboard".into()), &|_| true);
+        let name = names.give(&r.called(i).unwrap_or_else(|| "Artboard".into()), &|_| true);
         // What an animation keys is found by its name, which no other object of the
         // artboard may have: the file's name where that is so, or that and a number.
-        let anims = animations(&objects, places, boards.get(n + 1).map_or(objects.len(), |next| next[0]));
+        let end = boards.get(n + 1).map_or(objects.len(), |next| next[0]);
+        let (anims, parts) = (animations(&objects, places, end), machines(&objects, places, end));
         let mut heard: BTreeMap<String, usize> = BTreeMap::new();
-        for name in places.iter().filter_map(|at| r.called(*at)) {
+        // (A state machine is found by its name too, among the same names; and a Layer and
+        // the view model have names there.)
+        let mut called = Names::default();
+        let machines: Vec<String> = parts.iter().map(|part| called.give(&r.called(part.at).unwrap_or_else(|| "State Machine".into()), &|_| true)).collect();
+        let layers =
+            parts.iter().flat_map(|part| &part.parts).filter(|layer| objects[layer.at].name() == "StateMachineLayer").filter_map(|layer| r.called(layer.at));
+        for name in places.iter().filter_map(|at| r.called(*at)).chain(machines.iter().cloned()).chain(layers).chain(["inputs".to_string()]) {
             *heard.entry(name).or_default() += 1;
         }
-        let mut given = Names::default();
-        for (object, key, frames) in anims.iter().flat_map(|anim| &anim.tracks) {
+        // (Only what a Track will be of: keys of a kind that is not imported name nothing.)
+        let keyed = anims.iter().flat_map(|anim| &anim.tracks).filter_map(|(object, key, frames)| {
             let to = object.zip(u16::try_from(*key).ok().and_then(property)).and_then(|(object, of)| r.keyed(object, of.0));
-            // (Only what a Track will be of: keys of a kind that is not imported name nothing.)
-            if let Some((to, ..)) = to.filter(|to| !r.names.contains_key(&to.0) && r.kinds(frames, &to.2)) {
+            to.filter(|to| r.kinds(frames, &to.2)).map(|to| to.0)
+        });
+        // What a listener listens on, and what it moves to the pointer, are found by name as well.
+        let listened = parts.iter().flat_map(|part| &part.parts).flat_map(|listener| std::iter::once(listener).chain(&listener.parts));
+        let listened = listened.filter(|of| objects[of.at].name().contains("Listener")).filter_map(|of| place_of(&objects[of.at], "targetId", places));
+        let mut given = Names::default();
+        for to in keyed.chain(listened).collect::<Vec<_>>() {
+            if !r.names.contains_key(&to) {
                 let (own, kind) = (r.called(to), objects[to].name());
                 let name =
                     given.give(own.as_deref().unwrap_or(kind), &|name| heard.get(name).copied().unwrap_or(0) <= usize::from(own.as_deref() == Some(name)));
                 r.names.insert(to, name);
             }
         }
+        // The artboard's events, each by a name of its own.
+        let mut called = Names::default();
+        let events: BTreeMap<usize, String> = places
+            .iter()
+            .filter(|at| matches!(objects[**at].name(), "Event" | "OpenUrlEvent" | "AudioEvent"))
+            .map(|at| (*at, called.give(&r.called(*at).unwrap_or_else(|| "event".into()), &|_| true)))
+            .collect();
         let (w, h) = (from.f("width", 0.0), from.f("height", 0.0));
         // What is in an artboard, and its own paints, are placed from its origin, a point of its box.
         let origin = (from.f("originX", 0.0) * w, from.f("originY", 0.0) * h);
@@ -865,7 +1210,27 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             drawn = vec![json!({ "type": "Node", "x": num(origin.0), "y": num(origin.1), "children": drawn })];
         }
         inside.extend(drawn);
-        let mut called = Names::default();
+        for (at, name) in &events {
+            let mut o = json!({ "type": "Event", "name": name });
+            match objects[*at].name() {
+                "OpenUrlEvent" => {
+                    o["url"] = json!(objects[*at].text("url").unwrap_or_default());
+                    if objects[*at].u("targetValue", 0) != 0 {
+                        r.leave("where the link of an event opens (in a new tab)");
+                    }
+                }
+                "AudioEvent" => r.leave("the sounds of events"),
+                _ => {}
+            }
+            // (What an event holds for a host to read: Zuri's has a name.)
+            for held in r.inside[*at].clone() {
+                r.pass(held);
+            }
+            inside.push(o);
+        }
+        // (An animation is named by its number among the artboard's, and a transition may
+        // count in parts of how long it is.)
+        let (mut called, mut played) = (Names::default(), Vec::new());
         for anim in &anims {
             let from = &objects[anim.at];
             // An animation with a work area plays that stretch of itself, and nothing of the
@@ -879,6 +1244,12 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             // its property, the keyframes.
             let mut outlines: BTreeMap<usize, Vec<_>> = BTreeMap::new();
             for (object, key, frames) in &anim.tracks {
+                // An event keyed is a Cue of the animation, where the animation gets to it.
+                if let Some(event) = object.and_then(|object| events.get(&object)).filter(|_| frames.iter().all(|k| objects[*k].name() == "KeyFrameCallback")) {
+                    let at = frames.iter().map(|k| objects[*k].u("frame", 0) as f64).filter(|frame| (start..=end).contains(frame));
+                    tracks.extend(at.map(|frame| json!({ "type": "Cue", "frame": num(frame - start), "emit": event })));
+                    continue;
+                }
                 let of = u16::try_from(*key).ok().and_then(property).map(|property| property.0);
                 let to = object.zip(of).and_then(|(object, of)| r.keyed(object, of)).filter(|to| r.made.contains(&to.0) && r.kinds(frames, &to.2));
                 if let (Some((path, _, Turn::Outline)), Some(point), Some(of)) = (&to, object, of) {
@@ -940,7 +1311,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
                         match lead.filter(|k| goes(&seen, &|way| r.along(*k, places, way), near)) {
                             Some(k) => {
                                 let mut o = key(pair[0], &run[0].2);
-                                r.eased(&mut o, k, places);
+                                r.eased(&mut o, k, places, 0);
                                 keys.push(J::Object(o));
                             }
                             None => keys.extend(thin(&seen, near).into_iter().map(|at| J::Object(key(run[at].0, &run[at].2)))),
@@ -965,21 +1336,34 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             }
             let mut o = Map::new();
             o.insert("type".into(), json!("Animation"));
-            let name = called.give(&from.text("name").filter(|name| !name.is_empty()).unwrap_or_else(|| "Animation".into()), &|_| true);
+            let name = called.give(&r.called(anim.at).unwrap_or_else(|| "Animation".into()), &|_| true);
+            let fps = from.u("fps", 60).max(1) as f64;
+            played.push((name.clone(), (end - start) / fps));
             o.insert("name".into(), json!(name));
-            o.insert("fps".into(), num(from.u("fps", 60).max(1) as f64));
+            o.insert("fps".into(), num(fps));
             o.insert("duration".into(), num(end - start));
             Riv::name_of(&mut o, "loop", from.u("loopValue", 0), &["oneshot", "loop", "pingpong"]);
             put(&mut o, "speed", num(from.f("speed", 1.0)), 1.0);
             o.insert("children".into(), J::Array(tracks));
             inside.push(J::Object(o));
         }
+        let (mut properties, mut given) = (Vec::new(), (Names::default(), Names::default()));
+        // What plays unless a host says: the machine the artboard names, where it names one;
+        // Zuri's is the first. (It is first to name its inputs too: a host knows them by those.)
+        let mut order: Vec<usize> = (0..parts.len()).collect();
+        if let Some(first) = from.get("defaultStateMachineId").map(|_| from.u("defaultStateMachineId", 0) as usize).filter(|first| *first < order.len()) {
+            order[..=first].rotate_right(1);
+        }
+        let made: Vec<J> = order.into_iter().map(|at| r.machine(&parts[at], &machines[at], (places, &played, &events), &mut given, &mut properties)).collect();
+        if !properties.is_empty() {
+            inside.push(json!({ "type": "ViewModel", "name": "inputs", "children": properties }));
+        }
+        inside.extend(made);
         children.push(json!({ "type": "Artboard", "name": name, "width": num(w), "height": num(h), "clip": from.u("clip", 0) != 0, "children": inside }));
     }
-    // What is not in an artboard at all, or in one and not in its tree: state machines,
-    // view models, assets.
+    // What is not in an artboard at all, or in one and not in its tree: view models, assets.
     for o in &objects {
-        if matches!(o.name(), "StateMachine" | "ViewModel" | "ImageAsset" | "FontAsset" | "AudioAsset") {
+        if matches!(o.name(), "ViewModel" | "ImageAsset" | "FontAsset" | "AudioAsset") {
             r.leave(o.name());
         }
     }
