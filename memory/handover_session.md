@@ -5,6 +5,73 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 03:20:17 - Session 4 (continued): the wheel and the pointer; a keyed list is not scrolled by hand
+
+**Two follow-ups of the pointer work** (todo, "Follow-ups from the code reviews of
+2026-11-16"), both in `crates/zuri-core/src/instance.rs`.
+- **Hover after the wheel.** `wheel` remembers where the pointer was when it moved
+  something (`rolled`); the next `advance`, once the Layout is where it goes, hears a
+  `Move` there: the row taken from under the pointer is left, the one brought to it is
+  entered. Not in the middle of a press. The advance says there is more to come anyway
+  (something moved), so what a Listener sets then is acted on in the next.
+- **A Layout that what is playing keys** (`keyed`): the animation played by itself, or
+  those of the states the machine's layers are in or leaving. `scrolls` leaves such a
+  Layout alone, as it does one whose `scrolled` is bound: the press on it stays a click
+  on what is in it, and the wheel is the host's. In a state that does not key it, it
+  scrolls by hand as before.
+
+**Verified.** `features.rs: the_wheel_brings_what_is_under_the_pointer_to_it` and
+`a_layout_that_is_being_keyed_is_not_scrolled_by_hand`. Mutation checks, each failing
+one of them: without `rolled` set; hover in the middle of a press; `Exit` in place of
+`Move`; `scrolls` without `keyed`; a played animation as always keying, and as never;
+any state as keying. One clause went as a mutation showed it did nothing (the advance
+after a wheel that moved something is never the last).
+
+**Decided, not done** (written in the todo items): hover after what an animation moves;
+a web player option to leave the wheel to the page; latching a wheel gesture to its
+list. And of the other follow-ups there: one drag threshold per axis for Unity views
+that stretch unevenly (such a view distorts the picture anyway), the two "pointer, what
+is left" items (kept as they are, for the reasons they give), listing a list's
+properties from the file and refusing a setter that a Bind overwrites (each "if a host
+wants it"). They stay open as they are; none is a defect.
+
+**Reviews.** Code review (`code-review`, high) read this change and the Lottie commit
+under it (648f672, on `main` by then), eight findings. Fixed:
+- **A Lottie file could have any file of the machine written into what was made of
+  it** (in 648f672, on `main` for about an hour; not in a published package: the
+  importer is in the CLI and the desktop editor only). The picture "beside the file"
+  was read from a path the Lottie gives, with `..` or from the root, and of any kind.
+  Now only a `.png`, `.jpg`, `.jpeg` or `.webp` in the Lottie's folder or under it is
+  read (`import.rs` tries a text file, a path that goes up, a rooted path, a missing
+  file and a URL: none is read). A picture that cannot be taken in is left out and
+  said, where it was written as an `@path` that failed the build. The editor's
+  `import_file` command also checks the file's extension now, as its other commands do.
+- The wheel's place was kept past a pointer that moved on or left before the advance:
+  a row was entered where the pointer no longer was. A pointer event that is the
+  scene's moves it there, and `Exit` drops it.
+- A blend state counted every animation in it as keying; it is the two about its
+  input now (`playing`), and all of a direct state.
+- A matte with a stroke about its fill says that it cuts by the fill; a precomposition
+  turned about z (`rz`) is cut to its box.
+- The format guide says that the wheel's hover is a move to the Listeners (a `move`
+  Listener on the row hears it): said, not changed.
+Ponytail review (a read-only agent): six findings, all taken (the tests shorter by a
+third, one comment for two, the states' animations as `pose` spells them). It asked
+whether the state being left needs looking at: kept, with a check (a cross-fade out
+of the state that keys the list).
+Mutation checks after the reviews, each failing a test: the six of the pointer fixes,
+and for the file read: any kind of file; any place; "not rooted" in place of "under
+the folder"; "no `..`" in place of it. One filter went as a mutation showed it could
+never apply (a blend's second animation is never there at no weight).
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the final tree (it had stopped once at two
+needless `mut` in the new tests). Lite 81,712 bytes brotli: 499 more for the two
+changes, 288 under the tripwire, which is raised to 83,000 with them (`build.mjs`,
+todo); default 134,605; editor 186,083. `bash scripts/verify-engines.sh` is run for
+the change to the runtime, and the push to `main` waits for it and for CI.
+
+---
+
 ## 2026-11-29 02:52:35 - Session 4: Lottie masks, mattes, time and images; a Clip by the even-odd rule
 
 **The owner** (2026-11-29): "proceed , invoke local loop don't stop until you complete

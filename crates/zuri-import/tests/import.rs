@@ -478,6 +478,10 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     let ring = layer([100.0, 100.0], json!([rect([0.0, 0.0], 120.0), rect([0.0, 0.0], 40.0), { "ty": "fl", "c": v(GREEN), "o": v(100), "r": 2 }]));
     let px = render(&imported("ring.json", json!([]), json!([with(ring, "td", json!(1)), whole(1)])).0, 200, 200, 0.0);
     assert_eq!([is(&px, 30, 100), is(&px, 60, 100), is(&px, 100, 100)], [none, red, none]);
+    // A matte with a stroke about its fill cuts by the fill, and that is said.
+    let edged =
+        with(layer([100.0, 60.0], json!([rect([0.0, 0.0], 20.0), { "ty": "st", "c": v(GREEN), "o": v(100), "w": v(10) }, fill(GREEN)])), "td", json!(1));
+    assert_eq!(matted(json!([edged, whole(1)])), ([none, red, none], 1));
 
     // A precomposition shows what is in its own box: 40 by 40, put at (100, 100), of a solid that is larger.
     let inner = json!([{ "id": "comp", "layers": [solid("#ff0000", json!([]))] }]);
@@ -490,7 +494,10 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     let px = render(&source, 200, 200, 0.0);
     assert_eq!([is(&px, 90, 90), is(&px, 120, 120), is(&px, 150, 150)], [none, red, none]);
     // (One that fills the composition and stays is cut by the artboard as it is.)
-    assert!(!imported("whole.json", inner, json!([pre(json!({}))])).0.contains("Clip"));
+    assert!(!imported("whole.json", inner.clone(), json!([pre(json!({}))])).0.contains("Clip"));
+    // (Turned, it is not as the artboard is: also where the turn is written as a turn about z.)
+    let turned = json!({ "p": v([100, 100]), "a": v([100, 100]), "s": v([100, 100]), "rz": v(45), "o": v(100) });
+    assert!(imported("turned.json", inner, json!([pre(json!({ "ks": turned }))])).0.contains("Clip"));
 
     // Time. In a precomposition a square goes from 40 to 160 in 20 frames; where its
     // middle is at a frame of the artboard (as lottie-web 5.12.2 has it, measured).
@@ -548,16 +555,29 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     let short = json!([{ "id": "comp", "layers": [with(with(square([100.0, 100.0], RED), "ip", json!(5)), "op", json!(15))] }]);
     assert_eq!(middles(short, pre(json!({ "st": 10, "sr": 2 })), &[10.0, 20.0, 30.0, 40.0]), [-1, 100, 100, -1]);
 
-    // Corners rounded from outside are the rectangle's radius. A picture beside the file is taken in where it is
-    // there, and named by where it should be where it is not; one of no said size is said to be.
+    // Corners rounded from outside are the rectangle's radius. A picture file in the Lottie's folder, or under
+    // it, is taken in. What the Lottie names is not trusted: a file that is no picture, one reached by going
+    // up and one named from the root are not read though they are there, nor is one that is not there, and
+    // the layers that would show them are left out.
     let rounded = layer([100.0, 100.0], json!([rect([0.0, 0.0], 40.0), { "ty": "rd", "r": v(8) }, fill(RED)]));
     let dir = std::env::temp_dir().join("zuri-import-test/images");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("b.png"), [1u8, 2, 3]).unwrap();
-    let beside = json!([{ "id": "b", "w": 4, "h": 4, "u": "images/", "p": "b.png" }, { "id": "c", "u": "images/", "p": "none.png" }]);
+    std::fs::write(dir.join("b.txt"), [1u8, 2, 3]).unwrap();
     let picture = |id: &str| json!({ "ty": 2, "refId": id, "ip": 0, "op": 60, "ks": ks([0.0, 0.0]) });
-    let (source, notes) = imported("rest.json", beside, json!([rounded, picture("b"), picture("c")]));
-    assert!(source.contains(r#""radius": 8.0"#) && source.contains(r#""bytes": "AQID""#) && source.contains(r#""bytes": "@images/none.png""#), "{source}");
+    let named = |u: &str, p: &str| {
+        let (source, notes) = imported("rest.json", json!([{ "id": "b", "w": 4, "h": 4, "u": u, "p": p }]), json!([rounded.clone(), picture("b")]));
+        assert!(source.contains(r#""radius": 8.0"#), "{source}");
+        (source.contains(r#""bytes": "AQID""#), source.contains("Image"), notes.len())
+    };
+    assert_eq!(named("images/", "b.png"), (true, true, 0));
+    let rooted = dir.join("b.png").to_string_lossy().into_owned();
+    for (u, p) in [("images/", "b.txt"), ("images/../images/", "b.png"), ("", rooted.as_str()), ("images/", "none.png"), ("https://example.invalid/", "b.png")]
+    {
+        assert_eq!(named(u, p), (false, false, 1), "{u}{p}");
+    }
+    // One of no said size is said to be.
+    let (_, notes) = imported("rest.json", json!([{ "id": "b", "u": "images/", "p": "b.png" }]), json!([picture("b")]));
     assert_eq!(notes, ["an image whose size the file does not say (it is put by its middle, not by its corner)"]);
 }
 

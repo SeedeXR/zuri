@@ -284,7 +284,7 @@ fn still(ks: &J) -> bool {
     let fixed = |prop: &J, rest: f64| frames(prop).is_empty() && nums(&prop["k"]).iter().take(2).all(|v| *v == rest);
     let place = |prop: &J| nums(&prop["k"]).into_iter().take(2).collect::<Vec<_>>();
     let unmoved = frames(&ks["p"]).is_empty() && frames(&ks["a"]).is_empty() && ks["p"]["s"] != true && place(&ks["p"]) == place(&ks["a"]);
-    unmoved && fixed(&ks["s"], 100.0) && fixed(&ks["r"], 0.0)
+    unmoved && fixed(&ks["s"], 100.0) && fixed(if ks["r"].is_null() { &ks["rz"] } else { &ks["r"] }, 0.0)
 }
 
 const MATTES: &str = "track mattes other than the alpha of a solid or of one filled shape (what they cut is drawn whole)";
@@ -812,15 +812,24 @@ impl Lottie<'_> {
                     self.notes.insert("an image whose size the file does not say (it is put by its middle, not by its corner)");
                 }
                 if !self.images.iter().any(|image| image["name"] == id) {
-                    // In the file itself; or in a file beside it, which is taken in where it
-                    // is there to read, and named by its path where it is not.
-                    let beside = format!("{}{file}", asset["u"].as_str().unwrap_or(""));
+                    // In the file itself; or in a picture file in its folder or under it. What
+                    // the Lottie names is not to be trusted: a file of another kind, or one
+                    // from anywhere else, is not read.
+                    let beside = std::path::PathBuf::from(format!("{}{file}", asset["u"].as_str().unwrap_or("")));
+                    let picture =
+                        beside.extension().and_then(|e| e.to_str()).is_some_and(|e| ["png", "jpg", "jpeg", "webp"].contains(&e.to_ascii_lowercase().as_str()));
+                    let within = beside.components().all(|part| matches!(part, std::path::Component::Normal(_)));
                     let bytes = match file.split_once(";base64,") {
-                        Some((head, data)) if head.starts_with("data:") => data.to_string(),
-                        _ => match self.dir.and_then(|dir| std::fs::read(dir.join(&beside)).ok()) {
-                            Some(bytes) => zuri_core::json::base64_encode(&bytes),
-                            None => format!("@{beside}"),
-                        },
+                        Some((head, data)) if head.starts_with("data:") => Some(data.to_string()),
+                        _ => self
+                            .dir
+                            .filter(|_| picture && within)
+                            .and_then(|dir| std::fs::read(dir.join(&beside)).ok())
+                            .map(|bytes| zuri_core::json::base64_encode(&bytes)),
+                    };
+                    let Some(bytes) = bytes else {
+                        self.notes.insert("a picture that is neither in the file nor a picture file beside it (its layer is left out)");
+                        return None;
                     };
                     self.images.push(json!({ "type": "ImageAsset", "name": id, "width": w, "height": h, "bytes": bytes }));
                 }
@@ -858,6 +867,9 @@ impl Lottie<'_> {
                 self.notes.insert(MATTES);
                 return None;
             };
+            if shape["children"].as_array().is_some_and(|c| c.iter().any(|c| c["type"] == "Stroke")) {
+                self.notes.insert("a matte's stroke (it cuts by its fill alone)");
+            }
             shape.insert("opacity".into(), json!(0));
             cuts.insert(0, (self.name(shape, "matte"), evenodd));
             outline = Some(cuts);

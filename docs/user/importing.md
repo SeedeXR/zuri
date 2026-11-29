@@ -103,9 +103,10 @@ What is imported:
   remap, forwards, backwards and standing still; the keys in it are moved to where they
   fall on the artboard's timeline, and one that falls inside an eased move has that
   part of its curve. It shows what is in its own box, as a Clip.
-- An image is an `ImageAsset` with its bytes: those in the file, or those of the file
-  beside it that the Lottie names. One that is not there to read is named by its path
-  (`"@images/img_0.png"`, looked for from where the imported source is when it is built).
+- An image is an `ImageAsset` with its bytes: those in the file, or those of the
+  picture file beside it that the Lottie names (`images/img_0.png`). Only a `.png`,
+  `.jpg`, `.jpeg` or `.webp` in the Lottie's folder or under it is read: a Lottie file
+  cannot have another file of yours taken into what is made of it.
 
 What is not imported: the command says which of these a file has ("not imported: ...";
 `notes` with `--json` and from the MCP tool).
@@ -114,7 +115,7 @@ What is not imported: the command says which of these a file has ("not imported:
   layers, auto-orient, 3D layers (the turn about z is kept).
 - Track mattes that are inverted or by brightness, and mattes that are neither a solid
   nor one filled shape (a stroke, several shapes, a precomposition): what they cut is
-  drawn whole. A mask's opacity, feather and expansion; masks that lighten or darken.
+  drawn whole. A matte's stroke about its fill (it cuts by the fill). A mask's opacity, feather and expansion; masks that lighten or darken.
 - The easing of a time remap (the time goes evenly from key to key); skew; a motion
   path's curve (the way from key to key is straight).
 - Modifiers other than trims and rounded corners (repeaters, merges); rounded corners on
@@ -122,9 +123,10 @@ What is not imported: the command says which of these a file has ("not imported:
   paints (all are trimmed); a star's roundness and keys on its radii; keys on a
   gradient's colors or on a round gradient's size; a dash pattern beyond one dash and
   gap.
-- A precomposition or an image that the file does not have; an image whose size the
-  file does not say (it is put by its middle); layers beyond 20,000 (a file that nests
-  precompositions without end is cut short there).
+- A precomposition or an image that the file does not have, and a picture that is
+  neither in the file nor a picture file beside it (its layer is left out); an image
+  whose size the file does not say (it is put by its middle); layers beyond 20,000 (a
+  file that nests precompositions without end is cut short there).
 
 And without a word from the command: masks are taken in the order they most often
 come in (those that add together, then each that subtracts or intersects: one that adds

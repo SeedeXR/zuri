@@ -42,6 +42,7 @@ fn write_text(path: String, text: String) -> Result<(), String> {
 /// document; with it, what of a Lottie file was not imported.
 #[tauri::command]
 fn import_file(path: String) -> Result<(String, Vec<String>), String> {
+    allow(&path, &["svg", "obj", "gltf", "glb", "fbx", "json"])?;
     zuri_import::import_with_notes(Path::new(&path)).map_err(|e| e.to_string())
 }
 

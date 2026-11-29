@@ -2871,6 +2871,106 @@ fn an_opaque_target_keeps_the_pointer_from_what_is_under_it() {
 }
 
 #[test]
+fn the_wheel_brings_what_is_under_the_pointer_to_it() {
+    // A list 50 tall of two rows 40 tall. Each says when the pointer comes onto it, and `a` when it leaves.
+    let file = load(
+        r##"{ "type": "Artboard", "width": 100, "height": 100, "children": [
+          { "type": "Event", "name": "on a" }, { "type": "Event", "name": "off a" }, { "type": "Event", "name": "on b" },
+          { "type": "Layout", "name": "list", "width": 100, "height": 50, "flow": "column", "scroll": true, "children": [
+            { "type": "Shape", "name": "a", "children": [ { "type": "Rectangle", "width": 100, "height": 40 }, { "type": "Fill", "color": "#ffffff" } ] },
+            { "type": "Shape", "name": "b", "children": [ { "type": "Rectangle", "width": 100, "height": 40 }, { "type": "Fill", "color": "#ffffff" } ] } ] },
+          { "type": "StateMachine", "name": "m", "children": [ { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+            { "type": "Listener", "target": "a", "event": "enter", "emit": "on a" }, { "type": "Listener", "target": "a", "event": "exit", "emit": "off a" },
+            { "type": "Listener", "target": "b", "event": "enter", "emit": "on b" } ] } ] }"##,
+    );
+    let heard = |inst: &mut Instance| (inst.advance(0.0), inst.take_events());
+    let over_a = || {
+        let mut inst = play(&file);
+        drop(pixels(&mut inst));
+        inst.pointer(Pointer::Move, 50.0, 30.0);
+        assert_eq!(heard(&mut inst).1, ["on a"]);
+        inst
+    };
+    // The wheel takes the list 20 up: `b` is under the pointer, which has not moved, once
+    // the scene has advanced (which says that there is more to come: something moved).
+    let mut inst = over_a();
+    assert!(inst.wheel(50.0, 30.0, 0.0, 20.0));
+    assert_eq!(heard(&mut inst), (true, vec!["off a".to_string(), "on b".to_string()]));
+    assert_eq!(heard(&mut inst).1, Vec::<String>::new());
+    // In the middle of a press it is the press that says where the pointer is.
+    inst.pointer(Pointer::Down, 50.0, 30.0);
+    assert!(inst.wheel(50.0, 30.0, 0.0, -20.0));
+    assert_eq!(heard(&mut inst).1, Vec::<String>::new());
+    // A pointer that has gone on by then is where it went: to the top of the list, on `a`
+    // still; or off the surface, on nothing.
+    let mut inst = over_a();
+    assert!(inst.wheel(50.0, 30.0, 0.0, 20.0));
+    inst.pointer(Pointer::Move, 50.0, 5.0);
+    assert_eq!(heard(&mut inst).1, Vec::<String>::new());
+    let mut inst = over_a();
+    assert!(inst.wheel(50.0, 30.0, 0.0, 20.0));
+    inst.pointer(Pointer::Exit, 50.0, 30.0);
+    assert_eq!(heard(&mut inst).1, ["off a"]);
+}
+
+#[test]
+fn a_layout_that_is_being_keyed_is_not_scrolled_by_hand() {
+    // A list of one tall row, and an animation that keys where it is scrolled to. In the
+    // state `free` nothing keys it; in `led`, which a trigger goes to, `lead` does; and
+    // `mixed`, which another goes to in a second's cross-fade, blends `other` and `lead`.
+    let file = load(
+        r##"{ "type": "Artboard", "width": 100, "height": 100, "children": [
+          { "type": "ViewModel", "name": "vm", "children": [ { "type": "Property", "name": "go", "valueType": "trigger" },
+            { "type": "Property", "name": "on", "valueType": "trigger" }, { "type": "Property", "name": "mix", "valueType": "number" } ] },
+          { "type": "Event", "name": "clicked" },
+          { "type": "Layout", "name": "list", "width": 100, "height": 50, "flow": "column", "scroll": true, "children": [
+            { "type": "Shape", "name": "row", "children": [ { "type": "Rectangle", "width": 100, "height": 200 }, { "type": "Fill", "color": "#ffffff" } ] } ] },
+          { "type": "Animation", "name": "lead", "duration": 60, "children": [ { "type": "Track", "target": "list", "property": "scrolled", "children": [ { "type": "Key", "frame": 0, "value": 30 } ] } ] },
+          { "type": "Animation", "name": "other", "duration": 60, "children": [ { "type": "Track", "target": "row", "property": "opacity", "children": [ { "type": "Key", "frame": 0, "value": 1 } ] } ] },
+          { "type": "StateMachine", "name": "m", "children": [ { "type": "Layer", "children": [
+            { "type": "State", "name": "free", "children": [ { "type": "Transition", "to": "led", "children": [ { "type": "Condition", "input": "go" } ] } ] },
+            { "type": "State", "name": "led", "animation": "lead", "children": [ { "type": "Transition", "to": "mixed", "blend": 1, "children": [ { "type": "Condition", "input": "on" } ] } ] },
+            { "type": "State", "name": "mixed", "kind": "blend", "input": "mix", "children": [
+              { "type": "BlendAnimation", "animation": "other", "value": 0 }, { "type": "BlendAnimation", "animation": "lead", "value": 1 } ] } ] },
+            { "type": "Listener", "target": "row", "event": "click", "emit": "clicked" } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    drop(pixels(&mut inst));
+    let scrolled = |inst: &Instance| inst.property(object(inst.file(), "list"), p::SCROLLED).unwrap();
+    // What a press that goes 20 up the list and is let go comes to: where the list is, and what was heard.
+    let dragged = |inst: &mut Instance| {
+        for (kind, y) in [(Pointer::Down, 40.0), (Pointer::Move, 20.0), (Pointer::Up, 20.0)] {
+            inst.pointer(kind, 50.0, y);
+            inst.advance(0.0);
+        }
+        (scrolled(inst), inst.take_events().len())
+    };
+    assert_eq!((inst.wheel(50.0, 25.0, 0.0, 10.0), dragged(&mut inst)), (true, (22.0, 0)), "by hand: the wheel's 10, and the drag's 12 beyond its 8");
+    // Led, it is where its keys say: the wheel is the host's, and the press is a click on the row.
+    inst.fire("go");
+    inst.advance(0.1);
+    assert_eq!((scrolled(&inst), inst.wheel(50.0, 25.0, 0.0, 10.0), dragged(&mut inst)), (30.0, false, (30.0, 1)));
+    // And while the state that leads it is still fading out. Then the blend: with `lead`
+    // at no weight nothing keys the list, and with any it is led again.
+    inst.fire("on");
+    inst.advance(0.1);
+    assert!(!inst.wheel(50.0, 25.0, 0.0, 10.0), "fading out of the state that keys it");
+    inst.advance(2.0);
+    assert!(inst.wheel(50.0, 25.0, 0.0, 10.0), "a blend whose keying animation has no weight");
+    inst.set_number("mix", 0.5);
+    assert!(!inst.wheel(50.0, 25.0, 0.0, 10.0));
+    // The same of an animation that is played by itself: the one that keys the list, and the other.
+    let alone = [0, 1].map(|animation| {
+        let mut inst = Instance::new(&file, 0).unwrap();
+        inst.play_animation(animation);
+        inst.advance(0.0);
+        drop(pixels(&mut inst));
+        inst.wheel(50.0, 25.0, 0.0, 10.0)
+    });
+    assert_eq!(alone, [false, true]);
+}
+
+#[test]
 fn a_drag_that_scrolls_is_not_a_tap() {
     // A column at (10, 10), 60 by 50 with a padding of 5 and a gap of 5, holding `a` and
     // `b` (50 by 20 each) and a list of two Rows as tall: 95 of content in 40 of room.

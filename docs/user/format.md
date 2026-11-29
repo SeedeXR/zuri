@@ -143,7 +143,12 @@ and can paint its own box:
   `scrolled` is always kept between 0 and what does not fit). The wheel scrolls it
   too, where the host passes it on (the web player, the Unity views and the Unreal
   widget do): the innermost Layout under the pointer that has further to go that way
-  moves, and one that scrolls the other way around it has what is across. A Layout that wraps
+  moves, and one that scrolls the other way around it has what is across; the row
+  that the wheel brings under the pointer is entered, and the one it takes away is
+  left, without the pointer moving (to the Listeners it is a move: one for `move`
+  on that row hears it). A Layout whose `scrolled` is keyed by what is
+  playing (the animation, or the state a layer is in) is where its keys say, and
+  neither a drag nor the wheel moves it: in a state that does not key it, they do. A Layout that wraps
   scrolls its lines instead (a row of chips scrolls down). A strip that scrolls
   sideways inside a list that scrolls down: a press on the strip holds both, and each
   follows the pointer its own way. What is scrolled out of the box cannot be pressed,

@@ -172,6 +172,9 @@ pub struct Instance {
     /// In the instance the host holds: the press has moved a Layout, here or in what is
     /// nested. It is a scroll, and until it is let go the pointer is on nothing.
     swiped: bool,
+    /// In the instance the host holds: where the pointer was when the wheel last moved
+    /// something, until the next advance has put that in its place.
+    rolled: Option<(f32, f32)>,
     /// Per node, when the artboard has Layouts: the box of a Text's lines.
     lines: Vec<[f32; 4]>,
     vm: Vec<VmVal>,
@@ -260,6 +263,7 @@ impl Instance {
             inside: false,
             off: false,
             swiped: false,
+            rolled: None,
             lines: Vec::new(),
             vm: ab.vm.iter().map(|v| VmVal { num: v.num, color: v.color, text: v.text.clone(), fired: false, pending: false }).collect(),
             player: Player::None,
@@ -497,6 +501,14 @@ impl Instance {
         let mut room = self.room;
         let active = self.step(dt, &mut room);
         self.room = room;
+        // What the wheel moved is where it goes now: the pointer, which has not moved, is
+        // on what is under it there (and is no longer on what was). Not in a press: that
+        // goes on with the pointer. (What moved has this advance say that there is more
+        // to come, so what a Listener sets here is acted on in the next.)
+        if let Some((x, y)) = self.rolled.take().filter(|_| self.press.is_none()) {
+            self.veil(x, y);
+            self.hear(Pointer::Move, x, y, false);
+        }
         active
     }
 
@@ -1665,6 +1677,8 @@ impl Instance {
             }
             return false;
         }
+        // (What the wheel moved is looked at where the pointer is by then, if it is anywhere.)
+        self.rolled = self.rolled.and((kind != Pointer::Exit).then_some((x, y)));
         self.press = match kind {
             Pointer::Down => Some(pointer),
             Pointer::Move => self.press,
@@ -1854,8 +1868,6 @@ impl Instance {
     // ponytail: the content stops when the pointer is let go (no momentum, no spring at
     // the ends), and a nested artboard's own scrolling Layout moves as well as one
     // around it that scrolls the same way: the innermost should have the drag first.
-    // A Layout whose `scrolled` an animation keys counts as moved at every step though
-    // the key puts it back: a press that drifts along it is lost to what is in it.
     fn scroll(&mut self, kind: Pointer, at: P, slop: f32) -> bool {
         // Whether it scrolls up and down, and where the pointer is along that in its own space.
         let along = |this: &Instance, l: u32| {
@@ -1916,11 +1928,36 @@ impl Instance {
 
     /// Whether a Layout is there at `at` to be scrolled by hand: it has somewhere to go.
     fn scrolls(&self, l: u32, at: P) -> bool {
-        // (One whose `scrolled` a Property is bound to is where the Property says.)
-        let bound = self.def().binds.iter().any(|b| b.node == l && b.prop == p::SCROLLED && b.dir == 0);
+        // (One whose `scrolled` a Property is bound to, or what is playing keys, is where that says.)
+        let bound = self.def().binds.iter().any(|b| b.node == l && b.prop == p::SCROLLED && b.dir == 0) || self.keyed(l);
         // (Nor where its artboard, or one around that, cuts it off.)
         let there = self.open(at);
         !bound && there && !self.veiled(l) && self.far.get(l as usize).is_some_and(|far| *far > 0.0) && self.shown(l) && self.hits(l, at) && self.in_view(l, at)
+    }
+
+    /// Whether what is playing keys a Layout's `scrolled`: the animation, or those of the
+    /// states the machine's layers are in (and of the ones they are leaving).
+    // ponytail: asked when a press begins and when the wheel turns. A Layout that is held
+    // when a state begins to key it goes on following the pointer and is put back at
+    // every step; and so is one that an animation posed by a joystick keys, always.
+    fn keyed(&self, l: u32) -> bool {
+        let ab = self.def();
+        let keys = |a: usize| ab.anims[a].tracks.iter().any(|t| t.node == l && t.prop == p::SCROLLED);
+        match &self.player {
+            Player::None => false,
+            Player::Anim { idx, .. } => keys(*idx),
+            Player::Machine { idx, layers } => ab.machines[*idx].layers.iter().zip(layers).any(|(layer, at)| {
+                let states = [Some(at.cur), at.from.map(|from| from.0)].into_iter().flatten().filter_map(|state| layer.states.get(state));
+                states
+                    .flat_map(|state| {
+                        // (Of a blend, the two about its input: the second is never there at no weight. Of a direct state, all.)
+                        let (first, second) = self.playing(state);
+                        let direct = state.blend.iter().filter(|_| state.kind != 4).map(|blend| blend.0);
+                        first.into_iter().chain(second.map(|second| second.0)).chain(direct)
+                    })
+                    .any(keys)
+            }),
+        }
     }
 
     /// The wheel was turned, or two fingers went over a trackpad, with the pointer at
@@ -1931,7 +1968,11 @@ impl Instance {
     /// host lets what is around the scene scroll.
     pub fn wheel(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> bool {
         self.veil(x, y);
-        self.roll(x, y, &mut (dx, dy))
+        let moved = self.roll(x, y, &mut (dx, dy));
+        if moved {
+            self.rolled = Some((x, y));
+        }
+        moved
     }
     /// Whether the wheel could ever scroll something here: a Layout whose `scroll` the
     /// file sets, binds or keys, in this artboard or in one nested in it. Where there
