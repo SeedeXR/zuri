@@ -11,6 +11,7 @@
 <canvas id="shy" style="width: 240px; height: 120px"></canvas>
 <canvas id="list" style="width: 240px; height: 200px"></canvas>
 <canvas id="pages" style="width: 240px; height: 160px"></canvas>
+<canvas id="slider" style="width: 240px; height: 80px"></canvas>
 <zuri-player src="../../../examples/dist/hello.zur" style="width: 400px; height: 300px"></zuri-player>
 <pre id="result"></pre>
 <script type="module">
@@ -143,6 +144,21 @@
     out.pages.push(pages.instance.getNumber('progress') * 630);
     await frames(180);
     out.pages.push(pages.instance.getNumber('progress') * 630, pixel(pages.canvas, 140, 137), pixel(pages.canvas, 170, 137));
+
+    // A slider (examples/slider.json): its track runs from 20 to 220 across, and `value` is
+    // how far along it the thumb is, 0 to 100. Taken by the thumb (at 100) and dragged to
+    // 160 it is 70; dragged off the end it is 100 and no more; a press on the track at 60
+    // puts it at 20. The thumb is drawn where the value says.
+    const slider = await create('slider', 'slider.zur');
+    await frames(2);
+    const groove = slider.canvas.getBoundingClientRect();
+    const slide = async (type, x) => {
+      slider.canvas.dispatchEvent(new PointerEvent(type, { pointerType: 'mouse', pointerId: 5, clientX: groove.left + x, clientY: groove.top + 40, bubbles: true }));
+      await frames(2);
+      return slider.instance.getNumber('value');
+    };
+    out.slider = [await slide('pointerdown', 100), await slide('pointermove', 160), await slide('pointermove', 400), await slide('pointerup', 400)];
+    out.slider.push(await slide('pointerdown', 60), await slide('pointerup', 60), pixel(slider.canvas, 60, 40), pixel(slider.canvas, 100, 40));
 
     // Shader paint: WebGL2 draws it, the runtime composites it in order and clipped.
     const shader = await create('shader', 'shader.zur');

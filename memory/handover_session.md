@@ -5,6 +5,95 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 14:39:57 - Session 4 (continued): a slider, and a joystick the pointer steers
+
+**Found at the start of this unit.** 718951b (the pointer moves an object) was in CI
+and in the engines gate while this was made, and went to `main`: CI `success` on the
+three systems at the first run (run 46257909671), the engines gate exit 0.
+
+**Why.** The two things the unit before found missing: a Bind that writes back could
+not shape its number (the slider that came out wrong), and the Joystick had no handle
+source (Rive, read 2026-11-29: "The handle source allows you to constrain the position
+of the handle to another object's position properties ... helpful when you want the
+mouse cursor to drive the joystick"; with Position, Size and Origin, "the default
+`0.5, 0.5` is the center").
+
+**Done** (schema key 171 `handleSource`, permanent; a Joystick may now have `x`, `y`,
+`width`, `height`, `originX`, `originY`; no ABI change, no host change).
+- `instance.rs: shaped`: what a Bind does to a number (`mul`, `add`, the limits,
+  `round`) is one function, used to the object as before and now also back to the
+  Property (`toSource`: a float, a whole number, and the default of a property that
+  was never set). Both ways (`twoWay`) a number still goes as it is: what one way
+  did, the other would have to undo. Decided so because a limit cannot be undone.
+- `file.rs: Artboard::steered` (each Joystick with a `handleSource`, and the object);
+  `instance.rs: step`, before the joysticks pose: where the object is on the artboard
+  (`frame`, and its own `x` / `y`), as a part of the box, is the handle, from -1 to 1
+  and no further; an axis the box has no size along is left alone. The handle is
+  written as a property, so a Bind reads it and the pose follows in the same advance.
+- `examples/slider.json` (the thumb and the track move a `grip` with the pointer; the
+  value is the grip's place, halved, kept to 0..100 and made whole on its way back;
+  the thumb and the filled part are drawn from the value) and `examples/look.json`
+  (the face of `joystick.json`, looking at the pointer).
+
+**Verified.** `features.rs: binds_keep_a_number...` (a number written back: scaled,
+shifted, kept in, made whole; as it is without converters, and both ways);
+`joysticks_scrub...` (a knob at (120, 90) through a frame twice the size in a box 80
+by 40 about (100, 100): (0.5, -0.5), and the animation posed three quarters of the way
+in the same advance; the edges; the box from its corner; an axis with no size). Both
+passed at the first run. In Chromium (`browser.mjs`, real pointer events on
+`slider.zur`): `[40, 70, 100, 100, 20, 20]` for a press on the thumb, a drag to 160, a
+drag off the end, the release, and a press on the track at 60, with the thumb drawn at
+60 and the track bare at 100. Mutation checks: 9 one-line changes, all failing a test.
+
+**Size.** Lite wasm 87,747 to 88,602 bytes brotli (0.9 KB: 0.5 before the reviews'
+fixes). `LITE_LIMIT` 88,500 to 89,000. The day's units took 4.9 KB; 11.4 of the 100
+are left.
+
+**Reviews.** Ponytail review: the two-way case moved into `shaped` (so `bound` and the
+way back call it alike); `clamp` where the limits are constants. Its third, to make one
+scene of two in the Bind test, is refused: it saves eight lines by a filler argument
+on every call. Code review (high), ten findings; it read 718951b with this tree, and
+four are of that commit. All fixed, each with a check. (1) The handle was worked out
+from where its source's parents were when last placed: stale by a step under a
+parent that a Bind moves, and for good where nothing else changed (`frame_now`: by
+what the properties say now; without what Constraints do above, which is marked). (2)
+A stated `"preserveOffset": false` was refused (an inspector's checkbox leaves that).
+(3) and (4), of 718951b: "a press on what is dragged takes hold of no Layout" was too
+much. A list of rows that are each dragged could never be scrolled, and a list that
+snaps, stopped by such a press, stayed between two rows. It is now the way the
+pointer sets off that decides (below). (5) A Property bound back from the handle was
+a step late where no animation is scrubbed. (6) An animation that the Joystick scrubs
+could move what the handle follows, and the handle chased itself: refused when the
+file is read, as one that keys the handle is. (7), of 718951b: in a nested artboard
+kept on for its drag, the other Listeners had the pointer where the artboard is out
+of sight: it is told the move with nothing of it there. (8) Two doc strings still
+said a Bind back hands the value on as it is. (9) A comment written twice. (10) The
+placeholders here.
+
+**Drag or scroll, decided.** Three things were weighed. The drag always wins (what
+718951b did): a slider in a list works, a list of draggable rows cannot be scrolled.
+The scroll always wins after its threshold (what was there before): the list works, a
+slider in it is lost to 9 pixels of drift. The way the pointer sets off: once it has
+gone further than the threshold, further across the Layout than along it gives the
+press to the drag for good (the Layout lets go, and comes to rest as after a
+release), and along it starts the scroll, which ends the drag as any scroll ends a
+press. That is what a phone does with a slider in a list, and with a row swiped
+aside; it is asked only where a drag is open on the same press, so a list in a list
+is as it was. `opaque` on what is dragged keeps a Layout out of it altogether.
+
+**Mutation checks, in all:** 9 on the first form, 14 on the reviews' fixes (four
+survived a first round: the far end of a Bone in what the handle follows, the two
+halves of the direction rule, and a nested artboard touched out of sight, whose test
+had its pointer outside the artboard as well; each got a sharper case).
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (149 `ok` lines, the
+slider's among them; lite wasm 88,602 bytes brotli under the 89,000 tripwire; the
+default build 142,978; the editor's 196,304). The engines gate (from a worktree of
+the commit) and CI on the three systems run on the commit before it goes to `main`;
+what they said is at the top of the next entry.
+
+---
+
 ## 2026-11-29 14:18:50 - Session 4 (continued): the pointer moves an object
 
 **Found at the start of this unit.** 21d262b (an event says which nested artboard

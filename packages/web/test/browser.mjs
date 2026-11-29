@@ -36,6 +36,10 @@ check(same(r.elementEvents, [['clicked', 'clicked', '']]), `<zuri-player> dispat
 check(same(r.fingers, [7, true]), `a second finger and another mouse button are not the scene's (${r.fingers}: clicks, hover)`);
 check(same(r.wheel, [[true, 17], [true, 33], [true, 0], [false, 0], [false, 0]]), `the wheel scrolls a list by pixels and by lines and is the page's at the list's end and with Ctrl (${JSON.stringify(r.wheel)})`);
 check(same(r.wheelPixels, [[16, 32], [300, 200]]), `a line of the wheel is 16 pixels, a page the size given, across and down (${JSON.stringify(r.wheelPixels)})`);
+check(
+  same(r.slider, [40, 70, 100, 100, 20, 20, [0xf1, 0xf1, 0xf1, 255], [0x26, 0x2a, 0x3a, 255]]),
+  `a slider's thumb goes with the pointer, and its value is kept in range (${JSON.stringify(r.slider)})`,
+);
 check(r.listPixels === 480 && same(r.slop, [3, 3, 3, 7]), `at two pixels to the CSS pixel (${r.listPixels} across), a press scrolls a list after 4 CSS pixels with a mouse and 10 with a finger or a pen (${r.slop})`);
 check(
   Math.abs(r.pages[0] - 56) < 0.01 && r.pages[1] > 57 && r.pages[1] < 100 && Math.abs(r.pages[2] - 420) < 0.01 && same(r.pages.slice(3), [[255, 255, 255, 255], [0x26, 0x2a, 0x3a, 255]]),

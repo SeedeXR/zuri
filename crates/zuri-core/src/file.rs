@@ -225,6 +225,8 @@ pub struct Artboard {
     /// For each axis of a Joystick that scrubs an animation: the node, the handle's
     /// property (`handleX` or `handleY`) and the animation (an index into `anims`).
     pub joysticks: Vec<(u32, u16, usize)>,
+    /// Each Joystick whose handle follows an object, with that object.
+    pub steered: Vec<(u32, u32)>,
 }
 
 pub struct File {
@@ -342,6 +344,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         bent: Vec::new(),
         layouts: Vec::new(),
         joysticks: Vec::new(),
+        steered: Vec::new(),
     };
 
     // Scene nodes: file order guarantees parents come first.
@@ -488,11 +491,27 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
     }
     let anim = |owner: u32, key: u16| o(owner).uint(key).and_then(|r| anim_of.get(&(r as u32)).copied());
     for (n, node) in out.nodes.iter().enumerate().filter(|(_, node)| node.ty == t::JOYSTICK) {
+        // (An object of this artboard, or the handle follows nothing.)
+        let source = o(node.obj).uint(p::HANDLE_SOURCE).and_then(|r| out.local.get(&(r as u32))).copied();
+        out.steered.extend(source.map(|source| (n as u32, source)));
+        // What the handle follows, and everything that is in: moved by what the handle poses, it would chase itself too.
+        let mut carried = Vec::new();
+        let mut up = source;
+        while let Some(at) = up.filter(|at| (*at as usize) < out.nodes.len()) {
+            carried.push(at);
+            up = Some(out.nodes[at as usize].parent);
+        }
         for (handle, key) in [(p::HANDLE_X, p::X_ANIMATION), (p::HANDLE_Y, p::Y_ANIMATION)] {
             let Some(a) = anim(node.obj, key) else { continue };
             // A handle moved by what a handle poses would chase itself from frame to frame.
             if out.anims[a].tracks.iter().any(|tr| out.nodes[tr.node as usize].ty == t::JOYSTICK) {
                 bail!("{}: the animation a Joystick scrubs cannot move a Joystick's handle", describe(objects, node.obj as usize));
+            }
+            if out.anims[a].tracks.iter().any(|tr| carried.contains(&tr.node) && matches!(tr.prop, p::X | p::Y | p::ROTATION | p::SCALE_X | p::SCALE_Y)) {
+                bail!(
+                    "{}: the animation a Joystick scrubs cannot move what its handle follows (its 'handleSource', or what that is in)",
+                    describe(objects, node.obj as usize)
+                );
             }
             out.joysticks.push((n as u32, handle, a));
         }
@@ -587,7 +606,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             }
             // What it moves to the pointer: an object of this artboard, for a Listener that hears the pointer.
             let align = match o(l).uint(p::ALIGN_TARGET) {
-                None if o(l).get(p::PRESERVE_OFFSET).is_some() => {
+                None if u(o(l), p::PRESERVE_OFFSET) != 0 => {
                     bail!("{}: 'preserveOffset' is for a Listener with 'alignTarget'", describe(objects, l as usize))
                 }
                 None => None,

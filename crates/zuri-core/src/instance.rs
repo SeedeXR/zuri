@@ -93,6 +93,20 @@ fn feed(vm: &[VmVal], nest: &crate::file::Nest, at: usize, child: &mut Instance,
     }
     any
 }
+/// The number a Bind writes one way (to the object, or back to the Property): times
+/// `mul`, plus `add`, within `min`..`max`, and rounded as `round` says. A Bind both ways
+/// writes it as it is: what one way did, the other would have to undo.
+fn shaped(b: &crate::file::BindDef, num: f32) -> f32 {
+    let n = geom::within(num * b.mul + b.add, b.min, b.max);
+    match b.round {
+        _ if b.dir == 2 => num,
+        0 => n,
+        // A half goes away from 0, as it does when a number is written as text.
+        1 => n.round(),
+        2 => n.floor(),
+        _ => n.ceil(),
+    }
+}
 /// Everything a Property holds, to tell whether it changed.
 type Held = (f32, u32, Arc<str>);
 
@@ -189,6 +203,8 @@ pub struct Instance {
     /// Layout's space), how far it was scrolled then, and whether the pointer has gone
     /// further than the drag threshold since.
     drag: [Option<(u32, f32, f32, bool)>; 2],
+    /// Where the press that holds them began, in this artboard.
+    took: P,
     /// In the instance the host holds: how far a press may go before it is a scroll
     /// (see `set_drag_threshold`).
     slop: f32,
@@ -302,6 +318,7 @@ impl Instance {
             part: Vec::new(),
             starts: Vec::new(),
             drag: [None; 2],
+            took: pt(0.0, 0.0),
             pace: [(0.0, 0.0); 2],
             glide: [None; 2],
             slop: SLOP,
@@ -591,11 +608,6 @@ impl Instance {
         };
         mine || self.nested.iter().flat_map(|(_, copies)| copies).any(Instance::dragging)
     }
-    /// Let go of every Layout that a press holds, here and in what is nested, where it is.
-    fn loose(&mut self) {
-        self.drag = [None; 2];
-        self.nested.iter_mut().flat_map(|(_, copies)| copies).for_each(Instance::loose);
-    }
     /// Whether a Layout that was let go of is still going, here or in what is nested.
     fn going(&self) -> bool {
         self.glide.iter().any(Option::is_some) || self.nested.iter().flat_map(|(_, copies)| copies).any(Instance::going)
@@ -671,7 +683,20 @@ impl Instance {
         // written twice a frame, so such a scene never settles; pose only what the
         // player did not write if scenes like that turn up.
         let ab = &file.artboards[self.ab];
-        if self.dirty && !ab.joysticks.is_empty() {
+        // A Joystick that follows an object has its handle where that is in its box: from
+        // -1 at one edge to 1 at the other, and no further.
+        let moved = self.dirty;
+        for &(n, source) in ab.steered.iter().filter(|_| moved) {
+            let at = self.frame_now(ab, source).apply(pt(self.f(source, p::X), self.f(source, p::Y)));
+            for (handle, at, place, size, origin) in [(p::HANDLE_X, at.x, p::X, p::WIDTH, p::ORIGIN_X), (p::HANDLE_Y, at.y, p::Y, p::HEIGHT, p::ORIGIN_Y)] {
+                let size = self.f(n, size);
+                if size > 0.0 {
+                    let part = (at - self.f(n, place)) / size + self.f(n, origin);
+                    self.set(n, handle, PVal::F((part * 2.0 - 1.0).clamp(-1.0, 1.0)));
+                }
+            }
+        }
+        if self.dirty && !(ab.joysticks.is_empty() && ab.steered.is_empty()) {
             let played = if let Player::Anim { idx, .. } = self.player { idx } else { usize::MAX };
             for &(n, handle, a) in &ab.joysticks {
                 if a != played {
@@ -944,17 +969,7 @@ impl Instance {
 
     /// The number a Bind gives the object from its Property.
     fn bound(&self, b: &crate::file::BindDef) -> f32 {
-        let num = self.vm[b.slot].num;
-        // Only a bind to the object converts: mul, add, the limits, rounding, format.
-        let n = geom::within(num * b.mul + b.add, b.min, b.max);
-        match b.round {
-            _ if b.dir != 0 => num,
-            0 => n,
-            // A half goes away from 0, as it does when a number is written as text.
-            1 => n.round(),
-            2 => n.floor(),
-            _ => n.ceil(),
-        }
+        shaped(b, self.vm[b.slot].num)
     }
 
     /// True while a Bind that is `smooth` is still on its way.
@@ -1017,14 +1032,14 @@ impl Instance {
             let to_source = |this: &mut Instance| {
                 let slot = &mut this.vm[b.slot];
                 match this.props[b.node as usize].iter().find(|(k, _)| *k == b.prop).map(|(_, v)| v) {
-                    Some(PVal::F(x)) => slot.num = *x,
-                    Some(PVal::U(x)) => slot.num = *x as f32,
+                    Some(PVal::F(x)) => slot.num = shaped(b, *x),
+                    Some(PVal::U(x)) => slot.num = shaped(b, *x as f32),
                     Some(PVal::C(x)) => slot.color = *x,
                     Some(PVal::S(x)) => slot.text = x.clone(),
                     // Nothing was ever set there: the property is at its default.
                     None if def.kind == Kind::Color => slot.color = schema::DEFAULT_COLOR,
                     None if def.kind == Kind::Str => slot.text = "".into(),
-                    None => slot.num = schema::default(b.prop),
+                    None => slot.num = shaped(b, schema::default(b.prop)),
                     _ => {}
                 }
             };
@@ -1380,6 +1395,16 @@ impl Instance {
     fn frame(&self, ab: &Artboard, n: u32) -> Mat {
         let (dx, dy) = self.nudge(ab, n as usize);
         self.world.get(ab.nodes[n as usize].parent as usize).map_or(Mat::IDENTITY, |up| up.mul(&Mat { tx: dx, ty: dy, ..Mat::IDENTITY }))
+    }
+
+    /// `frame`, by what the properties say now and not by where things were last placed:
+    /// for what is read in a step before the world is placed again.
+    // ponytail: without what Constraints and `ik` do to what is above it, which is
+    // worked out when the world is placed: read it a step late if that is ever needed.
+    fn frame_now(&self, ab: &Artboard, n: u32) -> Mat {
+        let ((dx, dy), up) = (self.nudge(ab, n as usize), ab.nodes[n as usize].parent);
+        let above = if (up as usize) < ab.nodes.len() { self.frame_now(ab, up).mul(&self.local_matrix(up)) } else { Mat::IDENTITY };
+        above.mul(&Mat { tx: dx, ty: dy, ..Mat::IDENTITY })
     }
 
     /// The `ik` Constraint `c` on bone `tip`: turn it and its parent bones (`bones` of them
@@ -1972,7 +1997,9 @@ impl Instance {
         self.veil(x, y);
         // Then the Layouts that scroll, here and in what is nested, go with the pointer
         // (a pointer that is not pressing holds none: nothing to walk the tree for).
-        let moved = (self.press.is_some() || kind != Pointer::Move) && self.drags(kind, x, y, self.slop);
+        // (`torn`: a drag is open on this press too, so a Layout has to be told from it.)
+        let torn = kind == Pointer::Move && self.dragging();
+        let moved = (self.press.is_some() || kind != Pointer::Move) && self.drags(kind, x, y, self.slop, torn);
         // A press that has moved one is a scroll and no one's press any more: until it
         // is let go, for every Listener at every level, the pointer has left (which they
         // are told once). Let go, it is where it is again, on whatever is under it.
@@ -1988,11 +2015,6 @@ impl Instance {
             _ => {} // the scroll goes on
         }
         self.swiped &= self.press.is_some();
-        // A press on what a `drag` Listener drags is that drag's: it takes hold of no
-        // Layout, which would turn it into a scroll a little way along.
-        if kind == Pointer::Down && self.dragging() {
-            self.loose();
-        }
         // Let go of with something still going: that moves under the pointer from here on.
         if kind == Pointer::Up && self.going() {
             self.rolled = Some((x, y));
@@ -2100,12 +2122,12 @@ impl Instance {
 
     /// The Layouts that scroll, here and in what is nested, take hold, follow and let
     /// go. True when one of them moved.
-    fn drags(&mut self, kind: Pointer, x: f32, y: f32, slop: f32) -> bool {
+    fn drags(&mut self, kind: Pointer, x: f32, y: f32, slop: f32, torn: bool) -> bool {
         let (kind, at) = self.seen(kind, x, y);
-        let mut moved = self.scroll(kind, at, slop);
+        let mut moved = self.scroll(kind, at, slop, torn);
         // Only a press has to find its Layout there: one that is held is followed
         // wherever the pointer goes, out of the box of the list around it too.
-        self.each_nested(kind, at, kind == Pointer::Down, &mut |child, kind| moved |= child.drags(kind, x, y, slop));
+        self.each_nested(kind, at, kind == Pointer::Down, &mut |child, kind| moved |= child.drags(kind, x, y, slop, torn));
         moved
     }
 
@@ -2117,9 +2139,11 @@ impl Instance {
         let (kind, at) = self.seen(kind, x, y);
         let (within, there) = (self.within(at), self.open(at));
         // (What is nested and out of sight there is told that the pointer has left it;
-        // not one in which a drag is open, which goes on wherever the pointer is.)
+        // not one in which a drag is open, which goes on wherever the pointer is: with
+        // nothing else of it there to be touched, if it is out of sight.)
         self.each_nested(kind, at, true, &mut |child, told| {
             let on = kind == Pointer::Move && child.dragging();
+            child.off |= on && told == Pointer::Exit;
             child.hear(if on { kind } else { told }, x, y, edge)
         });
         let Player::Machine { idx, .. } = self.player else { return };
@@ -2155,8 +2179,6 @@ impl Instance {
             }
             self.let_go[i] &= !edge;
             // What it moves to the pointer: where that is in the space the object's own `x` /
-            // `y` are in, and how far the object is from there.
-            // What it moves to the pointer: where that is in the space the object's own `x` /
             // `y` are in, and how far the object is from there if it is to keep that
             // distance. (Not where the pointer left: it is nowhere then.)
             let grip = l.align.filter(|_| kind != Pointer::Exit).and_then(|(node, keep)| {
@@ -2191,11 +2213,12 @@ impl Instance {
     // ponytail: no spring at the ends (it stops there), the wheel leaves a Layout that
     // snaps where it turned it to, and a nested artboard's own scrolling Layout moves as
     // well as one around it that scrolls the same way: the innermost should have the drag first.
-    fn scroll(&mut self, kind: Pointer, at: P, slop: f32) -> bool {
-        // Whether it scrolls up and down, and where the pointer is along that in its own space.
-        let along = |this: &Instance, l: u32| {
+    fn scroll(&mut self, kind: Pointer, at: P, slop: f32, torn: bool) -> bool {
+        // Whether it scrolls up and down, and where a point is in its own space: along
+        // that, and across it.
+        let place = |this: &Instance, l: u32, at: P| {
             let (own, tall) = (this.world[l as usize].invert()?.apply(at), this.way(l).0);
-            Some((tall, if tall { own.y } else { own.x }))
+            Some(if tall { (tall, own.y, own.x) } else { (tall, own.x, own.y) })
         };
         let mut moved = false;
         match kind {
@@ -2204,7 +2227,7 @@ impl Instance {
                 let file = self.file.clone();
                 for &l in file.artboards[self.ab].layouts.iter().rev() {
                     if self.scrolls(l, at) {
-                        if let Some((tall, grip)) = along(self, l) {
+                        if let Some((tall, grip, _)) = place(self, l, at) {
                             held[tall as usize].get_or_insert((l, grip, self.f(l, p::SCROLLED), false));
                             // A press on one that was still going stops it where it is, also
                             // where one inside it is what the press holds.
@@ -2217,12 +2240,13 @@ impl Instance {
                     }
                 }
                 self.drag = held;
+                self.took = at;
                 self.pace = held.map(|held| (held.map_or(0.0, |held| held.2), 0.0));
             }
             Pointer::Move => {
                 for i in 0..2 {
                     let Some((l, mut grip, from, gone)) = self.drag[i] else { continue };
-                    let Some((_, now)) = along(self, l) else { continue };
+                    let Some((_, now, side)) = place(self, l, at) else { continue };
                     if !gone {
                         // How far the pointer has gone along it, on the surface: once that
                         // is more than the slop, the content follows from there on (the
@@ -2230,6 +2254,14 @@ impl Instance {
                         // where it cannot follow, the slop is not spent.
                         let (_, mx, my) = self.way(l);
                         let slop = slop / (mx * mx + my * my).sqrt();
+                        // A press that a drag has too is the one's whose way the pointer
+                        // sets off: across this Layout further than along it, it is the
+                        // drag's, and the Layout lets go of it for good.
+                        let across = place(self, l, self.took).map_or(0.0, |took| (side - took.2).abs());
+                        if torn && across > slop && across > (grip - now).abs() {
+                            self.let_go(i);
+                            continue;
+                        }
                         let held = grip - slop.copysign(grip - now);
                         if (grip - now).abs() <= slop || geom::within(from + held - now, 0.0, self.far[l as usize]) == self.f(l, p::SCROLLED) {
                             continue;
@@ -2242,26 +2274,7 @@ impl Instance {
                     self.scroll_to(l, to);
                 }
             }
-            _ => {
-                for i in 0..2 {
-                    // Let go of, it goes on: as far as its speed takes it in its `momentum`,
-                    // and to a child's start if it snaps (also when the press only stopped it).
-                    let Some((l, ..)) = self.drag[i].take() else { continue };
-                    let (time, snap) = (self.f(l, p::MOMENTUM).max(0.0), self.u(l, p::SNAP) != 0);
-                    if time > 0.0 || snap {
-                        let mut rest = geom::within(self.f(l, p::SCROLLED) + self.pace[i].1 * time, 0.0, self.far[l as usize]);
-                        if snap {
-                            // The nearest of where its children start (none further than it can go).
-                            let (far, placed) = (self.far[l as usize], self.def().nodes[l as usize].draws.iter().map(|c| self.starts[*c as usize]));
-                            let stops = placed.filter(|start| start.is_finite()).map(|start| start.min(far));
-                            rest = stops.min_by(|a, b| (a - rest).abs().total_cmp(&(b - rest).abs())).unwrap_or(rest);
-                        }
-                        // (Where it is that already, nothing is going.)
-                        let at = self.f(l, p::SCROLLED);
-                        self.glide[i] = (rest != at).then_some((l, rest, at));
-                    }
-                }
-            }
+            _ => (0..2).for_each(|i| self.let_go(i)),
         }
         moved
     }
@@ -2273,6 +2286,26 @@ impl Instance {
         self.part[l as usize] = if far > 0.0 { to / far } else { 0.0 };
         self.set(l, p::SCROLLED, PVal::F(to));
         self.set(l, p::SCROLL_PROGRESS, PVal::F(self.part[l as usize]));
+    }
+
+    /// The Layout held the `i`-th way is let go of. It goes on: as far as its speed takes
+    /// it in its `momentum`, and to a child's start if it snaps (also when the press only
+    /// stopped it).
+    fn let_go(&mut self, i: usize) {
+        let Some((l, ..)) = self.drag[i].take() else { return };
+        let (time, snap) = (self.f(l, p::MOMENTUM).max(0.0), self.u(l, p::SNAP) != 0);
+        if time > 0.0 || snap {
+            let mut rest = geom::within(self.f(l, p::SCROLLED) + self.pace[i].1 * time, 0.0, self.far[l as usize]);
+            if snap {
+                // The nearest of where its children start (none further than it can go).
+                let (far, placed) = (self.far[l as usize], self.def().nodes[l as usize].draws.iter().map(|c| self.starts[*c as usize]));
+                let stops = placed.filter(|start| start.is_finite()).map(|start| start.min(far));
+                rest = stops.min_by(|a, b| (a - rest).abs().total_cmp(&(b - rest).abs())).unwrap_or(rest);
+            }
+            // (Where it is that already, nothing is going.)
+            let at = self.f(l, p::SCROLLED);
+            self.glide[i] = (rest != at).then_some((l, rest, at));
+        }
     }
 
     /// Whether a Layout scrolls up and down (a column, or a row that wraps), and what one

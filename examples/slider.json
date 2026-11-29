@@ -1,0 +1,30 @@
+{
+  "zuri": 1,
+  "children": [
+    {
+      "type": "Artboard", "name": "Slider", "width": 240, "height": 80,
+      "children": [
+        { "type": "Fill", "color": "#11131a" },
+        { "type": "ViewModel", "name": "vm", "children": [ { "type": "Property", "name": "value", "valueType": "number", "value": 40 } ] },
+        { "type": "Node", "name": "track", "x": 20, "y": 40, "children": [
+          { "type": "Shape", "name": "groove", "children": [ { "type": "Path", "d": "M0 -12 L200 -12 L200 12 L0 12 Z" }, { "type": "Fill", "color": "#11131a" } ] },
+          { "type": "Shape", "children": [ { "type": "Path", "d": "M0 -3 L200 -3 L200 3 L0 3 Z" }, { "type": "Fill", "color": "#262a3a" } ] },
+          { "type": "Shape", "children": [
+            { "type": "Bind", "source": "value", "property": "scaleX", "mul": 0.01 },
+            { "type": "Path", "d": "M0 -3 L200 -3 L200 3 L0 3 Z" }, { "type": "Fill", "color": "#3084ff" } ] },
+          { "type": "Node", "name": "grip", "x": 80, "children": [
+            { "type": "Bind", "source": "value", "property": "x", "direction": "toSource", "mul": 0.5, "min": 0, "max": 100, "round": "nearest" } ] },
+          { "type": "Shape", "name": "thumb", "children": [
+            { "type": "Bind", "source": "value", "property": "x", "mul": 2 },
+            { "type": "Ellipse", "width": 22, "height": 22 }, { "type": "Fill", "color": "#f1f1f1" } ] }
+        ] },
+        { "type": "StateMachine", "name": "m", "children": [
+          { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+          { "type": "Listener", "target": "groove", "event": "down", "alignTarget": "grip" },
+          { "type": "Listener", "target": "groove", "event": "drag", "alignTarget": "grip" },
+          { "type": "Listener", "target": "thumb", "event": "drag", "alignTarget": "grip" }
+        ] }
+      ]
+    }
+  ]
+}

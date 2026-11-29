@@ -271,7 +271,14 @@ and can paint its own box:
     not reported. Keep the properties it poses to itself: one that the playing
     animation also keys is written twice a frame (the joystick wins), and such a scene
     never comes to rest.
-  - See [`examples/joystick.json`](../../examples/joystick.json).
+  - A handle can follow an object: `"handleSource": "aim"` puts the handle where that
+    object is in the Joystick's box, which is `width` by `height` about its `x`, `y`
+    (`originX` / `originY`, 0.5 by default, say which point of the box that is): -1 at
+    the left or the top edge, 1 at the right or the bottom, and no further. An axis the
+    box has no size along is left as it is (a slider has one). With a Listener that
+    moves the object to the pointer (`alignTarget`), the pointer steers the joystick.
+  - See [`examples/joystick.json`](../../examples/joystick.json) (keyed) and
+    [`examples/look.json`](../../examples/look.json) (a face that looks at the pointer).
 
 ## State machines
 
@@ -327,8 +334,11 @@ A state machine decides which animations play, in response to data.
 - A `drag` Listener fires at every move of the pointer after it was pressed on the
   `target`, wherever the pointer has gone since, until it is let go or leaves the
   surface: also in a nested artboard, and past the edge of a list that it is a row of.
-  A press on what is dragged is the drag's alone: a Layout that scrolls under it takes
-  no hold of that press (the wheel still scrolls it).
+  Where a press could be a drag and the scroll of a Layout as well (a slider in a list,
+  a row to swipe aside), the way the pointer sets off decides, once it has gone further
+  than the drag threshold: further across the Layout than along it, the press is the
+  drag's for good and the Layout lets go; along it, the Layout scrolls and the drag is
+  over. To keep a Layout from ever taking the press on something, make that `opaque`.
 - A Listener for a pointer event can move an object to the pointer: `"alignTarget":
   "ring"` sets that object's `x` and `y` (within its parent) each time the Listener
   fires. With `move` on the whole artboard that is a cursor of your own; with `drag` it
@@ -384,7 +394,8 @@ The **view model** is the contract between a scene and the app that hosts it.
   that (`"mul": 2, "add": 10, "min": 20, "max": 100` turns 0..60 into 10..130 and holds
   it within 20..100), and made whole last of all: `"round"` is `nearest` (a half goes
   away from 0), `down` or `up`. `"mul": -1, "add": 1` turns a Bool round. A Bind that
-  writes to its source, or goes both ways, hands the value on as it is.
+  writes to its source shapes the number in the same way; one that goes both ways hands
+  the value on as it is.
 - A number bound to a text is written with `decimals` digits, inside `format` if there
   is one: `{ "type": "Bind", "source": "score", "property": "text", "format": "Score: {}" }`.
   Before it goes into the `format` the text can be finished: `"trimZeros": true` drops
@@ -403,8 +414,13 @@ The **view model** is the contract between a scene and the app that hosts it.
   it is. (To the object only, and a number or a color only: elsewhere the compiler
   refuses it.)
 - `direction` turns a Bind around. `toSource` copies the scene property into the
-  Property, which is how the host (or a Condition) reads an animated value. `twoWay`
-  copies whichever side changed since the last frame; if both did, the Property wins.
+  Property, which is how the host (or a Condition) reads an animated value. A number
+  it writes is shaped as one written the other way is: times `mul`, plus `add`, kept
+  within `min` and `max`, made whole by `round` (a thumb's `x` from 0 to 200 becomes a
+  value from 0 to 100 with `"mul": 0.5, "min": 0, "max": 100`: see
+  [`examples/slider.json`](../../examples/slider.json)). `twoWay`
+  copies whichever side changed since the last frame; if both did, the Property wins
+  (a number goes as it is both ways: what one way did, the other would have to undo).
   Animation runs before binds, so a value an animation keys comes back on the next frame.
   A Bind that writes back needs a Property that can hold the value: a number or bool
   for a number, a color for a color, a string for a text (not an enum or a trigger).
