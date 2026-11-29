@@ -143,7 +143,7 @@ props! {
     EXIT_TIME = 56, "exitTime", Float, 0.0, "Fraction of the source animation (0..1) that must have played before the Transition may fire. 0 disables the wait.";
     INPUT = 57, "input", Ref, 0.0, "The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight.";
     OP = 58, "op", Enum(names(&["eq", "ne", "lt", "le", "gt", "ge"])), 0.0, "Comparison a Condition applies between its input and `value`. Ignored for triggers.";
-    EVENT = 59, "event", Enum(names(&["enter", "exit", "down", "up", "click", "move", "change", "keyDown", "keyUp"])), 0.0, "What a Listener reacts to: a pointer event on its `target`; `change`: the Property named by `with` got a new value (or, for a trigger, fired); `keyDown` / `keyUp`: the host reported a key (see `key`).";
+    EVENT = 59, "event", Enum(names(&["enter", "exit", "down", "up", "click", "move", "change", "keyDown", "keyUp", "drag"])), 0.0, "What a Listener reacts to: a pointer event on its `target`; `drag`: each move of the pointer after it was pressed on the `target`, wherever it has gone since, until it is let go; `change`: the Property named by `with` got a new value (or, for a trigger, fired); `keyDown` / `keyUp`: the host reported a key (see `key`).";
     ACTION = 60, "action", Enum(names(&["set", "toggle", "fire", "add"])), 0.0, "What a Listener or Action does to its input: set it to `value`, toggle a bool, fire a trigger, or add `value`.";
     EMIT = 61, "emit", Ref, 0.0, "An Event to report to the host when this Transition or Listener fires, or this Cue is passed.";
     VALUE_TYPE = 62, "valueType", Enum(names(&["number", "bool", "trigger", "color", "string", "enum"])), 0.0, "Type of a view-model Property. An `enum` holds one of its Option children: `value` is the Option's position, counting from 0.";
@@ -252,6 +252,8 @@ props! {
     ORIGIN_X = 166, "originX", Float, 0.5, "`transform` Constraint: which point of the target the object is put at, across the target's own box: 0 its left edge, 0.5 the middle, 1 its right edge. Given neither this nor `originY` in the document, it is the target's own position (keying or binding one that the document does not give changes nothing).";
     ORIGIN_Y = 167, "originY", Float, 0.5, "`transform` Constraint: which point of the target the object is put at, down the target's own box: 0 its top, 0.5 the middle, 1 its bottom.";
     INVERT = 168, "invert", Bool, 0.0, "`ik` Constraint: the chain bends the other way.";
+    ALIGN_TARGET = 169, "alignTarget", Ref, 0.0, "Listener for a pointer event: an object that is moved to where the pointer is each time the Listener fires (its `x` and `y` are set, within its parent): a cursor of your own with `move`, something to drag about with `drag`. Not where the pointer leaves: it is nowhere then.";
+    PRESERVE_OFFSET = 170, "preserveOffset", Bool, 0.0, "Listener with `alignTarget`: the object keeps the distance it had from the pointer when the Listener began to fire, instead of jumping to it (a thumb that is taken hold of by its edge is not pulled to its middle).";
     SOLO = 85, "solo", Uint, 0.0, "Draw only this child: 1 is the first drawable child, 2 the second, and so on. 0 draws all. Key it to switch between children.";
 }
 
@@ -302,7 +304,7 @@ types! {
     TRANSITION = 34, "Transition", [&[TO, BLEND, EXIT_TIME, EMIT, INTERP, EASE_X1, EASE_Y1, EASE_X2, EASE_Y2, PAUSE, CHANCE]], [STATE], "Leaves the parent State for `to` when all its Condition children hold. Action children run when it fires.";
     CONDITION = 35, "Condition", [&[INPUT, OP, VALUE, WITH]], [TRANSITION], "A test on a view-model Property.";
     ACTION_NODE = 38, "Action", [&[INPUT, ACTION, VALUE]], [TRANSITION, LISTENER], "Changes a view-model Property when the Transition or Listener it is in fires.";
-    LISTENER = 36, "Listener", [NAMED, &[TARGET, EVENT, INPUT, ACTION, VALUE, EMIT, WITH, KEY_NAME]], [STATE_MACHINE], "Turns a pointer event on `target`, a key, or a change of a view-model Property, into changes of view-model Properties and an Event for the host.";
+    LISTENER = 36, "Listener", [NAMED, &[TARGET, EVENT, INPUT, ACTION, VALUE, EMIT, WITH, KEY_NAME, ALIGN_TARGET, PRESERVE_OFFSET]], [STATE_MACHINE], "Turns a pointer event on `target`, a key, or a change of a view-model Property, into changes of view-model Properties and an Event for the host.";
     EVENT_NODE = 37, "Event", [NAMED, &[ASSET, VOLUME, URL, URL_TARGET]], [ARTBOARD], "A named signal reported to the host application. With an `asset` (an AudioAsset) the host also plays that sound each time the event is reported; with a `url` it is asked to open that address.";
     VIEW_MODEL = 40, "ViewModel", [NAMED], [ARTBOARD], "The artboard's data contract with the host: a set of typed Properties.";
     PROPERTY_NODE = 41, "Property", [NAMED, &[VALUE_TYPE, VALUE, COLOR_VALUE, TEXT_VALUE]], [VIEW_MODEL], "A typed value the host, listeners and state machines read and write.";
@@ -402,7 +404,7 @@ pub fn ref_types(owner: u16, prop: u16) -> &'static [u16] {
         (EVENT_NODE, ASSET) => &[AUDIO_ASSET],
         (LISTENER, TARGET) => &[NODE, SHAPE, TEXT_NODE, IMAGE, MODEL, BONE, LAYOUT],
         (CLIP_NODE, SOURCE) => &[SHAPE, TEXT_NODE, IMAGE, MODEL, LAYOUT],
-        (CONSTRAINT, TARGET) => &[NODE, SHAPE, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, BONE, LAYOUT],
+        (CONSTRAINT, TARGET) | (LISTENER, ALIGN_TARGET) => &[NODE, SHAPE, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, BONE, LAYOUT],
         (TEXT_NODE, FOLLOW) => &[SHAPE],
         (SKIN, TARGET) => &[BONE],
         _ => &[],

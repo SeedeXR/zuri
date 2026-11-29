@@ -5,6 +5,95 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-11-29 14:18:50 - Session 4 (continued): the pointer moves an object
+
+**Found at the start of this unit.** 21d262b (an event says which nested artboard
+reported it) was in CI and in the engines gate (from a fresh checkout: `rm -rf`, then
+`prune`, then `add`, and a line that says so if there is none) while this was made.
+It went to `main`: CI `success` on the three systems (run 46256040385), the engines
+gate exit 0.
+
+**Why.** The Joystick item of the todo ("Missing: a handle source (the pointer or an
+object moving the handle)") needs something the runtime did not have at all: an object
+that goes where the pointer goes. Rive's pages were read (2026-11-29, a fetch agent):
+a Listener action "Align Target" ("Moves the target object to the pointer's position.
+Use it to make an object follow the pointer, such as a custom cursor or a slider
+handle"), with "Preserve offset" ("Keeps the object's distance from the pointer when
+the action starts"); a Listener event "Pointer Drag" ("Fires repeatedly as the pointer
+moves after being pressed down on the target, until the pointer is released"); and
+the joystick's "Handle source" ("constrain the position of the handle to another
+object's position properties ... helpful when you want the mouse cursor to drive the
+joystick"). The first two are this unit; the handle source is the next.
+
+**Done** (schema: `drag` added to a Listener's `event`, at the end of the list, so
+every number that was written stays what it was; keys 169 `alignTarget` and 170
+`preserveOffset`, permanent; no ABI change, no host change).
+- `file.rs`: `Listener::align` (the object and whether it keeps its distance); a
+  reference to something that is not an object of the artboard moves nothing.
+- `instance.rs: hear`: `drag` fires on a move while the press that began on the target
+  is open (`pressed`, which a release, a leaving of the surface, and a press turned
+  scroll all end). A Listener that fires and has an `alignTarget` sets that object's
+  `x` and `y` to the pointer's place in the space those are in (`frame`, now a method:
+  the Constraints' "local"), plus, with `preserveOffset`, the distance kept in `held`:
+  taken at the press for a `drag`, at the first firing otherwise, and dropped when the
+  Listener is told something it does not fire on.
+- `examples/drag.json`: a card to drag by wherever it is taken, and a ring that follows
+  the pointer.
+
+**Not a slider yet.** A first example was one: a thumb following a `grip` that the
+pointer moves, with the Property bound back from the grip's `x`. It came out wrong on
+the first render, which showed why: a Bind that writes back (`toSource`) copies the
+property as it is ("Only a bind to the object converts", `instance.rs: bound`), so the
+value cannot be scaled or kept in range on its way to the Property. That is its own
+small unit (in the todo), and the example became the card.
+
+**Verified.** `features.rs: a_listener_moves_an_object_to_the_pointer`, by numbers
+worked out by hand (a knob 10 by 10 at (20, 20) in a track at (10, 0) twice the size:
+(50, 40) on the artboard): no drag without a press; the knob at the pointer, its `x`
+37 in the track; on with the pointer far off the knob; nothing after the release, nor
+in a press that began elsewhere, nor after the pointer left; with `preserveOffset`, as
+far as the pointer goes from where it was taken, anew at each press; a `move` Listener
+with it, from where the pointer came on (not from where it was before); the Listener's
+other action counted at each drag. It passed at the first run. Mutation checks: 11
+one-line changes; one survived a first round (the distance taken at any event the
+Listener does not fire on) and got the `move` case.
+
+**Size.** Lite wasm 87,016 to 87,747 bytes brotli (0.7 KB: 0.5 before the reviews'
+fixes). `LITE_LIMIT` 88,000 to 88,500. The day's units took 4.0 KB; 12.3 of the 100 are left.
+
+**Reviews.** Ponytail review, five cuts, all taken: the test's `start` (a draw that
+changed nothing there) and its four-line `at`; one line for the two lists of what a
+Constraint and an `alignTarget` may name; the `frame` alias in `constrained`; `keep`
+folded into the distance (a Listener that keeps none holds (0, 0)). Code review
+(high), eight findings, all fixed, each with a check that fails without it. (1) A
+Listener that fires as the pointer leaves (`exit`, an `up` for a press that left) put
+its object where the leaving was reported, which Unity and Unreal say is (0, 0):
+nothing is moved then. (2) With `preserveOffset` on a `move` Listener, a click on the
+way dropped the distance, and the object slipped by a move each time: it lasts while
+the pointer is on the target. (That made the drag's own clause needless: a mutation
+showed it, and it went.) (3) A drag in a nested artboard ended where the pointer left
+the box of the list that shows it: a child in which a drag is open goes on hearing
+the pointer move (`dragging`). (4) A press on what is dragged, in or over a Layout
+that scrolls, became that Layout's scroll 8 pixels on: such a press takes hold of no
+Layout (`loose`), in the artboard or in what is nested, either way round. (5) From
+the unit before: a NestedArtboard with an empty name got a path (`/0`) that no setter
+takes since a path may begin with `/`: a name of nothing is no name, for a report and
+for a path's step alike. (6) An `alignTarget` that cannot work was taken in silence:
+on a `change` or key Listener, pointing outside the artboard, or a `preserveOffset`
+with nothing to move: each is refused when the file is read. (7) The schema's text
+promised a slider's thumb. (8) The placeholders here. Refused: nothing.
+
+**Mutation checks, in all:** 11 on the first form (one survived), 18 on the reviews'
+fixes (one survived: the drag clause that turned out to be needless).
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (148 `ok` lines; lite
+wasm 87,747 bytes brotli under the 88,500 tripwire; the default build 142,083; the
+editor's 195,243). The engines gate (from a worktree of the commit) and CI on the
+three systems run on the commit before it goes to `main`; what they said is at the
+top of the next entry.
+
+---
+
 ## 2026-11-29 13:53:50 - Session 4 (continued): an event says which copy reported it
 
 **Found at the start of this unit.** f68ceec (a Constraint's spaces) was in CI. Its

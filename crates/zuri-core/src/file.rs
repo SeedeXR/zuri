@@ -111,6 +111,7 @@ pub struct Layer {
 pub const EVENT_CHANGE: u32 = 6;
 pub const EVENT_KEY_DOWN: u32 = 7;
 pub const EVENT_KEY_UP: u32 = 8;
+pub const EVENT_DRAG: u32 = 9;
 
 pub struct Listener {
     pub target: Option<u32>,
@@ -121,6 +122,8 @@ pub struct Listener {
     pub event: u32,
     pub acts: Vec<Act>,
     pub emit: Option<u32>,
+    /// The object it moves to the pointer, and whether that keeps its distance from it.
+    pub align: Option<(u32, bool)>,
 }
 pub struct Machine {
     pub name: String,
@@ -582,7 +585,21 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             if if keyed { target.is_some() || key == Some("") } else { key.is_some() } {
                 bail!("{}: 'key' (not empty) is for a keyDown or keyUp Listener, and those take no 'target'", describe(objects, l as usize));
             }
-            listeners.push(Listener { target, watch, key: key.map(Arc::from), event, acts: acts(l)?, emit: o(l).uint(p::EMIT).map(|e| e as u32) });
+            // What it moves to the pointer: an object of this artboard, for a Listener that hears the pointer.
+            let align = match o(l).uint(p::ALIGN_TARGET) {
+                None if o(l).get(p::PRESERVE_OFFSET).is_some() => {
+                    bail!("{}: 'preserveOffset' is for a Listener with 'alignTarget'", describe(objects, l as usize))
+                }
+                None => None,
+                Some(_) if keyed || event == EVENT_CHANGE => {
+                    bail!("{}: 'alignTarget' is for a Listener of a pointer event (there is no pointer to go to)", describe(objects, l as usize))
+                }
+                Some(r) => match out.local.get(&(r as u32)) {
+                    Some(n) => Some((*n, u(o(l), p::PRESERVE_OFFSET) != 0)),
+                    None => bail!("{}: 'alignTarget' must be an object of this artboard", describe(objects, l as usize)),
+                },
+            };
+            listeners.push(Listener { target, watch, key: key.map(Arc::from), event, acts: acts(l)?, emit: o(l).uint(p::EMIT).map(|e| e as u32), align });
         }
         out.machines.push(Machine { name: o(m).str(p::NAME).unwrap_or("").to_string(), layers, listeners });
     }

@@ -59,7 +59,8 @@ fn bare(path: &str) -> &str {
 // (On bytes: slicing a str brings its panic messages into the wasm.)
 fn hop<'a>(file: &File, ab: usize, path: &'a str) -> Option<(usize, Option<usize>, &'a str)> {
     let bytes = path.as_bytes();
-    let cut = bytes.iter().position(|b| *b == b'/')?;
+    // (A name of nothing is no name: a NestedArtboard so called has no path.)
+    let cut = bytes.iter().position(|b| *b == b'/').filter(|cut| *cut > 0)?;
     let (def, mut rest) = (&file.artboards[ab], path.get(cut + 1..)?);
     let i = def.nests.iter().position(|nest| file.objects[def.nodes[nest.node as usize].obj as usize].bytes(p::NAME) == Some(&bytes[..cut]))?;
     let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
@@ -231,6 +232,9 @@ pub struct Instance {
     /// Per Listener: the press it saw begin ended for it when the pointer left, so the
     /// release, if the pointer comes back for it, is not a second one.
     let_go: Vec<bool>,
+    /// Per listener that moves an object to the pointer and keeps its distance: how far
+    /// the object was from the pointer when the listener began to fire.
+    held: Vec<Option<(f32, f32)>>,
     /// What each `change` Listener last saw in the Property it watches (one per listener).
     seen: Vec<Option<Held>>,
     /// What each two-way Bind last wrote, to tell which side changed (one per bind).
@@ -321,6 +325,7 @@ impl Instance {
             hover: Vec::new(),
             pressed: Vec::new(),
             let_go: Vec::new(),
+            held: Vec::new(),
             seen: Vec::new(),
             synced: ab.binds.iter().map(|_| None).collect(),
             eased: ab.binds.iter().map(|_| None).collect(),
@@ -473,6 +478,7 @@ impl Instance {
         self.hover = vec![false; seen.len()];
         self.pressed = vec![false; seen.len()];
         self.let_go = vec![false; seen.len()];
+        self.held = vec![None; seen.len()];
         self.seen = seen;
         self.dirty = true;
         true
@@ -575,6 +581,21 @@ impl Instance {
         active
     }
 
+    /// Whether a press is open on the target of a `drag` Listener, here or in what is nested.
+    fn dragging(&self) -> bool {
+        let mine = match self.player {
+            Player::Machine { idx, .. } => {
+                self.def().machines[idx].listeners.iter().zip(&self.pressed).any(|(l, pressed)| *pressed && l.event == crate::file::EVENT_DRAG)
+            }
+            _ => false,
+        };
+        mine || self.nested.iter().flat_map(|(_, copies)| copies).any(Instance::dragging)
+    }
+    /// Let go of every Layout that a press holds, here and in what is nested, where it is.
+    fn loose(&mut self) {
+        self.drag = [None; 2];
+        self.nested.iter_mut().flat_map(|(_, copies)| copies).for_each(Instance::loose);
+    }
     /// Whether a Layout that was let go of is still going, here or in what is nested.
     fn going(&self) -> bool {
         self.glide.iter().any(Option::is_some) || self.nested.iter().flat_map(|(_, copies)| copies).any(Instance::going)
@@ -1354,6 +1375,13 @@ impl Instance {
         (along + slot.0, slot.1)
     }
 
+    /// The space a node's own `x`, `y`, `rotation` and scale are in: its parent's, from
+    /// where the parent puts it (see `nudge`). The artboard's, for what has no parent.
+    fn frame(&self, ab: &Artboard, n: u32) -> Mat {
+        let (dx, dy) = self.nudge(ab, n as usize);
+        self.world.get(ab.nodes[n as usize].parent as usize).map_or(Mat::IDENTITY, |up| up.mul(&Mat { tx: dx, ty: dy, ..Mat::IDENTITY }))
+    }
+
     /// The `ik` Constraint `c` on bone `tip`: turn it and its parent bones (`bones` of them
     /// in all) so that its far end reaches the target, as far as the chain can stretch.
     ///
@@ -1437,17 +1465,13 @@ impl Instance {
         // object's and `down` the way into it (None for one squashed flat: nothing is
         // inside it to speak of, so everything is the artboard's).
         let local = |key: u16| kind <= 3 && self.u(c, key) != 0;
-        let frame = |n: u32| {
-            let (dx, dy) = self.nudge(ab, n as usize);
-            self.world.get(ab.nodes[n as usize].parent as usize).map_or(Mat::IDENTITY, |up| up.mul(&Mat { tx: dx, ty: dy, ..Mat::IDENTITY }))
-        };
-        let (up, down) = (frame(node), frame(node).invert());
+        let (up, down) = (self.frame(ab, node), self.frame(ab, node).invert());
         let mut tw = self.world[target as usize];
         if local(p::SOURCE_SPACE) {
             // A target that comes later in the document has not been placed again in this
             // pass, though its parent may have been: what it is within its parent is what
             // its own values say.
-            tw = if target > node { self.local_matrix(target) } else { frame(target).invert().map_or(tw, |inside| inside.mul(&tw)) };
+            tw = if target > node { self.local_matrix(target) } else { self.frame(ab, target).invert().map_or(tw, |inside| inside.mul(&tw)) };
         }
         // Where the object is put: on the artboard as it is, or within its parent, which
         // the result is brought out of again at the end.
@@ -1843,7 +1867,7 @@ impl Instance {
         let file = self.file.clone();
         let ab = &file.artboards[self.ab];
         for (nest, (_, copies)) in ab.nests.iter().zip(&mut self.nested) {
-            let name = file.objects[ab.nodes[nest.node as usize].obj as usize].str(p::NAME).filter(|_| named);
+            let name = file.objects[ab.nodes[nest.node as usize].obj as usize].str(p::NAME).filter(|name| named && !name.is_empty());
             for (at, child) in copies.iter_mut().enumerate() {
                 let own = path.len();
                 if let Some(name) = name {
@@ -1964,6 +1988,11 @@ impl Instance {
             _ => {} // the scroll goes on
         }
         self.swiped &= self.press.is_some();
+        // A press on what a `drag` Listener drags is that drag's: it takes hold of no
+        // Layout, which would turn it into a scroll a little way along.
+        if kind == Pointer::Down && self.dragging() {
+            self.loose();
+        }
         // Let go of with something still going: that moves under the pointer from here on.
         if kind == Pointer::Up && self.going() {
             self.rolled = Some((x, y));
@@ -2087,7 +2116,12 @@ impl Instance {
     fn hear(&mut self, kind: Pointer, x: f32, y: f32, edge: bool) {
         let (kind, at) = self.seen(kind, x, y);
         let (within, there) = (self.within(at), self.open(at));
-        self.each_nested(kind, at, true, &mut |child, kind| child.hear(kind, x, y, edge));
+        // (What is nested and out of sight there is told that the pointer has left it;
+        // not one in which a drag is open, which goes on wherever the pointer is.)
+        self.each_nested(kind, at, true, &mut |child, told| {
+            let on = kind == Pointer::Move && child.dragging();
+            child.hear(if on { kind } else { told }, x, y, edge)
+        });
         let Player::Machine { idx, .. } = self.player else { return };
         let file = self.file.clone();
         let ab = &file.artboards[self.ab];
@@ -2109,6 +2143,8 @@ impl Instance {
                 (3, Pointer::Up) => (hit || l.target.is_none()) && !self.let_go[i],
                 (3, Pointer::Exit) => self.pressed[i],
                 (4, Pointer::Up) => hit && self.pressed[i],
+                // A drag: the pointer moves in a press that began on the target, wherever it is by now.
+                (crate::file::EVENT_DRAG, Pointer::Move) => self.pressed[i],
                 _ => false,
             };
             self.hover[i] = hit;
@@ -2118,9 +2154,32 @@ impl Instance {
                 _ => {}
             }
             self.let_go[i] &= !edge;
-            if fire {
-                self.react(l);
+            // What it moves to the pointer: where that is in the space the object's own `x` /
+            // `y` are in, and how far the object is from there.
+            // What it moves to the pointer: where that is in the space the object's own `x` /
+            // `y` are in, and how far the object is from there if it is to keep that
+            // distance. (Not where the pointer left: it is nowhere then.)
+            let grip = l.align.filter(|_| kind != Pointer::Exit).and_then(|(node, keep)| {
+                let to = self.frame(ab, node).invert()?.apply(at);
+                Some((node, to, if keep { (self.f(node, p::X) - to.x, self.f(node, p::Y) - to.y) } else { (0.0, 0.0) }))
+            });
+            if !fire {
+                // The distance that is kept: the one at a press on the target (where a
+                // drag begins), or else the one at the first firing; it lasts for as
+                // long as the pointer stays on the target.
+                if kind == Pointer::Down && self.pressed[i] {
+                    self.held[i] = grip.map(|grip| grip.2);
+                } else if !hit {
+                    self.held[i] = None;
+                }
+                continue;
             }
+            if let Some((node, to, apart)) = grip {
+                let off = *self.held[i].get_or_insert(apart);
+                self.set(node, p::X, PVal::F(to.x + off.0));
+                self.set(node, p::Y, PVal::F(to.y + off.1));
+            }
+            self.react(l);
         }
     }
 

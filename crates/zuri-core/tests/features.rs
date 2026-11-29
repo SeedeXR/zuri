@@ -812,7 +812,7 @@ fn the_host_reaches_a_nested_view_model_by_path() {
     // has a path either: the Mid that Main nests without one reports twice as Main.)
     let leaves = load(
         r##"{ "type": "Artboard", "name": "Main", "children": [ { "type": "NestedArtboard", "artboard": "Leaf" }, { "type": "NestedArtboard", "name": "outer", "artboard": "Mid" },
-          { "type": "NestedArtboard", "artboard": "Mid" } ] },
+          { "type": "NestedArtboard", "artboard": "Mid" }, { "type": "NestedArtboard", "name": "", "artboard": "Leaf" } ] },
         { "type": "Artboard", "name": "Mid", "children": [ { "type": "NestedArtboard", "artboard": "Leaf" }, { "type": "NestedArtboard", "name": "inner", "artboard": "Leaf" } ] },
         { "type": "Artboard", "name": "Leaf", "children": [
           { "type": "ViewModel", "children": [ { "type": "Property", "name": "seen", "valueType": "number" } ] }, { "type": "Event", "name": "began" },
@@ -823,7 +823,9 @@ fn the_host_reaches_a_nested_view_model_by_path() {
     inst.advance(0.0);
     inst.advance(0.0);
     let from: Vec<String> = inst.take_sourced().into_iter().map(|report| report.1).collect();
-    assert_eq!(from, ["", "outer/0", "outer/0/inner/0", "", ""]);
+    // (A name of nothing is no name: the last Leaf in Main reports as Main too, and no path leads to it.)
+    assert_eq!(from, ["", "outer/0", "outer/0/inner/0", "", "", ""]);
+    assert_eq!((inst.number("/0/seen"), inst.number("//seen"), inst.properties("/0").count()), (None, None, 0));
     assert!(inst.set_number(&format!("{}/seen", from[2]), 1.0) && inst.take_sourced().is_empty());
     // (The artboard's own path is "": that and `/` and a name is the name, so one way of
     // answering serves every report. Main has nothing to set, `outer` nothing called `seen`.)
@@ -3226,6 +3228,209 @@ fn a_layout_let_go_of_goes_on_and_snaps() {
     let mut inst = play(&wrapped);
     inst.advance(0.0);
     assert_eq!(inst.property(object(inst.file(), "list"), p::SCROLLED), Some(20.0));
+}
+
+#[test]
+fn a_listener_moves_an_object_to_the_pointer() {
+    // `knob` is 10 by 10 at (20, 20) in `track`, which is at (10, 0) and twice the size: on the
+    // artboard it is 20 by 20 about (50, 40). A `drag` Listener on it moves it with the
+    // pointer (`how`: whether it keeps its distance from it) and counts each move; a `move`
+    // Listener on the whole artboard keeps `cursor` at the pointer.
+    let scene = |how: &str| {
+        load(&format!(
+            r##"{{ "type": "Artboard", "width": 200, "height": 200, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "moves", "valueType": "number" }} ] }},
+              {{ "type": "Node", "name": "track", "x": 10, "scaleX": 2, "scaleY": 2, "children": [
+                {{ "type": "Shape", "name": "knob", "x": 20, "y": 20, "children": [ {{ "type": "Rectangle", "width": 10, "height": 10 }}, {{ "type": "Fill", "color": "#ff0000" }} ] }} ] }},
+              {{ "type": "Node", "name": "cursor" }},
+              {{ "type": "Shape", "name": "pad", "x": 150, "y": 50, "children": [ {{ "type": "Rectangle", "width": 40, "height": 40 }}, {{ "type": "Fill", "color": "#00ff00" }} ] }},
+              {{ "type": "Node", "name": "dot", "x": 5, "y": 5 }},
+              {{ "type": "Node", "name": "dropped", "x": 1, "y": 1 }},
+              {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [ {{ "type": "State", "name": "idle" }} ] }},
+                {{ "type": "Listener", "target": "pad", "event": "move", "alignTarget": "dot", "preserveOffset": true }},
+                {{ "type": "Listener", "target": "pad", "event": "up", "alignTarget": "dropped" }},
+                {{ "type": "Listener", "target": "knob", "event": "drag", "alignTarget": "knob", {how} "input": "moves", "action": "add", "value": 1 }},
+                {{ "type": "Listener", "event": "move", "alignTarget": "cursor" }} ] }} ] }}"##
+        ))
+    };
+    let at = |inst: &Instance, name: &str| inst.world_matrix(object(inst.file(), name)).map(|m| (m.tx, m.ty)).unwrap();
+    let start = |how: &str| play(&scene(how));
+    let step = |inst: &mut Instance, kind: Pointer, x: f32, y: f32| {
+        inst.pointer(kind, x, y);
+        inst.advance(0.0);
+        (at(inst, "knob"), at(inst, "cursor"), inst.number("moves").unwrap())
+    };
+
+    // `dot` goes as the pointer goes while that is over `pad` (130 to 170 across, 30 to 70
+    // down), from where the two are as the pointer comes onto it: not from where it was before.
+    let mut inst = start("");
+    step(&mut inst, Pointer::Move, 100.0, 100.0);
+    step(&mut inst, Pointer::Move, 140.0, 40.0);
+    assert_eq!(at(&inst, "dot"), (5.0, 5.0));
+    step(&mut inst, Pointer::Move, 150.0, 60.0);
+    assert_eq!(at(&inst, "dot"), (15.0, 25.0));
+    // (A click on the way changes nothing of that: it goes on from where it is.)
+    step(&mut inst, Pointer::Down, 150.0, 60.0);
+    step(&mut inst, Pointer::Up, 150.0, 60.0);
+    step(&mut inst, Pointer::Move, 155.0, 65.0);
+    assert_eq!(at(&inst, "dot"), (20.0, 30.0));
+    // (Off it and on again somewhere else, it does not jump there.)
+    step(&mut inst, Pointer::Move, 100.0, 100.0);
+    step(&mut inst, Pointer::Move, 165.0, 35.0);
+    assert_eq!(at(&inst, "dot"), (20.0, 30.0));
+    // A Listener that fires as the pointer leaves the surface has no pointer to go to: the
+    // release on `pad` put `dropped` there, and a press that then leaves moves it nowhere.
+    assert_eq!(at(&inst, "dropped"), (150.0, 60.0));
+    step(&mut inst, Pointer::Down, 165.0, 35.0);
+    step(&mut inst, Pointer::Exit, 0.0, 0.0);
+    assert_eq!(at(&inst, "dropped"), (150.0, 60.0));
+
+    // A pointer that only moves is no drag, on the knob or off it; the cursor is where it is.
+    let mut inst = start("");
+    assert_eq!(step(&mut inst, Pointer::Move, 120.0, 130.0), ((50.0, 40.0), (120.0, 130.0), 0.0));
+    assert_eq!(step(&mut inst, Pointer::Move, 54.0, 44.0), ((50.0, 40.0), (54.0, 44.0), 0.0));
+    // Pressed on the knob and moved, the knob is at the pointer (its `x` / `y` are set in
+    // `track`: the pointer's place there), also once the pointer is far off it; each move counts.
+    assert_eq!(step(&mut inst, Pointer::Down, 54.0, 44.0).0, (50.0, 40.0));
+    assert_eq!(step(&mut inst, Pointer::Move, 84.0, 54.0), ((84.0, 54.0), (84.0, 54.0), 1.0));
+    assert_eq!(inst.property(object(inst.file(), "knob"), p::X), Some(37.0));
+    assert_eq!(step(&mut inst, Pointer::Move, 180.0, 190.0), ((180.0, 190.0), (180.0, 190.0), 2.0));
+    // Let go, it stays; the pointer moves on alone.
+    step(&mut inst, Pointer::Up, 180.0, 190.0);
+    assert_eq!(step(&mut inst, Pointer::Move, 100.0, 100.0), ((180.0, 190.0), (100.0, 100.0), 2.0));
+    // A press that began somewhere else is no drag of the knob, though it moves over it.
+    step(&mut inst, Pointer::Up, 100.0, 100.0);
+    step(&mut inst, Pointer::Down, 100.0, 100.0);
+    assert_eq!(step(&mut inst, Pointer::Move, 180.0, 190.0).0, (180.0, 190.0));
+    assert_eq!(step(&mut inst, Pointer::Move, 185.0, 195.0), ((180.0, 190.0), (185.0, 195.0), 2.0));
+    // And one that leaves the surface is over: back again, the pointer does not have the knob.
+    let mut inst = start("");
+    step(&mut inst, Pointer::Down, 54.0, 44.0);
+    step(&mut inst, Pointer::Exit, 54.0, 44.0);
+    assert_eq!(step(&mut inst, Pointer::Move, 84.0, 54.0), ((50.0, 40.0), (84.0, 54.0), 0.0));
+
+    // With `preserveOffset` the knob keeps the distance from the pointer that it had when it
+    // was pressed (4 right of its middle and 4 down): it goes as far as the pointer goes.
+    let mut inst = start(r#""preserveOffset": true,"#);
+    step(&mut inst, Pointer::Down, 54.0, 44.0);
+    assert_eq!(step(&mut inst, Pointer::Move, 84.0, 54.0).0, (80.0, 50.0));
+    assert_eq!(step(&mut inst, Pointer::Move, 24.0, 144.0).0, (20.0, 140.0));
+    // (From each press anew.)
+    step(&mut inst, Pointer::Up, 24.0, 144.0);
+    step(&mut inst, Pointer::Down, 12.0, 132.0);
+    assert_eq!(step(&mut inst, Pointer::Move, 112.0, 32.0).0, (120.0, 40.0));
+
+    // A press on what is dragged is that drag's: a Layout that scrolls takes no hold, so the
+    // drag is not turned into a scroll a little way along it (here a list with 55 to scroll;
+    // the first row is what is dragged, and a press on the second scrolls as ever).
+    let row = |name: &str| {
+        format!(
+            r##"{{ "type": "Shape", "name": "{name}", "children": [ {{ "type": "Rectangle", "width": 50, "height": 20 }}, {{ "type": "Fill", "color": "#00ff00" }} ] }}"##
+        )
+    };
+    let list = load(&format!(
+        r##"{{ "type": "Artboard", "width": 80, "height": 120, "children": [
+          {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "moves", "valueType": "number" }} ] }},
+          {{ "type": "Layout", "name": "list", "x": 10, "y": 10, "width": 60, "height": 50, "padding": 5, "gap": 5, "flow": "column", "scroll": true, "children": [ {}, {}, {}, {} ] }},
+          {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [ {{ "type": "State", "name": "idle" }} ] }},
+            {{ "type": "Listener", "target": "a", "event": "drag", "input": "moves", "action": "add", "value": 1 }} ] }} ] }}"##,
+        row("a"),
+        row("b"),
+        row("c"),
+        row("d")
+    ));
+    let mut inst = play(&list);
+    drop(pixels(&mut inst)); // drawn once: the pointer is placed by the last view
+    let scrolled = |inst: &Instance| inst.property(object(inst.file(), "list"), p::SCROLLED).unwrap();
+    for (kind, y) in [(Pointer::Down, 30.0), (Pointer::Move, 15.0), (Pointer::Move, 5.0), (Pointer::Up, 5.0)] {
+        inst.pointer(kind, 40.0, y);
+        inst.advance(0.0);
+    }
+    assert_eq!((scrolled(&inst), inst.number("moves")), (0.0, Some(2.0)));
+    for (kind, y) in [(Pointer::Down, 52.0), (Pointer::Move, 32.0), (Pointer::Up, 32.0)] {
+        inst.pointer(kind, 40.0, y);
+        inst.advance(0.0);
+    }
+    assert_eq!((scrolled(&inst), inst.number("moves")), (12.0, Some(2.0)));
+
+    // A drag in a nested artboard goes on where the pointer has left what shows it: the box
+    // of a list, here (50 tall, with 30 to scroll; the Row counts each move of a drag that
+    // began on its knob). The list is not taken hold of by that press either.
+    let nested = load(
+        r##"{ "type": "Artboard", "name": "Main", "width": 100, "height": 120, "children": [
+          { "type": "Layout", "name": "list", "width": 100, "height": 50, "flow": "column", "scroll": true, "children": [ { "type": "NestedArtboard", "name": "row", "artboard": "Row" },
+            { "type": "Shape", "children": [ { "type": "Rectangle", "width": 100, "height": 40 }, { "type": "Fill", "color": "#00ff00" } ] } ] } ] },
+        { "type": "Artboard", "name": "Row", "width": 100, "height": 40, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "moves", "valueType": "number" } ] },
+          { "type": "Shape", "name": "knob", "x": 50, "y": 20, "children": [ { "type": "Rectangle", "width": 20, "height": 20 }, { "type": "Fill", "color": "#ff0000" } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+            { "type": "Listener", "target": "knob", "event": "drag", "input": "moves", "action": "add", "value": 1 } ] } ] }"##,
+    );
+    let mut inst = play(&nested);
+    drop(pixels(&mut inst)); // drawn once: the pointer is placed by the last view
+    for (kind, y) in [(Pointer::Down, 20.0), (Pointer::Move, 5.0), (Pointer::Move, 80.0), (Pointer::Move, 110.0), (Pointer::Up, 110.0), (Pointer::Move, 20.0)] {
+        inst.pointer(kind, 50.0, y);
+        inst.advance(0.0);
+    }
+    assert_eq!((inst.number("row/moves"), inst.property(object(inst.file(), "list"), p::SCROLLED)), (Some(3.0), Some(0.0)));
+    // And the other way about: what is dragged in the artboard lies over a list in a nested
+    // one (`pos` there is how far that has gone), which the press does not take hold of.
+    let over = load(
+        r##"{ "type": "Artboard", "name": "Main", "width": 100, "height": 120, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "moves", "valueType": "number" } ] },
+          { "type": "NestedArtboard", "name": "panel", "artboard": "Panel" },
+          { "type": "Shape", "name": "grab", "x": 50, "y": 20, "children": [ { "type": "Rectangle", "width": 20, "height": 20 }, { "type": "Fill", "color": "#ff0000" } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+            { "type": "Listener", "target": "grab", "event": "drag", "input": "moves", "action": "add", "value": 1 } ] } ] },
+        { "type": "Artboard", "name": "Panel", "width": 100, "height": 50, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "pos", "valueType": "number" } ] },
+          { "type": "Layout", "width": 100, "height": 50, "flow": "column", "scroll": true, "children": [
+            { "type": "Bind", "source": "pos", "property": "scrolled", "direction": "twoWay" },
+            { "type": "Shape", "children": [ { "type": "Rectangle", "width": 100, "height": 90 }, { "type": "Fill", "color": "#00ff00" } ] } ] } ] }"##,
+    );
+    let mut inst = play(&over);
+    drop(pixels(&mut inst)); // drawn once: the pointer is placed by the last view
+    for (kind, y) in [(Pointer::Down, 20.0), (Pointer::Move, 5.0), (Pointer::Up, 5.0)] {
+        inst.pointer(kind, 50.0, y);
+        inst.advance(0.0);
+    }
+    assert_eq!((inst.number("moves"), inst.number("panel/pos")), (Some(1.0), Some(0.0)));
+    // (Off what is dragged, the press is the list's: 15 up, less the 8 of the threshold.)
+    for (kind, y) in [(Pointer::Down, 45.0), (Pointer::Move, 30.0), (Pointer::Up, 30.0)] {
+        inst.pointer(kind, 50.0, y);
+        inst.advance(0.0);
+    }
+    assert_eq!((inst.number("moves"), inst.number("panel/pos")), (Some(1.0), Some(7.0)));
+
+    // What cannot work is refused when the file is read: an object of another artboard to
+    // move, a Listener that hears no pointer, a distance to keep with nothing to move.
+    let refused = |listener: &str| {
+        let source = format!(
+            r#"{{ "zuri": 1, "children": [ {{ "type": "Artboard", "children": [ {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", "valueType": "number" }} ] }},
+              {{ "type": "Node", "name": "here" }}, {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [ {{ "type": "State", "name": "idle" }} ] }},
+                {{ "type": "Listener", {listener} }} ] }} ] }} ] }}"#
+        );
+        json::compile(&source, &|_| unreachable!()).and_then(|objects| File::from_objects(objects).map(|_| ())).err().map(|e| e.0).unwrap_or_default()
+    };
+    assert_eq!(refused(r#""event": "move", "alignTarget": "here""#), "");
+    assert!(refused(r#""event": "keyDown", "alignTarget": "here""#).contains("'alignTarget' is for a Listener of a pointer event"));
+    assert!(refused(r#""event": "change", "with": "n", "alignTarget": "here""#).contains("'alignTarget' is for a Listener of a pointer event"));
+    assert!(refused(r#""event": "move", "preserveOffset": true"#).contains("'preserveOffset' is for a Listener with 'alignTarget'"));
+    // (The compiler finds an object by its name in the artboard; a file made by hand can point anywhere.)
+    let mut objects = json::compile(
+        r#"{ "zuri": 1, "children": [ { "type": "Artboard", "children": [ { "type": "ViewModel", "children": [ { "type": "Property", "name": "n", "valueType": "number" } ] },
+          { "type": "Node", "name": "here" }, { "type": "StateMachine", "children": [ { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+            { "type": "Listener", "event": "move", "alignTarget": "here" } ] } ] } ] }"#,
+        &|_| unreachable!(),
+    )
+    .unwrap();
+    let (listener, model) = (
+        objects.iter().position(|o| o.type_key == zuri_core::schema::t::LISTENER).unwrap(),
+        objects.iter().position(|o| o.type_key == zuri_core::schema::t::VIEW_MODEL).unwrap(),
+    );
+    let aligned = objects[listener].props.iter().position(|(key, _)| *key == p::ALIGN_TARGET).unwrap();
+    objects[listener].props[aligned].1 = zuri_core::format::Value::Uint(model as u64);
+    assert!(File::from_objects(objects).err().is_some_and(|e| e.0.contains("'alignTarget' must be an object of this artboard")));
 }
 
 #[test]

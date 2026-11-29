@@ -324,6 +324,22 @@ A state machine decides which animations play, in response to data.
   pointer leaves the surface in the middle of a press that began on its `target`, so
   that what `down` set does not stay set; that was the release, and it is not told
   again if the pointer comes back and is let go.
+- A `drag` Listener fires at every move of the pointer after it was pressed on the
+  `target`, wherever the pointer has gone since, until it is let go or leaves the
+  surface: also in a nested artboard, and past the edge of a list that it is a row of.
+  A press on what is dragged is the drag's alone: a Layout that scrolls under it takes
+  no hold of that press (the wheel still scrolls it).
+- A Listener for a pointer event can move an object to the pointer: `"alignTarget":
+  "ring"` sets that object's `x` and `y` (within its parent) each time the Listener
+  fires. With `move` on the whole artboard that is a cursor of your own; with `drag` it
+  is something to drag about. `"preserveOffset": true` keeps the object as far from the
+  pointer as it was when the Listener began to fire (for a `drag`, at the press), so a
+  card taken by its corner is not pulled to its middle. The Listener still does the
+  rest of what it says (an `input`, an `emit`). A Listener that fires as the pointer
+  leaves the surface (`exit`, or an `up` for a press that left) moves nothing: there is
+  no pointer to go to. What an animation keys, or a Bind
+  writes, wins as it always does: move something that neither does. See
+  [`examples/drag.json`](../../examples/drag.json).
 - A pointer event is for everything under the pointer: every Listener whose `target`
   is there hears it, and so does every nested artboard there. `"opaque": true` on
   something drawn (Rive's "Opaque Target") keeps the pointer from what is drawn under
@@ -598,7 +614,8 @@ the other along its `flow` (`row`, the default, or `column`) with its `gap` betw
   path, `rows/2` for the third (always with the number; `card/0` for a single nested
   artboard called `card`, and further down `rows/2/badge/0`). It is a path the host can
   write to, so a row that was pressed is answered in that row. A NestedArtboard
-  without a `name` has no path: what it reports counts as its parent's own.
+  without a `name` (or with an empty one) has no path: what it reports counts as its
+  parent's own.
 - A copy can know which one it is: `{ "type": "Bind", "into": "number", "index": true }`
   in the NestedArtboard writes each copy's position (from 0) into its number Property
   `number`, in place of a `source`. What the row binds to that Property (a label with

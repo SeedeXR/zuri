@@ -1,0 +1,22 @@
+{
+  "zuri": 1,
+  "children": [
+    {
+      "type": "Artboard", "name": "Drag", "width": 320, "height": 200,
+      "children": [
+        { "type": "Fill", "color": "#11131a" },
+        { "type": "Shape", "name": "card", "x": 110, "y": 100, "children": [
+          { "type": "Rectangle", "width": 120, "height": 76, "radius": 12 },
+          { "type": "Fill", "color": "#3084ff" } ] },
+        { "type": "Shape", "name": "ring", "x": 250, "y": 60, "children": [
+          { "type": "Ellipse", "width": 26, "height": 26 },
+          { "type": "Stroke", "color": "#f1f1f1", "thickness": 2 } ] },
+        { "type": "StateMachine", "name": "m", "children": [
+          { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+          { "type": "Listener", "target": "card", "event": "drag", "alignTarget": "card", "preserveOffset": true },
+          { "type": "Listener", "event": "move", "alignTarget": "ring" }
+        ] }
+      ]
+    }
+  ]
+}
