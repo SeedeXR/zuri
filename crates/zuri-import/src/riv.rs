@@ -14,6 +14,7 @@ use crate::{lottie::num, svg::put};
 use serde_json::{json, Map, Value as J};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use ttf_parser::Face;
 // (A property's value, as it is written: a bool is kept as 0 or 1.)
 use zuri_core::geom::{pt, Mat};
 use zuri_core::instance::{cubic_ease, MAX_NESTED};
@@ -189,9 +190,11 @@ struct Riv<'a> {
     still: Option<String>,
     /// The file's assets, in its order: an Image names its picture by its number there.
     assets: Vec<usize>,
-    /// The pictures that are in the document, each by the name it has there.
+    /// The pictures and the fonts that are in the document, each by the name it has there.
     pictures: BTreeMap<usize, String>,
     named: Names,
+    /// For each run of a text, its style.
+    styled: BTreeMap<usize, usize>,
     /// For each NestedArtboard that is in the document: what it says of itself there
     /// (its artboard, what it plays), and whether it is off its own place.
     nests: BTreeMap<usize, (Map<String, J>, bool)>,
@@ -216,6 +219,14 @@ type Bent = (Mat, [(usize, f64); 4]);
 /// A vertex of a Rive path: where it is, its handle in, its handle out (both the point
 /// itself for a straight one) and its radius (not a number for one with handles).
 type Vertex = ([f64; 2], [f64; 2], [f64; 2], f64);
+
+/// Takes the name off `o` and off all it holds.
+fn unnamed(o: &mut J) {
+    if let Some(o) = o.as_object_mut() {
+        o.remove("name");
+        o.get_mut("children").and_then(J::as_array_mut).into_iter().flatten().for_each(unnamed);
+    }
+}
 
 /// Takes out of `o`, and of what it holds, the Clips to what is not in the document as
 /// a Shape (`whole` are the names of what is) and the Skins to what is not there as a
@@ -362,7 +373,7 @@ impl Riv<'_> {
         if sized && (from.f("originX", 0.5), from.f("originY", 0.5)) != (0.5, 0.5) {
             return None;
         }
-        let group = matches!(from.name(), "Node" | "Shape" | "Image" | "NestedArtboard" | "RootBone" | "Solo" | "Bone");
+        let group = matches!(from.name(), "Node" | "Shape" | "Image" | "Text" | "NestedArtboard" | "RootBone" | "Solo" | "Bone");
         let turned = group || sized || path || matches!(from.name(), "PointsPath" | "Triangle");
         // A stroke's trim is the stroke's own in Zuri.
         let trim = |to: &'static str| above(i).filter(|stroke| stroke.1.name() == "Stroke").map(|stroke| (stroke.0, to, Turn::Same));
@@ -486,7 +497,8 @@ impl Riv<'_> {
     /// The name in the document of the group or Shape at `at`, if it is in the document:
     /// what a listener is on, and what it may bring to the pointer.
     fn group(&self, at: Option<usize>) -> Option<String> {
-        let at = at.filter(|at| self.made.contains(at) && matches!(self.objects[*at].name(), "Node" | "Shape" | "Image" | "RootBone" | "Bone" | "Solo"))?;
+        let at =
+            at.filter(|at| self.made.contains(at) && matches!(self.objects[*at].name(), "Node" | "Shape" | "Image" | "Text" | "RootBone" | "Bone" | "Solo"))?;
         self.names.get(&at).cloned()
     }
 
@@ -768,15 +780,169 @@ impl Riv<'_> {
         inside.into_iter().rev().filter_map(|child| self.drawable(child, i)).collect()
     }
 
-    /// The name in the document of the picture that the asset `asset` is, if it is one
-    /// and the file has its bytes (they follow it).
-    fn picture(&mut self, asset: usize) -> Option<String> {
+    /// The name in the document of the asset `asset`, if it is a `class` (a picture, a
+    /// font) and the file has its bytes (they follow it). One with no name is `otherwise`.
+    fn stored(&mut self, asset: usize, class: &str, otherwise: &str) -> Option<String> {
+        if !self.held(asset, class) {
+            return None;
+        }
+        let wanted = self.called(asset).unwrap_or_else(|| otherwise.into());
+        Some(self.pictures.entry(asset).or_insert_with(|| self.named.give(&wanted, &|_| true)).clone())
+    }
+
+    /// Whether the asset `asset` is a `class` whose bytes the file has.
+    fn held(&self, asset: usize, class: &str) -> bool {
         // ponytail: the bytes are looked for right after the asset, where every file seen
         // has them: Rive takes them from wherever they are before the next asset.
-        let bytes = self.objects.get(asset + 1).filter(|contents| contents.name() == "FileAssetContents" && self.objects[asset].name() == "ImageAsset");
-        bytes.filter(|bytes| matches!(bytes.get("bytes"), Some(Val::Bytes(bytes)) if !bytes.is_empty()))?;
-        let wanted = self.called(asset).unwrap_or_else(|| "image".into());
-        Some(self.pictures.entry(asset).or_insert_with(|| self.named.give(&wanted, &|_| true)).clone())
+        let contents = self.objects.get(asset + 1).filter(|contents| contents.name() == "FileAssetContents" && self.objects[asset].name() == class);
+        matches!(contents.and_then(|contents| contents.get("bytes")), Some(Val::Bytes(bytes)) if !bytes.is_empty())
+    }
+
+    /// The Text `i` as a Text of the document, with its runs and their paints, and how
+    /// far its box is from where the Text is. None where it has no run, or is in a font
+    /// that is not in the file (which is said).
+    fn text(&mut self, i: usize) -> Option<(Map<String, J>, (f64, f64))> {
+        let (objects, from) = (self.objects, &self.objects[i]);
+        let runs: Vec<(usize, usize)> = self.inside[i].iter().filter_map(|run| Some((*run, *self.styled.get(run)?))).collect();
+        let lost = self.inside[i].iter().filter(|run| objects[**run].name() == "TextValueRun" && !self.styled.contains_key(run)).count();
+        (0..lost).for_each(|_| self.leave("runs of text whose style is not in the file"));
+        // Each style's font: an asset of the file, by its number among them. (All are
+        // looked for before any is taken into the document.)
+        let assets: Vec<Option<usize>> =
+            runs.iter().map(|run| place_of(&objects[run.1], "fontAssetId", &self.assets).filter(|asset| self.held(*asset, "FontAsset"))).collect();
+        if assets.contains(&None) {
+            self.leave("text in a font that is not in the file");
+            return None;
+        }
+        let mut fonts: BTreeMap<usize, (usize, String)> = BTreeMap::new();
+        for (&(_, style), asset) in runs.iter().zip(assets.into_iter().flatten()) {
+            fonts.insert(style, (asset, self.stored(asset, "FontAsset", "font")?));
+        }
+        let first = runs.first()?.1;
+        // What the font says of its lines: how far a baseline is below the top of its
+        // line and how far the line goes on below it, as parts of the size. Rive sets
+        // lines that far apart unless a style says how far; Zuri by a number of sizes.
+        let face = match objects[fonts[&first].0 + 1].get("bytes") {
+            Some(Val::Bytes(bytes)) => Face::parse(bytes, 0).ok(),
+            _ => None,
+        };
+        let em = face.as_ref().map_or(1.0, |face| f64::from(face.units_per_em()));
+        let (ascent, descent) = face.as_ref().map_or((1.0, 0.2), |face| (f64::from(face.ascender()) / em, -f64::from(face.descender()) / em));
+        if face.is_none() {
+            self.leave("text in a font whose measures could not be read (its lines are 1.2 sizes apart)");
+        }
+        let (size, apart) = (objects[first].f("fontSize", 12.0), objects[first].f("lineHeight", -1.0));
+        let pitch = if apart >= 0.0 && size > 0.0 { apart / size } else { ascent + descent };
+        // (Its runs all as large and as far apart: how tall its lines are is known.)
+        let even = runs.iter().all(|run| (objects[run.1].f("fontSize", 12.0), objects[run.1].f("lineHeight", -1.0)) == (size, apart));
+        let mut o = Map::from_iter([("asset".to_string(), json!(fonts[&first].1)), ("size".to_string(), num(size)), ("lineHeight".to_string(), num(pitch))]);
+        put(&mut o, "paragraphSpacing", num(from.f("paragraphSpacing", 0.0)), 0.0);
+        let align = from.u("alignValue", 0);
+        Self::name_of(&mut o, "align", align, &["", "right", "center"]);
+        if align > 2 {
+            self.leave("justified text (it is set from the left)");
+        }
+        // A Run for each run, in its style: size, weight, spacing, font, and the paints
+        // of the style. Where every run is in one style, its paints are the Text's.
+        let (one, mut made, mut children, mut set) = (runs.iter().all(|run| run.1 == first), BTreeMap::new(), Vec::new(), Vec::new());
+        for &(run, style) in &runs {
+            let (of, again) = (&objects[style], made.contains_key(&style));
+            if !again {
+                // (Of a style, its paints are made once; what else it has is left, and said.)
+                let inside = self.inside[style].clone();
+                inside.iter().filter(|child| !matches!(objects[**child].name(), "Fill" | "Stroke" | "TextStyleAxis")).for_each(|child| self.pass(*child));
+                let paints: Vec<J> = inside.into_iter().filter_map(|paint| self.paint(paint, (0.0, 0.0))).collect();
+                made.insert(style, paints);
+            }
+            let mut paints = if one && again { Vec::new() } else { made[&style].clone() };
+            // ponytail: the paints of a style that several runs are in are written for each
+            // run, and a Track finds one by its name: the first run's are named, and a key
+            // of such a paint is of the first run's. A paint that Runs share would be one.
+            if again {
+                paints.iter_mut().for_each(unnamed);
+            }
+            let mut ro = Map::from_iter([("type".to_string(), json!("Run"))]);
+            self.call(&mut ro, run, true);
+            let text = objects[run].text("text").unwrap_or_default();
+            ro.insert("text".into(), json!(text));
+            ro.insert("size".into(), num(of.f("fontSize", 12.0)));
+            put(&mut ro, "letterSpacing", num(of.f("letterSpacing", 0.0)), 0.0);
+            // (A font that varies: how heavy it is here. 'wght', as four letters in a number.)
+            for axis in self.inside[style].iter().map(|axis| &objects[*axis]).filter(|axis| axis.name() == "TextStyleAxis").collect::<Vec<_>>() {
+                match axis.u("tag", 0) {
+                    0x7767_6874 => drop(ro.insert("weight".into(), num(axis.f("axisValue", 400.0)))),
+                    _ if again => {}
+                    _ => self.leave("what a font varies by other than its weight"),
+                }
+            }
+            if fonts[&style].1 != fonts[&first].1 {
+                ro.insert("asset".into(), json!(fonts[&style].1));
+            }
+            if one {
+                children.append(&mut paints);
+            } else if !paints.is_empty() {
+                ro.insert("children".into(), J::Array(paints));
+            }
+            // (For measuring: each letter with its size and the room after it.)
+            set.extend(text.chars().map(|letter| (letter, of.f("fontSize", 12.0), of.f("letterSpacing", 0.0))));
+            children.push(J::Object(ro));
+        }
+        o.insert("children".into(), J::Array(children));
+        // The box. Rive's Text is as wide as its lines (0), as wide as it says and as tall
+        // as its lines (1), or as wide and as tall as it says (2); and it is placed by a
+        // point of that box (`originX`, `originY`: its corner unless said), Zuri's by
+        // its corner.
+        let (sizing, origin) = (from.u("sizingValue", 0), (from.f("originX", 0.0), from.f("originY", 0.0)));
+        let lines = set.split(|letter| letter.0 == '\n');
+        // ponytail: how wide and how tall the lines are is worked out here from the font's
+        // own advances, with no kerning and no breaking of lines: a Text that is placed
+        // by its middle and set from its middle (or by its end and from its end) is
+        // right whatever that comes to; any other that is not placed by its corner is
+        // as near as that. Zuri's own measure of the text would be exact.
+        let advance = |letter: &(char, f64, f64)| {
+            face.as_ref().and_then(|face| face.glyph_hor_advance(face.glyph_index(letter.0)?)).map_or(0.5, |wide| f64::from(wide) / em) * letter.1 + letter.2
+        };
+        let wide = lines.clone().map(|line| line.iter().map(advance).sum::<f64>()).fold(0.0, f64::max);
+        let count = lines.count() as f64;
+        let tall = count * pitch * size + from.f("paragraphSpacing", 0.0) * (count - 1.0);
+        let (width, height) = match sizing {
+            0 => (wide, tall),
+            1 => (from.f("width", 0.0), tall),
+            _ => (from.f("width", 0.0), from.f("height", 0.0)),
+        };
+        if sizing > 0 || origin.0 != 0.0 || align != 0 {
+            o.insert("width".into(), num(width));
+        }
+        if (sizing == 0 || from.u("wrapValue", 0) == 1) && o.contains_key("width") {
+            o.insert("noWrap".into(), json!(true));
+        }
+        // (Down, a Text whose lines are not broken is as tall as its lines are many, if
+        // they are all as tall; and its first baseline is as far down as its first line's
+        // ascent, if that is known and the lines are set from the top.)
+        let across = sizing > 0 || [(0.0, 0), (0.5, 2), (1.0, 1)].contains(&(origin.0, align % 3)); // (Justified, 3, is set from the left.)
+        let down = match sizing {
+            0 => origin.1 == 0.0 || even,
+            1 => origin.1 == 0.0,
+            _ => true,
+        };
+        let baseline = from.u("originValue", 0) == 1;
+        let exact = across && down && (!baseline || (even && (sizing < 2 || from.u("verticalAlignValue", 0) == 0)));
+        if !exact {
+            self.leave("text placed by a point that depends on how its lines are set (it is measured without kerning)");
+        }
+        if sizing >= 2 {
+            o.insert("height".into(), num(height));
+            Self::name_of(&mut o, "verticalAlign", from.u("verticalAlignValue", 0), &["top", "bottom", "middle"]);
+            Self::name_of(&mut o, "overflow", from.u("overflowValue", 0), &["visible", "hidden", "clipped", "ellipsis", "fit", "fit"]);
+        }
+        // (Placed by its first baseline, it is that far up.)
+        let up = if baseline { ascent * size } else { 0.0 };
+        // Rive leaves room after the last letter of a line, and Zuri does not: a line set
+        // from the middle or the end is that room (half of it, from the middle) further on
+        // in Rive. ponytail: the room after the text's last letter; lines that end in
+        // letters with other room after them are as near as that.
+        let trail = set.last().map_or(0.0, |letter| letter.2) * [0.0, 1.0, 0.5][(align as usize).min(3) % 3];
+        Some((o, (-origin.0 * width - trail, -origin.1 * height - up)))
     }
 
     /// Whether the object `at` is in `root`, itself or through what holds it.
@@ -895,8 +1061,8 @@ impl Riv<'_> {
                 // An Image that is hidden, or whose picture is not in the file, draws
                 // nothing: it is a group of what it holds.
                 let hidden = from.u("drawableFlags", 0) & 1 != 0;
-                let asset = from.get("assetId").and_then(|_| self.assets.get(from.u("assetId", 0) as usize)).copied();
-                let Some((asset, name)) = asset.filter(|_| !hidden).and_then(|asset| Some((asset, self.picture(asset)?))) else {
+                let asset = place_of(from, "assetId", &self.assets);
+                let Some((asset, name)) = asset.filter(|_| !hidden).and_then(|asset| Some((asset, self.stored(asset, "ImageAsset", "image")?))) else {
                     if !hidden {
                         self.leave("images whose picture is not in the file");
                     }
@@ -922,6 +1088,23 @@ impl Riv<'_> {
                 put(&mut o, "y", num(off.1), 0.0);
                 Some(self.hold(i, Some(("Image", o)), off != (0.0, 0.0), true))
             }
+            // (A Text that is hidden, or has none in the document, is a group of what it holds.)
+            "Text" => {
+                let text = if from.u("drawableFlags", 0) & 1 == 0 { self.text(i) } else { None };
+                // ponytail: Zuri's Text has no blend mode: `blendMode` on Text in the schema.
+                if text.is_some() && from.u("blendModeValue", 3) != 3 {
+                    self.leave("the blend mode of a text");
+                }
+                let (apart, seen) = (text.as_ref().is_some_and(|text| text.1 != (0.0, 0.0)), text.is_some());
+                let own = text.map(|(mut o, off)| {
+                    put(&mut o, "x", num(off.0), 0.0);
+                    put(&mut o, "y", num(off.1), 0.0);
+                    ("Text", o)
+                });
+                Some(self.hold(i, own, apart, seen))
+            }
+            // (A text's styles and runs are said by it.)
+            "TextStylePaint" | "TextValueRun" => None,
             // (One that is not in the document, which is said where that is found, or
             // that is hidden, is a group of what it holds.)
             "NestedArtboard" => {
@@ -1500,7 +1683,8 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
                 return Err(Error(format!("this .riv has groups more than {DEEPEST} deep")));
             }
             reached += 1;
-            let (more, bone) = (if matches!(objects[i].name(), "Shape" | "Image" | "NestedArtboard") { 2 } else { 1 }, objects[i].name().ends_with("Bone"));
+            let (more, bone) =
+                (if matches!(objects[i].name(), "Shape" | "Image" | "Text" | "NestedArtboard") { 2 } else { 1 }, objects[i].name().ends_with("Bone"));
             open.extend(inside[i].iter().map(|child| (*child, deep + more + usize::from(bone && objects[*child].name() == "RootBone"))));
         }
         lost += linked + 1 - reached;
@@ -1537,6 +1721,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         assets: (0..objects.len()).filter(|at| ASSETS.contains(&objects[*at].ty)).collect(),
         pictures: BTreeMap::new(),
         named: Names::default(),
+        styled: BTreeMap::new(),
         nests: BTreeMap::new(),
         aside: BTreeMap::new(),
         wrapped: BTreeSet::new(),
@@ -1722,6 +1907,9 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         let listened = parts.iter().flat_map(|part| &part.parts).flat_map(|listener| std::iter::once(listener).chain(&listener.parts));
         let listened = listened.filter(|of| objects[of.at].name().contains("Listener")).filter_map(|of| place_of(&objects[of.at], "targetId", places));
         let found: Vec<usize> = keyed.chain(listened).chain(clipped).chain(jointed.iter().copied()).collect();
+        // (A run of a text names its style by its place.)
+        let style = |run: &usize| place_of(&objects[*run], "styleId", places).filter(|style| objects[*style].name() == "TextStylePaint");
+        r.styled.extend(places.iter().filter(|at| objects[**at].name() == "TextValueRun").filter_map(|run| Some((*run, style(run)?))));
         let mut given = Names::default();
         // A nested artboard is found by a host by its name, which is its own among its
         // artboard's, has no "/" in it (a host's path is parted there) and is no number
@@ -1938,15 +2126,16 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
     }
     // What is not in an artboard at all, or in one and not in its tree: view models, assets.
     for o in &objects {
-        if matches!(o.name(), "ViewModel" | "FontAsset" | "AudioAsset") {
+        if matches!(o.name(), "ViewModel" | "AudioAsset") {
             r.leave(o.name());
         }
     }
-    // The pictures that an Image shows, before the artboards: each with its bytes as
-    // the file has them (a host decodes them), and its size where the file says it.
-    let picture = |(asset, name): (&usize, &String)| {
-        let mut o = json!({ "type": "ImageAsset", "name": name });
-        for side in ["width", "height"].into_iter().filter(|side| objects[*asset].f(side, 0.0) > 0.0) {
+    // The pictures that an Image shows and the fonts that a Text is in, before the
+    // artboards: each with its bytes as the file has them (a host decodes a picture),
+    // and a picture's size where the file says it.
+    let stored = |(asset, name): (&usize, &String)| {
+        let mut o = json!({ "type": objects[*asset].name(), "name": name });
+        for side in ["width", "height"].into_iter().filter(|side| objects[*asset].name() == "ImageAsset" && objects[*asset].f(side, 0.0) > 0.0) {
             o[side] = num(objects[*asset].f(side, 0.0));
         }
         if let Some(Val::Bytes(bytes)) = objects[asset + 1].get("bytes") {
@@ -1954,13 +2143,19 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         }
         o
     };
-    children.splice(0..0, r.pictures.iter().map(picture));
-    // (A picture with bytes that nothing drawn shows: of a hidden Image, or of what is left out.)
-    let stored =
-        |asset: &&usize| objects[**asset].name() == "ImageAsset" && objects.get(*asset + 1).is_some_and(|contents| contents.name() == "FileAssetContents");
-    let unseen = r.assets.iter().filter(stored).filter(|asset| !r.pictures.contains_key(asset)).count();
-    if unseen > 0 {
-        r.left.insert("pictures that nothing drawn shows".into(), unseen);
+    children.splice(0..0, r.pictures.iter().map(stored));
+    // (One with bytes that nothing drawn is of: of what is hidden, or of what is left out.
+    // One with none, hosted elsewhere, that nothing is of has nothing to leave out.)
+    for (class, why) in [("ImageAsset", "pictures that nothing drawn shows"), ("FontAsset", "fonts that no text that is drawn is in")] {
+        let unseen = r.assets.iter().filter(|asset| {
+            objects[**asset].name() == class
+                && objects.get(**asset + 1).is_some_and(|contents| contents.name() == "FileAssetContents")
+                && !r.pictures.contains_key(*asset)
+        });
+        let unseen = unseen.count();
+        if unseen > 0 {
+            r.left.insert(why.into(), unseen);
+        }
     }
     if strangers > 0 {
         r.left.insert("objects of no known kind among the file's assets (an Image after them may show another picture than its own)".into(), strangers);

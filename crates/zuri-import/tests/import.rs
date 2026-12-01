@@ -677,6 +677,8 @@ enum Rv {
     F(f32),
     C(u32),
     B(bool),
+    /// Bytes: a file within the file.
+    D(Vec<u8>),
 }
 
 /// The bytes of a `.riv` of format 7: `listed` are the properties it says the kind of
@@ -708,6 +710,10 @@ fn riv_bytes(major: u64, listed: &[(u64, u8)], objects: &[(u64, Vec<(u64, Rv)>)]
                 Rv::S(text) => {
                     varuint(&mut out, text.len() as u64);
                     out.extend(text.bytes());
+                }
+                Rv::D(bytes) => {
+                    varuint(&mut out, bytes.len() as u64);
+                    out.extend(bytes);
                 }
                 Rv::F(v) => out.extend(v.to_le_bytes()),
                 Rv::C(v) => out.extend(v.to_le_bytes()),
@@ -1968,7 +1974,7 @@ fn a_rive_file_comes_in_with_its_images() {
     assert_eq!(assets, [json!({ "type": "ImageAsset", "name": "pic", "width": 40.0, "height": 20.0, "bytes": "YWJjZA==" })]);
     assert_eq!(drawn, json!([{ "type": "Image", "asset": "pic" }, { "type": "Image", "asset": "pic", "x": 50.0, "y": 60.0 }]));
     // (Zuri's Image has no blend mode: one that the file gives it is said to be left.)
-    assert_eq!(notes, ["FontAsset", "the blend mode of an image"]);
+    assert_eq!(notes, ["fonts that no text that is drawn is in", "the blend mode of an image"]);
     // Placed by its left edge (380: `originX`), the picture's middle is half its width
     // on: it is in a group that is where the Image is, and has the Image's name.
     let (_, drawn, _) = scene(vec![image(vec![(206, U(0)), (4, S("left")), (13, F(50.0)), (380, F(0.0)), (381, F(1.0))])]);
@@ -1984,7 +1990,7 @@ fn a_rive_file_comes_in_with_its_images() {
         ]
     );
     assert_eq!(drawn, json!([{ "type": "Image", "asset": "pic" }, { "type": "Image", "asset": "pic 2" }]));
-    assert_eq!(notes, ["FontAsset", "an image whose size the file does not say (it is put by its middle)"]);
+    assert_eq!(notes, ["an image whose size the file does not say (it is put by its middle)", "fonts that no text that is drawn is in"]);
 
     // An Image of a picture that is not in the file, of what is no picture (a font, though
     // it has bytes), of none (which is not the first), of a number the file has no
@@ -2005,7 +2011,7 @@ fn a_rive_file_comes_in_with_its_images() {
         (
             0,
             Value::Array(vec![json!({ "type": "Node", "children": [] }); 6]),
-            vec!["FontAsset".to_string(), "images whose picture is not in the file (5)".to_string()]
+            vec!["fonts that no text that is drawn is in".to_string(), "images whose picture is not in the file (5)".to_string()]
         )
     );
 
@@ -2013,7 +2019,7 @@ fn a_rive_file_comes_in_with_its_images() {
     // it is put right, down it is put by its middle, and that is said.
     let (_, drawn, notes) = scene(vec![image(vec![(206, U(5)), (380, F(0.0)), (381, F(0.0))])]);
     assert_eq!(drawn, json!([{ "type": "Node", "children": [{ "type": "Image", "asset": "wide", "x": 20.0 }] }]));
-    assert_eq!(notes, ["FontAsset", "an image whose size the file does not say (it is put by its middle)"]);
+    assert_eq!(notes, ["an image whose size the file does not say (it is put by its middle)", "fonts that no text that is drawn is in"]);
 
     // A Solo shows one of the Images it holds (296: the second, which has the third
     // place), as it shows one of its groups.
@@ -2050,7 +2056,7 @@ fn a_rive_file_comes_in_with_its_images() {
     for wanted in [r#""target":"badge""#, r#""property":"x""#, r#""property":"opacity""#, r#""type":"Listener""#] {
         assert!(text.contains(wanted), "{wanted} in {text}");
     }
-    assert_eq!(notes, ["FontAsset"]);
+    assert_eq!(notes, ["fonts that no text that is drawn is in"]);
 }
 
 #[test]
@@ -2201,6 +2207,195 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
     let (drawn, notes, _) = import(vec![host("Main", many), host("Twig", vec![nest(2, vec![]), nest(2, vec![])]), leaf(0.0)]);
     assert_eq!(drawn.as_array().unwrap().iter().filter(|of| of["type"] == "NestedArtboard").count(), 1365);
     assert!(notes.contains(&"nested artboards past the 4096 that one instance may hold (35)".to_string()), "{notes:?}");
+}
+
+#[test]
+fn a_rive_file_comes_in_with_its_text() {
+    use serde_json::{json, Value};
+    use Rv::*;
+    let parent = 5;
+    type Objects = Vec<(u64, Vec<(u64, Rv)>)>;
+    // The font of this repository's examples, in the file as an asset; and what it
+    // says of its lines: how far the baseline is below the top, how far a line goes on
+    // below it, and how wide an "I" is, each as a part of the size.
+    let font = std::fs::read(assets().join("Outfit.ttf")).unwrap();
+    let face = ttf_parser::Face::parse(&font, 0).unwrap();
+    let em = f64::from(face.units_per_em());
+    let (ascent, descent) = (f64::from(face.ascender()) / em, -f64::from(face.descender()) / em);
+    let letter = f64::from(face.glyph_hor_advance(face.glyph_index('I').unwrap()).unwrap()) / em;
+    let round = |v: f64| (v * 1000.0).round() / 1000.0;
+    // An artboard of 200 by 100 with a Text (place 1) at (20, 10) that says `more` of
+    // itself, then `inside` it: styles, their paints, runs.
+    // The file has the font `fonts` times, the second under another name.
+    let scene = |fonts: usize, more: Vec<(u64, Rv)>, inside: Objects| {
+        let mut objects = vec![(23, vec![])];
+        objects.extend(["Outfit", "Other"][..fonts].iter().flat_map(|name| [(141, vec![(203, S(name))]), (106, vec![(212, D(font.clone()))])]));
+        objects.push((1, vec![(7, F(200.0)), (8, F(100.0))]));
+        objects.push((134, [vec![(parent, U(0)), (13, F(20.0)), (14, F(10.0))], more].concat()));
+        objects.extend(inside);
+        let (source, notes) = import_bytes("words.riv", &riv_bytes(7, &[], &objects)).unwrap();
+        zuri_import::build(&source, &assets()).unwrap();
+        let document: Value = serde_json::from_str(&source).unwrap();
+        // (A font that no text is in is not in the document: the artboard is its last.)
+        (document["children"].as_array().unwrap().last().unwrap()["children"][0].clone(), notes, source)
+    };
+    // A style (place 2) of size 40 in the font, with a red fill (3, 4), and a run (5)
+    // of three letters in it.
+    let plain = |style: Vec<(u64, Rv)>| {
+        let mut inside = vec![(137, [vec![(parent, U(1)), (274, F(40.0)), (279, U(0))], style].concat())];
+        inside.extend([(20, vec![(parent, U(2))]), (18, vec![(parent, U(3)), (37, C(0xffff_0000))])]);
+        inside.push((135, vec![(parent, U(1)), (4, S("label")), (272, U(2)), (268, S("III"))]));
+        inside
+    };
+    let run = json!({ "type": "Run", "name": "label", "text": "III", "size": 40.0 });
+    let fill = json!({ "type": "Fill", "color": "#ff0000" });
+
+    // The font comes into the document with its bytes; the Text is where the file has
+    // it, its lines as far apart as the font says, its one style's paint its own, and
+    // its run a Run a host finds by name. It is drawn: red where the letters stand.
+    let (text, notes, source) = scene(1, vec![], plain(vec![]));
+    let pitch = round(ascent + descent);
+    assert_eq!(text, json!({ "type": "Text", "asset": "Outfit", "size": 40.0, "lineHeight": pitch, "x": 20.0, "y": 10.0, "children": [fill, run] }));
+    assert!(notes.is_empty() && source.contains(r#""type": "FontAsset""#), "{notes:?}");
+    // Two runs in the one style: its paint is the Text's, once.
+    let mut twice = plain(vec![]);
+    twice.push((135, vec![(parent, U(1)), (272, U(2)), (268, S("!"))]));
+    let again = json!({ "type": "Run", "text": "!", "size": 40.0 });
+    assert_eq!(scene(1, vec![], twice).0["children"], json!([fill, run, again]));
+    let px = render(&source, 200, 100, 0.0);
+    let row = |y: u32| (0..200).filter(|x| pixel(&px, 200, *x, y)[3] > 200).collect::<Vec<u32>>();
+    let (middle, wide) = (row(10 + (ascent * 20.0) as u32), 20.0 + 3.0 * letter * 40.0);
+    assert!(!middle.is_empty() && middle[0] >= 20 && f64::from(*middle.last().unwrap()) <= wide && row(5).is_empty(), "{middle:?} within 20..{wide}");
+    assert_eq!(pixel(&px, 200, middle[0], 10 + (ascent * 20.0) as u32), [255, 0, 0, 255]);
+
+    // Placed by its middle and set from its middle (366, 367: `originX`, `originY`;
+    // 281: 2 is the middle): a box as wide as its line, not broken, in a group where
+    // the Text is, half its width and half its height back.
+    let (group, notes, _) = scene(1, vec![(366, F(0.5)), (367, F(0.5)), (281, U(2))], plain(vec![]));
+    let (width, height) = (round(3.0 * letter * 40.0), pitch * 40.0);
+    let inner = &group["children"][0];
+    assert_eq!((&group["type"], &group["x"], &inner["align"], &inner["noWrap"]), (&json!("Node"), &json!(20.0), &json!("center"), &json!(true)));
+    assert_eq!(
+        (inner["width"].as_f64().map(round), inner["x"].as_f64().map(round), inner["y"].as_f64().map(round)),
+        (Some(width), Some(round(-width / 2.0)), Some(round(-height / 2.0)))
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+    // (Set from its middle and placed by its corner, it has a box too: where its line
+    // is in it counts on how wide it is, which is said.)
+    let (text, notes, _) = scene(1, vec![(281, U(2))], plain(vec![]));
+    assert_eq!((text["width"].as_f64().map(round), &text["align"]), (Some(width), &json!("center")));
+    assert_eq!(notes, ["text placed by a point that depends on how its lines are set (it is measured without kerning)"]);
+    // (By its middle and set from its left: how wide it is counts, and that is measured
+    // without kerning, which is said.)
+    assert_eq!(
+        scene(1, vec![(366, F(0.5))], plain(vec![])).1,
+        ["text placed by a point that depends on how its lines are set (it is measured without kerning)"]
+    );
+
+    // Two lines, the second of two letters, with room after each letter (390): as wide
+    // as the wider and as tall as both.
+    let lines = vec![(137, vec![(parent, U(1)), (274, F(40.0)), (279, U(0)), (390, F(5.0))]), (135, vec![(parent, U(1)), (272, U(2)), (268, S("I\nII"))])];
+    // The room after each paragraph (371) is between them. Rive leaves room after the
+    // last letter of a line and Zuri does not: set from the middle, it is half of that
+    // further on.
+    let (group, notes, _) = scene(1, vec![(366, F(0.5)), (367, F(0.5)), (281, U(2)), (371, F(8.0))], lines);
+    let inner = &group["children"][0];
+    let wide = 2.0 * (letter * 40.0 + 5.0);
+    assert_eq!(
+        (inner["width"].as_f64().map(round), inner["x"].as_f64().map(round), inner["y"].as_f64().map(round), notes.len()),
+        (Some(round(wide)), Some(round(-wide / 2.0 - 2.5)), Some(round(-(ascent + descent) * 40.0 - 4.0)), 0)
+    );
+    // (Placed by its first baseline in a box whose lines are in its middle: where that
+    // is depends on how many lines it has: said.)
+    let middle = vec![(284, U(2)), (285, F(100.0)), (286, F(50.0)), (685, U(2)), (377, U(1))];
+    assert_eq!(scene(1, middle, plain(vec![])).1, ["text placed by a point that depends on how its lines are set (it is measured without kerning)"]);
+
+    // A box of its own (284: 2): as wide and as tall as the file says, with where its
+    // lines are in it (685: 2 is the middle) and what becomes of what does not fit
+    // (287: 3 is an ellipsis); placed by its far corner, it is its size back. By its
+    // first baseline (377), it is that far up. A style that says how far apart its
+    // lines are (370) says it in sizes; set from the end, its lines are the room after
+    // their last letter (390) further on.
+    let boxed = vec![(284, U(2)), (285, F(100.0)), (286, F(50.0)), (685, U(2)), (287, U(3)), (366, F(1.0)), (367, F(1.0)), (281, U(1))];
+    let (group, notes, _) = scene(1, boxed, plain(vec![(370, F(60.0)), (390, F(3.0))]));
+    let inner = group["children"][0].as_object().unwrap();
+    let wanted =
+        [("width", json!(100.0)), ("height", json!(50.0)), ("verticalAlign", json!("middle")), ("overflow", json!("ellipsis")), ("align", json!("right"))];
+    assert!(wanted.iter().all(|(of, value)| &inner[*of] == value) && !inner.contains_key("noWrap"), "{inner:?}");
+    assert_eq!((&inner["x"], &inner["y"], &inner["lineHeight"], notes.len()), (&json!(-103.0), &json!(-50.0), &json!(1.5), 0));
+    let (group, _, _) = scene(1, vec![(377, U(1))], plain(vec![]));
+    assert_eq!(group["children"][0]["y"].as_f64().map(round), Some(round(-ascent * 40.0)));
+    // As wide as it says and as tall as its lines (284: 1), not to be broken (683).
+    let (text, _, _) = scene(1, vec![(284, U(1)), (285, F(120.0)), (683, U(1))], plain(vec![]));
+    assert_eq!((&text["width"], &text["noWrap"], text.get("height")), (&json!(120.0), &json!(true), None));
+    // (Placed by its middle, how many lines it is broken into counts: said.)
+    assert_eq!(
+        scene(1, vec![(284, U(1)), (285, F(120.0)), (367, F(0.5))], plain(vec![])).1,
+        ["text placed by a point that depends on how its lines are set (it is measured without kerning)"]
+    );
+
+    // Two styles: each run has its style's size, weight (a font that varies by weight:
+    // 'wght'), room between letters, font where it is not the Text's, and paints. A third run in the first style has
+    // that style's paints again, with no names: a key of the paint is of the first.
+    let mut styles = plain(vec![]);
+    styles
+        .extend([(137, vec![(parent, U(1)), (274, F(20.0)), (279, U(1)), (390, F(2.0))]), (144, vec![(parent, U(6)), (289, U(0x7767_6874)), (288, F(700.0))])]);
+    styles.extend([(20, vec![(parent, U(6))]), (18, vec![(parent, U(8)), (37, C(0xff00_00ff))])]);
+    styles.extend([(135, vec![(parent, U(1)), (272, U(6)), (268, S("small"))]), (135, vec![(parent, U(1)), (272, U(2)), (268, S("!"))])]);
+    styles.extend([(31, vec![]), (25, vec![(51, U(4))]), (26, vec![(53, U(37))]), (37, vec![(88, C(0xff00_ff00))])]);
+    // (Runs of two sizes, placed by the middle of their height, or by their first
+    // baseline: how tall the lines are depends on which runs are on which: said.)
+    let placed = "text placed by a point that depends on how its lines are set (it is measured without kerning)";
+    assert_eq!(
+        (scene(2, vec![(367, F(0.5))], styles.clone()).1, scene(2, vec![(377, U(1))], styles.clone()).1),
+        (vec![placed.to_string()], vec![placed.to_string()])
+    );
+    // (A paint the file leaves something of says so once, however many Runs have it.)
+    let mut clockwise = styles.clone();
+    clockwise[1].1.push((40, U(2)));
+    assert_eq!(scene(2, vec![], clockwise).1, ["the clockwise fill rule (the usual one is used)"]);
+    let (text, notes, source) = scene(2, vec![], styles);
+    let named = json!({ "type": "Fill", "name": "Fill", "color": "#ff0000" });
+    let runs = json!([
+        { "type": "Run", "name": "label", "text": "III", "size": 40.0, "children": [named] },
+        { "type": "Run", "text": "small", "size": 20.0, "weight": 700.0, "letterSpacing": 2.0, "asset": "Other", "children": [{ "type": "Fill", "color": "#0000ff" }] },
+        { "type": "Run", "text": "!", "size": 40.0, "children": [fill] }
+    ]);
+    assert_eq!(text["children"], runs);
+    assert!(notes.is_empty() && source.contains(r#""target": "Fill""#) && source.matches(r#""type": "FontAsset""#).count() == 2, "{notes:?}");
+
+    // A text in a font that is not in the file (its style names no asset the file has),
+    // one that is hidden, one with no run: each is a group, and the first is said, as is
+    // the font that no text is then in. Justified text is set from the left, a blend
+    // mode is left, and what a font varies by that is not its weight: each said.
+    let lost = scene(1, vec![], vec![(137, vec![(parent, U(1)), (279, U(7))]), (135, vec![(parent, U(1)), (272, U(2)), (268, S("x"))])]);
+    assert_eq!(
+        (lost.0, lost.1),
+        (
+            json!({ "type": "Node", "x": 20.0, "y": 10.0, "children": [] }),
+            vec!["fonts that no text that is drawn is in".to_string(), "text in a font that is not in the file".to_string()]
+        )
+    );
+    // (One style in the font and one in a font that is not: the font is not taken in.)
+    let mut half = plain(vec![]);
+    half.extend([(137, vec![(parent, U(1)), (279, U(7))]), (135, vec![(parent, U(1)), (272, U(6)), (268, S("x"))])]);
+    let (_, notes, source) = scene(1, vec![], half);
+    assert_eq!(
+        (notes, source.contains("FontAsset")),
+        (vec!["fonts that no text that is drawn is in".to_string(), "text in a font that is not in the file".to_string()], false)
+    );
+    // (A run whose style is not in the file, and what a style has that is not a paint
+    // or a weight (164: an OpenType feature): each left, and said.)
+    let mut more = plain(vec![]);
+    more.extend([(135, vec![(parent, U(1)), (272, U(99)), (268, S("x"))]), (164, vec![(parent, U(2))])]);
+    let (text, notes, _) = scene(1, vec![], more);
+    assert_eq!((&text["type"], notes), (&json!("Text"), vec!["TextStyleFeature".to_string(), "runs of text whose style is not in the file".to_string()]));
+    assert_eq!(scene(1, vec![(129, U(1))], plain(vec![])).1, ["fonts that no text that is drawn is in"]);
+    assert_eq!(scene(1, vec![], vec![]).0["type"], "Node");
+    let mut odd = plain(vec![]);
+    odd.push((144, vec![(parent, U(2)), (289, U(0x736c_6e74)), (288, F(-5.0))]));
+    let said = ["justified text (it is set from the left)", "the blend mode of a text", "what a font varies by other than its weight"];
+    assert_eq!(scene(1, vec![(281, U(3)), (23, U(24))], odd).1, said);
 }
 
 #[test]

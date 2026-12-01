@@ -244,6 +244,23 @@ What is imported:
   name: `badge/on`. An animation that is called what a state machine of its artboard
   is has a number after its name (Zuri looks for what is played among the state
   machines first), and that is said.
+- Text, with the fonts it is in: a font that is in the file comes into the document as
+  a FontAsset with its bytes, whole (give it `glyphs` to keep only the letters the
+  document uses: see the format), once however many texts are in it. A Text is
+  placed, turned, sized, faded, keyed and listened on as a group is, with its runs as
+  Runs (a host sets one's words by its name), each with its style's size, room
+  between letters, weight (of a font that varies by weight) and font where it is not
+  the Text's. Where all the runs are in one style its paints are the Text's; where
+  they are in several, each Run has its style's (a style that several Runs are in
+  has its paints on each, named on the first: a key of one is of the first's). Its
+  lines are as far apart as the font says, or as its style says; it is set from the
+  left, the right or the middle, with the room after each paragraph. A Text as wide
+  as its lines has no box that breaks them; one with a width breaks its lines there
+  unless it says not to; one with a height as well has a box, with where its lines
+  are in it and what becomes of what does not fit (fitting from the baseline is
+  fitting). Rive places a Text by a point of its box (its corner unless the file says
+  another, or its first baseline) and Zuri by its corner: one placed by another
+  point is a group there with the Text moved in it.
 - A stroke's trim path: where it starts and ends, how far it is shifted, and whether
   the paths of the Shape are trimmed as one or each by itself. They are keyed on the
   stroke (`trimStart`, `trimEnd`, `trimOffset`). Zuri's start and end are within
@@ -345,6 +362,16 @@ What is not imported: the command says which of these a file has ("not imported:
   in layouts. Where nothing is said to play, Rive's plays nothing that this importer
   knows of and Zuri's plays its first state machine, or failing that its first
   animation: said. One that is hidden is a group of what it holds.
+- Of text: justified lines (set from the left); what a font varies by other than its
+  weight, and what a style has besides its paints and its weight (OpenType features
+  and the like); a run whose style is not in the file; text modifiers; a blend mode; a text in a font that is not in the file
+  (hosted elsewhere), which is a group of what it holds; how wide the lines of a Text
+  are, where that places it, is worked out from the font's own advances, without
+  kerning or the breaking of lines (or, down, of runs of other sizes on one line): a
+  Text placed by a point that depends on that is
+  near where Rive has it, and the command says so (one placed by its corner, or set
+  from its middle and placed by its middle, or from its end and by its end, is where
+  Rive has it). A font that no text drawn is in is not brought in, and that is said.
 - A rounded corner of a path that bones bend is rounded as it stands in the design,
   and its curve is carried by the bones of its corner: Rive rounds it again as it
   bends. A key of such a rounding is left out and said.

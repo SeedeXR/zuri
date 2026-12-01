@@ -5,6 +5,92 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 15:35:50 - Session 4 (continued): a Rive file's text comes in
+
+**Found at the start of this unit.** 9082a8b (a Rive file's nested artboards come in)
+went to `main`: CI `success` on the three systems, the engines gate exit 0. Between
+two sittings everything git-ignored under `target/scratch/`, the session scratchpad
+and `node_modules` was gone (not by a command of this session that I know of):
+`pnpm install --frozen-lockfile` brought the packages back, the mutation script is
+now `target/scratch/mutate.py <file> <muts.py> <test filter>`, and Rive's test files
+are fetched again from rive-runtime at the commit `riv_keys.rs` names.
+
+**Why.** The todo's "Importer: `.riv`, what is left": text. A Rive file with words in
+it came in without them.
+
+**Read first** (rive-runtime at that commit): `text.cpp` (sizing, origin, the box),
+`font_hb.cpp` (each glyph's advance has the letter spacing added, the last of a line
+too: line 1648), `fully_shaped_text.cpp` (paragraph spacing after each paragraph but
+the last: line 254), the generated headers of Text, TextStylePaint, TextValueRun,
+TextStyleAxis. Zuri's `schema.rs` (Text, Run, `letterSpacing` "after each letter but
+the last of a line", `overflow`) and `docs/user/format.md` (fonts, `glyphs`).
+
+**Done** (`zuri-import/src/riv.rs`).
+- `stored` (was `picture`) takes in a picture or a font, `held` says whether the file
+  has its bytes; fonts come in as FontAssets with their bytes, whole.
+- `text`: a Text with a Run per run, each run's style as its size, room between
+  letters, weight ('wght'), font where not the Text's, and paints (on the Text when
+  all runs are in one style); line pitch from the font (ttf-parser) or the style; the
+  box by sizing (as wide as its lines, measured from the font's advances; a width;
+  a width and height with `verticalAlign` and `overflow`); placed by origin or first
+  baseline, with a group where that is not the corner (`hold`).
+- Notes: a font not in the file, justified text, other axes, other things a style
+  has, a run whose style is not in the file, a blend mode, a placement that depends
+  on a measure without kerning, fonts no text drawn is in.
+
+**Decided.**
+- The font is embedded whole, not subset, so a host can still change a run's words;
+  the docs say how to subset with `glyphs`.
+- The measure is the font's own advances, without kerning or line breaking: a Text
+  is said to be near where Rive has it only where that measure counts (placed by
+  its corner, or by its middle and set from its middle, or its end and from its end,
+  is exact). Zuri's own measure at import would be exact; not worth a dependency on
+  the runtime's text layout in the importer yet.
+- Rive's trailing letter space is made up for by moving a centred or right-set Text
+  half or all of it on (the last letter's room: `ponytail:`).
+- An unused font hosted elsewhere is not spoken of: nothing is lost.
+
+**Verified.** By eye: `electrified_button_simple` (the label "LONGER BUTTON" in Inter,
+centred where the button is; the button is narrower than the label, which I take to
+be its four TransformConstraints, not imported and said: inferred, not compared with
+Rive); `off_road_car`, `juice`, `light_switch` unchanged. Kept: `import.rs:
+a_rive_file_comes_in_with_its_text`, from bytes it writes with the repository's
+Outfit font, each document built: the font in once, the Text where it is with red
+pixels where its letters are and none above; placed by its middle and set from its
+middle (group, width, offsets); two lines with paragraph and letter spacing; a box
+set from the end; first baseline; a fixed width not broken; two runs in one style;
+two styles with weight, spacing, a second font, a keyed paint, a paint's note said
+once; mixed sizes placed by their middle or baseline (said); a font not in the file
+(alone, and beside one that is: not taken in); a hidden Text; no runs; a run with no
+style; a style feature; justified, a blend mode, another axis.
+Mutation checks: 36 one-line changes over the first form, all failing the test (two
+did not at first: a style shared by runs, and a centred Text placed by its corner;
+cases added). After the reviews: 17 more over what they changed, all failing.
+
+**Reviews.** Ponytail: five cuts, all taken (`place_of` for asset ids twice, a filter
+that did nothing, the `styled` pre-pass in one line, `name_of` for align, a `.max`
+ttf-parser makes needless: it refuses units per em outside 16..=16384, `head.rs:57`).
+Code review (high): eight findings, seven fixed:
+- A Text with one style in a font in the file and one not was dropped but its font
+  was taken in: fonts are now all looked for before any is taken (`held`).
+- The height of a Text placed by its middle left out paragraph spacing and took all
+  runs as the first's size: spacing in, and runs of other sizes are said.
+- A run whose style was not found vanished unsaid: said.
+- What a style has besides paints and axes was not said: said (`pass`).
+- A shared style's paint notes were said once per run: paints made once per style.
+- The trailing letter space (above).
+- No handover entry yet: this.
+Not changed: an unused hosted font is not spoken of (above).
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree. Lite wasm 90,515
+brotli (unchanged: the importer is not in it).
+
+**Open.** The rest of the todo's `.riv` line: constraints, view models and data
+binding, dashes, image meshes, nested input values, draw rules, layouts, text
+modifiers and a kerned measure.
+
+---
+
 ## 2026-11-30 02:20:30 - Session 4 (continued): a Rive file's nested artboards come in
 
 **Found at the start of this unit.** d58c54f (a Rive file's images come in) went to
