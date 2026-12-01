@@ -532,6 +532,7 @@ impl Instance {
     fn start(&mut self, play: Play) {
         match play {
             Play::Auto => self.autoplay(),
+            Play::Nothing => {}
             Play::Machine(idx) => drop(self.play_state_machine(idx)),
             Play::Anim(idx) => drop(self.play_animation(idx)),
         }

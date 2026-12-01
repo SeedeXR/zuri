@@ -5,6 +5,54 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 17:51:03 - Session 4 (continued): a nested artboard that plays nothing
+
+**Found at the start of this unit.** b0c59ad (keys of constraints, with the dashes and the
+text modifiers before it) on `ci` with one waiter for all three; it went to `main`: CI
+`success` on the three systems, the engines gate exit 0.
+
+**Why.** The todo's `.riv` line: Rive's nested artboard with nothing said to play stands
+still, and Zuri's played its first state machine or animation (said in a note).
+
+**Done.** Runtime: `Play::Nothing`, a NestedArtboard's `"play": ""` (it was the same as
+no `play`; the editor never writes `""`: an emptied field removes the property). The
+Rive importer writes `""` where nothing is said to play. An animation that is not
+playing: Rive holds its first frame, Zuri stands at rest: said.
+Also, from the code review of this unit, which read the two commits before it too
+(text modifiers): a modifier of a run not brought in is left before anything is made
+of it (a key of it would have named nothing, and the document would not have built); a
+range that ends before it starts is left (Rive's changes nothing); turning or sizing
+letters of runs of other fonts or sizes is said (about the first's baseline).
+
+**Verified.** Against Rive's renderer: `runtime_nested_inputs` (0.5 s into its machine)
+and `nested_artboard_opacity` (0.5 s), Rive's test files: mean 0.04 and 0.17 of 255, no
+pixel more than 32 apart. Kept: `features.rs: nested_artboards_take_data...` (no `play`
+the first, a name, `""` nothing: the dot stays); `import.rs` nested test (`""` where
+nothing or an animation not playing, the note of the held frame); text test (a reversed
+range, runs of two sizes turned, a modifier of a lost run with a key: builds). Mutation
+checks: 2 and 5: all failing the tests.
+
+**Not done, and why** (todo): values a host gives a nested artboard's inputs. A Bind
+`into` writes every frame and would pin an input the nested machine's own listeners
+change; Rive's value only starts it off. That needs a starting value for one instance of
+a nested artboard in the runtime.
+
+**Reviews.** Ponytail: one fold taken; its outside-scope points: the wording made one,
+a host's `play("")` on an instance said to differ, the editor's field in the todo. Code
+review (high): seven findings. Fixed: the held frame said; a lost run's modifier; a
+reversed range; runs of other sizes; the old meaning of `""` in the format guide; the
+handover. Not changed: "a range's ease that is not cubic is dropped unsaid": Rive's other
+interpolators are no components and cannot be in a range (only the cubic one is added as
+a child), so no file that Rive loads has one; a line that passed such children on was
+taken out again.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree. Lite wasm 90,780 brotli
+(90,767 before: `Play::Nothing`).
+
+**Open.** The rest of the todo's `.riv` line.
+
+---
+
 ## 2026-12-01 17:36:05 - Session 4 (continued): keys of a Rive file's constraints come in
 
 **Found at the start of this unit.** 9c50f28 (dashes) on `ci` with its waiter; b2dc544

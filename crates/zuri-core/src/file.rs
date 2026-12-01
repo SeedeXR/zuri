@@ -172,6 +172,8 @@ pub struct BindDef {
 pub enum Play {
     /// Its first state machine, or failing that its first animation.
     Auto,
+    /// Nothing (`play` that names none): it stands as its document has it.
+    Nothing,
     Machine(usize),
     Anim(usize),
 }
@@ -814,7 +816,8 @@ fn build_nests(objects: &[RawObject], children: &[Vec<u32>], artboards: &[Artboa
         };
         let child = &artboards[artboard];
         let play = match o.str(p::PLAY) {
-            None | Some("") => Play::Auto,
+            None => Play::Auto,
+            Some("") => Play::Nothing,
             Some(name) => match (child.machines.iter().position(|m| m.name == name), child.anims.iter().position(|a| a.name == name)) {
                 (Some(m), _) => Play::Machine(m),
                 (None, Some(a)) => Play::Anim(a),

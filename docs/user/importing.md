@@ -232,7 +232,8 @@ What is imported:
   group there with the picture moved in it. What an Image holds is under it.
 - Nested artboards: an artboard of the file nested in another, where the file has it,
   turned, sized, faded and keyed as a group is, playing the state machine or the
-  animation of its own that the file says (by name). Rive puts the nested artboard's
+  animation of its own that the file says (by name), or nothing where it says none
+  (`"play": ""`), as Rive's plays nothing then. Rive puts the nested artboard's
   origin where the NestedArtboard is and Zuri its corner: one whose origin is not its
   corner is a group there with the artboard moved in it (the group is called what
   the nested artboard is, with ` place` after it: a key of its place is of the
@@ -402,9 +403,7 @@ What is not imported: the command says which of these a file has ("not imported:
   plays; a value given to an input of a nested artboard, and what a listener or a
   key does to one (they are as that artboard has them: a host sets them by the
   nested artboard's name); a time that is remapped; a blend mode; nested artboards
-  in layouts. Where nothing is said to play, Rive's plays nothing that this importer
-  knows of and Zuri's plays its first state machine, or failing that its first
-  animation: said. One that is hidden is a group of what it holds.
+  in layouts. One that is hidden is a group of what it holds.
 - Of text: justified lines (set from the left); what a font varies by other than its
   weight, and what a style has besides its paints and its weight (OpenType features
   and the like); a run whose style is not in the file; of text modifiers, all but a

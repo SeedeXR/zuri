@@ -1186,16 +1186,23 @@ impl Riv<'_> {
             children.push(J::Object(ro));
         }
         // Its modifiers: on the Text, or on the Run a range is of.
+        // (Of letters in runs of one font, size and line pitch, the baseline is as far down
+        // a line as the font says.)
+        let alike = even && runs.iter().all(|run| fonts[&run.1].0 == fonts[&first].0);
         for group in self.inside[i].clone().into_iter().filter(|group| objects[*group].name() == "TextModifierGroup") {
-            let Some((run, modifier)) = self.modifier(group, ascent / pitch) else { continue };
-            match run.map(|run| at.get(&run).and_then(|at| children[*at].as_object_mut())) {
-                None => children.push(modifier),
-                Some(Some(run)) => {
+            // (A range of a run that is not brought in is left before anything is made of it.)
+            if self.ranges(group).next().and_then(|range| self.ranged.get(&range)).is_some_and(|run| !at.contains_key(run)) {
+                self.leave("text modifiers of a run that is not brought in");
+                continue;
+            }
+            let Some((run, modifier)) = self.modifier(group, ascent / pitch, alike) else { continue };
+            match run.and_then(|run| at.get(&run)).and_then(|at| children[*at].as_object_mut()) {
+                Some(run) => {
                     if let Some(of) = run.entry("children").or_insert_with(|| json!([])).as_array_mut() {
                         of.push(modifier);
                     }
                 }
-                Some(None) => self.leave("text modifiers of a run that is not brought in"),
+                None => children.push(modifier),
             }
         }
         o.insert("children".into(), J::Array(children));
@@ -1259,7 +1266,7 @@ impl Riv<'_> {
     /// The text modifier group `group` as a Modifier, by its first range, and the run
     /// that range is of (where it is of one). `baseline`: how far down its line a
     /// letter's baseline is, as a part of the line. None where it changes nothing.
-    fn modifier(&mut self, group: usize, baseline: f64) -> Option<(Option<usize>, J)> {
+    fn modifier(&mut self, group: usize, baseline: f64, alike: bool) -> Option<(Option<usize>, J)> {
         let objects = self.objects;
         let g = &objects[group];
         // (What else it has, a variation of the font or a path to follow, is left, and said.)
@@ -1276,6 +1283,11 @@ impl Riv<'_> {
         // nothing, or less than nothing.)
         if matches!(r.u("modeValue", 0), 1..=3) {
             self.leave("text modifiers whose first range takes away, multiplies or takes the least (they are left)");
+            return None;
+        }
+        // (A range that ends before it starts holds nothing in Rive.)
+        if r.f("modifyTo", 1.0) < r.f("modifyFrom", 0.0) {
+            self.leave("text modifier ranges that end before they start (they change nothing)");
             return None;
         }
         let mut m = Map::from_iter([("type".to_string(), json!("Modifier"))]);
@@ -1332,6 +1344,9 @@ impl Riv<'_> {
             m.insert("originY".into(), num(baseline));
             if !(letters && pinned) {
                 self.leave("text modifiers that turn or size words, lines, or about a point of their own (Rive turns each letter about its own middle)");
+            }
+            if !alike {
+                self.leave("text modifiers that turn or size letters of runs of other fonts or sizes (about the first's baseline)");
             }
         }
         // Rive's fades the range toward its opacity where it says so (`invertOpacity`), as
@@ -2348,11 +2363,15 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
                 if plays.is_some_and(|(play, _)| play.name() == "NestedSimpleAnimation" && (play.f("speed", 1.0), play.f("mix", 1.0)) != (1.0, 1.0)) {
                     r.leave("the speed and the mix of an animation that a nested artboard plays");
                 }
-                let plays = plays.map(|plays| plays.1);
-                match plays {
-                    Some(plays) => drop(o.insert("play".into(), json!(plays))),
-                    None if to.3.is_empty() && to.4.is_empty() => {}
-                    None => r.leave("nested artboards with nothing said to play (Zuri plays the first state machine or animation of one)"),
+                // (Where nothing is said to play, Rive's plays nothing: `""` is Zuri's nothing. An
+                // animation that is not playing, Rive's holds where it is, at its start.)
+                o.insert("play".into(), json!(plays.map_or("", |(_, name)| name.as_str())));
+                let held = r.inside[nest]
+                    .iter()
+                    .map(|play| &objects[*play])
+                    .any(|play| play.name() == "NestedSimpleAnimation" && play.u("isPlaying", 0) == 0 && play.f("mix", 1.0) != 0.0);
+                if plays.is_none() && held {
+                    r.leave("animations of a nested artboard that are not playing (Rive holds the first frame of one: it stands as its artboard has it)");
                 }
                 // (An input of the nested artboard that is given a value here.)
                 let inputs = r.inside[nest].iter().flat_map(|play| &r.inside[*play]).filter(|input| objects[**input].get("nestedValue").is_some()).count();

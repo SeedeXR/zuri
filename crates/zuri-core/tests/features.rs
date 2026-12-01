@@ -1316,7 +1316,7 @@ fn nested_artboards_take_data_and_play_what_they_are_told() {
                 {{ "type": "Property", "name": "level", "valueType": "number", "value": 10 }},
                 {{ "type": "Property", "name": "tint", "valueType": "color", "value": "#ff0000" }},
                 {{ "type": "Property", "name": "poke", "valueType": "trigger" }} ] }},
-              {{ "type": "NestedArtboard", "artboard": "Child", "play": "{play}", "children": [
+              {{ "type": "NestedArtboard", "artboard": "Child", {play} "children": [
                 {{ "type": "Bind", "source": "level", "into": "{into}" }},
                 {{ "type": "Bind", "source": "tint", "into": "paint" }},
                 {{ "type": "Bind", "source": "poke", "into": "go" }} ] }} ] }},
@@ -1342,7 +1342,11 @@ fn nested_artboards_take_data_and_play_what_they_are_told() {
                 {{ "type": "State", "name": "idle2" }} ] }} ] }} ] }} ] }}"##
         )
     };
-    let load = |play: &str, into: &str| File::load(&format::write(&json::compile(&scene(play, into), &|_| unreachable!()).unwrap(), 0).unwrap());
+    // (`play` named, or none said: a missing name is the property left out.)
+    let load = |play: &str, into: &str| {
+        let said = if play == "-" { String::new() } else { format!(r#""play": "{play}","#) };
+        File::load(&format::write(&json::compile(&scene(&said, into), &|_| unreachable!()).unwrap(), 0).unwrap())
+    };
 
     // The child plays `logic`, not its first state machine (which hides the dot), and the
     // parent's view model drives the child's.
@@ -1359,11 +1363,12 @@ fn nested_artboards_take_data_and_play_what_they_are_told() {
     inst.advance(0.0);
     assert_eq!(inst.take_events(), ["poked"]);
 
-    // Left to itself the child plays its first state machine; an animation can be named too.
-    for play_what in ["", "hide"] {
+    // Left to itself the child plays its first state machine; an animation can be named
+    // too; and `""` plays nothing: it stands as its artboard has it.
+    for (play_what, dot) in [("-", CLEAR), ("hide", CLEAR), ("", RED)] {
         let mut inst = play(&load(play_what, "x").unwrap());
         inst.advance(0.1);
-        assert_eq!(pixels(&mut inst)(10, 10), CLEAR, "play = '{play_what}'");
+        assert_eq!(pixels(&mut inst)(10, 10), dot, "play = '{play_what}'");
     }
     // Mistakes are load errors that name the nested artboard.
     let err = |play: &str, into: &str| load(play, into).err().unwrap().0;

@@ -665,6 +665,9 @@ takes pointer input, and its events reach the host.
 
 - `play` names the StateMachine or Animation of the nested artboard to run. Without it
   the first state machine plays, or failing that the first animation (that no Joystick scrubs).
+  `"play": ""` plays nothing: the nested artboard stands as its artboard has it. (Before
+  2026-12-01 `""` was the same as no `play`, the first. A host's own `play("")` on an
+  instance still plays the first: this is the NestedArtboard's property alone.)
 - A **Bind** with `into` writes a view-model Property of this artboard into the nested
   artboard's Property of that name, every frame. The two must have the same `valueType`.
   A trigger fired here fires there in the same frame.
