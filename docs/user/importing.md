@@ -412,8 +412,14 @@ The numbers of the format (which is which object, which is which property) are f
 the headers of Rive's own runtime, at the commit `crates/zuri-import/src/riv_keys.rs`
 names (`scripts/riv-keys.py` makes that table from a checkout of the runtime). Tried
 on four files of that runtime's tests, the largest of 93 shapes, some of them on
-bones: they come out as the pictures they are. Not compared with Rive's renderer
-pixel for pixel.
+bones: they come out as the pictures they are. Compared with Rive's own renderer,
+stepped to the same time (`scripts/rive-reference`: its web runtime in a browser, and
+a measure of how far two pictures are apart), each of the four at 500 by 500 is within
+a channel's 0.6 of 255 on average, with no more than a quarter of a percent of pixels
+more than 32 apart (where an edge falls within a pixel): the off-road car a second
+into its idle, the juice walk at a quarter of a second, the light switch half a
+second into its machine, the electrified button at 0.1 and at 1.5 seconds into its
+own.
 
 The desktop editor opens a `.riv` with File > Open, as a new document, like a Lottie
 file.

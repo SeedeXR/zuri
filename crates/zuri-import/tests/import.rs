@@ -1816,7 +1816,7 @@ fn a_rive_file_comes_in_with_its_bones_and_skins() {
     let (source, notes) = bar([near, far, far, near], [(50.0, 50.0), (90.0, 40.0)], vec![(83, vec![(parent, U(1))])]);
     assert_eq!(lowered(&source), (none, red));
     let left = "constraints with no target (they hold what they are on within limits: that is not kept)";
-    assert_eq!(notes, [left, "paths bound to bones that a constraint places (the bones are taken to stand as they were bound)"]);
+    assert_eq!(notes, [left, "paths bound to bones that a constraint places (the bones are taken to have stood where the document has them when bound)"]);
     // One that comes in (following a Node, 18) places the bone in Zuri as in Rive, and the
     // path is bound as the file says: as with none.
     let followed = vec![(2, vec![(parent, U(0)), (4, S("anchor")), (13, F(50.0)), (14, F(50.0))]), (83, vec![(parent, U(1)), (173, U(18))])];
@@ -1828,7 +1828,7 @@ fn a_rive_file_comes_in_with_its_bones_and_skins() {
     let (source, notes) = bar([near, far, far, near], [(50.0, 50.0), (90.0, 40.0)], nothing);
     assert_eq!(lowered(&source), (none, red));
     let copies = "constraints that copy nothing (they hold what they are on within limits: that is not kept)";
-    assert_eq!(notes, [copies, "paths bound to bones that a constraint places (the bones are taken to stand as they were bound)"]);
+    assert_eq!(notes, [copies, "paths bound to bones that a constraint places (the bones are taken to have stood where the document has them when bound)"]);
     // (And one that follows what is not in the document: in a Solo, 18, that shows
     // another, 20.)
     let gone =
@@ -1836,7 +1836,17 @@ fn a_rive_file_comes_in_with_its_bones_and_skins() {
     let (source, notes) = bar([near, far, far, near], [(50.0, 50.0), (90.0, 40.0)], gone);
     assert_eq!(lowered(&source), (none, red));
     let unseen = "constraints that follow what is not in the document";
-    assert_eq!(notes, [unseen, "paths bound to bones that a constraint places (the bones are taken to stand as they were bound)"]);
+    assert_eq!(notes, [unseen, "paths bound to bones that a constraint places (the bones are taken to have stood where the document has them when bound)"]);
+
+    // (And one that follows what this importer passes over: a Node, 19, in a
+    // LayoutComponent, 18.)
+    let passed = vec![(409, vec![(parent, U(0))]), (2, vec![(parent, U(18))]), (83, vec![(parent, U(1)), (173, U(19))])];
+    let (source, notes) = bar([near, far, far, near], [(50.0, 50.0), (90.0, 40.0)], passed);
+    assert_eq!(lowered(&source), (none, red));
+    assert_eq!(
+        notes,
+        ["LayoutComponent", unseen, "paths bound to bones that a constraint places (the bones are taken to have stood where the document has them when bound)"]
+    );
 
     // A tendon to what is no bone holds nothing; nor does one to a bone that is not in
     // the document (in a Solo that does not show it: places 18 to 20), which is said:
@@ -1854,6 +1864,14 @@ fn a_rive_file_comes_in_with_its_bones_and_skins() {
     assert_eq!(notes, ["skins to bones that are not in the document"]);
     assert!(source.contains(r#""weights": "0.0 0.0 1.0 1.0""#) && source.contains(r#""target": "still""#), "{source}");
     assert_eq!((at(&source, 120, 50), at(&source, 60, 50)), (red, red));
+    // (So it is for one in what this importer passes over, a LayoutComponent (409): the
+    // corner it holds stands as bound, with the path's Skin 10 to the right, as the rest.)
+    let mut laid = barred([near, far, far, (255, 3)], as_bound);
+    laid[13].1.push((108, F(10.0)));
+    laid.extend([(409, vec![(parent, U(0))]), (41, vec![(parent, U(18)), (13, F(5.0))]), (44, vec![(parent, U(13)), (95, U(19))])]);
+    let (source, notes) = import(&laid);
+    assert_eq!(notes, ["LayoutComponent", "skins to bones that are not in the document"]);
+    assert_eq!((at(&source, 63, 53), at(&source, 55, 53)), (red, none));
 
     // A bone that holds nothing of a path has no Skin of it.
     assert_eq!(bar([near; 4], as_bound, vec![]).0.matches(r#""type": "Skin""#).count(), 1);
@@ -1903,7 +1921,7 @@ fn a_rive_file_comes_in_with_its_bones_and_skins() {
     // it, is taken to stand as bound.
     let (source, notes) = bar([near, far, far, near], [(50.0, 40.0), (90.0, 50.0)], vec![(81, vec![(parent, U(2)), (175, U(1))])]);
     assert!(source.contains(r#""d": "M50 45 L130 45 L130 55 L50 55 Z""#), "{source}");
-    assert_eq!(notes, [left, "paths bound to bones that a constraint places (the bones are taken to stand as they were bound)"]);
+    assert_eq!(notes, [left, "paths bound to bones that a constraint places (the bones are taken to have stood where the document has them when bound)"]);
 
     // Shares of one point that come to more than all of it (two of one bone) are all of
     // it: the document builds.
@@ -2545,9 +2563,10 @@ fn a_rive_file_comes_in_with_its_constraints() {
     let nothing = "constraints that copy nothing (they hold what they are on within limits: that is not kept)".to_string();
     assert_eq!(one(89, vec![(173, U(1)), (189, B(false))]), (Value::Null, vec![nothing]));
     assert_eq!(one(81, vec![(173, U(1))]), (Value::Null, vec!["constraints that reach for a target from what is not a bone".to_string()]));
-    // (One that follows what has no place of its own in the document, the track's circle
-    // (8), is left, and said, before anything is drawn.)
-    assert_eq!(one(87, vec![(173, U(8))]), (Value::Null, vec!["constraints that follow what is not in the document".to_string()]));
+    // (One that follows a path of a Shape, the track's circle (8), is left, and said,
+    // before anything is drawn: Zuri's follow what is placed in its own right.)
+    let path = "constraints that follow a path of a Shape (Zuri's follow what is placed in its own right)".to_string();
+    assert_eq!(one(87, vec![(173, U(8))]), (Value::Null, vec![path]));
     assert_eq!(one(87, vec![]), (Value::Null, vec!["constraints with no target (they hold what they are on within limits: that is not kept)".to_string()]));
 
     // A turn (89) has one axis, and its limits are in radians; a size (88) copied on one

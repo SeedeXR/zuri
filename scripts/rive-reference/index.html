@@ -1,0 +1,51 @@
+<!doctype html>
+<!--
+  Rive's own renderer, stepped to an exact time, to compare a `.riv` with what `zuri
+  import` makes of it. Rive's low-level web runtime is not in this repository: put its
+  two files beside this page, from the npm package @rive-app/canvas-advanced (MIT):
+
+    curl -o canvas_advanced.mjs https://unpkg.com/@rive-app/canvas-advanced@2.52.0/canvas_advanced.mjs
+    curl -o rive.wasm https://unpkg.com/@rive-app/canvas-advanced@2.52.0/rive.wasm
+
+  Copy the .riv here too, serve the folder (`python3 -m http.server 8765 --bind 127.0.0.1`)
+  and open, in a browser:
+
+    index.html?f=<file.riv>&sm=<state machine>&t=<seconds>&steps=<n>
+    index.html?f=<file.riv>&anim=<animation>&t=<seconds>&steps=<n>
+
+  It advances in n equal steps to t and draws once, 500 by 500, fitted as `zuri render`
+  fits by default; `window.done` is "ok" when it has. Render the same with `zuri render
+  <file.zur> -o z.png --width 500 --height 500 --time <t>` and `--state-machine <sm>` or
+  `--animation <anim>`, and compare the two pictures: `python3 -I
+  scripts/rive-reference/diff.py rive.png z.png`.
+-->
+<html><body style="margin:0;background:#000">
+<canvas id="c" width="500" height="500"></canvas>
+<script type="module">
+  import RiveCanvas from "./canvas_advanced.mjs";
+  const q = new URLSearchParams(location.search);
+  try {
+    const rive = await RiveCanvas({ locateFile: () => 'rive.wasm' });
+    const file = await rive.load(new Uint8Array(await (await fetch(q.get('f'))).arrayBuffer()));
+    const ab = file.defaultArtboard();
+    const sm = q.get('sm') ? new rive.StateMachineInstance(ab.stateMachineByName(q.get('sm')), ab) : null;
+    const anim = q.get('anim') ? new rive.LinearAnimationInstance(ab.animationByName(q.get('anim')), ab) : null;
+    const t = Number(q.get('t') || 0), steps = Number(q.get('steps') || 1);
+    for (let i = 0; i <= steps; i++) {
+      const dt = i === 0 ? 0 : t / steps;
+      if (sm) sm.advance(dt);
+      if (anim) { anim.advance(dt); anim.apply(1); }
+      ab.advance(dt);
+    }
+    const r = rive.makeRenderer(document.getElementById('c'));
+    // (Without the clear, the save and the restore around it, the canvas renderer draws
+    // nothing; it draws what it was given when the frame is resolved.)
+    r.clear();
+    r.save();
+    r.align(rive.Fit.contain, rive.Alignment.center, { minX: 0, minY: 0, maxX: 500, maxY: 500 }, ab.bounds);
+    ab.draw(r);
+    r.restore();
+    rive.resolveAnimationFrame();
+    window.done = 'ok';
+  } catch (e) { window.done = 'error ' + e; }
+</script></body></html>

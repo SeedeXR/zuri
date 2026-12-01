@@ -5,6 +5,60 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 16:49:02 - Session 4 (continued): Rive's own renderer, stepped, against the importer
+
+**Found at the start of this unit.** 88244ae (a Skin keeps how it was bound) is on
+`ci`, its waiter still running when this was written (see the next entry).
+
+**Why.** The last unit found the button's state machine to start differently from
+Rive's, but Rive's page had been sampled by wall-clock time: an exact comparison needs
+Rive's runtime stepped to the same time as `zuri render --time`.
+
+**Done.**
+- `scripts/rive-reference/index.html`: a page that loads Rive's low-level web runtime
+  (`@rive-app/canvas-advanced` 2.52.0, MIT, fetched beside it, not committed), steps a
+  `.riv`'s state machine or animation to `t` in `steps` and draws it once, 500 by 500,
+  fitted as `zuri render` fits. `scripts/rive-reference/diff.py`: how far two PNGs are
+  apart (standard library only).
+- The four test files compared, each at 500 by 500 (mean channel difference out of 255,
+  share of pixels more than 32 apart): button 0.04 and 0.03% at 0.1 s, 0.10 and 0.03%
+  at 1.5 s; juice walk 0.13 and 0.14% at 0.25 s; light switch 0.03 and 0.05% at 0.5 s;
+  car idle 0.60 and 0.24% at 1 s (edges within a pixel, by eye side by side). The
+  button's machine starts as Rive's does: the todo item was a false alarm, taken out.
+  `docs/user/importing.md` says so, in place of "not compared pixel for pixel".
+- The code review of this unit also read 88244ae, and found three things there, fixed
+  here: a bone in what the importer passes over (a LayoutComponent) was given a Skin
+  that `settle` then took out, leaving its points in the bind's space (`made_at` now
+  decides, before drawing, whether a bone or a constraint's target comes into the
+  document: its kind, and every kind above it); a constraint aimed at a path of a Shape
+  is left with a note of its own (Zuri's targets are placed things, not paths); the note
+  for bones placed by a left-out constraint says what is done (taken to have stood where
+  the document has them when bound).
+
+**Verified.** The page drew nothing at first without the renderer's `clear`, `save` and
+`restore` (a ponytail cut, put back) and without `resolveAnimationFrame`: both kept, and
+the numbers above taken with the committed page (switch, car) and the scratch one.
+Kept: `import.rs` (a bone in a LayoutComponent holds nothing, its corner as bound with a
+Skin 10 to the right; a constraint on a bone that follows a Node in a LayoutComponent
+places it as bound; a constraint aimed at a circle is said as a path's). Mutation
+checks: 3, all failing the tests (one at first did not: the target rule, which only
+shows in the bones it places; the case was added).
+
+**Reviews.** Ponytail: the size parameter of both, the feature checks (only
+`resolveAnimationFrame` is in 2.52.0), the async wrapper: taken; `clear`/`save`/
+`restore`: not taken (nothing is drawn without them); moving the diff into the page:
+not taken (the script compares any two PNGs). Code review (high): six findings: the
+three of 88244ae above, the stale `bent` comment, the note's wording, the stale todo
+clause and no handover entry: all fixed.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree. Wasm sizes as in the
+next entry (the runtime did not change): lite 90,767 brotli.
+
+**Open.** The rest of the todo's `.riv` line; each later `.riv` unit can now be checked
+against Rive's renderer the same way.
+
+---
+
 ## 2026-12-01 16:35:07 - Session 4 (continued): a Skin keeps how it was bound
 
 **Found at the start of this unit.** c314123 (a Rive file's constraints come in) went

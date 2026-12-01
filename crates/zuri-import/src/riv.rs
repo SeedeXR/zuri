@@ -174,10 +174,8 @@ struct Riv<'a> {
     /// what they hold and themselves): what a Clip can be to.
     whole: BTreeSet<String>,
     /// For each point of a path that is bound to bones (a vertex: itself, its handle in,
-    /// its handle out): what brings the file's place of it to where it stands in the
-    /// design, in the path's own space; and its four shares, each with which of the
-    /// For each point of a path that is bound to bones: its four shares, each with
-    /// which of the path's bones it is of (one past the last for the one that stands still).
+    /// its handle out): its four shares, each with which of the path's bones it is of
+    /// (one past the last for the one that stands still).
     bent: BTreeMap<usize, [Bent; 3]>,
     /// For each such path: see `Tendons`.
     tendons: BTreeMap<usize, Tendons>,
@@ -935,9 +933,12 @@ impl Riv<'_> {
         let Some(&target) = self.aims.get(&i) else {
             return Some("constraints with no target (they hold what they are on within limits: that is not kept)");
         };
-        // (What a constraint can follow in the document: what is placed there in its own right.)
-        let made = matches!(self.objects[target].name(), "Node" | "Shape" | "Image" | "Text" | "NestedArtboard" | "Bone" | "RootBone" | "Solo");
-        if !made {
+        // (What a constraint can follow in the document: what is placed there in its own
+        // right. A path of a Shape is placed, but within its Shape: Zuri's follow none.)
+        if matches!(self.objects[target].name(), "Rectangle" | "Ellipse" | "Polygon" | "Star" | "Triangle" | "PointsPath") {
+            return Some("constraints that follow a path of a Shape (Zuri's follow what is placed in its own right)");
+        }
+        if !self.made_at(target) {
             return Some(UNSEEN);
         }
         let copies = from.u("doesCopy", 1) != 0 || (ty != "RotationConstraint" && from.u("doesCopyY", 1) != 0);
@@ -1140,6 +1141,15 @@ impl Riv<'_> {
         // letters with other room after them are as near as that.
         let trail = set.last().map_or(0.0, |letter| letter.2) * [0.0, 1.0, 0.5][(align as usize).min(3) % 3];
         Some((o, (-origin.0 * width - trail, -origin.1 * height - up)))
+    }
+
+    /// Whether the object `at` comes into the document as a thing of its own: it is of a
+    /// kind that is drawn, in what is drawn, all the way up to its artboard (nothing that
+    /// this importer passes over, nor what a Solo does not show).
+    fn made_at(&self, at: usize) -> bool {
+        let drawn = |at: &usize| matches!(self.objects[*at].name(), "Node" | "Shape" | "Image" | "Text" | "NestedArtboard" | "Bone" | "RootBone" | "Solo");
+        let mut up = std::iter::successors(Some(at), |at| self.up[*at]).take(2 * DEEPEST + 1);
+        up.all(|at| drawn(&at) || self.objects[at].name() == "Artboard") && drawn(&at)
     }
 
     /// Whether the object `at` is in `root`, itself or through what holds it.
@@ -1531,11 +1541,15 @@ impl Riv<'_> {
         // the file has them.
         let space = mat(&objects[skin]);
         let tendons: Vec<&Obj> = self.inside[skin].iter().map(|tendon| &objects[*tendon]).filter(|tendon| tendon.name() == "Tendon").collect();
-        // (A bone that is not in the document, in what a Solo does not show, holds nothing:
+        // (A bone that is not in the document, in what a Solo does not show or what this
+        // importer passes over, holds nothing:
         // what it holds stands as bound, with the one that stands still.)
         let held: Vec<Option<usize>> = tendons
             .iter()
-            .map(|tendon| place_of(tendon, "boneId", places).filter(|bone| objects[*bone].name().ends_with("Bone") && self.reaches(*bone, places[0])))
+            .map(|tendon| {
+                place_of(tendon, "boneId", places)
+                    .filter(|bone| objects[*bone].name().ends_with("Bone") && self.made_at(*bone) && self.reaches(*bone, places[0]))
+            })
             .collect();
         // ponytail: where a constraint that is left out places a bone, or what the bone is
         // in, is not known here: such a bone is taken to have stood, when the path was
@@ -1585,7 +1599,7 @@ impl Riv<'_> {
             bent.push((vertex, [at, inward, outward]));
         }
         if placed.contains(&true) {
-            self.leave("paths bound to bones that a constraint places (the bones are taken to stand as they were bound)");
+            self.leave("paths bound to bones that a constraint places (the bones are taken to have stood where the document has them when bound)");
         }
         let unseen = tendons
             .iter()
