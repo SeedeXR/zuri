@@ -5,6 +5,65 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 17:26:52 - Session 4 (continued): a Rive file's text modifiers come in, and a font's own weight
+
+**Found at the start of this unit.** 6fdd75c (Rive's renderer, stepped) went to `main`
+after the waiter re-ran a macOS job that had not finished (no failed step): CI `success`,
+engines exit 0. 9c50f28 (dashes) went to `ci` with its waiter.
+
+**Why.** The todo's "Importer: `.riv`, what is left": text modifiers.
+
+**Read first** (rive-runtime at the commit `riv_keys.rs` names): `text_modifier_range.cpp`
+(`coverageAt`: from, to and the falloff points are where in the text, both ends held;
+`computeCoverage`: ranges combined by their mode), `text_modifier_group.cpp`
+(`transform`: moved by x, y, turned and sized about the glyph's middle on its baseline,
+offset by the origin in pixels; `computeOpacity`), `text.cpp` (Step 6: the glyph's own
+transform), `text_modifier_flags.hpp`. Zuri's `text.rs: Modifier::cover` and the place
+modifiers are applied.
+
+**Done** (`riv.rs`). A TextModifierGroup as a Modifier (of the Text, or of the Run its
+range is of), by its first range: units, by index or as parts, start, end (a hair on:
+`NUDGE`), shift, falloff as parts of the range, strength, cubic ease (`handles`, shared
+with keyframe curves); moves, turns and sizes as its flags say, turning and sizing about
+a letter's middle on its baseline (`originY` = the font's ascent over the line's pitch);
+opacity where Rive fades toward it (`invertOpacity`). Keys of the group (where its flags
+say it changes that) and of its first range (the end nudged, unrounded: `Turn::Nudged`).
+Said: more ranges, a first range that takes away, words or lines turned or a modifier's
+own point, a fade of all but the range, variations, a range of a run not brought in,
+keyed ends with a falloff of their own. One set of what is keyed (`moving`) now serves
+the dash offset too, and a stroke with no dash length at rest but keyed lengths is said
+as such.
+- And a fix to the text unit: a run whose style gives no weight is as heavy as its font
+  is unless told (Outfit's default is 100, its thinnest): Zuri's Run was 400, so every
+  such text came in heavier than Rive draws it. Found by Rive's renderer.
+
+**Verified.** Against Rive's renderer with `.riv` files written by a scratch script
+(Outfit embedded, "ABC" at 40): letters turned 0.5, moved 30 by words to half the words,
+sized 1.5: mean 0.04 to 0.06 of 255, 0.11 to 0.19% of pixels apart (before the weight and
+range-end fixes, 1 to 2.2 and 1.5 to 2.9%). The button file is the same as before (its
+style gives a weight). Kept: the text test (the Modifier's fields; letters moved 30 down by
+pixels, and with a range that ends at its unit's middle; turned, of one run, `originY`;
+keys, a turn key without its flag, a keyed end nudged, a second range's key; each note);
+the dash test (no length at rest, keyed). Mutation checks: 18 over the first form (one
+survived: the end's nudge, the case Rive's renderer had shown; added), 7 over what the
+reviews changed (one survived: a second range's key; added): all failing the tests.
+
+**Reviews.** Ponytail: five shrinks, taken (one reading of a font's face, `WGHT`,
+`handles`, `ranges`, no clone, one loop in the test). Code review (high): eight findings.
+Fixed: keys of changes the flags do not make; a keyed end not nudged (and then found
+rounded away by `num`: `Turn::Nudged`); a keyed end with a falloff of its own; a stroke
+whose dash lengths are keyed up from nothing; a range of a run not brought in; the todo
+line I had edited in the wrong place; no handover entry. Not changed: "a target that
+`made_at` passes but is not made": every Shape, hidden Text and NestedArtboard is placed
+when drawn (`placed` calls `call`), so it is made.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree. Lite wasm 90,767 brotli
+(the runtime did not change).
+
+**Open.** The rest of the todo's `.riv` line.
+
+---
+
 ## 2026-12-01 17:05:17 - Session 4 (continued): a Rive file's dashes come in
 
 **Found at the start of this unit.** 88244ae (a Skin keeps how it was bound) went to

@@ -2281,6 +2281,8 @@ fn a_rive_file_comes_in_with_its_text() {
     let em = f64::from(face.units_per_em());
     let (ascent, descent) = (f64::from(face.ascender()) / em, -f64::from(face.descender()) / em);
     let letter = f64::from(face.glyph_hor_advance(face.glyph_index('I').unwrap()).unwrap()) / em;
+    // (It varies by weight: unless a style says, a run is as heavy as the font is unless told.)
+    let heavy = f64::from(face.variation_axes().into_iter().find(|axis| axis.tag.0 == 0x7767_6874).unwrap().def_value);
     let round = |v: f64| (v * 1000.0).round() / 1000.0;
     // An artboard of 200 by 100 with a Text (place 1) at (20, 10) that says `more` of
     // itself, then `inside` it: styles, their paints, runs.
@@ -2305,7 +2307,7 @@ fn a_rive_file_comes_in_with_its_text() {
         inside.push((135, vec![(parent, U(1)), (4, S("label")), (272, U(2)), (268, S("III"))]));
         inside
     };
-    let run = json!({ "type": "Run", "name": "label", "text": "III", "size": 40.0 });
+    let run = json!({ "type": "Run", "name": "label", "text": "III", "size": 40.0, "weight": heavy });
     let fill = json!({ "type": "Fill", "color": "#ff0000" });
 
     // The font comes into the document with its bytes; the Text is where the file has
@@ -2318,7 +2320,7 @@ fn a_rive_file_comes_in_with_its_text() {
     // Two runs in the one style: its paint is the Text's, once.
     let mut twice = plain(vec![]);
     twice.push((135, vec![(parent, U(1)), (272, U(2)), (268, S("!"))]));
-    let again = json!({ "type": "Run", "text": "!", "size": 40.0 });
+    let again = json!({ "type": "Run", "text": "!", "size": 40.0, "weight": heavy });
     assert_eq!(scene(1, vec![], twice).0["children"], json!([fill, run, again]));
     let px = render(&source, 200, 100, 0.0);
     let row = |y: u32| (0..200).filter(|x| pixel(&px, 200, *x, y)[3] > 200).collect::<Vec<u32>>();
@@ -2415,9 +2417,9 @@ fn a_rive_file_comes_in_with_its_text() {
     let (text, notes, source) = scene(2, vec![], styles);
     let named = json!({ "type": "Fill", "name": "Fill", "color": "#ff0000" });
     let runs = json!([
-        { "type": "Run", "name": "label", "text": "III", "size": 40.0, "children": [named] },
+        { "type": "Run", "name": "label", "text": "III", "size": 40.0, "weight": heavy, "children": [named] },
         { "type": "Run", "text": "small", "size": 20.0, "weight": 700.0, "letterSpacing": 2.0, "asset": "Other", "children": [{ "type": "Fill", "color": "#0000ff" }] },
-        { "type": "Run", "text": "!", "size": 40.0, "children": [fill] }
+        { "type": "Run", "text": "!", "size": 40.0, "weight": heavy, "children": [fill] }
     ]);
     assert_eq!(text["children"], runs);
     assert!(notes.is_empty() && source.contains(r#""target": "Fill""#) && source.matches(r#""type": "FontAsset""#).count() == 2, "{notes:?}");
@@ -2449,6 +2451,120 @@ fn a_rive_file_comes_in_with_its_text() {
     let (text, notes, _) = scene(1, vec![], more);
     assert_eq!((&text["type"], notes), (&json!("Text"), vec!["TextStyleFeature".to_string(), "runs of text whose style is not in the file".to_string()]));
     assert_eq!(scene(1, vec![(129, U(1))], plain(vec![])).1, ["fonts that no text that is drawn is in"]);
+    // A TextModifierGroup (6) that moves (335: flags, 4 is a move) the letters of its
+    // range (7) 30 down (323): a Modifier of the Text; its range's ends, falloff (where
+    // it is in the text, here as parts of it: Zuri's as parts of the range), shift and
+    // ease (8) as Zuri says them. The letters are drawn 30 lower.
+    let group = |flags: u64, more: Vec<(u64, Rv)>| (159, [vec![(parent, U(1)), (335, U(flags))], more].concat());
+    let mut moved = plain(vec![]);
+    moved.push(group(4, vec![(323, F(30.0))]));
+    moved.push((158, vec![(parent, U(6)), (327, F(0.2)), (336, F(0.8)), (317, F(0.5)), (318, F(0.6)), (319, F(0.1)), (334, F(0.9)), (316, U(2))]));
+    moved.push((163, vec![(parent, U(7)), (337, F(0.1)), (338, F(0.2)), (339, F(0.3)), (340, F(0.4))]));
+    let (text, notes, _) = scene(1, vec![], moved);
+    let modifier = text["children"].as_array().unwrap().iter().find(|o| o["type"] == "Modifier").cloned().unwrap_or_default();
+    let round = |v: &Value| v.as_f64().map(|v| (v * 1000.0).round() / 1000.0);
+    assert_eq!(
+        (round(&modifier["start"]), round(&modifier["end"]), round(&modifier["falloffFrom"]), round(&modifier["falloffTo"]), round(&modifier["shift"])),
+        (Some(0.2), Some(0.8), Some(0.5), Some(0.667), Some(0.1))
+    );
+    assert_eq!(
+        (&modifier["units"], &modifier["y"], round(&modifier["strength"]), &modifier["interp"], round(&modifier["easeY2"])),
+        (&json!("words"), &json!(30.0), Some(0.9), &json!("cubic"), Some(0.4))
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+    // (And a range that ends at its unit's middle holds it, in Rive: one word, a range to
+    // half of the words, and the word is moved.)
+    let at = 10 + (ascent * 20.0) as u32;
+    for range in [vec![], vec![(316, U(2)), (336, F(0.5))]] {
+        let mut moved = plain(vec![]);
+        moved.extend([group(4, vec![(323, F(30.0))]), (158, [vec![(parent, U(6))], range].concat())]);
+        let px = render(&scene(1, vec![], moved).2, 200, 100, 0.0);
+        let red = |y: u32| (0..200).any(|x| pixel(&px, 200, x, y)[3] > 200);
+        assert_eq!((red(at), red(at + 30)), (false, true));
+    }
+    // (A range that ends at its unit's middle holds it, in Rive: one word, a range to half
+    // of the words, and the word is moved.)
+    let mut half = plain(vec![]);
+    half.extend([group(4, vec![(323, F(30.0))]), (158, vec![(parent, U(6)), (316, U(2)), (336, F(0.5))])]);
+    let (_, _, source) = scene(1, vec![], half);
+    let px = render(&source, 200, 100, 0.0);
+    let red = |y: u32| (0..200).any(|x| pixel(&px, 200, x, y)[3] > 200);
+    assert_eq!((red(at), red(at + 30)), (false, true));
+    // Turned (8) about each letter's middle on its baseline (Rive's): Zuri's point of a
+    // letter's box that is, its baseline down its line. Of one run (378): that Run's.
+    let mut turned = plain(vec![]);
+    turned.extend([group(8, vec![(332, F(0.5))]), (158, vec![(parent, U(6)), (378, U(5))])]);
+    let (text, notes, _) = scene(1, vec![], turned);
+    let modifier = text["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|o| o["children"].as_array())
+        .flatten()
+        .find(|o| o["type"] == "Modifier")
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!((round(&modifier["rotation"]), round(&modifier["originY"]), notes.len()), (Some(28.648), Some(round(&json!(ascent / pitch)).unwrap()), 0));
+    // A key of its move is a key of the Modifier; of its turn, which its flags do not
+    // say it changes (332), none; of its range's end (7: 336), the end a hair on.
+    let mut keyed = plain(vec![]);
+    keyed.extend([group(4, vec![]), (158, vec![(parent, U(6))])]);
+    keyed.extend([
+        (31, vec![]),
+        (25, vec![(51, U(6))]),
+        (26, vec![(53, U(322))]),
+        (30, vec![(70, F(15.0))]),
+        (26, vec![(53, U(332))]),
+        (30, vec![(70, F(1.0))]),
+    ]);
+    keyed.extend([(25, vec![(51, U(7))]), (26, vec![(53, U(336))]), (30, vec![(70, F(0.5))])]);
+    let (_, notes, source) = scene(1, vec![], keyed);
+    assert!(
+        source.contains(r#""property": "x""#) && source.contains(r#""target": "TextModifierGroup""#) && !source.contains(r#""property": "rotation""#),
+        "{source}"
+    );
+    assert!(source.contains(r#""property": "end""#) && source.contains(r#""value": 0.50001"#), "{notes:?} {source}");
+    // (A range whose end is keyed and whose falloff is where it is in the text: said, for
+    // Zuri's goes with the range.)
+    let mut falling = plain(vec![]);
+    falling.extend([group(4, vec![]), (158, vec![(parent, U(6)), (317, F(0.3))])]);
+    falling.extend([(31, vec![]), (25, vec![(51, U(7))]), (26, vec![(53, U(336))]), (30, vec![(70, F(0.5))])]);
+    assert_eq!(
+        scene(1, vec![], falling).1,
+        ["text modifier ranges whose ends are keyed and whose falloff is where it is in the text (it goes with the range)"]
+    );
+    // Said: more than one range (the first is kept), a first range that takes away (162:
+    // nothing is changed), turning words, a fade of all but the range, a variation.
+    let said = |flags: u64, more: Vec<(u64, Rv)>, after: Objects| {
+        let mut with = plain(vec![]);
+        with.push(group(flags, more));
+        with.extend(after);
+        scene(1, vec![], with).1
+    };
+    let range = |more: Vec<(u64, Rv)>| (158, [vec![(parent, U(6))], more].concat());
+    assert_eq!(said(4, vec![], vec![range(vec![]), range(vec![])]), ["text modifiers of more than one range (the first is kept)"]);
+    // (A key of the second range (8) is of nothing that comes in.)
+    let mut second = plain(vec![]);
+    second.extend([group(4, vec![]), range(vec![]), range(vec![])]);
+    second.extend([(31, vec![]), (25, vec![(51, U(8))]), (26, vec![(53, U(336))]), (30, vec![(70, F(0.5))])]);
+    assert!(!scene(1, vec![], second).2.contains(r#""property": "end""#));
+    assert_eq!(said(4, vec![], vec![range(vec![(326, U(1))])]), ["text modifiers whose first range takes away, multiplies or takes the least (they are left)"]);
+    assert_eq!(
+        said(8, vec![], vec![range(vec![(316, U(2))])]),
+        ["text modifiers that turn or size words, lines, or about a point of their own (Rive turns each letter about its own middle)"]
+    );
+    assert_eq!(said(32, vec![(324, F(0.5))], vec![range(vec![])]), ["text modifiers that fade all but their range (Rive's shows the range alone)"]);
+    assert_eq!(said(96, vec![(324, F(0.5))], vec![range(vec![])]), Vec::<String>::new());
+    assert_eq!(said(4, vec![], vec![range(vec![]), (162, vec![(parent, U(6)), (320, U(0x7767_6874)), (321, F(700.0))])]), ["TextVariationModifier"]);
+    // (A range of a run that is not brought in, its style not in the file (8, 9): left,
+    // not laid over the whole Text.)
+    let (text, notes, _) = {
+        let mut with = plain(vec![]);
+        with.extend([group(4, vec![(323, F(30.0))]), (135, vec![(parent, U(1)), (272, U(99)), (268, S("x"))]), range(vec![(378, U(7))])]);
+        scene(1, vec![], with)
+    };
+    assert!(!text.to_string().contains("Modifier") && notes.contains(&"text modifiers of a run that is not brought in".to_string()), "{notes:?}");
+
     // A TransformConstraint (83) on a Node (6, 7) that puts it at a corner of the Text's
     // box (372: `originX`): the box is the Text's own, inside its group where it is in
     // one (placed by its middle), which has a name of its own; the Text itself where not.
@@ -2533,6 +2649,12 @@ fn a_rive_file_comes_in_with_its_dashes() {
     // A share of the path's length, more than two lengths, none of any length, a second
     // path in the Shape (10): each said.
     let notes = |dash: Vec<(u64, Rv)>, lengths: &[(f32, bool)], more: Objects| line(dash, lengths, more).1;
+    // (No length at rest, keyed to some: said as such, and left out.)
+    let growing = vec![(31, vec![]), (25, vec![(51, U(8))]), (26, vec![(53, U(692))]), (30, vec![(70, F(20.0))])];
+    assert_eq!(
+        notes(vec![], &[(0.0, false)], growing),
+        ["keys of Dash length", "strokes dashed with no length at rest, whose lengths are keyed (they are left out)"]
+    );
     assert_eq!(notes(vec![], &[(0.1, true)], vec![]), ["dashes that are a share of the path's length (the stroke is solid)"]);
     assert_eq!(notes(vec![], &[(20.0, false), (10.0, false), (5.0, false)], vec![]), ["dash patterns of more than a dash and a gap (the first two are kept)"]);
     // (A gap of no length: Rive's stroke is whole, and so is Zuri's.)

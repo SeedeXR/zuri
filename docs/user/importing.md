@@ -247,8 +247,8 @@ What is imported:
   document uses: see the format), once however many texts are in it. A Text is
   placed, turned, sized, faded, keyed and listened on as a group is, with its runs as
   Runs (a host sets one's words by its name), each with its style's size, room
-  between letters, weight (of a font that varies by weight) and font where it is not
-  the Text's. Where all the runs are in one style its paints are the Text's; where
+  between letters, weight (of a font that varies by weight: where its style says
+  none, the font's own, as Rive draws it) and font where it is not the Text's. Where all the runs are in one style its paints are the Text's; where
   they are in several, each Run has its style's (a style that several Runs are in
   has its paints on each, named on the first: a key of one is of the first's). Its
   lines are as far apart as the font says, or as its style says; it is set from the
@@ -267,6 +267,16 @@ What is imported:
   Shape; and IK, reaching up as many bones as the file says. Rive bends an IK chain
   one way, or the other where it says so; Zuri the way the chain bends as it
   stands: which way the document's chain bends says which Zuri's is told.
+- Text modifiers: each group of a Text is a Modifier of it (of a Run, where its range
+  is of one run), by its first range: units, by index or as parts of the text, where
+  it starts and ends, how far it is shifted, its falloff (Rive's is where in the text
+  it is, Zuri's how far into the range), strength and ease; and what the group says it
+  changes: where letters are, their turn, their size about each letter's middle on
+  its baseline, as Rive turns them, and their opacity where Rive fades the range
+  toward it. Keys of what the group does and of its first range are keys of the
+  Modifier. Rive's range holds a unit whose middle is at its end and Zuri's does not:
+  its end is written a hair further on. As Rive's renderer draws them, to within a
+  fifth of a percent of pixels (letters turned, moved by words, and sized).
 - A stroke's dashes: the first of a DashPath's lengths is the stroke's `dash` and the
   second its `gap` (one length is both), and its offset is the stroke's `dashOffset`
   the other way round (Rive's first dash begins that far along, and Zuri's pattern is
@@ -393,7 +403,11 @@ What is not imported: the command says which of these a file has ("not imported:
   animation: said. One that is hidden is a group of what it holds.
 - Of text: justified lines (set from the left); what a font varies by other than its
   weight, and what a style has besides its paints and its weight (OpenType features
-  and the like); a run whose style is not in the file; text modifiers; a blend mode; a text in a font that is not in the file
+  and the like); a run whose style is not in the file; of text modifiers, all but a
+  group's first range, a first range that takes away, multiplies or takes the least,
+  turning or sizing words or lines or about a point of a modifier's own (Rive turns
+  each letter about its own middle), a fade of all but the range (Rive's shows the
+  range alone, unless it says otherwise), varying the font, following a path; a blend mode; a text in a font that is not in the file
   (hosted elsewhere), which is a group of what it holds; how wide the lines of a Text
   are, where that places it, is worked out from the font's own advances, without
   kerning or the breaking of lines (or, down, of runs of other sizes on one line): a

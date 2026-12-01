@@ -182,8 +182,8 @@ struct Riv<'a> {
     /// The bound paths whose Skins are not written after all: their points are put
     /// where they were bound.
     baked: BTreeSet<usize>,
-    /// The DashPaths whose offset is keyed.
-    marching: BTreeSet<usize>,
+    /// What is keyed: each object with the key of a property of it.
+    moving: BTreeSet<(usize, u64)>,
     /// What a constraint places.
     placed: BTreeSet<usize>,
     /// How many shares may yet be written: see `SHARES`.
@@ -198,6 +198,8 @@ struct Riv<'a> {
     named: Names,
     /// For each run of a text, its style.
     styled: BTreeMap<usize, usize>,
+    /// For each text modifier range that is of one run of its text, that run.
+    ranged: BTreeMap<usize, usize>,
     /// For each NestedArtboard that is in the document: what it says of itself there
     /// (its artboard, what it plays), and whether it is off its own place.
     nests: BTreeMap<usize, (Map<String, J>, bool)>,
@@ -214,6 +216,18 @@ struct Riv<'a> {
     /// and those that are.
     boxes: BTreeMap<usize, String>,
     boxed: BTreeSet<usize>,
+}
+
+/// How much further on a text modifier range's end is written: Rive's range holds a unit
+/// whose middle is at its end, and Zuri's does not.
+const NUDGE: f64 = 1e-5;
+
+/// The tag of a font's weight axis, 'wght', as four letters in a number.
+const WGHT: u64 = 0x7767_6874;
+
+/// The two handles of a cubic ease, as Rive's are unless said.
+fn handles(curve: &Obj) -> [f64; 4] {
+    [("x1", 0.42), ("y1", 0.0), ("x2", 0.58), ("y2", 1.0)].map(|(of, rest)| curve.f(of, rest))
 }
 
 /// Whether a Rive object of the kind `name` is a path of a Shape.
@@ -278,6 +292,8 @@ enum Turn {
     Same,
     /// The other way: a dash offset (Rive's moves the pattern on, Zuri's back).
     Negated,
+    /// A hair further on, and not rounded: a text modifier range's end (see `NUDGE`).
+    Nudged,
     Degrees,
     Moved(f64),
     Color(f64),
@@ -441,6 +457,23 @@ impl Riv<'_> {
                 let stroke = above(i).filter(|stroke| stroke.1.name() == "Stroke" && from.u("offsetIsPercentage", 0) == 0 && self.dashed(i))?.0;
                 return Some((stroke, "dashOffset", Turn::Negated));
             }
+            // A text modifier group is a Modifier, and its first range is that Modifier's.
+            // (Of what its flags say it changes.)
+            ("TextModifierGroup", "rotation") if from.u("modifierFlags", 0) & 8 != 0 => ("rotation", Turn::Degrees),
+            ("TextModifierGroup", "x" | "y") if from.u("modifierFlags", 0) & 4 != 0 => (property, Turn::Same),
+            ("TextModifierGroup", "scaleX" | "scaleY") if from.u("modifierFlags", 0) & 16 != 0 => (property, Turn::Same),
+            ("TextModifierGroup", "opacity") if from.u("modifierFlags", 0) & 96 == 96 => (property, Turn::Same),
+            ("TextModifierRange", "modifyFrom" | "modifyTo" | "offset" | "strength") => {
+                let (group, _) = above(i)?;
+                let (to, turn) = match property {
+                    "modifyFrom" => ("start", Turn::Same),
+                    // (As at rest, a hair further on.)
+                    "modifyTo" => ("end", Turn::Nudged),
+                    "offset" => ("shift", Turn::Same),
+                    _ => ("strength", Turn::Same),
+                };
+                return (self.ranges(group).next() == Some(i)).then_some((group, to, turn));
+            }
             ("Dash", "length") => {
                 let (dashes, _) = above(i)?;
                 let at = self.inside[dashes].iter().filter(|dash| self.objects[**dash].name() == "Dash").position(|dash| *dash == i)?;
@@ -469,6 +502,7 @@ impl Riv<'_> {
         let value = match (from.name(), turn, from.get("value")) {
             ("KeyFrameDouble", Turn::Same, _) => num(from.f("value", 0.0)),
             ("KeyFrameDouble", Turn::Negated, _) => num(-from.f("value", 0.0)),
+            ("KeyFrameDouble", Turn::Nudged, _) => json!(from.f("value", 0.0) + NUDGE),
             ("KeyFrameDouble", Turn::Degrees, _) => num(from.f("value", 0.0).to_degrees()),
             ("KeyFrameDouble", Turn::Moved(by), _) => num(from.f("value", 0.0) + by),
             ("KeyFrameColor", Turn::Color(fade), color) => hex(if let Some(Val::Color(color)) = color { *color } else { 0 }, *fade),
@@ -518,11 +552,7 @@ impl Riv<'_> {
     fn curve(&self, k: usize, places: &[usize]) -> Option<std::result::Result<[f64; 4], &'static str>> {
         let from = &self.objects[k];
         let curve = &self.objects[place_of(from, "interpolatorId", places)?];
-        Some(if curve.name() == "CubicEaseInterpolator" {
-            Ok([("x1", 0.42), ("y1", 0.0), ("x2", 0.58), ("y2", 1.0)].map(|(of, rest)| curve.f(of, rest)))
-        } else {
-            Err(curve.name())
-        })
+        Some(if curve.name() == "CubicEaseInterpolator" { Ok(handles(curve)) } else { Err(curve.name()) })
     }
 
     /// What the keyframes `keys` (one at least) make a number at `frame`, as Rive's
@@ -1042,10 +1072,12 @@ impl Riv<'_> {
         // What the font says of its lines: how far a baseline is below the top of its
         // line and how far the line goes on below it, as parts of the size. Rive sets
         // lines that far apart unless a style says how far; Zuri by a number of sizes.
-        let face = match objects[fonts[&first].0 + 1].get("bytes") {
+        // (A font's bytes follow it.)
+        let face_of = |asset: usize| match objects[asset + 1].get("bytes") {
             Some(Val::Bytes(bytes)) => Face::parse(bytes, 0).ok(),
             _ => None,
         };
+        let face = face_of(fonts[&first].0);
         let em = face.as_ref().map_or(1.0, |face| f64::from(face.units_per_em()));
         let (ascent, descent) = face.as_ref().map_or((1.0, 0.2), |face| (f64::from(face.ascender()) / em, -f64::from(face.descender()) / em));
         if face.is_none() {
@@ -1065,6 +1097,7 @@ impl Riv<'_> {
         // A Run for each run, in its style: size, weight, spacing, font, and the paints
         // of the style. Where every run is in one style, its paints are the Text's.
         let (one, mut made, mut children, mut set) = (runs.iter().all(|run| run.1 == first), BTreeMap::new(), Vec::new(), Vec::new());
+        let mut at = BTreeMap::new();
         for &(run, style) in &runs {
             let (of, again) = (&objects[style], made.contains_key(&style));
             if !again {
@@ -1090,10 +1123,17 @@ impl Riv<'_> {
             // (A font that varies: how heavy it is here. 'wght', as four letters in a number.)
             for axis in self.inside[style].iter().map(|axis| &objects[*axis]).filter(|axis| axis.name() == "TextStyleAxis").collect::<Vec<_>>() {
                 match axis.u("tag", 0) {
-                    0x7767_6874 => drop(ro.insert("weight".into(), num(axis.f("axisValue", 400.0)))),
+                    WGHT => drop(ro.insert("weight".into(), num(axis.f("axisValue", 400.0)))),
                     _ if again => {}
                     _ => self.leave("what a font varies by other than its weight"),
                 }
+            }
+            // (A font that varies by weight, where the style says none, is as heavy as the
+            // font is unless told: Zuri's Run is 400 unless told.)
+            if !ro.contains_key("weight") {
+                let heavy = face_of(fonts[&style].0)
+                    .and_then(|face| face.variation_axes().into_iter().find(|axis| u64::from(axis.tag.0) == WGHT).map(|axis| axis.def_value));
+                put(&mut ro, "weight", num(f64::from(heavy.unwrap_or(400.0))), 400.0);
             }
             if fonts[&style].1 != fonts[&first].1 {
                 ro.insert("asset".into(), json!(fonts[&style].1));
@@ -1105,7 +1145,21 @@ impl Riv<'_> {
             }
             // (For measuring: each letter with its size and the room after it.)
             set.extend(text.chars().map(|letter| (letter, of.f("fontSize", 12.0), of.f("letterSpacing", 0.0))));
+            at.insert(run, children.len());
             children.push(J::Object(ro));
+        }
+        // Its modifiers: on the Text, or on the Run a range is of.
+        for group in self.inside[i].clone().into_iter().filter(|group| objects[*group].name() == "TextModifierGroup") {
+            let Some((run, modifier)) = self.modifier(group, ascent / pitch) else { continue };
+            match run.map(|run| at.get(&run).and_then(|at| children[*at].as_object_mut())) {
+                None => children.push(modifier),
+                Some(Some(run)) => {
+                    if let Some(of) = run.entry("children").or_insert_with(|| json!([])).as_array_mut() {
+                        of.push(modifier);
+                    }
+                }
+                Some(None) => self.leave("text modifiers of a run that is not brought in"),
+            }
         }
         o.insert("children".into(), J::Array(children));
         // The box. Rive's Text is as wide as its lines (0), as wide as it says and as tall
@@ -1163,6 +1217,101 @@ impl Riv<'_> {
         // letters with other room after them are as near as that.
         let trail = set.last().map_or(0.0, |letter| letter.2) * [0.0, 1.0, 0.5][(align as usize).min(3) % 3];
         Some((o, (-origin.0 * width - trail, -origin.1 * height - up)))
+    }
+
+    /// The text modifier group `group` as a Modifier, by its first range, and the run
+    /// that range is of (where it is of one). `baseline`: how far down its line a
+    /// letter's baseline is, as a part of the line. None where it changes nothing.
+    fn modifier(&mut self, group: usize, baseline: f64) -> Option<(Option<usize>, J)> {
+        let objects = self.objects;
+        let g = &objects[group];
+        // (What else it has, a variation of the font or a path to follow, is left, and said.)
+        self.inside[group].clone().into_iter().filter(|other| objects[*other].name() != "TextModifierRange").for_each(|other| self.pass(other));
+        let (range, more) = {
+            let mut ranges = self.ranges(group);
+            (ranges.next()?, ranges.next().is_some())
+        };
+        if more {
+            self.leave("text modifiers of more than one range (the first is kept)");
+        }
+        let r = &objects[range];
+        // (Of nothing, a range that takes away, multiplies or takes the least leaves
+        // nothing, or less than nothing.)
+        if matches!(r.u("modeValue", 0), 1..=3) {
+            self.leave("text modifiers whose first range takes away, multiplies or takes the least (they are left)");
+            return None;
+        }
+        let mut m = Map::from_iter([("type".to_string(), json!("Modifier"))]);
+        self.call(&mut m, group, false);
+        Self::name_of(&mut m, "units", r.u("unitsValue", 0), &["characters", "letters", "words", "lines"]);
+        if r.u("typeValue", 0) == 1 {
+            m.insert("byIndex".into(), json!(true));
+        }
+        // Rive's falloff is where it is in the text, as the range's ends are; Zuri's how far
+        // into the range.
+        let (from, to) = (r.f("modifyFrom", 0.0), r.f("modifyTo", 1.0));
+        let into = |at: f64, rest: f64| if to > from { (at - from) / (to - from) } else { rest };
+        // (Where the range's ends are keyed, Rive's falloff stays where it is in the text,
+        // and Zuri's goes with the range.)
+        let falls = (r.f("falloffFrom", 0.0), r.f("falloffTo", 1.0)) != (from, to);
+        if falls && (self.moving.contains(&(range, 327)) || self.moving.contains(&(range, 336))) {
+            self.leave("text modifier ranges whose ends are keyed and whose falloff is where it is in the text (it goes with the range)");
+        }
+        put(&mut m, "start", num(from), 0.0);
+        // (Rive's range holds a unit whose middle is at its end, and Zuri's does not: its end
+        // is a hair further on.)
+        put(&mut m, "end", json!(to + NUDGE), 1.0 + NUDGE);
+        put(&mut m, "shift", num(r.f("offset", 0.0)), 0.0);
+        put(&mut m, "falloffFrom", num(into(r.f("falloffFrom", 0.0), 0.0)), 0.0);
+        put(&mut m, "falloffTo", num(into(r.f("falloffTo", 1.0), 1.0)), 1.0);
+        put(&mut m, "strength", num(r.f("strength", 1.0)), 1.0);
+        if let Some(curve) = self.inside[range].iter().map(|curve| &objects[*curve]).find(|curve| curve.name() == "CubicInterpolatorComponent") {
+            m.insert("interp".into(), json!("cubic"));
+            for (to, v) in ["easeX1", "easeY1", "easeX2", "easeY2"].into_iter().zip(handles(curve)) {
+                m.insert(to.into(), num(v));
+            }
+        }
+        // What it changes, as its flags say: where a letter is, its turn, its size, its
+        // opacity.
+        let flags = g.u("modifierFlags", 0);
+        let (moved, turned, sized, faded) = (flags & 4 != 0, flags & 8 != 0, flags & 16 != 0, flags & 32 != 0);
+        if moved {
+            put(&mut m, "x", num(g.f("x", 0.0)), 0.0);
+            put(&mut m, "y", num(g.f("y", 0.0)), 0.0);
+        }
+        if turned {
+            put(&mut m, "rotation", num(g.f("rotation", 0.0).to_degrees()), 0.0);
+        }
+        if sized {
+            put(&mut m, "scaleX", num(g.f("scaleX", 1.0)), 1.0);
+            put(&mut m, "scaleY", num(g.f("scaleY", 1.0)), 1.0);
+        }
+        // Rive turns and sizes each letter about the middle of its advance on the baseline
+        // (and so far off as its origin says, where it says one); Zuri about a point of the
+        // unit's box: the same, for letters about that point.
+        if turned || sized {
+            let letters = r.u("unitsValue", 0) <= 1;
+            let pinned = flags & 1 == 0 || (g.f("originX", 0.0) == 0.0 && g.f("originY", 0.0) == 0.0);
+            m.insert("originY".into(), num(baseline));
+            if !(letters && pinned) {
+                self.leave("text modifiers that turn or size words, lines, or about a point of their own (Rive turns each letter about its own middle)");
+            }
+        }
+        // Rive's fades the range toward its opacity where it says so (`invertOpacity`), as
+        // Zuri's does; otherwise it shows the range alone, faded.
+        if faded {
+            if flags & 64 != 0 {
+                put(&mut m, "opacity", num(g.f("opacity", 1.0)), 1.0);
+            } else {
+                self.leave("text modifiers that fade all but their range (Rive's shows the range alone)");
+            }
+        }
+        Some((self.ranged.get(&range).copied(), J::Object(m)))
+    }
+
+    /// The text modifier ranges of the group `group`, in order.
+    fn ranges(&self, group: usize) -> impl Iterator<Item = usize> + '_ {
+        self.inside[group].iter().copied().filter(|range| self.objects[*range].name() == "TextModifierRange")
     }
 
     /// Whether the object `at` comes into the document as a thing of its own: it is of a
@@ -1344,7 +1493,7 @@ impl Riv<'_> {
                 Some(self.hold(i, own, apart, seen))
             }
             // (A text's styles and runs are said by it.)
-            "TextStylePaint" | "TextValueRun" => None,
+            "TextStylePaint" | "TextValueRun" | "TextModifierGroup" => None,
             // (One that is not in the document, which is said where that is found, or
             // that is hidden, is a group of what it holds.)
             "NestedArtboard" => {
@@ -1727,8 +1876,13 @@ impl Riv<'_> {
         }
         // (Rive draws nothing of a stroke whose dashes have no length, or that has none.)
         let undashed = |dashes: &usize| self.objects[*dashes].name() == "DashPath" && !self.dash_lengths(*dashes).iter().any(|length| length.0 > 0.0);
-        if ty == "Stroke" && self.inside[i].iter().any(undashed) {
-            self.leave("strokes dashed with no length (Rive draws nothing of them)");
+        if let Some(&dashes) = self.inside[i].iter().find(|dashes| ty == "Stroke" && undashed(dashes)) {
+            let keyed = self.inside[dashes].iter().any(|dash| self.moving.contains(&(*dash, 692)));
+            self.leave(if keyed {
+                "strokes dashed with no length at rest, whose lengths are keyed (they are left out)"
+            } else {
+                "strokes dashed with no length (Rive draws nothing of them)"
+            });
             return None;
         }
         let mut o = Map::new();
@@ -1860,7 +2014,7 @@ impl Riv<'_> {
         // the pattern's end: where the path is not a whole number of dashes and gaps long,
         // that differs (at rest, or as the offset is keyed).
         let offset = from.f("offset", 0.0);
-        if offset != 0.0 || self.marching.contains(&i) {
+        if offset != 0.0 || self.moving.contains(&(i, 690)) {
             if from.u("offsetIsPercentage", 0) != 0 {
                 self.leave("dash offsets that are a share of the path's length (left)");
             } else {
@@ -2048,7 +2202,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         bent: BTreeMap::new(),
         tendons: BTreeMap::new(),
         baked: BTreeSet::new(),
-        marching: BTreeSet::new(),
+        moving: BTreeSet::new(),
         placed: BTreeSet::new(),
         shares: SHARES,
         still: None,
@@ -2056,6 +2210,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         pictures: BTreeMap::new(),
         named: Names::default(),
         styled: BTreeMap::new(),
+        ranged: BTreeMap::new(),
         nests: BTreeMap::new(),
         aside: BTreeMap::new(),
         aims: BTreeMap::new(),
@@ -2236,8 +2391,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             still |= r.bind(path, skin, places);
         }
         let jointed: Vec<usize> = places.iter().filter_map(|at| r.tendons.get(at)).flat_map(|bound| bound.0.iter().flatten().copied()).collect();
-        let marching = anims.iter().flat_map(|anim| &anim.tracks).filter(|track| track.1 == 690).filter_map(|track| track.0);
-        r.marching.extend(marching.filter(|at| objects[*at].name() == "DashPath"));
+        r.moving.extend(anims.iter().flat_map(|anim| &anim.tracks).filter_map(|track| Some((track.0?, track.1))));
         // (Only what a Track will be of: keys of a kind that is not imported name nothing.)
         let keyed = anims.iter().flat_map(|anim| &anim.tracks).filter_map(|(object, key, frames)| {
             let to = object.zip(u16::try_from(*key).ok().and_then(property)).and_then(|(object, of)| r.keyed(object, of.0));
@@ -2250,6 +2404,9 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         // (A run of a text names its style by its place.)
         let style = |run: &usize| place_of(&objects[*run], "styleId", places).filter(|style| objects[*style].name() == "TextStylePaint");
         r.styled.extend(places.iter().filter(|at| objects[**at].name() == "TextValueRun").filter_map(|run| Some((*run, style(run)?))));
+        // (And a text modifier's range the run it is of, where it is of one.)
+        let run = |range: &usize| place_of(&objects[*range], "runId", places).filter(|run| objects[*run].name() == "TextValueRun");
+        r.ranged.extend(places.iter().filter(|at| objects[**at].name() == "TextModifierRange").filter_map(|range| Some((*range, run(range)?))));
         let mut given = Names::default();
         // A nested artboard is found by a host by its name, which is its own among its
         // artboard's, has no "/" in it (a host's path is parted there) and is no number
