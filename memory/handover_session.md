@@ -5,6 +5,49 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 02:38:21 - Session 4 (continued): scripting, reverseConvert
+
+**Found at the start of this unit.** a00da30 (a converter in Luau) on `ci`, its waiter
+running (the first CI run that builds Luau on Linux and Windows).
+
+**Done.** A Bind with a script that writes back (`toSource`, `twoWay`) sends what its
+object holds through the script's `reverseConvert` when that changes (`reversed`, a
+cache per Bind like the converter's); what comes back goes into the Property if it can
+hold it (a number or a bool to a number or a bool, a number to a color, a string to a
+string, an Option's name to an enum), and the Property may then be of another kind than
+the object (the script turns one into the other). Where the script gives back nothing it
+can hold, the Property stays as it is (said where something came back): the first try
+let what the object held go in as it was, which put a 3 into an enum of two Options.
+
+**Reviews.** The code review: a number back into an enum past its Options, or one that
+is not finite (either way), went in (refused); both ways, the value the Property wrote
+out was turned back into it at the next frame, which a lossy pair of functions moved
+(the way back is told it: `reversed` seeded with it); `convert` ran on a Bind that only
+writes back (not now); a number back skipped the Bind's `mul`, `add`, limits and
+`round` (shaped now); the editor's build, which runs no script, wrote the raw value
+into a Property of another kind (the Property stays); every script of an instance
+shared one global table (each user's chunk has an environment of its own over Luau's);
+the schema's text of `script` named only `convert`. The ponytail review: what the
+object holds worked out once, for both ways.
+
+**Verified.** `bash scripts/verify.sh` exit 0 (OK); the lite wasm 91,998 bytes brotli, 2
+under the tripwire (the next player change will meet it: find what grew first);
+mutation checks of the way back (its cache, a color, a number not for a string, a bool,
+an Option by name and by position and past the last, a number not finite either way,
+shaping, the Property kept, the Bind handled, the authoring build's stub under `json`,
+the seed of the way back, a Bind that only writes back, each Bind's globals): each
+caught but one equivalent (a value a script is not given: the plain way writes nothing
+either). CI of a00da30: Linux passed; Windows failed in the C ABI test (the C program
+did not link the library with Luau in it, LNK1120, the missing symbols on the linker's
+stdout, which the test did not print): the test now links the C runtime as a DLL
+(`-fms-runtime-lib=dll`, as Rust's and the cc crate's objects have it; clang's own is
+the static one) and prints the linker's stdout. Not seen to pass on Windows yet.
+
+**Open.** As before: inputs, the C ABI and hosts, the WASI web build, the other kinds,
+the owner's answer on a `.riv`'s scripts.
+
+---
+
 ## 2026-12-02 02:18:23 - Session 4 (continued): scripting, a converter in Luau
 
 **Found at the start of this unit.** 86eba17 (component lists) on `main`: CI `success`,

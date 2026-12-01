@@ -696,7 +696,7 @@ Writes a view-model Property into `property` of the parent object every frame (o
 | `trim` | boolean | `false` | Bind of a string onto a string property: without the spaces and line ends at its two ends. |
 | `commas` | boolean | `false` | Bind of a number onto a string property: a comma before every three digits of the whole part (1,234,567). |
 | `trimZeros` | boolean | `false` | Bind of a number onto a string property: without the zeros that end its decimals, and the point where none is left (2.50 is 2.5, and 3.00 is 3). |
-| `script` | reference |  | Bind: the ScriptAsset (a converter) its value goes through on its way to the object: the script's `convert` is called with the Property's value when that changes, and what it gives back is written. |
+| `script` | reference |  | Bind: the ScriptAsset (a converter) its value goes through: the script's `convert` is called with the Property's value when that changes, and what it gives back is written to the object; on a Bind that writes back, its `reverseConvert` with what the object holds, and what that gives back goes into the Property. |
 
 ## ImageAsset
 

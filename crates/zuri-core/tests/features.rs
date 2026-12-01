@@ -5178,6 +5178,15 @@ fn a_bind_goes_through_its_script() {
     let mut changed = scene(&converter(r#"convert = function(self, n) string.upper = nil return "changed" end"#), three);
     assert_eq!(changed.string("out"), Some("3"));
     assert!(changed.script_errors().iter().any(|e| e.contains("readonly")), "{:?}", changed.script_errors());
+    // Each Bind's globals are its own: both count from 1.
+    let counting = "count = 0 return function() return { convert = function(self, n) count += 1 return count end } end";
+    let mut apart = scene(counting, three);
+    assert!(apart.set_number("n", 4.0));
+    apart.advance(0.1);
+    assert_eq!((apart.string("out"), x_of(&apart, "dot")), (Some("2"), 2.0));
+    // A number that is not finite is nothing a property can hold.
+    let mut infinite = scene(&converter("convert = function(self, n) return n / 0 end"), three);
+    assert_eq!((x_of(&infinite, "dot"), infinite.script_errors().len()), (3.0, 2));
     // What comes back that the property cannot hold passes the value on, and is said.
     let mut stringy = scene(&converter(r#"convert = function(self, n) return "wide" end"#), three);
     assert_eq!((stringy.string("out"), x_of(&stringy, "dot")), (Some("wide"), 3.0));
@@ -5208,15 +5217,10 @@ fn a_bind_goes_through_its_script() {
           { "type": "Node", "children": [ { "type": "Bind", "source": "n", "property": "x", "script": "boom" } ] } ] }"#;
     let said = play(&load(nested)).script_errors();
     assert!(said.len() == 1 && said[0].contains("boom"), "{said:?}");
-    // Refused when the file is loaded: a script that does not compile, and a script on a
-    // Bind that writes back.
+    // Refused when the file is loaded: a script that does not compile.
     let objects = json::compile(&format!(r#"{{ "zuri": 1, "children": [ {} ] }}"#, source("return function(", three)), &|_| unreachable!()).unwrap();
     let error = File::load(&format::write(&objects, 0).unwrap()).map(|_| ()).unwrap_err().0;
     assert!(error.contains("ScriptAsset") && error.contains("conv"), "{error}");
-    let both = source(&converter(""), three).replace(r#""property": "x", "script": "conv""#, r#""property": "x", "script": "conv", "direction": "twoWay""#);
-    let objects = json::compile(&format!(r#"{{ "zuri": 1, "children": [ {both} ] }}"#), &|_| unreachable!()).unwrap();
-    let error = File::load(&format::write(&objects, 0).unwrap()).map(|_| ()).unwrap_err().0;
-    assert!(error.contains("a Bind with a script writes to the object only"), "{error}");
     // Nor yet a script `into` a nested artboard, or on a list's `count`.
     for bind in [r#""into": "n""#, r#""property": "count""#] {
         let objects = json::compile(
@@ -5234,4 +5238,89 @@ fn a_bind_goes_through_its_script() {
         let error = File::load(&format::write(&objects, 0).unwrap()).map(|_| ()).unwrap_err().0;
         assert!(error.contains("not `into` a nested artboard, nor a list's `count`"), "{error}");
     }
+}
+
+#[cfg(feature = "scripting")]
+#[test]
+fn a_bind_goes_back_through_its_script() {
+    // `dot`'s x is `a`; a second Bind writes x back into `b` (of the kind `kind`) through
+    // the script `back`, whose `reverseConvert` is `body`.
+    let shaped = |kind: &str, body: &str, how: &str| {
+        let code = serde_json::to_string(&format!(
+            "return function() return {{ reverseConvert = function(self, x) {body} end, convert = function(self, n) return 'a string for x' end }} end"
+        ))
+        .unwrap();
+        let mut inst = play(&load(&format!(
+            r#"{{ "type": "ScriptAsset", "name": "back", "code": {code} }},
+            {{ "type": "Artboard", "width": 10, "height": 10, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "a", "valueType": "number", "value": 3 }},
+                {{ "type": "Property", "name": "b", {kind} }} ] }},
+              {{ "type": "Node", "name": "dot", "children": [ {{ "type": "Bind", "source": "a", "property": "x" }},
+                {{ "type": "Bind", "source": "b", "property": "x", "direction": "toSource", "script": "back"{how} }} ] }} ] }}"#
+        )));
+        inst.advance(0.1);
+        inst
+    };
+    // (A Bind that only writes back calls no `convert`: its string for x is never said.)
+    let scene = |kind: &str, body: &str| shaped(kind, body, "");
+    let number = r#""valueType": "number""#;
+    // What comes back goes in: a number, a string for a string (though x is a number), an
+    // enum's Option by name, a bool as 1 or 0, a number for a color.
+    assert_eq!(scene(number, "return x * 10").number("b"), Some(30.0));
+    assert_eq!(scene(r#""valueType": "string""#, r#"return "at " .. x"#).string("b"), Some("at 3"));
+    let mode = r#""valueType": "enum", "children": [ { "type": "Option", "name": "idle" }, { "type": "Option", "name": "busy" } ]"#;
+    assert_eq!(scene(mode, r#"return if x > 2 then "busy" else "idle""#).number("b"), Some(1.0));
+    assert_eq!(scene(r#""valueType": "bool""#, "return x > 2").number("b"), Some(1.0));
+    assert_eq!(scene(r#""valueType": "color""#, "return 0xff00ff00 + x").color("b"), Some(0xff00_ff03));
+    // What it cannot hold, an Option the enum has not, or nothing: the Property stays as it
+    // is (said where something came back).
+    let mut wrong = scene(number, r#"return "three""#);
+    assert_eq!((wrong.number("b"), wrong.script_errors()), (Some(0.0), vec!["back: reverseConvert gave back what the Property 'b' cannot hold".to_string()]));
+    let mut numbered = scene(r#""valueType": "string""#, "return x");
+    assert_eq!(numbered.script_errors().len(), 1);
+    assert_eq!(numbered.string("b"), Some(""));
+    let mut asleep = scene(mode, r#"return "asleep""#);
+    assert_eq!((asleep.number("b"), asleep.script_errors().len()), (Some(0.0), 1));
+    assert_eq!(scene(number, "return nil").number("b"), Some(0.0));
+    // A number past an enum's Options, or one that is not finite, is nothing it can hold.
+    let mut past = scene(mode, "return 3");
+    assert_eq!((past.number("b"), past.script_errors().len()), (Some(0.0), 1));
+    assert_eq!(scene(mode, "return 1").number("b"), Some(1.0));
+    let mut endless = scene(number, "return x / 0");
+    assert_eq!((endless.number("b"), endless.script_errors().len()), (Some(0.0), 1));
+    // A number that comes back is shaped as the Bind shapes one on its way back.
+    let mut cents = shaped(number, "return x * 100", r#", "mul": 0.01, "round": "nearest""#);
+    assert_eq!((cents.number("b"), cents.script_errors()), (Some(3.0), Vec::<String>::new()));
+    // Both ways: the Property goes out converted and comes back as it was.
+    let code = serde_json::to_string(
+        "return function() return { convert = function(self, n) return n * 2 end, reverseConvert = function(self, x) return x / 2 end } end",
+    )
+    .unwrap();
+    let mut both = play(&load(&format!(
+        r#"{{ "type": "ScriptAsset", "name": "twice", "code": {code} }},
+        {{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", "valueType": "number", "value": 3 }} ] }},
+          {{ "type": "Node", "name": "dot", "children": [ {{ "type": "Bind", "source": "n", "property": "x", "direction": "twoWay", "script": "twice" }} ] }} ] }}"#
+    )));
+    both.advance(0.1);
+    assert_eq!((x_of(&both, "dot"), both.number("n")), (6.0, Some(3.0)));
+    assert!(both.set_number("n", 5.0));
+    both.advance(0.1);
+    both.advance(0.1);
+    assert_eq!((x_of(&both, "dot"), both.number("n")), (10.0, Some(5.0)));
+    // What the Property wrote out is not turned back into it, though the way back would
+    // not give it again: 3 goes out as 4, and 3 stays.
+    let code = serde_json::to_string(
+        "return function() return { convert = function(self, n) return math.floor(n * 1.5) end, reverseConvert = function(self, x) return x / 1.5 end } end",
+    )
+    .unwrap();
+    let mut lossy = play(&load(&format!(
+        r#"{{ "type": "ScriptAsset", "name": "lossy", "code": {code} }},
+        {{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", "valueType": "number", "value": 3 }} ] }},
+          {{ "type": "Node", "name": "dot", "children": [ {{ "type": "Bind", "source": "n", "property": "x", "direction": "twoWay", "script": "lossy" }} ] }} ] }}"#
+    )));
+    lossy.advance(0.1);
+    lossy.advance(0.1);
+    assert_eq!((x_of(&lossy, "dot"), lossy.number("n")), (4.0, Some(3.0)));
 }

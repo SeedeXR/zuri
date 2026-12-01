@@ -62,7 +62,8 @@ fn a_c_program_can_drive_the_runtime() {
     // Windows that is clang (it targets MSVC, like the library); CC overrides.
     let (compiler, libs): (&str, &[&str]) = if cfg!(windows) {
         // _CRT_SECURE_NO_WARNINGS: the Windows headers mark fopen deprecated, and warnings are errors here.
-        ("clang", &["-D_CRT_SECURE_NO_WARNINGS", "-lkernel32", "-lntdll", "-luserenv", "-lws2_32", "-ladvapi32", "-lbcrypt", "-ldbghelp"])
+        // (The C runtime as a DLL, as Rust's and Luau's objects have it: clang's own is the static one.)
+        ("clang", &["-D_CRT_SECURE_NO_WARNINGS", "-fms-runtime-lib=dll", "-lkernel32", "-lntdll", "-luserenv", "-lws2_32", "-ladvapi32", "-lbcrypt", "-ldbghelp"])
     } else if cfg!(target_os = "macos") {
         ("cc", &["-lSystem", "-lc++"])
     } else {
@@ -79,7 +80,8 @@ fn a_c_program_can_drive_the_runtime() {
         .args(libs)
         .output()
         .expect("a C compiler is required for this test (cc, or clang on Windows; set CC to choose)");
-    assert!(cc.status.success(), "cc failed:\n{}", String::from_utf8_lossy(&cc.stderr));
+    // (The MSVC linker says what is missing on its stdout.)
+    assert!(cc.status.success(), "cc failed:\n{}{}", String::from_utf8_lossy(&cc.stdout), String::from_utf8_lossy(&cc.stderr));
 
     let run = Command::new(&exe).arg(&zur).output().unwrap();
     assert!(run.status.success(), "smoke test failed:\n{}{}", String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr));

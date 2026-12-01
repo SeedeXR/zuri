@@ -71,7 +71,12 @@ impl Vm {
         }
         self.deadline.set(Instant::now() + TIME_LIMIT);
         let made = (|| {
-            let make: Function = self.lua.load(bytecode).set_name(name).set_mode(mlua::ChunkMode::Binary).eval()?;
+            // (Each user's globals are its own, over Luau's: a fresh table that reads through.)
+            let env = self.lua.create_table()?;
+            let globals = self.lua.create_table()?;
+            globals.set("__index", self.lua.globals())?;
+            env.set_metatable(Some(globals));
+            let make: Function = self.lua.load(bytecode).set_name(name).set_mode(mlua::ChunkMode::Binary).set_environment(env).eval()?;
             let context = self.lua.create_table()?;
             let this: Table = make.call(context.clone())?;
             let init: Option<Function> = this.get("init")?;

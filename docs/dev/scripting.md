@@ -86,8 +86,9 @@ A converter, as `docs/user/format.md` (Data binding) has it: `script.rs`, the `s
 feature of `zuri-core` (on in the `zuri` command), `features.rs:
 a_bind_goes_through_its_script`.
 
-Not yet: `reverseConvert` (a Bind with a script writes to the object only), a script's
-inputs, the host's own time limit, the C ABI and the hosts (the engine plugins and the web packages are built
+Then `reverseConvert`, on a Bind that writes back (built 2026-12-02, the same tests).
+
+Not yet: a script's inputs, a script `into` a nested artboard or on a list's `count`, the host's own time limit, the C ABI and the hosts (the engine plugins and the web packages are built
 without scripting), the editor's preview (its wasm has none), then a condition, an
 action, a node that draws, a layout, a path effect, an interpolator, the web build, and
 the importer's answer for a `.riv`'s scripts.

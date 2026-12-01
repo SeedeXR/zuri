@@ -273,6 +273,10 @@ pub struct Instance {
     /// (as the Property holds a value), and of what kind it is.
     #[cfg(feature = "scripting")]
     converted: Vec<Option<(Held, VmVal, u32)>>,
+    /// Per Bind with a script that writes back: what the object held when its script last
+    /// turned it round, and what that gave the Property (none: nothing it can hold).
+    #[cfg(feature = "scripting")]
+    reversed: Vec<Option<(PVal, Option<Held>)>>,
     pub(crate) time: f64,
     /// `File::image_gen` as last seen: a late `set_image` must redraw a settled scene.
     image_gen: u32,
@@ -365,6 +369,8 @@ impl Instance {
             scripts: None,
             #[cfg(feature = "scripting")]
             converted: ab.binds.iter().map(|_| None).collect(),
+            #[cfg(feature = "scripting")]
+            reversed: ab.binds.iter().map(|_| None).collect(),
             time: 0.0,
             image_gen: 0,
             textures: HashMap::new(),
@@ -1063,6 +1069,10 @@ impl Instance {
             ));
             back = None;
         }
+        if matches!(back, Some(Value::Number(n)) if !n.is_finite()) {
+            vm.said(format!("{name}: convert gave back a number that is not finite"));
+            back = None;
+        }
         // (A number is a number and a color, `0xAARRGGBB`, which wraps round: what it is
         // written to takes the one it holds.)
         let ty = match back {
@@ -1082,6 +1092,65 @@ impl Instance {
         };
         self.converted[i] = Some((held, out.clone(), ty));
         Some((out, ty))
+    }
+    /// Writes into the Property of Bind `i` what its object holds, as its script's
+    /// `reverseConvert` gives it back; false where it has no script. Where that gives back
+    /// nothing the Property can hold, the Property stays as it is (what the object holds
+    /// need not be of its kind). It is called when what the object holds changes.
+    #[cfg(feature = "scripting")]
+    fn reversed(&mut self, i: usize, b: &crate::file::BindDef, from: &crate::file::VmProp, held: &PVal) -> bool {
+        use crate::script::{Value, Vm};
+        let Some(script) = b.script else { return false };
+        let out = match &self.reversed[i] {
+            Some((of, out)) if of == held => out.clone(),
+            _ => {
+                let value = match held {
+                    PVal::F(x) => Value::Number(f64::from(*x)),
+                    PVal::U(x) => Value::Number(f64::from(*x)),
+                    PVal::C(color) => Value::Number(f64::from(*color)),
+                    PVal::S(text) => Value::Text(text.clone()),
+                    // (What a script is not given, it cannot turn round: the Property stays.)
+                    _ => return true,
+                };
+                let file = self.file.clone();
+                let (name, bytecode) = (file.objects[script as usize].str(p::NAME).unwrap_or("script"), file.scripts.get(&script));
+                let (slot, vm) = (&self.vm[b.slot], self.scripts.get_or_insert_with(Vm::new));
+                let (num, color, text) = slot.value();
+                // What comes back must be what the Property holds: a number or a bool, a
+                // color as a number, a string, an enum's Option by name or position.
+                let out = match bytecode.and_then(|bytecode| vm.call(i, name, bytecode, "reverseConvert", value)) {
+                    // (A number as the Bind shapes one on its way back; an enum's a position it has.)
+                    Some(Value::Number(n)) if n.is_finite() && from.ty == 3 => Some((num, n as i64 as u32, text)),
+                    Some(Value::Number(n)) if n.is_finite() && from.ty <= 1 => Some((shaped(b, n as f32), color, text)),
+                    Some(Value::Number(n)) if from.ty == 5 && n.fract() == 0.0 && n >= 0.0 && (n as usize) < from.options.len() => {
+                        Some((n as f32, color, text))
+                    }
+                    Some(Value::Bool(on)) if from.ty <= 1 => Some((f32::from(u8::from(on)), color, text)),
+                    Some(Value::Text(said)) if from.ty == 4 => Some((num, color, said)),
+                    Some(Value::Text(said)) if from.ty == 5 && from.options.contains(&said) => {
+                        Some((from.options.iter().position(|o| *o == said).unwrap_or(0) as f32, color, text))
+                    }
+                    None => None,
+                    Some(_) => {
+                        vm.said(format!("{name}: reverseConvert gave back what the Property '{}' cannot hold", from.name));
+                        None
+                    }
+                };
+                self.reversed[i] = Some((held.clone(), out.clone()));
+                out
+            }
+        };
+        if let Some((num, color, text)) = out {
+            let slot = &mut self.vm[b.slot];
+            (slot.num, slot.color, slot.text) = (num, color, text);
+        }
+        true
+    }
+    /// (A build without scripting runs none: a Bind with a script leaves its Property as it
+    /// is, which need not be of its object's kind.)
+    #[cfg(not(feature = "scripting"))]
+    fn reversed(&mut self, _: usize, b: &crate::file::BindDef, _: &crate::file::VmProp, _: &PVal) -> bool {
+        b.script.is_some()
     }
     #[cfg(not(feature = "scripting"))]
     fn converted(&mut self, _: usize, _: &crate::file::BindDef, _: &crate::file::VmProp, _: Kind) -> Option<(VmVal, u32)> {
@@ -1108,7 +1177,8 @@ impl Instance {
             let Some(def) = schema::prop(b.prop) else { continue };
             let from = &ab.vm[b.slot];
             // (Through its script, where it has one: what that gives back, of its own kind.)
-            let converted = self.converted(i, b, from, def.kind);
+            // (A Bind that only writes back has no use for `convert`.)
+            let converted = if b.dir == 1 { None } else { self.converted(i, b, from, def.kind) };
             let (src, ty) = converted.as_ref().map_or((&self.vm[b.slot], from.ty), |(value, ty)| (value, *ty));
             let number = shaped(b, src.num);
             let mut v = match def.kind {
@@ -1160,16 +1230,21 @@ impl Instance {
             }
             // The other way: what the object holds goes into the Property.
             let to_source = |this: &mut Instance| {
+                // (Nothing was ever set there: the property is at its default.)
+                let held = this.get(b.node, b.prop).cloned().unwrap_or(match def.kind {
+                    Kind::Color => PVal::C(schema::DEFAULT_COLOR),
+                    Kind::Str => PVal::S("".into()),
+                    _ => PVal::F(schema::default(b.prop)),
+                });
+                if this.reversed(i, b, from, &held) {
+                    return;
+                }
                 let slot = &mut this.vm[b.slot];
-                match this.props[b.node as usize].iter().find(|(k, _)| *k == b.prop).map(|(_, v)| v) {
-                    Some(PVal::F(x)) => slot.num = shaped(b, *x),
-                    Some(PVal::U(x)) => slot.num = shaped(b, *x as f32),
-                    Some(PVal::C(x)) => slot.color = *x,
-                    Some(PVal::S(x)) => slot.text = x.clone(),
-                    // Nothing was ever set there: the property is at its default.
-                    None if def.kind == Kind::Color => slot.color = schema::DEFAULT_COLOR,
-                    None if def.kind == Kind::Str => slot.text = "".into(),
-                    None => slot.num = shaped(b, schema::default(b.prop)),
+                match held {
+                    PVal::F(x) => slot.num = shaped(b, x),
+                    PVal::U(x) => slot.num = shaped(b, x as f32),
+                    PVal::C(x) => slot.color = x,
+                    PVal::S(x) => slot.text = x,
                     _ => {}
                 }
             };
@@ -1179,6 +1254,11 @@ impl Instance {
                 // Two-way: the side that changed since the last frame wins, the Property first.
                 _ if self.synced[i].as_ref() != Some(&v) => {
                     self.set(b.node, b.prop, v.clone());
+                    // (What the Property wrote is not turned back into it.)
+                    #[cfg(feature = "scripting")]
+                    if b.script.is_some() {
+                        self.reversed[i] = Some((v.clone(), None));
+                    }
                     self.synced[i] = Some(v);
                 }
                 _ => {

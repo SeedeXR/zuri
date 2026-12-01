@@ -824,7 +824,8 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                 _ => (0, "number or bool"),
             };
             let dir = u(o(b), p::DIRECTION);
-            if dir != 0 && out.vm[slot].ty != holds && !(holds == 0 && out.vm[slot].ty == 1) {
+            // (Through a script, the script turns one into the other.)
+            if dir != 0 && script.is_none() && out.vm[slot].ty != holds && !(holds == 0 && out.vm[slot].ty == 1) {
                 bail!("{}: a Bind that writes to its source needs a {kind} Property for this property", describe(objects, b as usize));
             }
             // A limit as far off as the default (a billion either way) is none: a bound
@@ -873,16 +874,13 @@ fn bind_script(objects: &[RawObject], b: usize) -> Result<Option<u32>> {
     if objects.get(script as usize).is_none_or(|s| s.type_key != t::SCRIPT_ASSET) {
         bail!("{}: a Bind's script is a ScriptAsset", describe(objects, b));
     }
-    // ponytail: a converter on its way to a property of the object; `reverseConvert` on the
-    // way back, `into` a nested artboard and a list's `count` when they need one.
+    // ponytail: a converter of what is written to a property of the object, and back;
+    // `into` a nested artboard and a list's `count` when they need one.
     if objects[b].uint(p::PROPERTY).is_none_or(|prop| prop == p::COUNT as u64) {
         bail!(
             "{}: a Bind's script converts what it writes to a property of its object (not `into` a nested artboard, nor a list's `count`, yet)",
             describe(objects, b)
         );
-    }
-    if u(&objects[b], p::DIRECTION) != 0 {
-        bail!("{}: a Bind with a script writes to the object only (its script's reverseConvert is not called yet)", describe(objects, b));
     }
     Ok(Some(script as u32))
 }
@@ -1000,5 +998,21 @@ mod tests {
         assert!(loaded.map(|_| ()).unwrap_err().0.contains("scripts need a build of Zuri with scripting"));
         #[cfg(feature = "json")]
         assert!(loaded.is_ok_and(|file| file.scripts.contains_key(&0)));
+    }
+
+    // An authoring build runs no script: a Bind with one leaves its Property as it is, though
+    // that is not of its object's kind (3.7 would be no Option of the enum).
+    #[cfg(feature = "json")]
+    #[test]
+    fn an_authoring_build_runs_no_script() {
+        let source = r#"{ "zuri": 1, "children": [ { "type": "ScriptAsset", "name": "back", "code": "return function() return {} end" },
+            { "type": "Artboard", "width": 10, "height": 10, "children": [
+              { "type": "ViewModel", "children": [ { "type": "Property", "name": "mode", "valueType": "enum", "children": [
+                { "type": "Option", "name": "idle" }, { "type": "Option", "name": "busy" } ] } ] },
+              { "type": "Node", "x": 3.7, "children": [ { "type": "Bind", "source": "mode", "property": "x", "direction": "toSource", "script": "back" } ] } ] } ] }"#;
+        let file = File::load(&format::write(&crate::json::compile(source, &|_| unreachable!()).unwrap(), 0).unwrap()).unwrap();
+        let mut inst = crate::instance::Instance::new(&file, 0).unwrap();
+        inst.advance(0.1);
+        assert_eq!(inst.number("mode"), Some(0.0));
     }
 }

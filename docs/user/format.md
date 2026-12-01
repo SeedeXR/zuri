@@ -523,8 +523,16 @@ The **view model** is the contract between a scene and the app that hosts it.
   value (a number to a number or a color, which wraps round; a string to a text; a bool
   as 1 or 0 to a number), through the Bind's own `mul`, `decimals`, `format` and the
   rest; what the property cannot hold is said, and the value goes on unconverted. A
-  Bind with a script writes to a property of its object only: not back (`direction`),
-  `into` a nested artboard, or to a list's `count`, yet. The code is compiled when the file is
+  Bind that writes back (`direction`) calls the script's `reverseConvert(self, value)`
+  with what the object holds (a number, a color as a number, a string) when that
+  changes, and what it gives back goes into the Property, which then need not be of
+  the object's kind (a number, shaped by the Bind's `mul`, `add`, limits and `round`,
+  or a bool as 1 or 0, to a number or a bool; a number to a color; a string to a
+  string; an Option's name or position to an enum); where it gives back nothing the
+  Property can hold (a number that is not finite is none), the Property stays as it
+  is (said, where something came back). Both ways, what the Property wrote out is not
+  turned back into it. Each Bind's script has globals of its own. A Bind with a script writes to a property of its object: not `into` a
+  nested artboard, or to a list's `count`, yet. The code is compiled when the file is
   loaded: a file whose script does not compile is refused, with Luau's message. Each
   call may run for 200 ms and an instance's scripts may
   hold 16 MB; a script that fails, runs past either, or gives back nothing passes the
