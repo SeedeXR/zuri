@@ -154,8 +154,9 @@ impl Modifier {
         let [start, end, shift] = self.range.map(|v| v * per);
         // A unit is where its middle is, and one with its middle at the end of the range is
         // out of it: a range that ends where another starts shares no unit with it. (A
-        // range with no length holds nothing: `at` is no number.)
-        let at = (u as f32 + 0.5 - start - shift) / (end - start);
+        // range with no length holds nothing: `at` is no number. Nor does one that ends
+        // before it starts: `at` is past 1 or before 0.)
+        let at = if end < start { -1.0 } else { (u as f32 + 0.5 - start - shift) / (end - start) };
         let [from, to] = self.falloff;
         // It comes in up to `from` and goes from `to` on: the lesser of the two where they cross.
         let coming = if from > 0.0 { at / from } else { 1.0 };

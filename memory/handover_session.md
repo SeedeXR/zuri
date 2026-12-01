@@ -5,6 +5,53 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 18:03:06 - Session 4 (continued): a Rive file's elastic eases come in
+
+**Found at the start of this unit.** 6586c0d (a nested artboard that plays nothing) on
+`ci` with its waiter.
+
+**Why.** The todo's `.riv` line: elastic eases went straight.
+
+**Read first** (rive-runtime at the commit `riv_keys.rs` names): `elastic_ease.cpp`
+(Penner's: `amplitude · 2^-10t · sin((t - s) · 2π / period) + 1`, `s` from the
+amplitude, an amplitude under 1 ramped in over `s`), `elastic_interpolator.cpp` (in 0,
+out 1, both 2; a period of 0 is 0.5). Zuri's `instance.rs: elastic_ease` and how a Key's
+swing is built in `file.rs` (the same phase; the decay `(1 - t)^6`; both ways, the period
+over half the way).
+
+**Done** (`riv.rs`: `Curve`, `elastic`, `eased`, `along`). A key's elastic ease is Zuri's
+(the period halved both ways, an amplitude under 1 as 1), said to be near; a transition's
+goes straight, said (Zuri's Transition has no amplitude or period); an outline keyed along
+one is sampled a frame at a time with Rive's own formula, not given Zuri's curve.
+
+**Verified.** Against Rive's renderer: a square moved 130 along an elastic ease (1.5 past,
+0.3 long), out, in and both, at 0.15, 0.3 and 0.5 s: 0.2 to 3.2 pixels apart (straight, it
+was up to about 100 off). Kept: `riv.rs: elastic_eases_as_rives_does` (a value worked out
+by hand from `easeOut`, the ends, in and both from out); the animations test (the Key's
+fields each way, an amplitude under 1, an outline along a swing keyed frame by frame, by
+pixels at a frame); the machines test (a transition's swing straight, said). Mutation
+checks: 10, against both: all failing a test (four did not at first; cases added).
+
+**Reviews.** Ponytail: the closures inlined and `eased` giving back the whole note (so a
+key that holds names no swing) taken; `back` kept as Rive writes it, with the checks that
+tie in and both to out. Code review (high), which read the commits on `ci` too: nine
+findings. Fixed: a reversed text modifier range was dropped whole though its ends may be
+keyed (the runtime now holds nothing where a range ends before it starts, as Rive's, and
+the importer keeps it: by pixels, the letters stay); an easing Rive does not know (Rive
+goes straight); the elastic note on a key that holds; an amplitude under 1 or a swing
+faster than Zuri's said apart; the format guide's line about a host's `play("")` (the web
+package throws on it: the line now says only what the property does); a held nested
+animation beside what plays, said; a remapped one with nothing playing, said; the
+baseline note compares only the run a range is of. The handover's gates line is filled
+below.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree. Lite wasm 90,780 brotli
+(unchanged: the text code is not in the lite build).
+
+**Open.** The rest of the todo's `.riv` line.
+
+---
+
 ## 2026-12-01 17:51:03 - Session 4 (continued): a nested artboard that plays nothing
 
 **Found at the start of this unit.** b0c59ad (keys of constraints, with the dashes and the

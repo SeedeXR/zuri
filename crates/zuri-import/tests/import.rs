@@ -1064,9 +1064,34 @@ fn a_rive_file_comes_in_with_its_animations() {
     assert_eq!((at(&source, 0.5, 175, 50), at(&source, 0.5, 100, 50)), (red, none), "{source}");
     assert!(source.contains(r#""easeY1": 1.0"#) && source.contains(r#""easeX2": 0.0"#) && source.contains(r#""easeY2": 0.9"#), "{source}");
     // A curve of another kind goes straight, and that is said.
-    let (source, notes) = moved(vec![(174, vec![])], vec![], vec![(68, U(2)), (69, U(10))]);
+    let (source, notes) = moved(vec![(138, vec![])], vec![], vec![(68, U(2)), (69, U(10))]);
     assert_eq!(at(&source, 0.5, 100, 50), red);
-    assert_eq!(notes, ["eases that are a ElasticInterpolator (they go straight)"]);
+    assert_eq!(notes, ["eases that are a CubicValueInterpolator (they go straight)"]);
+    // An elastic one (405: 0 in, 1 out, 2 both; 406 how far it swings past; 407 how long a
+    // swing takes) is Zuri's elastic, which dies away a little otherwise: said. Both ways,
+    // Zuri counts the period over half the way; an amplitude under 1 is 1.
+    use serde_json::json;
+    let elastic =
+        |easing: u64, amplitude: f32| moved(vec![(174, vec![(405, U(easing)), (406, F(amplitude)), (407, F(0.3))])], vec![], vec![(68, U(2)), (69, U(10))]);
+    let fields = |source: &str| {
+        let document: serde_json::Value = serde_json::from_str(source).unwrap();
+        let key = &document["children"][0]["children"].as_array().unwrap().iter().find(|o| o["type"] == "Animation").unwrap()["children"][0]["children"][0];
+        (key["interp"].clone(), key["amplitude"].clone(), key["period"].clone())
+    };
+    let (source, notes) = elastic(1, 1.5);
+    assert_eq!(
+        (fields(&source), notes),
+        ((json!("elastic"), json!(1.5), json!(0.3)), vec!["elastic eases (Zuri's swing dies away a little otherwise than Rive's)".to_string()])
+    );
+    assert_eq!(fields(&elastic(0, 1.5).0), (json!("elasticIn"), json!(1.5), json!(0.3)));
+    let (source, notes) = elastic(2, 0.5);
+    let less = "elastic eases that swing less than all the way past, or faster than Zuri's fastest (they swing as far, and as fast, as Zuri's do)";
+    assert_eq!((fields(&source), notes), ((json!("elasticInOut"), serde_json::Value::Null, json!(0.15)), vec![less.to_string()]));
+    // (An easing Rive does not know goes straight in Rive: so here, and said. A key that
+    // holds is no swing, whatever curve it names.)
+    assert_eq!(elastic(3, 1.5).1, ["eases that are a ElasticInterpolator (they go straight)"]);
+    let (_, notes) = moved(vec![(174, vec![(405, U(1))])], vec![], vec![(68, U(0)), (69, U(10))]);
+    assert!(notes.is_empty(), "{notes:?}");
     // An animation with a work area is that stretch of itself: from frame 5 here, where
     // the box is half way, and five frames long.
     let (source, _) = moved(vec![], vec![(60, U(5)), (61, U(10)), (62, B(true))], vec![(68, U(1))]);
@@ -1209,6 +1234,20 @@ fn a_rive_file_comes_in_with_its_animations() {
     // Both along one curve: two keys still, the first with the curve.
     let (source, _) = square([vec![(68, U(2)), (69, U(9))], vec![(68, U(2)), (69, U(9))]], &[10]);
     assert_eq!((keys(&source), source.matches(r#""interp": "cubic""#).count(), at(&source, 0.5, 150, 40)), (2, 1, red), "{source}");
+    // Both along an elastic swing (10: out, 1.5 past, 0.3 long): Zuri's elastic dies away
+    // otherwise, so the outline is keyed frame by frame, as Rive's swing has it: at 0.2
+    // seconds 0.885 of the way, to 148.5 (straight, it would be at 80).
+    let swung = |long: u64| {
+        let mut animations = vec![(174, vec![(405, U(1)), (406, F(1.5)), (407, F(0.3))]), (31, vec![(56, U(10)), (57, U(long))])];
+        for corner in [4, 5] {
+            animations.extend(keyed(corner, 24));
+            animations.extend([key(0, 60.0, vec![(68, U(2)), (69, U(10))]), key(long, 160.0, vec![])]);
+        }
+        cornered(animations)
+    };
+    let (source, _) = swung(10);
+    assert!(keys(&source) > 2 && !source.contains(r#""interp": "elastic""#), "{source}");
+    assert_eq!((at(&source, 0.2, 144, 40), at(&source, 0.2, 153, 40)), (red, none), "{source}");
     // One straight and one that holds: no one way of going is the outline's, so it is
     // keyed where it turns (the frame before the corner that held jumps).
     let (source, _) = square([vec![(68, U(1))], vec![]], &[10]);
@@ -1401,6 +1440,15 @@ fn a_rive_file_comes_in_with_its_state_machines() {
         (126, vec![(240, U(1)), (541, B(true))]),
         (114, vec![(224, U(5)), (225, U(5))]),
     ];
+    // (A transition along an elastic swing (11) goes straight, which is said: Zuri's
+    // Transition has no swing.)
+    let mut swinging: Vec<(u64, Vec<(u64, Rv)>)> = vec![(174, vec![(405, U(1))])];
+    swinging.extend(ways.iter().cloned().map(|(ty, mut props)| {
+        props.iter_mut().filter(|prop| prop.0 == 350).for_each(|prop| prop.1 = U(11));
+        (ty, props)
+    }));
+    let (swung, said) = scene(None, swinging);
+    assert!(!swung.contains(r#""interp": "elastic""#) && said.contains(&"eases that are a ElasticInterpolator (they go straight)".to_string()), "{said:?}");
     let (source, notes) = scene(None, ways);
     zuri_import::build(&source, &assets()).unwrap();
     let said = [
@@ -2195,6 +2243,14 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
         "values given to the inputs of a nested artboard (they are as that artboard has them)",
     ];
     assert_eq!(notes, said);
+    // (Held beside what plays, it is held all the same in Rive: said; a time that is
+    // remapped (98) and nothing playing: Rive shows that frame, said.)
+    let beside = vec![nest(1, vec![]), (96, vec![(parent, U(1)), (198, U(0))]), (95, vec![(parent, U(1)), (198, U(0))])];
+    let (_, notes, _) = import(vec![host("Main", beside), leaf(0.0)]);
+    assert!(notes.iter().any(|note| note.starts_with("animations of a nested artboard that are not playing")), "{notes:?}");
+    let (drawn, notes, _) = import(vec![host("Main", vec![nest(1, vec![]), (98, vec![(parent, U(1)), (198, U(0))])]), leaf(0.0)]);
+    let remapped = "animations of a nested artboard at a time that is remapped (Rive shows that frame: it stands as its artboard has it)";
+    assert!(drawn[0]["play"] == "" && notes.contains(&remapped.to_string()), "{notes:?}");
 
     // Names: a "/" is a "-", a number is not a name, two of one name are told apart
     // (each by a number: neither is the one that name would find), and one that has
@@ -2547,7 +2603,14 @@ fn a_rive_file_comes_in_with_its_text() {
     let range = |more: Vec<(u64, Rv)>| (158, [vec![(parent, U(6))], more].concat());
     assert_eq!(said(4, vec![], vec![range(vec![]), range(vec![])]), ["text modifiers of more than one range (the first is kept)"]);
     // (A range that ends before it starts: left, for it changes nothing in Rive.)
-    assert_eq!(said(4, vec![], vec![range(vec![(327, F(0.8)), (336, F(0.2))])]), ["text modifier ranges that end before they start (they change nothing)"]);
+    // (A range that ends before it starts changes nothing, in Rive and in Zuri: kept, for
+    // its ends may be keyed. The letters stay where they are.)
+    let mut reversed = plain(vec![]);
+    reversed.extend([group(4, vec![(323, F(30.0))]), range(vec![(327, F(0.8)), (336, F(0.2))])]);
+    let (_, notes, source) = scene(1, vec![], reversed);
+    let px = render(&source, 200, 100, 0.0);
+    let red = |y: u32| (0..200).any(|x| pixel(&px, 200, x, y)[3] > 200);
+    assert_eq!((red(at), red(at + 30), notes.len(), source.contains("Modifier")), (true, false, 0, true));
     // (Turning letters of runs of other sizes: about the first's baseline, said.)
     let mut sizes = plain(vec![]);
     sizes.extend([(137, vec![(parent, U(1)), (274, F(20.0)), (279, U(0))]), (135, vec![(parent, U(1)), (272, U(6)), (268, S("x"))])]);
@@ -2567,6 +2630,11 @@ fn a_rive_file_comes_in_with_its_text() {
             .collect(),
     );
     assert!(notes.contains(&"text modifiers that turn or size letters of runs of other fonts or sizes (about the first's baseline)".to_string()), "{notes:?}");
+    // (Of the first run alone (378: 5), it is the first's baseline: nothing said.)
+    let mut first_only = plain(vec![]);
+    first_only.extend([(137, vec![(parent, U(1)), (274, F(20.0)), (279, U(0))]), (135, vec![(parent, U(1)), (272, U(6)), (268, S("x"))])]);
+    first_only.extend([group(8, vec![]), (158, vec![(parent, U(8)), (378, U(5))])]);
+    assert_eq!(scene(1, vec![], first_only).1, Vec::<String>::new());
     // (A modifier of a run that is not brought in, with a key of its move: left, keys and
     // all, and the document builds.)
     let mut lost = plain(vec![]);
