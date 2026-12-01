@@ -526,8 +526,8 @@ A key frame. Lives inside Track.
 |---|---|---|---|
 | `frame` | number | `0.0` | Frame this Key or Cue sits on. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
-| `colorValue` | color |  | Color value of a Key or Property. |
-| `textValue` | string |  | String value of a Key or Property (also path data for `d` tracks). |
+| `colorValue` | color |  | Color value of a Key, a Property or a Start. |
+| `textValue` | string |  | String value of a Key, a Property or a Start (also path data for `d` tracks). |
 | `interp` | `linear` `hold` `cubic` `elastic` `elasticIn` `elasticInOut` | `linear` | How the value moves from this key to the next: at a constant rate, not at all until the next key (`hold`), along a `cubic` curve, or swinging past the next key's value like a spring, on arriving (`elastic`), on leaving (`elasticIn`) or both (`elasticInOut`). On a Transition: how the cross-fade progresses (`linear`, `hold`, which switches at the end, or `cubic`). On a Modifier: how its change comes and goes over the falloff (`linear` or `cubic`). |
 | `easeX1` | number | `0.41999998688697815` | Cubic easing control point 1 x (as in CSS cubic-bezier). |
 | `easeY1` | number | `0.0` | Cubic easing control point 1 y. |
@@ -660,8 +660,8 @@ A typed value the host, listeners and state machines read and write. Lives insid
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `valueType` | `number` `bool` `trigger` `color` `string` `enum` | `number` | Type of a view-model Property. An `enum` holds one of its Option children: `value` is the Option's position, counting from 0. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
-| `colorValue` | color |  | Color value of a Key or Property. |
-| `textValue` | string |  | String value of a Key or Property (also path data for `d` tracks). |
+| `colorValue` | color |  | Color value of a Key, a Property or a Start. |
+| `textValue` | string |  | String value of a Key, a Property or a Start (also path data for `d` tracks). |
 
 ## Option
 
@@ -684,7 +684,7 @@ Writes a view-model Property into `property` of the parent object every frame (o
 | `min` | number | `-1000000000.0` | `translation`, `rotation` and `scale` Constraints: the least that what is copied may be, after `factor` and `offset`: a position, a rotation in degrees, or a size (a mirrored target stays mirrored), measured on the artboard or, with `minMaxSpace`, within the object's parent. Bind of a number: the least it writes, after `mul` and `add`. The default is far below anything in a scene, which is no limit. |
 | `max` | number | `1000000000.0` | `translation`, `rotation` and `scale` Constraints: the most that what is copied may be, after `factor` and `offset`. Bind of a number: the most it writes. The default is no limit (for a Bind, so is anything a billion or more from 0); if `min` is above `max`, `max` wins. |
 | `round` | `none` `nearest` `down` `up` | `none` | Bind of a number: make it a whole number after `mul`, `add` and the limits: the `nearest` one (a half goes away from 0), the next `down` or the next `up`. |
-| `into` | string |  | Bind inside a NestedArtboard: name of the nested artboard's view-model Property (of the same type) to write the source into, every frame. Triggers fire through. |
+| `into` | string |  | Bind inside a NestedArtboard: name of the nested artboard's view-model Property (of the same type) to write the source into, every frame. Triggers fire through. Start: the Property it starts. |
 | `index` | boolean | `false` | Bind with `into`, inside a NestedArtboard: write the copy's position in the list, from 0, into that Property (a number), in place of a `source`. With it a file gives the copies of a list different content. |
 | `direction` | `toTarget` `toSource` `twoWay` | `toTarget` | Which way a Bind copies: the view-model Property into the object's property (`toTarget`), the object's property into the Property (`toSource`, to read or test an animated value), or whichever of the two changed (`twoWay`; the Property wins a tie). A number written either one way is shaped by `mul`, `add`, `min`, `max` and `round` (`format` is for `toTarget` alone); `twoWay` hands the value on as it is. |
 | `format` | string |  | Bind of a Property onto a string property: the text to write, with `{}` standing for the value. A number is written with `decimals` digits after the point. |
@@ -735,6 +735,18 @@ An encoded sound (WAV, MP3, OGG...). The host decodes and plays it when an Event
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `bytes` | bytes |  | Asset payload. In JSON: base64, or "@relative/path" to embed a file at build time. |
+
+## Start
+
+A value the nested artboard's view-model Property `into` starts with, once, when it is made (each copy of a list, as it is made: all of them, or the one `copy` says): a number, a bool, an enum's position or name, a #color or a string, in `value`. After that it is the nested artboard's own, to change; a Bind `into` writes every frame instead, and the two do not go together. A `copy` the list never makes starts nothing. Lives inside NestedArtboard.
+
+| Property | Kind | Default | Description |
+|---|---|---|---|
+| `into` | string |  | Bind inside a NestedArtboard: name of the nested artboard's view-model Property (of the same type) to write the source into, every frame. Triggers fire through. Start: the Property it starts. |
+| `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
+| `colorValue` | color |  | Color value of a Key, a Property or a Start. |
+| `textValue` | string |  | String value of a Key, a Property or a Start (also path data for `d` tracks). |
+| `copy` | integer | `0.0` | Start: the copy of a list it starts, 1 the first, 2 the second; 0 (the default) every copy. |
 
 ## ShaderAsset
 

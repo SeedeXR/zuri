@@ -1340,6 +1340,62 @@ fn a_nested_artboard_with_a_count_is_a_list() {
 }
 
 #[test]
+fn a_nested_artboard_starts_with_what_its_starts_say() {
+    // `Main` lists `n` Rows; each Row has a tint, a label, a bool `on` and a mode. Every
+    // copy starts `on`; the second starts green; the first starts labelled "hi"; every
+    // copy starts on the mode "busy", by name. `extra` is what the Starts are.
+    let source = |extra: &str| {
+        format!(
+            r##"{{ "type": "Artboard", "name": "Main", "width": 100, "height": 100, "children": [
+              {{ "type": "ViewModel", "name": "vm", "children": [ {{ "type": "Property", "name": "n", "valueType": "number", "value": 2 }},
+                {{ "type": "Property", "name": "lit", "valueType": "bool" }} ] }},
+              {{ "type": "NestedArtboard", "name": "rows", "artboard": "Row", "children": [
+                {{ "type": "Bind", "source": "n", "property": "count" }} {extra} ] }} ] }},
+            {{ "type": "Artboard", "name": "Row", "width": 40, "height": 10, "children": [
+              {{ "type": "ViewModel", "name": "vm", "children": [
+                {{ "type": "Property", "name": "tint", "valueType": "color", "value": "#ff0000" }},
+                {{ "type": "Property", "name": "label", "valueType": "string", "value": "" }},
+                {{ "type": "Property", "name": "on", "valueType": "bool" }},
+                {{ "type": "Property", "name": "go", "valueType": "trigger" }},
+                {{ "type": "Property", "name": "mode", "valueType": "enum", "value": 0, "children": [ {{ "type": "Option", "name": "idle" }}, {{ "type": "Option", "name": "busy" }} ] }} ] }} ] }}"##
+        )
+    };
+    let starts = r##", { "type": "Start", "into": "on", "value": true }, { "type": "Start", "into": "tint", "value": "#00ff00", "copy": 2 },
+        { "type": "Start", "into": "label", "value": "hi", "copy": 1 }, { "type": "Start", "into": "mode", "value": "busy" }"##;
+    let mut inst = play(&load(&source(starts)));
+    inst.advance(0.0);
+    assert_eq!(
+        (inst.color("rows/0/tint"), inst.color("rows/1/tint"), inst.string("rows/0/label"), inst.string("rows/1/label")),
+        (Some(0xffff_0000), Some(0xff00_ff00), Some("hi"), Some(""))
+    );
+    assert_eq!(["rows/0/on", "rows/1/on", "rows/0/mode", "rows/1/mode"].map(|name| inst.number(name)), [Some(1.0), Some(1.0), Some(1.0), Some(1.0)]);
+    // Only a start: set otherwise, it stays (a Bind `into` would write it back each frame).
+    assert!(inst.set_bool("rows/0/on", false));
+    inst.advance(0.1);
+    assert_eq!(inst.number("rows/0/on"), Some(0.0));
+    // A copy made later starts as the Starts say too: the third, as the first two were.
+    assert!(inst.set_number("n", 3.0));
+    inst.advance(0.1);
+    assert_eq!((inst.number("rows/2/on"), inst.color("rows/2/tint"), inst.string("rows/2/label")), (Some(1.0), Some(0xffff_0000), Some("")));
+    // Refused when the file is built: a Start of what the artboard has not, of a trigger, of
+    // another kind, of an Option an enum has not, or of what a Bind writes into.
+    for (wrong, says) in [
+        (r#", { "type": "Start", "into": "gone", "value": 1 }"#, "no view-model Property named 'gone'"),
+        (r#", { "type": "Start", "into": "go", "value": 1 }"#, "a Start of 'go' needs a value of its kind"),
+        (r##", { "type": "Start", "into": "on", "value": "#00ff00" }"##, "a Start of 'on' needs a value of its kind"),
+        (r#", { "type": "Start", "into": "mode", "value": "asleep" }"#, "a Start of 'mode' needs a value of its kind"),
+        (
+            r#", { "type": "Bind", "source": "lit", "into": "on" }, { "type": "Start", "into": "on", "value": true }"#,
+            "a Start of 'on' is written over by a Bind",
+        ),
+    ] {
+        let objects = json::compile(&format!(r#"{{ "zuri": 1, "children": [ {} ] }}"#, source(wrong)), &|_| unreachable!()).unwrap();
+        let refused = File::load(&format::write(&objects, 0).unwrap()).map(|_| ()).unwrap_err().0;
+        assert!(refused.contains(says), "{refused}");
+    }
+}
+
+#[test]
 fn nested_artboards_take_data_and_play_what_they_are_told() {
     let scene = |play: &str, into: &str| {
         format!(

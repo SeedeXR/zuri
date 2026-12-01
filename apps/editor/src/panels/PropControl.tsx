@@ -3,7 +3,7 @@
 
 import { setProp, setPropsMany } from '../actions.ts';
 import { valueOf, valuePatch } from '../doc/autokey.ts';
-import { type Node, parentOf } from '../doc/model.ts';
+import { type Node, parentOf, walk } from '../doc/model.ts';
 import { bindable } from '../doc/ops.ts';
 import { type PropDef, defaultOf, isAnimatable, playChoices, propDef, refCandidates, resolveRef } from '../doc/schema.ts';
 import { schema } from '../runtime.ts';
@@ -22,8 +22,16 @@ function propertyNames(doc: readonly Node[], node: Node): string[] {
   return (schema.types.get(target?.type ?? '')?.properties ?? []).filter((p) => isAnimatable(p) || p.name === 'd').map((p) => p.name);
 }
 
-/** What kind of value a Key or Property holds: decided by the track's property or the valueType. */
+/**
+ * What kind of value a Key, Property or Start holds: decided by the track's property, the
+ * valueType, or (a Start's) the nested artboard's Property it starts.
+ */
 export function valueKind(doc: readonly Node[], node: Node): 'number' | 'color' | 'string' | 'boolean' | 'none' {
+  if (node.type === 'Start') {
+    const artboard = doc.find((n) => n.type === 'Artboard' && n.props.name === parentOf(doc, node.id)?.props.artboard);
+    const started = [...walk(artboard ? [artboard] : [])].find((n) => n.type === 'Property' && n.props.name === node.props.into);
+    return started ? valueKind(doc, started) : 'number';
+  }
   if (node.type === 'Property') {
     const type = node.props.valueType ?? 'number';
     return type === 'bool' ? 'boolean' : type === 'trigger' ? 'none' : (type as 'number' | 'color' | 'string');

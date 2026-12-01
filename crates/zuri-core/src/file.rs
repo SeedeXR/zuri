@@ -186,6 +186,18 @@ pub struct Nest {
     pub binds: Vec<(usize, usize)>,
     /// Slots in the nested artboard that are given a copy's position in the list.
     pub indexed: Vec<usize>,
+    /// What its Properties start with, as each copy is made.
+    pub starts: Vec<Start>,
+}
+
+/// A value a nested artboard's Property (its slot `to`) starts with: in every copy (0), or
+/// in the one `copy` says (1 the first).
+pub struct Start {
+    pub to: usize,
+    pub copy: u32,
+    pub num: f32,
+    pub color: u32,
+    pub text: Arc<str>,
 }
 impl Artboard {
     /// The Runs of Text node `text`, in order.
@@ -822,8 +834,8 @@ fn build_nests(objects: &[RawObject], children: &[Vec<u32>], artboards: &[Artboa
         let binds_into = |b: &&u32| objects[**b as usize].type_key == t::BIND && objects[**b as usize].str(p::INTO).is_some();
         let Some(artboard) = o.uint(p::ARTBOARD_REF).and_then(|r| artboards.iter().position(|a| a.obj as u64 == r)) else {
             // A reference that is missing or points elsewhere draws nothing; data for it is a mistake.
-            if children[n.obj as usize].iter().any(|b| binds_into(&b)) {
-                bail!("{here}: a Bind with 'into' needs the NestedArtboard to name an 'artboard'");
+            if children[n.obj as usize].iter().any(|b| binds_into(&b) || objects[*b as usize].type_key == t::START_NODE) {
+                bail!("{here}: a Bind with 'into', or a Start, needs the NestedArtboard to name an 'artboard'");
             }
             continue;
         };
@@ -837,7 +849,31 @@ fn build_nests(objects: &[RawObject], children: &[Vec<u32>], artboards: &[Artboa
                 _ => bail!("{here}: artboard '{}' has no StateMachine or Animation named '{name}'", child.name),
             },
         };
-        let (mut binds, mut indexed) = (Vec::new(), Vec::new());
+        let (mut binds, mut indexed, mut starts) = (Vec::new(), Vec::new(), Vec::new());
+        for &s in children[n.obj as usize].iter().filter(|s| objects[**s as usize].type_key == t::START_NODE) {
+            let so = &objects[s as usize];
+            let into = so.str(p::INTO).unwrap_or("");
+            let Some(to) = child.vm.iter().position(|v| v.name == into) else {
+                bail!("{here}: artboard '{}' has no view-model Property named '{into}'", child.name)
+            };
+            let (prop, color, text) = (&child.vm[to], so.color(p::COLOR_VALUE), so.str(p::TEXT_VALUE));
+            // (Its value as the Property holds one: an enum's by position or by name.)
+            let num = match prop.ty {
+                5 => text.map_or(f(so, p::VALUE), |name| prop.options.iter().position(|opt| &**opt == name).map_or(-1.0, |at| at as f32)),
+                _ => f(so, p::VALUE),
+            };
+            let fits = match prop.ty {
+                3 => color.is_some(),
+                4 => text.is_some(),
+                5 => num.fract() == 0.0 && num >= 0.0 && (num as usize) < prop.options.len(),
+                2 => false,
+                _ => color.is_none() && text.is_none(),
+            };
+            if !fits {
+                bail!("{here}: a Start of '{into}' needs a value of its kind (a number, a bool, one of an enum's Options, a #color or a string; a trigger has none)");
+            }
+            starts.push(Start { to, copy: u(so, p::COPY), num, color: color.unwrap_or(prop.color), text: text.map_or_else(|| prop.text.clone(), Into::into) });
+        }
         for &b in children[n.obj as usize].iter().filter(binds_into) {
             let bo = &objects[b as usize];
             let into = bo.str(p::INTO).unwrap_or("");
@@ -869,7 +905,11 @@ fn build_nests(objects: &[RawObject], children: &[Vec<u32>], artboards: &[Artboa
             }
             binds.push((from, to));
         }
-        nests.push(Nest { node: node as u32, artboard, play, binds, indexed });
+        // (What a Bind writes into every frame, a Start would only start.)
+        if let Some(start) = starts.iter().find(|start| indexed.contains(&start.to) || binds.iter().any(|b| b.1 == start.to)) {
+            bail!("{here}: a Start of '{}' is written over by a Bind into it", child.vm[start.to].name);
+        }
+        nests.push(Nest { node: node as u32, artboard, play, binds, indexed, starts });
     }
     Ok(nests)
 }

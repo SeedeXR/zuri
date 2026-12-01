@@ -246,7 +246,9 @@ What is imported:
   before it, and one that has none is called `nested`. Its inputs are reached by that
   name: `badge/on`. An animation that is called what a state machine of its artboard
   is has a number after its name (Zuri looks for what is played among the state
-  machines first), and that is said.
+  machines first), and that is said. A value the file gives an input of the nested
+  artboard's (2026-12-02) starts it there: a Start, which the nested artboard's own
+  listeners may change after, as Rive's.
 - Text, with the fonts it is in: a font that is in the file comes into the document as
   a FontAsset with its bytes, whole (give it `glyphs` to keep only the letters the
   document uses: see the format), once however many texts are in it. A Text is
@@ -497,9 +499,9 @@ What is not imported: the command says which of these a file has ("not imported:
   the rest are kept); those past the 4096 that one instance may hold, at every level
   together, and those more than 8 deep, below which Zuri makes none; all but the
   first thing that one is said to play, and the speed and the mix of an animation it
-  plays; a value given to an input of a nested artboard, and what a listener or a
-  key does to one (they are as that artboard has them: a host sets them by the
-  nested artboard's name); a time that is remapped; a blend mode; nested artboards
+  plays; a value given to an input that is none of its machines', and what a
+  listener or a key does to one (they are as that artboard has them: a host sets them
+  by the nested artboard's name); a time that is remapped; a blend mode; nested artboards
   in layouts; an animation that is not playing (Rive holds its first frame), or one at
   a remapped time with nothing playing (Rive shows that frame): it stands as its
   artboard has it, which is said. One that is hidden is a group of what it holds.

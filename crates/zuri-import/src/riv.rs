@@ -245,6 +245,10 @@ struct Riv<'a> {
     /// by its number among what it holds, as Zuri's `solo` counts them (from 1).
     switched: BTreeSet<usize>,
     solos: BTreeMap<usize, BTreeMap<usize, u64>>,
+    /// The name of each input of each machine of each artboard, by those numbers; and the
+    /// artboard and machine being made.
+    inputs: BTreeMap<(usize, usize, u64), (String, &'static str)>,
+    making: (usize, usize),
     /// The places of the artboard being made: an id is a place among them.
     places: Vec<usize>,
     /// Whether a layout's own place, turn and scale count (files of 7.3 on: before, Rive
@@ -808,7 +812,8 @@ impl<'a> Riv<'a> {
         // Zuri's inputs are Properties of the artboard's view model, by name: an input is
         // a number among its machine's.
         let mut inputs = Vec::new();
-        for input in part.parts.iter().filter(|input| matches!(kind(input), "StateMachineNumber" | "StateMachineBool" | "StateMachineTrigger")) {
+        for (n, input) in part.parts.iter().filter(|input| matches!(kind(input), "StateMachineNumber" | "StateMachineBool" | "StateMachineTrigger")).enumerate()
+        {
             let from = &objects[input.at];
             // (A "/" in a Property's name is what parts a host's path to a nested artboard's.)
             let said = self.called(input.at).unwrap_or_else(|| "input".into());
@@ -817,6 +822,7 @@ impl<'a> Riv<'a> {
                 self.leave("inputs with a / in their name (it is a -)");
             }
             let called = given.0.give(&wanted, &|_| true);
+            self.inputs.insert((self.making.0, self.making.1, n as u64), (called.clone(), from.name()));
             if called != wanted {
                 self.leave("inputs of a name another state machine's input or a view-model property of the artboard has (they have a number after it)");
             }
@@ -3153,6 +3159,8 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         wrapped: BTreeSet::new(),
         model: (None, BTreeMap::new(), BTreeMap::new()),
         places: Vec::new(),
+        inputs: BTreeMap::new(),
+        making: (0, 0),
         switched,
         solos: BTreeMap::new(),
         composes: {
@@ -3208,6 +3216,10 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
     if clashes.get() > 0 {
         r.left.insert("animations called what a state machine of their artboard is (they have a number after it)".into(), clashes.get());
     }
+    // The values given to the inputs of nested artboards, to be Starts once those inputs
+    // have names: (the artboard, the nest in it, the artboard nested, its machine by
+    // number, the input by number, the value).
+    let mut given = Vec::new();
     // The nested artboards of each artboard, each with the artboard it is of. One that
     // is of an artboard that holds it, itself or through others, cannot be made; nor
     // can more than `MAX_NESTED` be in one, at every level together. So an artboard is
@@ -3290,10 +3302,14 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
                 if plays.is_none() && remapped {
                     r.leave("animations of a nested artboard at a time that is remapped (Rive shows that frame: it stands as its artboard has it)");
                 }
-                // (An input of the nested artboard that is given a value here.)
-                let inputs = r.inside[nest].iter().flat_map(|play| &r.inside[*play]).filter(|input| objects[**input].get("nestedValue").is_some()).count();
-                if inputs > 0 {
-                    *r.left.entry("values given to the inputs of a nested artboard (they are as that artboard has them)".into()).or_default() += inputs;
+                // (An input of the nested artboard that is given a value here, by its number in
+                // the machine that holds it: a Start, once that input has its name.)
+                for play in r.inside[nest].clone().into_iter().filter(|play| objects[*play].name() == "NestedStateMachine") {
+                    for input in r.inside[play].clone().into_iter().filter(|input| objects[*input].get("nestedValue").is_some()) {
+                        let (of_input, value) = (&objects[input], objects[input].u("nestedValue", 0));
+                        let value = if of_input.name() == "NestedBool" { json!(value != 0) } else { num(of_input.f("nestedValue", 0.0)) };
+                        given.push((board, nest, of, objects[play].u("animationId", 0) as usize, of_input.u("inputId", 0), of_input.name(), value));
+                    }
                 }
                 // Rive puts the nested artboard's origin where the NestedArtboard is, Zuri its
                 // corner: it is that far off, in a group that is where the NestedArtboard is.
@@ -3306,7 +3322,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         }
     }
     let (mut children, mut used) = (Vec::new(), BTreeSet::new());
-    for (places, (name, anims, parts, machines, animated)) in boards.iter().zip(&titles) {
+    for (board, (places, (name, anims, parts, machines, animated))) in boards.iter().zip(&titles).enumerate() {
         r.places = places.clone();
         let (i, from) = (places[0], &objects[places[0]]);
         // What an animation keys is found by its name, which no other object of the
@@ -3739,7 +3755,13 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         if let Some(first) = from.get("defaultStateMachineId").map(|_| from.u("defaultStateMachineId", 0) as usize).filter(|first| *first < order.len()) {
             order[..=first].rotate_right(1);
         }
-        let made: Vec<J> = order.into_iter().map(|at| r.machine(&parts[at], &machines[at], (places, &played, &events), &mut naming, &mut properties)).collect();
+        let made: Vec<J> = order
+            .into_iter()
+            .map(|at| {
+                r.making = (board, at);
+                r.machine(&parts[at], &machines[at], (places, &played, &events), &mut naming, &mut properties)
+            })
+            .collect();
         if !properties.is_empty() {
             inside.push(json!({ "type": "ViewModel", "name": "inputs", "children": properties }));
         }
@@ -3754,6 +3776,24 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
     }
     for _ in (0..models.len() as u64).filter(|model| !used.contains(model)) {
         r.leave("view models that no artboard is of");
+    }
+    // What a nested artboard's inputs are given starts them there.
+    for (board, nest, of, machine, input, kind, value) in given {
+        // (A bool's value to a bool, a number's to a number: what is of another kind is none
+        // that Rive gives.)
+        let fits = |input: &&(String, &str)| kind.strip_prefix("Nested") == input.1.strip_prefix("StateMachine");
+        match (r.inputs.get(&(of, machine, input)).filter(fits), r.names.get(&nest)) {
+            (Some((into, _)), Some(name)) => {
+                let mut binds = BTreeMap::from([(name.clone(), vec![json!({ "type": "Start", "into": into, "value": value })])]);
+                if let Some(artboard) = children.get_mut(board) {
+                    attach(artboard, &mut binds);
+                }
+            }
+            (None, _) => r.leave(
+                "values given to the inputs of a nested artboard that are none of its machines', or of another kind (they are as that artboard has them)",
+            ),
+            (_, None) => r.leave("values given to the inputs of a nested artboard that is not in the document"),
+        }
     }
     // The pictures that an Image shows and the fonts that a Text is in, before the
     // artboards: each with its bytes as the file has them (a host decodes a picture),

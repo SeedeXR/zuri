@@ -681,6 +681,14 @@ takes pointer input, and its events reach the host.
 - A **Bind** with `into` writes a view-model Property of this artboard into the nested
   artboard's Property of that name, every frame. The two must have the same `valueType`.
   A trigger fired here fires there in the same frame.
+- A **Start** gives a nested artboard's Property a value it starts with, once, when the
+  nested artboard is made: `{ "type": "Start", "into": "level", "value": 0.5 }`. After
+  that the value is the nested artboard's own: its listeners and state machine change
+  it, and nothing writes it back (a Bind `into` writes every frame instead). `value` is
+  a number, a bool, an enum's Option (by position or name), a #color or a string, as
+  the Property is; a trigger has none. In a list, it starts every copy as it is made,
+  or with `"copy": 2` the second only (1 is the first). The file is refused where the
+  Property is not there or the value is not of its kind.
 - The host sets the outer artboard's properties and the data flows down. It can also
   reach a nested artboard's own view model, by the NestedArtboard's `name` and a `/`:
   with the example's Meter nested as `cpuMeter`, `cpuMeter/level` is that Meter's

@@ -17,7 +17,9 @@
           { "type": "Bind", "source": "scrolled", "property": "scrolled", "direction": "twoWay" },
           { "type": "NestedArtboard", "name": "rows", "artboard": "Row", "flow": "column", "gap": 8, "children": [
             { "type": "Bind", "source": "items", "property": "count" },
-            { "type": "Bind", "into": "number", "index": true } ] } ] }
+            { "type": "Bind", "into": "number", "index": true },
+            { "type": "Start", "into": "title", "value": "First", "copy": 1 },
+            { "type": "Start", "into": "tint", "value": "#f0a04f", "copy": 2 } ] } ] }
       ]
     },
     {

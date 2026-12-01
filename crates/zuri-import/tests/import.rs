@@ -2308,8 +2308,8 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
     assert_eq!(notes, ["animations called what a state machine of their artboard is (they have a number after it)"]);
     // With nothing said to play, or an animation that is not playing, Rive's plays
     // nothing, and so does Zuri's (`play` that names none); Rive holds the first frame of
-    // an animation that is not playing, which is said. An input that is given a value is
-    // said too.
+    // an animation that is not playing, which is said. A value given to an input of no
+    // machine of the Leaf's (its `go` has none) is said too.
     let quiet = vec![
         nest(1, vec![]),
         (96, vec![(parent, U(1)), (198, U(0))]),
@@ -2321,9 +2321,28 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
     assert_eq!((drawn[0]["play"].clone(), drawn[1]["play"].clone()), (json!("go"), json!("")));
     let said = [
         "animations of a nested artboard that are not playing (Rive holds the first frame of one: it stands as its artboard has it)",
-        "values given to the inputs of a nested artboard (they are as that artboard has them)",
+        "values given to the inputs of a nested artboard that are none of its machines', or of another kind (they are as that artboard has them)",
     ];
     assert_eq!(notes, said);
+    // A value given to an input of the Leaf's machine (its bool `lit`, the first) starts
+    // it, in the nested artboard: a Start.
+    let mut lit = leaf(0.0);
+    let at = lit.iter().position(|o| o.0 == 53).unwrap();
+    lit.insert(at + 1, (59, vec![(138, S("lit"))]));
+    let given = vec![nest(1, vec![]), (95, vec![(parent, U(1)), (198, U(0))]), (123, vec![(parent, U(2)), (238, B(true))])];
+    let (drawn, notes, source) = import(vec![host("Main", given), lit.clone()]);
+    assert_eq!((drawn[0]["children"].clone(), notes.len()), (json!([{ "type": "Start", "into": "lit", "value": true }]), 0), "{source}");
+    // (A number given to that bool is of another kind: said, and no Start.)
+    let wrong = vec![nest(1, vec![]), (95, vec![(parent, U(1)), (198, U(0))]), (124, vec![(parent, U(2)), (239, F(0.5))])];
+    let (drawn, notes, _) = import(vec![host("Main", wrong), lit]);
+    assert_eq!(
+        (drawn[0].get("children"), notes),
+        (
+            None,
+            vec!["values given to the inputs of a nested artboard that are none of its machines', or of another kind (they are as that artboard has them)"
+                .to_string()]
+        )
+    );
     // (Held beside what plays, it is held all the same in Rive: said; a time that is
     // remapped (98) and nothing playing: Rive shows that frame, said.)
     let beside = vec![nest(1, vec![]), (96, vec![(parent, U(1)), (198, U(0))]), (95, vec![(parent, U(1)), (198, U(0))])];

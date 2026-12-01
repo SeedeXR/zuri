@@ -14,7 +14,9 @@ const dist = join(pkg, 'dist');
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 
-const LITE_LIMIT = 91_000; // bytes, brotli: a tripwire, not the budget (100 KB)
+// (Raised from 91,000 on 2026-12-02 for Start, a value a nested artboard starts with:
+// 91,523 then, a player feature.)
+const LITE_LIMIT = 92_000; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

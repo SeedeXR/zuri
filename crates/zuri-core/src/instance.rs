@@ -363,6 +363,11 @@ impl Instance {
             rng: SEED,
         };
         if let Some((vm, nest, position)) = fed {
+            // What it starts with, before anything plays.
+            for start in nest.starts.iter().filter(|start| start.copy == 0 || start.copy as usize == position + 1) {
+                let slot = &mut inst.vm[start.to];
+                (slot.num, slot.color, slot.text) = (start.num, start.color, start.text.clone());
+            }
             inst.start(nest.play);
             // (Not a trigger: one fired before the copy was there is not for it.)
             feed(vm, nest, position, &mut inst, false);
