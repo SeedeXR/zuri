@@ -1521,7 +1521,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     let said = [
         "blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix) (2)",
         "direct blends by an input: Rive's goes to 100, Zuri's to 1 (give it a hundredth)",
-        "listeners for what is not a pointer on a group or a Shape",
+        "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model",
         "transitions with a condition that is not imported",
     ];
     assert_eq!(notes, said);
@@ -1584,6 +1584,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
         (155, vec![(965, U(2))]),
         (658, vec![(965, U(0))]),
         (155, vec![(965, U(3)), (468, U(1))]),
+        (665, vec![]),
         (117, vec![(227, U(1))]),
         (126, vec![(240, U(2))]),
         (115, vec![(227, U(1))]),
@@ -1596,7 +1597,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
         "ListenerBoolChange",
         "events a state fires as it is come to or left",
         "inputs with a / in their name (it is a -)",
-        "listeners for what is not a pointer on a group or a Shape",
+        "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model",
         "transitions with a condition that is not imported",
         "waits before a blend is left (it is left at once)",
     ];
@@ -1639,7 +1640,10 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     ];
     let (source, notes) = scene(None, odd);
     zuri_import::build(&source, &assets()).unwrap();
-    assert_eq!(notes, ["layers with no state to start in", "listeners for what is not a pointer on a group or a Shape"]);
+    assert_eq!(
+        notes,
+        ["layers with no state to start in", "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model"]
+    );
     assert_eq!((all(&source, "StateMachine").len(), all(&source, "Layer").len(), all(&source, "Listener").len()), (1, 0, 0));
     assert_eq!(all(&source, "StateMachine")[0]["name"], "State Machine");
 
@@ -4124,9 +4128,45 @@ fn a_rive_file_comes_in_with_its_view_model() {
     machine.extend([(65, vec![(151, U(1))]), (482, vec![])]);
     machine.extend(side(472, 634, &[7], 0));
     machine.push((481, vec![(647, B(true))]));
+    // A listener of the machine's, for a change of the enum (11, its path 0, 5): it turns
+    // the bool on, adds 1 to the number (from itself through the converter that adds 1),
+    // fires the trigger, and sets the string (which Zuri's Actions do not: said).
+    machine.push((114, vec![(225, U(11)), (868, D(vec![0, 5]))]));
+    machine.extend([(472, vec![(634, B(true))]), bind(634, &[0, 3], vec![(587, U(1))]), (487, vec![])]);
+    machine.extend([(473, vec![]), bind(636, &[0, 0], vec![(587, U(1))]), bind(636, &[0, 0], vec![(660, U(8))]), (487, vec![])]);
+    machine.extend([(503, vec![]), bind(686, &[0, 4], vec![(587, U(1))]), (487, vec![])]);
+    machine.extend([(471, vec![]), bind(635, &[0, 2], vec![(587, U(1))]), (487, vec![])]);
+    // (A listener of the newer kind, the enum's change an object of it: it would set the
+    // bool to what it heard, and add to the number what the enum is plus 1, neither of
+    // which Zuri's Actions do; it fires the trigger. And one for a change of the spare view
+    // model's property, which is none of the artboard's: said, and left out.)
+    machine.extend([(654, vec![]), (660, vec![(963, D(vec![0, 5]))])]);
+    machine.extend([(472, vec![]), bind(634, &[0, 3], vec![(587, U(1))]), (487, vec![(453, U(1))])]);
+    machine.extend([(473, vec![]), bind(636, &[0, 0], vec![(587, U(1))]), bind(636, &[0, 5], vec![(660, U(8))]), (487, vec![])]);
+    machine.extend([(503, vec![]), bind(686, &[0, 4], vec![(587, U(1))]), (487, vec![])]);
+    machine.extend([(114, vec![(225, U(11)), (868, D(vec![1, 0]))]), (503, vec![]), bind(686, &[0, 4], vec![(587, U(1))]), (487, vec![])]);
+    // (And one for a click on what is no group, and the enum's change: the change is heard,
+    // and it fires the trigger; its number back both ways would change nothing, and is said.)
+    machine.extend([(654, vec![(224, U(99))]), (658, vec![(965, U(6))]), (660, vec![(963, D(vec![0, 5]))])]);
+    machine.extend([(503, vec![]), bind(686, &[0, 4], vec![(587, U(1))]), (487, vec![]), (473, vec![]), bind(636, &[0, 0], vec![(587, U(2))]), (487, vec![])]);
+    // (And one that listens for nothing: said.)
+    machine.push((654, vec![]));
     let mut objects = model.clone();
     objects.extend(machine);
     let (machined, said) = import_bytes("machine.riv", &riv_bytes(7, &[], &objects)).unwrap();
+    assert_eq!(
+        all(&machined, "Listener"),
+        [
+            json!({ "type": "Listener", "event": "change", "with": "mode", "input": "on", "action": "set", "value": 1, "children": [
+            { "type": "Action", "input": "x", "action": "add", "value": 1.0 },
+            { "type": "Action", "input": "go", "action": "fire" }
+        ] }),
+            json!({ "type": "Listener", "event": "change", "with": "mode", "input": "go", "action": "fire" }),
+            json!({ "type": "Listener", "event": "change", "with": "mode", "input": "go", "action": "fire" })
+        ]
+    );
+    assert!(said.contains(&"listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model (3)".to_string()), "{said:?}");
+    assert!(said.contains(&"ListenerViewModelChange (4)".to_string()), "{said:?}");
     let transitions = all(&machined, "Transition");
     assert_eq!(transitions.len(), 2, "{said:?} {transitions:?}");
     assert_eq!(

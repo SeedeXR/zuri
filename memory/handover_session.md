@@ -5,6 +5,65 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 22:17:56 - Session 4 (continued): a Rive file's listeners of its view model come in
+
+**Found at the start of this unit.** 845aa94 (layouts) on `ci` with its waiter.
+
+**Why.** "listeners for what is not a pointer" (85 files) and ListenerViewModelChange
+(53) were the next most frequent notes after view-model lists, which need a list in the
+runtime.
+
+**Read** (rive-runtime aa5f224b). Listener types (`listener_type.hpp`): 11 is a view
+model's change, its path in `viewModelPathIds` (868 on the listener, 963 on a newer
+ListenerInputTypeViewModel; numbers, as a bind's: `data_bind_path_referencer.cpp`). A
+ListenerViewModelChange (487) claims the BindableProperty before it
+(`listener_viewmodel_change.cpp:12-20`) and, when the listener fires, writes the
+bindable's value into the view model through its bind back (`perform`, :193-233); a
+bind into the bindable gives a value from another property first; `inputValue` (453)
+takes it from what the listener heard.
+
+**Done** (`riv.rs`). `machines` keeps a listener's bindables and binds under it. A
+listener of type 11 (or with a ListenerInputTypeViewModel) is a Listener with `event`
+`change` and `with` the property (`watched`); `changed` makes a ListenerViewModelChange
+an Action: set a number, bool or enum to the bindable's value, fire a trigger, or `add`
+where the bind in is from the same property through converters that only add. The rest
+is said (the note now names a change of the view model as heard).
+
+**Measured.** The sweep: 535 import, build and render; the pictures half a second in are
+as before (listeners act on what a user does). The note on listeners from 85 files to
+80, ListenerViewModelChange from 53 to 49: what is left is changes of strings (12), of
+triggers through a trigger converter (10), of nested view models, and listeners of
+other kinds.
+
+**Verified.** The view-model test: a listener of the enum's change that sets the bool,
+adds 1 to the number from itself and fires the trigger (Actions after the first), a
+string's change said; one of the newer kind whose changes by a heard value and from
+another property are said, its fire kept; one for another view model's property, said
+and left out. Mutation checks: 10, all failing a test (cases added where the first run
+missed four).
+
+**Reviews.** Ponytail: `Converted` compared with `SAME` (it derives PartialEq), the adds
+gathered in one pass, a path of numbers resolved by one `numbered` for binds and
+listeners, the listeners made in one loop. Code review (high): a listener with a pointer
+part and no target, but a view-model part, no longer writes `"target": null` (the
+document would not build); a bind back that is both ways is none (it changes nothing in
+Rive); the newer input-type objects other than a pointer's and a view model's
+(keyboard, event, gamepad, text, semantic) are no longer read as type 0, "enter" (that
+was so before this unit); a listener that hears nothing is said. Not taken: a
+LayoutComponent's `clip` defaults to false (`layout_component_base.hpp:28`; the
+Artboard sets its own true in its constructor, `artboard.cpp:141`), as imported; an
+artboard of layouts placed by another point than its corner stays said. parity.md's
+Layout and `.riv` rows corrected. Each fix has a case; mutation checks: 8 more, all
+failing a test (the two-way guard proved redundant: such a bind is not a bind back,
+and it went).
+
+**Gates.** `bash scripts/verify.sh`: OK (exit 0; the lite wasm 90,977 bytes brotli, unchanged); clippy with every feature: clean; the import tests: 27 passed, the importer's own 5; the sweep after the reviews' fixes: 535 import, build and render. (845aa94 went to `main` meanwhile: CI `success`, engines exit 0.)
+
+**Open.** Strings and colors set by an Action (Zuri's has a number `value` only);
+trigger converters; listeners for events, keys, gamepads and focus; view-model lists.
+
+---
+
 ## 2026-12-01 21:25:42 - Session 4 (continued): a Rive file's layouts come in
 
 **Found at the start of this unit.** 6de40db (converters) on `ci` with its waiter; it

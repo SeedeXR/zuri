@@ -355,6 +355,10 @@ What is imported:
   click, drag), as older files write them and as newer ones do (one that listens for
   several things is a Listener for each): they set or turn over a bool, set a number,
   fire a trigger, report an event, and bring a group or a Shape to the pointer.
+- Listeners for a change of a property of the artboard's view model (2026-12-01): a
+  Listener with `event` `change` and `with` that property. What a listener does to the
+  view model: sets a number, a bool or an enum to a value, fires a trigger, or adds to a
+  number what Rive adds to it (from itself, through a converter that adds).
 - Events, by their names; one that opens a link has its address. An event keyed in
   an animation is a Cue of it; a transition and a listener report the one they fire.
 - The machine an artboard says is played is the first, which is the one Zuri plays.
@@ -409,9 +413,11 @@ What is not imported: the command says which of these a file has ("not imported:
   on a nested view model's, on a string, a color, a picture or an artboard, on two
   properties of different kinds, on what an object of the artboard holds, on anything
   else that is no input, or of another kind than its input (left out whole: they
-  would hold always); listeners for anything but the pointer (events, keys, view models) or for
-  a button that is not the first, and what a listener does to a nested artboard, a
-  view model, or an input of another kind; what an event holds for a host to read,
+  would hold always); listeners for anything but the pointer and a change of the
+  artboard's view model (events, keys, a gamepad, focus) or for a button that is not
+  the first, and what a listener does to a nested artboard, to a view model's string,
+  color or picture, by a value it heard (a pointer's, a key's), by a converter, or by
+  another property than the one it changes, or to an input of another kind; what an event holds for a host to read,
   where its link opens, and its sound. A transition may fire during a fade in Zuri,
   and in Rive only where it is allowed to leave early: that is not told apart.
 - Of layouts: lengths that are shares of the room (percent), a row or a column in

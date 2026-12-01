@@ -163,6 +163,7 @@ type Properties = BTreeMap<u64, (String, &'static str)>;
 /// What a chain of a file's converters does, where Zuri can say it: a number times `mul`
 /// plus `add`, a bool turned over (`not`), and then, where it is made a string, written
 /// as `text` says (a Bind's text properties).
+#[derive(PartialEq)]
 struct Converted {
     mul: f64,
     add: f64,
@@ -922,7 +923,13 @@ impl<'a> Riv<'a> {
                 .iter()
                 .map(|of| &objects[of.at])
                 .filter(|of| of.name().starts_with("ListenerInputType"))
-                .map(|of| of.u("listenerTypeValue", 0) + 100 * of.u("pointerButtonValue", 0))
+                // (Of the newer objects only a pointer's and a view model's are heard: an event, a
+                // key, a gamepad and the rest are none Zuri has.)
+                .map(|of| match of.name() {
+                    "ListenerInputType" | "ListenerInputTypePointerButton" => of.u("listenerTypeValue", 0) + 100 * of.u("pointerButtonValue", 0),
+                    "ListenerInputTypeViewModel" => 11,
+                    _ => u64::MAX,
+                })
                 .collect();
             if from.name() == "StateMachineListenerSingle" {
                 heard.push(from.u("listenerTypeValue", 0));
@@ -938,18 +945,37 @@ impl<'a> Riv<'a> {
                     )
                 })
                 .collect();
+            // (A change of a property of the artboard's view model (11), which the listener, or
+            // an object of its for each, names by its path: Zuri's `change` of that Property.)
+            let single = (from.name() == "StateMachineListenerSingle" && from.u("listenerTypeValue", 0) == 11).then_some(from);
+            let watching = listener.parts.iter().map(|of| &objects[of.at]).filter(|of| of.name() == "ListenerInputTypeViewModel").chain(single);
+            let changes: Vec<String> = watching.filter_map(|of| self.watched(of)).collect();
             let target = self.group(place(from, "targetId")).filter(|_| !kinds.is_empty());
-            if target.is_none() || kinds.len() < heard.len() {
-                self.leave("listeners for what is not a pointer on a group or a Shape");
+            if (target.is_none() && !kinds.is_empty()) || kinds.len() + changes.len() < heard.len() || heard.is_empty() {
+                self.leave("listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model");
             }
-            let Some(target) = target else { continue };
-            let mut o = Map::from_iter([("type".to_string(), json!("Listener")), ("target".to_string(), json!(target))]);
+            if target.is_none() && changes.is_empty() {
+                continue;
+            }
+            let mut o = Map::from_iter([("type".to_string(), json!("Listener"))]);
             let mut more = Vec::new();
+            let mut held: (Option<&Obj>, Vec<&Obj>) = (None, Vec::new());
             for action in &listener.parts {
                 let does = &objects[action.at];
                 // What it does to an input: the first is the Listener's own, the others Actions of it.
                 let change = match (does.name(), input(does).filter(|_| does.get("nestedInputId").is_none())) {
-                    ("ListenerInputType" | "ListenerInputTypePointerButton", _) => continue,
+                    // (What it listens for is said above.)
+                    (name, _) if name.starts_with("ListenerInputType") => continue,
+                    // (A property it holds, and its binds, for the change after them.)
+                    (name, _) if name.starts_with("Bindable") => {
+                        held = (Some(does), Vec::new());
+                        continue;
+                    }
+                    ("DataBindContext", _) => {
+                        held.1.push(does);
+                        continue;
+                    }
+                    ("ListenerViewModelChange", _) => self.changed(&held, does),
                     ("ListenerBoolChange", Some((input, "StateMachineBool"))) if does.u("value", 1) == 2 => {
                         vec![("input", json!(input)), ("action", json!("toggle"))]
                     }
@@ -981,9 +1007,11 @@ impl<'a> Riv<'a> {
             if !more.is_empty() {
                 o.insert("children".into(), J::Array(more));
             }
-            for event in kinds {
-                o.insert("event".into(), json!(event));
-                children.push(J::Object(o.clone()));
+            let pointed = target.iter().flat_map(|target| kinds.iter().map(move |event| [("target", json!(target)), ("event", json!(event))]));
+            for said in pointed.chain(changes.into_iter().map(|with| [("event", json!("change")), ("with", json!(with))])) {
+                let mut o = o.clone();
+                o.extend(said.map(|(key, value)| (key.to_string(), value)));
+                children.push(J::Object(o));
             }
         }
         json!({ "type": "StateMachine", "name": name, "children": children })
@@ -2524,7 +2552,7 @@ impl<'a> Riv<'a> {
                 Some([name]) => self.model.2.get(*name).and_then(|at| self.model.1.get(at)),
                 _ => None,
             },
-            [of, at] if Some(of) == self.model.0 && bind.u("flags", 0) & 16 == 0 => self.model.1.get(&at),
+            _ if bind.u("flags", 0) & 16 == 0 => self.numbered(&path),
             _ => None,
         };
         match source {
@@ -2594,6 +2622,59 @@ impl<'a> Riv<'a> {
         Some(done)
     }
 
+    /// The property of the artboard's view model whose change the listener (or its input
+    /// type) `of` listens for: by its path, the view model's number and the property's.
+    fn watched(&self, of: &Obj) -> Option<String> {
+        let path = if let Some(Val::Bytes(bytes)) = of.get("viewModelPathIds") { ids(bytes) } else { Vec::new() };
+        self.numbered(&path).map(|property| property.0.clone())
+    }
+
+    /// The property of the artboard's view model that a path of numbers names: the view
+    /// model's, then the property's.
+    fn numbered(&self, path: &[u64]) -> Option<&(String, &'static str)> {
+        match path {
+            [model, at] if Some(*model) == self.model.0 => self.model.1.get(at),
+            _ => None,
+        }
+    }
+
+    /// What a ListenerViewModelChange `does` changes: the property that the bind back of
+    /// `held` (the property the listener holds, and that property's binds) names, set to
+    /// the value it holds, or fired; or, where a bind from that same property adds to it on
+    /// the way in, added to. None where it is another change.
+    fn changed(&self, held: &(Option<&Obj>, Vec<&Obj>), does: &Obj) -> Vec<(&'static str, J)> {
+        let (Some(bindable), binds) = held else { return Vec::new() };
+        // (The bind back writes only (1): one both ways (2) writes back what it read, which
+        // changes nothing, and is none.)
+        let (back, into): (Vec<&&Obj>, Vec<&&Obj>) = binds.iter().partition(|bind| bind.u("flags", 0) & 3 == 1);
+        let plain = |bind: &Obj| self.converted(bind) == Some(SAME);
+        // (A value from what the listener heard, a pointer's or a key's, is none.)
+        let ([back], 0) = (&back[..], does.u("inputValue", 0)) else { return Vec::new() };
+        let Some((name, kind)) = self.source(back).ok().filter(|_| plain(back)) else { return Vec::new() };
+        let value = match (bindable.name(), kind) {
+            ("BindablePropertyNumber", "number") => num(bindable.f("propertyValue", 0.0)),
+            ("BindablePropertyEnum", "enum") | ("BindablePropertyBoolean", "bool") => json!(bindable.u("propertyValue", 0)),
+            ("BindablePropertyTrigger", "trigger") => J::Null,
+            _ => return Vec::new(),
+        };
+        // (From the same property, plus so much: Zuri's `add`.)
+        let added: Option<Vec<f64>> = into
+            .iter()
+            .map(|bind| {
+                let done = self.converted(bind)?;
+                (self.source(bind).ok()?.0 == name && done.mul == 1.0 && !done.not && done.text.is_none()).then_some(done.add)
+            })
+            .collect();
+        match (added.as_deref(), kind) {
+            (Some([]), "trigger") => vec![("input", json!(name)), ("action", json!("fire"))],
+            (Some([]), _) => vec![("input", json!(name)), ("action", json!("set")), ("value", value)],
+            (Some([by, rest @ ..]), "number") if rest.iter().all(|other| other == by) => {
+                vec![("input", json!(name)), ("action", json!("add")), ("value", num(*by))]
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// The Condition that the condition on a view model `test` is, where its first side
     /// is a property of the artboard's view model and its second a value, the property
     /// itself (a trigger that has fired) or another property of it, of the same kind.
@@ -2637,7 +2718,7 @@ impl<'a> Riv<'a> {
             ("TransitionPropertyViewModelComparator", "number" | "enum" | "bool") if op < 6 && (kind != "bool" || op < 2) && plain => {
                 let other = other?;
                 let (with, of) = self.source(other).ok()?;
-                if of != kind || self.converted(other).is_none_or(|other| (other.mul, other.add, other.not, other.text.is_some()) != (1.0, 0.0, false, false)) {
+                if of != kind || self.converted(other) != Some(SAME) {
                     return None;
                 }
                 o["op"] = json!(OPS[op]);
@@ -2842,6 +2923,13 @@ fn machines(objects: &[Obj], places: &[usize], end: usize) -> Vec<Part> {
                 && open.last().is_some_and(|last| last.0 >= 4) =>
             {
                 5
+            }
+            // (What a listener changes a view model by: before the change, the property it
+            // holds and that property's binds.)
+            _ if (name.starts_with("Bindable") || name.starts_with("DataBind"))
+                && open.iter().any(|(deep, part)| *deep == 1 && objects[part.at].name().starts_with("StateMachineListener")) =>
+            {
+                2
             }
             _ => continue,
         };
