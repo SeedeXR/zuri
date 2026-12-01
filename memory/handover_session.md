@@ -5,6 +5,49 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 18:16:55 - Session 4 (continued): a Rive file's curves of values come in
+
+**Found at the start of this unit.** 6586c0d (a nested artboard that plays nothing) went to
+`main`: CI `success` on the three systems (macOS took its time in the queue), engines exit
+0. f3a565a (elastic eases) committed after it, waiting to go with this unit.
+
+**Why.** The todo's `.riv` line: value eases went straight.
+
+**Read first.** rive-runtime `cubic_value_interpolator.cpp`: time is solved along x as a
+cubic ease's is; the value is a cubic from the key's value through the handles' heights,
+which are values, to the next key's.
+
+**Done** (`riv.rs: curve`, which is now given the next keyframe). Between two keys of
+values that differ as they are written (to three places), the curve is a cubic ease whose
+handles' heights are those values as parts of the way; `key`, `along` and `value_at`
+(outlines a frame at a time) work it out the same way. Between two keys of one value it
+bulges away and back: straight, said. Of a color's key or a transition, Rive's own goes
+straight (`CubicValueInterpolator::transform` gives the way back as it is): so here, and
+nothing is said.
+
+**Verified.** Against Rive's renderer (`.riv` written by a scratch script: a square from
+20 to 150 along a curve of values with heights 100 and 40): the same to the pixel at 0.25,
+0.5 and 0.75 s. Kept: the animations test (handles as parts, the box half way at 100 by
+pixels; two keys of one value said, and two written as one; a color's key along one, no
+note; a path's point along one between keys of one value, said; another kind, a
+ScriptedInterpolator, said). Mutation checks: 4 and 4 over what the reviews changed: all
+failing the test.
+
+**Reviews.** Ponytail: `curve_to` folded into `curve` (which takes the next keyframe), the
+variant and its `Copy` gone, `along` shaped as `eased`: taken. Code review (high): four
+findings, all fixed: values that differ by less than they are written in (they were a
+curve with handles in the millions, written as two equal keys); an outline along one
+between keys of one value went straight unsaid; the handover said a transition's was said
+(it is not, and Rive's goes straight too: corrected above); a color's key was said to
+lose a curve it does not have in Rive.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (the runtime did not
+change).
+
+**Open.** The rest of the todo's `.riv` line.
+
+---
+
 ## 2026-12-01 18:03:06 - Session 4 (continued): a Rive file's elastic eases come in
 
 **Found at the start of this unit.** 6586c0d (a nested artboard that plays nothing) on

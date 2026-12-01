@@ -1064,9 +1064,34 @@ fn a_rive_file_comes_in_with_its_animations() {
     assert_eq!((at(&source, 0.5, 175, 50), at(&source, 0.5, 100, 50)), (red, none), "{source}");
     assert!(source.contains(r#""easeY1": 1.0"#) && source.contains(r#""easeX2": 0.0"#) && source.contains(r#""easeY2": 0.9"#), "{source}");
     // A curve of another kind goes straight, and that is said.
-    let (source, notes) = moved(vec![(138, vec![])], vec![], vec![(68, U(2)), (69, U(10))]);
+    let (source, notes) = moved(vec![(972, vec![])], vec![], vec![(68, U(2)), (69, U(10))]);
     assert_eq!(at(&source, 0.5, 100, 50), red);
-    assert_eq!(notes, ["eases that are a CubicValueInterpolator (they go straight)"]);
+    assert_eq!(notes, ["eases that are a ScriptedInterpolator (they go straight)"]);
+    // A curve of values (138: its handles' heights are values, here 100 and 100 between 20
+    // and 180) is a cubic ease of the way, its heights as parts of it: half and half.
+    let value = |y1: f32, y2: f32| moved(vec![(138, vec![(63, F(0.2)), (64, F(y1)), (65, F(0.8)), (66, F(y2))])], vec![], vec![(68, U(2)), (69, U(10))]);
+    let (source, notes) = value(100.0, 100.0);
+    assert!(
+        notes.is_empty() && source.contains(r#""easeY1": 0.5"#) && source.contains(r#""easeY2": 0.5"#) && source.contains(r#""easeX1": 0.2"#),
+        "{notes:?} {source}"
+    );
+    assert_eq!((at(&source, 0.5, 95, 50), at(&source, 0.5, 125, 50)), (red, none));
+    // (Between two keys of one value it bulges away and back, which no ease says: straight,
+    // and said.)
+    let mut level = vec![(138, vec![(64, F(100.0)), (66, F(100.0))]), animation(vec![])];
+    level.extend(keyed(1, 13));
+    level.extend([key(0, 20.0, vec![(68, U(2)), (69, U(10))]), key(10, 20.0, vec![])]);
+    assert_eq!(scene(level).1, ["eases that are a CubicValueInterpolator (they go straight)"]);
+    // (Nor between two that are written as one, three places down.)
+    let mut drift = vec![(138, vec![(64, F(100.0)), (66, F(100.0))]), animation(vec![])];
+    drift.extend(keyed(1, 13));
+    drift.extend([key(0, 20.0, vec![(68, U(2)), (69, U(10))]), key(10, 20.000_02, vec![])]);
+    assert_eq!(scene(drift).1, ["eases that are a CubicValueInterpolator (they go straight)"]);
+    // (A color's key along one goes straight in Rive, as here, and nothing is said.)
+    let mut tint = vec![(138, vec![(64, F(100.0))]), animation(vec![])];
+    tint.extend(keyed(4, 37));
+    tint.extend([(37, vec![(67, U(0)), (68, U(2)), (69, U(10)), (88, C(0xffff_0000))]), (37, vec![(67, U(10)), (88, C(0xff00_00ff))])]);
+    assert!(scene(tint).1.is_empty());
     // An elastic one (405: 0 in, 1 out, 2 both; 406 how far it swings past; 407 how long a
     // swing takes) is Zuri's elastic, which dies away a little otherwise: said. Both ways,
     // Zuri counts the period over half the way; an amplitude under 1 is 1.
@@ -1245,6 +1270,11 @@ fn a_rive_file_comes_in_with_its_animations() {
         }
         cornered(animations)
     };
+    // (A point keyed along a curve of values between two keys of one value: straight, said.)
+    let mut level = vec![(138, vec![(64, F(150.0))]), (31, vec![(56, U(10)), (57, U(10))])];
+    level.extend(keyed(4, 24));
+    level.extend([key(0, 60.0, vec![(68, U(2)), (69, U(10))]), key(10, 60.0, vec![])]);
+    assert_eq!(cornered(level).1, ["eases that are a CubicValueInterpolator (they go straight)"]);
     let (source, _) = swung(10);
     assert!(keys(&source) > 2 && !source.contains(r#""interp": "elastic""#), "{source}");
     assert_eq!((at(&source, 0.2, 144, 40), at(&source, 0.2, 153, 40)), (red, none), "{source}");

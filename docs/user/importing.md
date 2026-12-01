@@ -369,7 +369,8 @@ What is not imported: the command says which of these a file has ("not imported:
   ends of a round gradient, a gradient's own opacity, every key of a
   rectangle, ellipse, polygon or star that is not placed by its middle (its place is
   worked out from its size and its turn), a triangle's size, the paints of a hidden
-  Shape; eases that are curves of values, or that are scripted, which go straight; and
+  Shape; a curve of values between two keys of one value (it bulges away and back) and
+  eases that are scripted, which go straight; and
   an elastic ease of a state machine's transition (Zuri's Transition has no swing),
   which goes straight. An elastic ease of a key is Zuri's elastic (in, out or both, as
   far past and as long a swing; an amplitude under 1 is 1, and a swing shorter than
@@ -377,7 +378,9 @@ What is not imported: the command says which of these a file has ("not imported:
   Rive): Zuri's swing dies away as
   (1 - t)^6 and Rive's as 2^-10t, a few pixels apart in a swing of 130 against Rive's
   renderer, which is said. An outline keyed along one is keyed a frame at a time, as
-  Rive's swing has it.
+  Rive's swing has it. A curve of values (Rive's handles' heights are values, not
+  parts of the way) is a cubic ease between the key's value and the next's: the same,
+  to the pixel against Rive's renderer.
 - Of constraints: one with no target, or that copies no axis (Rive's holds what it is
   on within its limits; Zuri's always follows something); each axis at a rate or
   between limits of its own (the copied one's, or the first's, are kept), limits on

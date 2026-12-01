@@ -574,7 +574,7 @@ impl Riv<'_> {
 
     /// The keyframe `k` as a Key, `start` frames earlier, of a value that is `turn`ed:
     /// None where it is no key of such a value. An id is a place among `places`.
-    fn key(&mut self, k: usize, turn: &Turn, start: f64, places: &[usize]) -> Option<J> {
+    fn key(&mut self, k: usize, next: Option<usize>, turn: &Turn, start: f64, places: &[usize]) -> Option<J> {
         let from = &self.objects[k];
         let value = match (from.name(), turn, from.get("value")) {
             ("KeyFrameDouble", Turn::Same, _) => num(from.f("value", 0.0)),
@@ -589,7 +589,7 @@ impl Riv<'_> {
         o.insert("type".into(), json!("Key"));
         o.insert("frame".into(), num(from.u("frame", 0) as f64 - start));
         o.insert("value".into(), value);
-        if let Some(note) = self.eased(&mut o, k, places, 0, true) {
+        if let Some(note) = self.eased(&mut o, k, next, places, 0, true) {
             self.leave(&note);
         }
         Some(J::Object(o))
@@ -600,8 +600,8 @@ impl Riv<'_> {
     /// transition is `unsaid` 1), along its curve, or straight where it names none or
     /// one that is no curve of Zuri's (of a key, `swings`: an elastic one is), whose kind
     /// is then given back.
-    fn eased(&self, o: &mut Map<String, J>, k: usize, places: &[usize], unsaid: u64, swings: bool) -> Option<String> {
-        match (self.objects[k].u("interpolationType", unsaid), self.curve(k, places)) {
+    fn eased(&self, o: &mut Map<String, J>, k: usize, next: Option<usize>, places: &[usize], unsaid: u64, swings: bool) -> Option<String> {
+        match (self.objects[k].u("interpolationType", unsaid), self.curve(k, next, places)) {
             (0, _) => drop(o.insert("interp".into(), json!("hold"))),
             (_, Some(Curve::Cubic(ease))) => {
                 o.insert("interp".into(), json!("cubic"));
@@ -636,8 +636,8 @@ impl Riv<'_> {
 
     /// How far from the keyframe `k` to the next a value is when `way` of the time
     /// between them has gone.
-    fn along(&self, k: usize, places: &[usize], way: f64) -> f64 {
-        match (self.objects[k].u("interpolationType", 0), self.curve(k, places)) {
+    fn along(&self, k: usize, next: Option<usize>, places: &[usize], way: f64) -> f64 {
+        match (self.objects[k].u("interpolationType", 0), self.curve(k, next, places)) {
             (0, _) => 0.0,
             (_, Some(Curve::Cubic(ease))) => f64::from(cubic_ease(ease.map(|v| v as f32), way as f32)),
             (_, Some(Curve::Elastic(easing, amplitude, period))) => elastic(easing, amplitude, period, way),
@@ -645,9 +645,10 @@ impl Riv<'_> {
         }
     }
 
-    /// The curve the keyframe `k` names (an id is a place among `places`), as the two
-    /// handles of a cubic ease, or the name of what it is instead.
-    fn curve(&self, k: usize, places: &[usize]) -> Option<Curve> {
+    /// The curve the keyframe `k` names on its way to the keyframe `next` (an id is a
+    /// place among `places`), as the two handles of a cubic ease, an elastic swing, or
+    /// the name of what it is instead.
+    fn curve(&self, k: usize, next: Option<usize>, places: &[usize]) -> Option<Curve> {
         let from = &self.objects[k];
         let curve = &self.objects[place_of(from, "interpolatorId", places)?];
         Some(match curve.name() {
@@ -657,6 +658,21 @@ impl Riv<'_> {
             "ElasticInterpolator" if curve.u("easingValue", 1) <= 2 => {
                 let period = curve.f("period", 1.0);
                 Curve::Elastic(curve.u("easingValue", 1) as usize, curve.f("amplitude", 1.0), if period == 0.0 { 0.5 } else { period })
+            }
+            // A curve of values (its handles' heights are values) is a cubic ease of the way
+            // between this key's value and the next's, as they are written (to three places),
+            // its heights as parts of it; between two of one value it bulges away and back,
+            // which no ease says. (Rive's curves a number alone: a color's key, or a
+            // transition, goes straight, as here with none.)
+            "CubicValueInterpolator" => {
+                let next = next.filter(|_| from.name() == "KeyFrameDouble")?;
+                let written = |at: usize| (self.objects[at].f("value", 0.0) * 1000.0).round() / 1000.0;
+                let ([x1, y1, x2, y2], from, to) = (handles(curve), written(k), written(next));
+                if to != from {
+                    Curve::Cubic([x1, (y1 - from) / (to - from), x2, (y2 - from) / (to - from)])
+                } else {
+                    Curve::Other("CubicValueInterpolator")
+                }
             }
             kind => Curve::Other(kind),
         })
@@ -673,7 +689,7 @@ impl Riv<'_> {
             return value(next.saturating_sub(1));
         }
         let from = next - 1;
-        value(from) + (value(next) - value(from)) * self.along(keys[from], places, (frame - at(from)) / (at(next) - at(from)))
+        value(from) + (value(next) - value(from)) * self.along(keys[from], Some(keys[next]), places, (frame - at(from)) / (at(next) - at(from)))
     }
 
     /// The name in the document of the group or Shape at `at`, if it is in the document:
@@ -902,7 +918,7 @@ impl Riv<'_> {
         if flags & 16 != 0 {
             o.insert("pause".into(), json!(true));
         }
-        if let Some(note) = self.eased(&mut o, part.at, places, 1, false) {
+        if let Some(note) = self.eased(&mut o, part.at, None, places, 1, false) {
             self.leave(&note);
         }
         o.extend(lots.map(|lots| ("chance".to_string(), num(lots as f64))));
@@ -2666,7 +2682,8 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
                     // (An outline is looked at a frame at a time, as Rive's curves have it.)
                     let others: Vec<&str> = frames
                         .iter()
-                        .filter_map(|k| match r.curve(*k, places)? {
+                        .enumerate()
+                        .filter_map(|(n, k)| match r.curve(*k, frames.get(n + 1).copied(), places)? {
                             Curve::Other(kind) => Some(kind),
                             _ => None,
                         })
@@ -2677,7 +2694,9 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
                     outlines.entry(*path).or_default().push((*point, of, frames));
                     continue;
                 }
-                let keys: Option<Vec<J>> = to.as_ref().and_then(|(_, _, turn)| frames.iter().map(|k| r.key(*k, turn, start, places)).collect());
+                let keys: Option<Vec<J>> = to
+                    .as_ref()
+                    .and_then(|(_, _, turn)| frames.iter().enumerate().map(|(n, k)| r.key(*k, frames.get(n + 1).copied(), turn, start, places)).collect());
                 match (to.and_then(|(to, property, _)| Some((r.target(to)?.clone(), property))), keys) {
                     (Some((target, property)), Some(keys)) => tracks.push(json!({ "type": "Track", "target": target, "property": property, "children": keys })),
                     _ => {
@@ -2723,14 +2742,16 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
                         let mut here = keyed
                             .iter()
                             .filter_map(|k| k.2.get(k.2.partition_point(|key| at(key) < pair[0] as f64)).copied().filter(|key| at(key) == pair[0] as f64));
-                        let way = |k: usize| [0.25, 0.75].map(|part| r.along(k, places, part));
+                        let way = |k: usize| [0.25, 0.75].map(|part| r.along(k, None, places, part));
                         let lead = here.next().filter(|lead| here.all(|k| way(k) == way(*lead)));
                         let seen: Vec<(u64, Vec<f64>)> = run.iter().map(|(frame, numbers, _)| (*frame, numbers.clone())).collect();
                         // (A swing is kept frame by frame: Zuri's dies away otherwise.)
-                        match lead.filter(|k| !matches!(r.curve(*k, places), Some(Curve::Elastic(..))) && goes(&seen, &|way| r.along(*k, places, way), near)) {
+                        match lead.filter(|k| {
+                            !matches!(r.curve(*k, None, places), Some(Curve::Elastic(..))) && goes(&seen, &|way| r.along(*k, None, places, way), near)
+                        }) {
                             Some(k) => {
                                 let mut o = key(pair[0], &run[0].2);
-                                r.eased(&mut o, k, places, 0, false);
+                                r.eased(&mut o, k, None, places, 0, false);
                                 keys.push(J::Object(o));
                             }
                             None => keys.extend(thin(&seen, near).into_iter().map(|at| J::Object(key(run[at].0, &run[at].2)))),
