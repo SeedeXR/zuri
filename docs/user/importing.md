@@ -267,6 +267,20 @@ What is imported:
   Shape; and IK, reaching up as many bones as the file says. Rive bends an IK chain
   one way, or the other where it says so; Zuri the way the chain bends as it
   stands: which way the document's chain bends says which Zuri's is told.
+- A stroke's dashes: the first of a DashPath's lengths is the stroke's `dash` and the
+  second its `gap` (one length is both), and its offset is the stroke's `dashOffset`
+  the other way round (Rive's first dash begins that far along, and Zuri's pattern is
+  moved back by its own). Keys of the offset and of the two lengths are keys of the
+  stroke. As Rive's renderer draws them, from the path's start: Rive lays the pattern
+  on round the path from the offset, so before it, on a path that is not a whole
+  number of dashes and gaps long, Rive has the end of the pattern there and Zuri the
+  start of it, which is said wherever there is an offset, at rest or keyed. More
+  lengths than two (the first two are kept), lengths that are shares of the path's
+  length (the stroke is solid), a dash or gap of no length (the stroke is solid: Rive's
+  is whole where its gap is nothing, and dotted where its dash is), and a Shape of
+  several paths (Rive's pattern runs on from one to the next, Zuri's starts again) are
+  said. A stroke whose DashPath has no length at all is left out, and said: Rive draws
+  nothing of it.
 - A stroke's trim path: where it starts and ends, how far it is shifted, and whether
   the paths of the Shape are trimmed as one or each by itself. They are keyed on the
   stroke (`trimStart`, `trimEnd`, `trimOffset`). Zuri's start and end are within
@@ -356,7 +370,7 @@ What is not imported: the command says which of these a file has ("not imported:
   taken to have stood where the document has it when its paths were bound, so they
   are as bound until it moves, which is said: so are the
   bones above an IK constraint that is left out. A chain that bends one way at its
-  top and the other further down is told by its top. Sounds and the other assets; layouts; dashes and
+  top and the other further down is told by its top. Sounds and the other assets; layouts; and
   feathers; a trim path on a fill; draw rules (a shape drawn out of the order of the
   file).
 - Of images: one whose picture is not in the file (it is hosted elsewhere), which
@@ -419,7 +433,8 @@ a channel's 0.6 of 255 on average, with no more than a quarter of a percent of p
 more than 32 apart (where an edge falls within a pixel): the off-road car a second
 into its idle, the juice walk at a quarter of a second, the light switch half a
 second into its machine, the electrified button at 0.1 and at 1.5 seconds into its
-own.
+own. Lines dashed 20 and 20, at rest and moved on 10, made to the same end, are the
+same to the pixel.
 
 The desktop editor opens a `.riv` with File > Open, as a new document, like a Lottie
 file.

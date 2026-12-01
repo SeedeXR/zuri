@@ -182,6 +182,8 @@ struct Riv<'a> {
     /// The bound paths whose Skins are not written after all: their points are put
     /// where they were bound.
     baked: BTreeSet<usize>,
+    /// The DashPaths whose offset is keyed.
+    marching: BTreeSet<usize>,
     /// What a constraint places.
     placed: BTreeSet<usize>,
     /// How many shares may yet be written: see `SHARES`.
@@ -212,6 +214,11 @@ struct Riv<'a> {
     /// and those that are.
     boxes: BTreeMap<usize, String>,
     boxed: BTreeSet<usize>,
+}
+
+/// Whether a Rive object of the kind `name` is a path of a Shape.
+fn is_path(name: &str) -> bool {
+    matches!(name, "Rectangle" | "Ellipse" | "Polygon" | "Star" | "Triangle" | "PointsPath")
 }
 
 /// Why a constraint is left out that follows what has no place of its own in the
@@ -269,6 +276,8 @@ fn settle(o: &mut J, whole: &BTreeSet<String>, bones: &BTreeSet<String>, gone: &
 /// key of the document's: the path's outline is, frame by frame.
 enum Turn {
     Same,
+    /// The other way: a dash offset (Rive's moves the pattern on, Zuri's back).
+    Negated,
     Degrees,
     Moved(f64),
     Color(f64),
@@ -426,6 +435,18 @@ impl Riv<'_> {
             ("TrimPath", "start") => return trim("trimStart"),
             ("TrimPath", "end") => return trim("trimEnd"),
             ("TrimPath", "offset") => return trim("trimOffset"),
+            // A stroke's dashes are the stroke's own too: the first is its dash, the second
+            // its gap (none that is a share of the path's length is brought in).
+            ("DashPath", "offset") => {
+                let stroke = above(i).filter(|stroke| stroke.1.name() == "Stroke" && from.u("offsetIsPercentage", 0) == 0 && self.dashed(i))?.0;
+                return Some((stroke, "dashOffset", Turn::Negated));
+            }
+            ("Dash", "length") => {
+                let (dashes, _) = above(i)?;
+                let at = self.inside[dashes].iter().filter(|dash| self.objects[**dash].name() == "Dash").position(|dash| *dash == i)?;
+                let stroke = above(dashes).filter(|stroke| stroke.1.name() == "Stroke" && self.dashed(dashes))?.0;
+                return ["dash", "gap"].get(at).map(|to| (stroke, *to, Turn::Same));
+            }
             // A paint's color is the paint's own in Zuri.
             ("SolidColor", "colorValue") => return Some((above(i)?.0, "color", Turn::Color(1.0))),
             // A point of a path is not an object of Zuri's: the path's outline is keyed.
@@ -447,6 +468,7 @@ impl Riv<'_> {
         let from = &self.objects[k];
         let value = match (from.name(), turn, from.get("value")) {
             ("KeyFrameDouble", Turn::Same, _) => num(from.f("value", 0.0)),
+            ("KeyFrameDouble", Turn::Negated, _) => num(-from.f("value", 0.0)),
             ("KeyFrameDouble", Turn::Degrees, _) => num(from.f("value", 0.0).to_degrees()),
             ("KeyFrameDouble", Turn::Moved(by), _) => num(from.f("value", 0.0) + by),
             ("KeyFrameColor", Turn::Color(fade), color) => hex(if let Some(Val::Color(color)) = color { *color } else { 0 }, *fade),
@@ -935,7 +957,7 @@ impl Riv<'_> {
         };
         // (What a constraint can follow in the document: what is placed there in its own
         // right. A path of a Shape is placed, but within its Shape: Zuri's follow none.)
-        if matches!(self.objects[target].name(), "Rectangle" | "Ellipse" | "Polygon" | "Star" | "Triangle" | "PointsPath") {
+        if is_path(self.objects[target].name()) {
             return Some("constraints that follow a path of a Shape (Zuri's follow what is placed in its own right)");
         }
         if !self.made_at(target) {
@@ -1148,8 +1170,9 @@ impl Riv<'_> {
     /// this importer passes over, nor what a Solo does not show).
     fn made_at(&self, at: usize) -> bool {
         let drawn = |at: &usize| matches!(self.objects[*at].name(), "Node" | "Shape" | "Image" | "Text" | "NestedArtboard" | "Bone" | "RootBone" | "Solo");
-        let mut up = std::iter::successors(Some(at), |at| self.up[*at]).take(2 * DEEPEST + 1);
-        up.all(|at| drawn(&at) || self.objects[at].name() == "Artboard") && drawn(&at)
+        let up: Vec<usize> = std::iter::successors(Some(at), |at| self.up[*at]).take(2 * DEEPEST + 1).collect();
+        let (last, below) = up.split_last().unwrap_or((&at, &[]));
+        self.objects[*last].name() == "Artboard" && below.iter().all(drawn) && drawn(&at)
     }
 
     /// Whether the object `at` is in `root`, itself or through what holds it.
@@ -1336,7 +1359,7 @@ impl Riv<'_> {
             // (What a nested artboard plays is said by it.)
             "NestedStateMachine" | "NestedSimpleAnimation" => None,
             // What a Shape is made of is taken by it, where the Shape holds it itself.
-            "Rectangle" | "Ellipse" | "Polygon" | "Star" | "Triangle" | "PointsPath" => {
+            name if is_path(name) => {
                 if self.objects[under].name() != "Shape" {
                     self.leave("paths in a group inside a Shape");
                 }
@@ -1546,10 +1569,7 @@ impl Riv<'_> {
         // what it holds stands as bound, with the one that stands still.)
         let held: Vec<Option<usize>> = tendons
             .iter()
-            .map(|tendon| {
-                place_of(tendon, "boneId", places)
-                    .filter(|bone| objects[*bone].name().ends_with("Bone") && self.made_at(*bone) && self.reaches(*bone, places[0]))
-            })
+            .map(|tendon| place_of(tendon, "boneId", places).filter(|bone| objects[*bone].name().ends_with("Bone") && self.made_at(*bone)))
             .collect();
         // ponytail: where a constraint that is left out places a bone, or what the bone is
         // in, is not known here: such a bone is taken to have stood, when the path was
@@ -1705,6 +1725,12 @@ impl Riv<'_> {
         if from.u("isVisible", 1) == 0 {
             return None;
         }
+        // (Rive draws nothing of a stroke whose dashes have no length, or that has none.)
+        let undashed = |dashes: &usize| self.objects[*dashes].name() == "DashPath" && !self.dash_lengths(*dashes).iter().any(|length| length.0 > 0.0);
+        if ty == "Stroke" && self.inside[i].iter().any(undashed) {
+            self.leave("strokes dashed with no length (Rive draws nothing of them)");
+            return None;
+        }
         let mut o = Map::new();
         o.insert("type".into(), json!(ty));
         self.call(&mut o, i, false);
@@ -1772,6 +1798,7 @@ impl Riv<'_> {
                     gradient.insert("children".into(), J::Array(stops));
                     gradients.push(J::Object(gradient));
                 }
+                "DashPath" if ty == "Stroke" => self.dashes(child, &mut o),
                 _ => self.pass(child),
             }
         }
@@ -1779,6 +1806,68 @@ impl Riv<'_> {
             o.insert("children".into(), J::Array(gradients));
         }
         Some(J::Object(o))
+    }
+
+    /// Whether `i` is a path of a Shape that shows.
+    fn shows(&self, i: usize) -> bool {
+        is_path(self.objects[i].name()) && self.objects[i].u("pathFlags", 0) & 1 == 0
+    }
+
+    /// The lengths of the DashPath `i`, each with whether it is a share of the path's.
+    fn dash_lengths(&self, i: usize) -> Vec<(f64, bool)> {
+        let dashes = self.inside[i].iter().map(|dash| &self.objects[*dash]).filter(|dash| dash.name() == "Dash");
+        dashes.map(|dash| (dash.f("length", 0.0), dash.u("lengthIsPercentage", 0) != 0)).collect()
+    }
+
+    /// Whether the DashPath `i` is a dash and a gap that Zuri draws as Rive does: lengths,
+    /// not shares of the path's, the first two of them longer than nothing.
+    fn dashed(&self, i: usize) -> bool {
+        let lengths = self.dash_lengths(i);
+        !lengths.is_empty() && lengths.iter().all(|length| !length.1) && lengths.iter().take(2).all(|length| length.0 > 0.0)
+    }
+
+    /// The DashPath `i` of a stroke as the stroke's `dash`, `gap` and `dashOffset` in `o`.
+    fn dashes(&mut self, i: usize, o: &mut Map<String, J>) {
+        let (from, lengths) = (&self.objects[i], self.dash_lengths(i));
+        if lengths.iter().any(|length| length.1) {
+            self.leave("dashes that are a share of the path's length (the stroke is solid)");
+            return;
+        }
+        // (A dash of no length is a dot where the stroke's cap is round, and a gap of none
+        // makes the stroke whole: Zuri's dash and gap are longer than nothing.)
+        // ponytail: so is a gap that is keyed down to nothing (Zuri's is then as long as
+        // its dash); a dash pattern whose gap may be nothing, in the runtime, would be Rive's.
+        if !self.dashed(i) {
+            self.leave("dashes or gaps of no length (Rive draws dots or none: the stroke is solid)");
+            return;
+        }
+        // Rive's dashes go dash, gap, dash, gap, ... over the lengths in turn; Zuri has a
+        // dash and a gap (as long as the dash where it has none).
+        o.insert("dash".into(), num(lengths[0].0));
+        if let Some(gap) = lengths.get(1) {
+            o.insert("gap".into(), num(gap.0));
+        }
+        if lengths.len() > 2 {
+            self.leave("dash patterns of more than a dash and a gap (the first two are kept)");
+        }
+        // (Rive's pattern runs on from one of a Shape's paths to the next; Zuri's starts again.)
+        if self.up[i].and_then(|stroke| self.up[stroke]).is_some_and(|shape| self.inside[shape].iter().filter(|path| self.shows(**path)).count() > 1) {
+            self.leave("dashes over a Shape of several paths (each starts the pattern again)");
+        }
+        // Rive's first dash begins where its offset is along the path, and Zuri's dash
+        // pattern is moved back by its own: the one is the other turned round. Rive lays
+        // its pattern on round the path from there, so that what is before the offset is
+        // the pattern's end: where the path is not a whole number of dashes and gaps long,
+        // that differs (at rest, or as the offset is keyed).
+        let offset = from.f("offset", 0.0);
+        if offset != 0.0 || self.marching.contains(&i) {
+            if from.u("offsetIsPercentage", 0) != 0 {
+                self.leave("dash offsets that are a share of the path's length (left)");
+            } else {
+                put(o, "dashOffset", num(-offset), 0.0);
+                self.leave("dash offsets (before the offset, a path that is not a whole number of dashes and gaps long is dashed otherwise)");
+            }
+        }
     }
 
     fn name_of(o: &mut Map<String, J>, property: &str, value: u64, names: &[&str]) {
@@ -1959,6 +2048,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         bent: BTreeMap::new(),
         tendons: BTreeMap::new(),
         baked: BTreeSet::new(),
+        marching: BTreeSet::new(),
         placed: BTreeSet::new(),
         shares: SHARES,
         still: None,
@@ -2105,11 +2195,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         // holds, itself with them, and one of them: nothing is deeper than `DEEPEST`.)
         let mut holds: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
         // (A Shape with no path that shows is none, nor is one in what a Solo does not show.)
-        let shows = |path: &usize| {
-            matches!(objects[*path].name(), "Rectangle" | "Ellipse" | "Polygon" | "Star" | "Triangle" | "PointsPath")
-                && objects[*path].u("pathFlags", 0) & 1 == 0
-        };
-        for &shape in places.iter().filter(|at| objects[**at].name() == "Shape" && r.inside[**at].iter().any(shows)) {
+        for &shape in places.iter().filter(|at| objects[**at].name() == "Shape" && r.inside[**at].iter().any(|path| r.shows(*path))) {
             for here in std::iter::successors(Some(shape), |at| r.up[*at]).take(2 * DEEPEST + 1) {
                 let held = holds.entry(here).or_default();
                 *held = (held.0 + 1, shape);
@@ -2131,11 +2217,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             r.aims.extend(place_of(&objects[constraint], "targetId", places).map(|target| (constraint, target)));
         }
         // (What a constraint that comes in places is placed in the document as well.)
-        let brought: BTreeSet<usize> = places
-            .iter()
-            .copied()
-            .filter(|at| CONSTRAINTS.contains(&objects[*at].name()) && r.dropped(*at).is_none() && r.reaches(r.aims[at], places[0]))
-            .collect();
+        let brought: BTreeSet<usize> = places.iter().copied().filter(|at| CONSTRAINTS.contains(&objects[*at].name()) && r.dropped(*at).is_none()).collect();
         for &constraint in places.iter().filter(|at| objects[**at].name().ends_with("Constraint") && !brought.contains(at)) {
             let reach = if objects[constraint].name() == "IKConstraint" { objects[constraint].u("parentBoneCount", 0) as usize } else { 0 };
             let above: Vec<usize> = std::iter::successors(r.up[constraint], |at| r.up[*at]).take(reach.min(2 * DEEPEST) + 1).collect();
@@ -2154,6 +2236,8 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             still |= r.bind(path, skin, places);
         }
         let jointed: Vec<usize> = places.iter().filter_map(|at| r.tendons.get(at)).flat_map(|bound| bound.0.iter().flatten().copied()).collect();
+        let marching = anims.iter().flat_map(|anim| &anim.tracks).filter(|track| track.1 == 690).filter_map(|track| track.0);
+        r.marching.extend(marching.filter(|at| objects[*at].name() == "DashPath"));
         // (Only what a Track will be of: keys of a kind that is not imported name nothing.)
         let keyed = anims.iter().flat_map(|anim| &anim.tracks).filter_map(|(object, key, frames)| {
             let to = object.zip(u16::try_from(*key).ok().and_then(property)).and_then(|(object, of)| r.keyed(object, of.0));

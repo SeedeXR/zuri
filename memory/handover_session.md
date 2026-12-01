@@ -5,6 +5,60 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 17:05:17 - Session 4 (continued): a Rive file's dashes come in
+
+**Found at the start of this unit.** 88244ae (a Skin keeps how it was bound) went to
+`main`: CI `success` on the three systems, the engines gate exit 0. 6fdd75c (the Rive
+reference page) was on `ci` with its waiter running.
+
+**Why.** The todo's "Importer: `.riv`, what is left": dashes. A Rive stroke's DashPath
+was left out, its stroke drawn whole.
+
+**Read first** (rive-runtime at the commit `riv_keys.rs` names): `dash_path.cpp`
+(`applyDash`: the lengths in turn, dash, gap, dash, ...; the first dash at the offset;
+a dash past the path's end goes on from its start; nothing at all where no length is
+longer than nothing), `dash.cpp` (`normalizedLength`: a share of the path's length, and
+an offset that wraps), `DashPath::updateEffect` (one PathMeasure over all of the
+source: a Shape's paths together). Zuri's `geom::dash` (per contour, from the offset's
+phase) and the stroke's `dash`, `gap`, `dashOffset`.
+
+**Done** (`riv.rs`). A Stroke's DashPath as the stroke's `dash` (the first length),
+`gap` (the second; one length is both) and `dashOffset` (the offset the other way
+round: `Turn::Negated` for its keys); keys of the offset and of the first two lengths
+are keys of the stroke (only a Stroke's). Said: more than two lengths, shares of the
+path's length (solid), a dash or gap of no length (solid), a Shape of several paths, an
+offset (at rest or keyed: `marching`). A stroke whose DashPath has no length at all is
+left out (Rive draws nothing of it). One list of path kinds (`is_path`, `shows`).
+
+**Verified.** Against Rive's renderer (`scripts/rive-reference`), with `.riv` files
+made by a scratch script as the test makes them: a line 160 long dashed 20 and 20, at
+rest and moved on 10, the same to the pixel; a line 145 long moved on 10 differs only
+at its start, where Rive's last dash wraps round (printed along the line): what the
+offset note says. No lengths, and lengths of 0: Rive draws nothing (seen), and now
+Zuri does not either. Kept: `import.rs: a_rive_file_comes_in_with_its_dashes` (by
+pixels along the line: dashes from the start, moved on 10, a gap of 0 whole; fields;
+keys of the offset (negated) and the gap; each note; a stroke with no length left out
+and not drawn; a Fill's DashPath and its keys not brought in). Mutation checks: 13
+over the first form and 7 over what the reviews changed (one survived: a Fill's length
+key; the case was added): all failing the test.
+
+**Reviews.** Ponytail: eleven shrinks, taken (one list of path kinds, `shows`, the
+lengths read once, the offset checked once, a test's stroke bound once, and the rest).
+Code review (high): eight findings, all fixed: a gap of 0 (Rive whole, Zuri dashed as
+long as its dash: no dash is written now); keys of a Fill's DashPath; no length (Rive
+draws nothing); `diff.py` compared the colour of a see-through pixel without its alpha
+(now over black, as the page shows Rive's: the opaque files' numbers are unchanged, the
+dashed lines' edges now agree); a keyed offset not said; `made_at` said it left out what
+a Solo hides and did not (it now walks up to the artboard); `diff.py` and pictures under
+500; no handover entry yet.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree. Lite wasm 90,767 brotli
+(the runtime did not change).
+
+**Open.** The rest of the todo's `.riv` line.
+
+---
+
 ## 2026-12-01 16:49:02 - Session 4 (continued): Rive's own renderer, stepped, against the importer
 
 **Found at the start of this unit.** 88244ae (a Skin keeps how it was bound) is on

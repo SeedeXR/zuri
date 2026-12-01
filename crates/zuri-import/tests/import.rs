@@ -2473,6 +2473,97 @@ fn a_rive_file_comes_in_with_its_text() {
 }
 
 #[test]
+fn a_rive_file_comes_in_with_its_dashes() {
+    use serde_json::{json, Value};
+    use Rv::*;
+    let parent = 5;
+    type Objects = Vec<(u64, Vec<(u64, Rv)>)>;
+    // An artboard of 200 by 100 with a Shape (1) and a straight path (2) from (20, 50) to
+    // (180, 50) (3, 4), its red stroke 6 thick (5, 6) with a DashPath (7) that says
+    // `dash` of itself and has a Dash (from 8) of each of `lengths`; then `more`.
+    let line = |dash: Vec<(u64, Rv)>, lengths: &[(f32, bool)], more: Objects| {
+        let mut objects: Objects = vec![(1, vec![(7, F(200.0)), (8, F(100.0))]), (3, vec![(parent, U(0))]), (16, vec![(parent, U(1))])];
+        objects.extend([(5, vec![(parent, U(2)), (24, F(20.0)), (25, F(50.0))]), (5, vec![(parent, U(2)), (24, F(180.0)), (25, F(50.0))])]);
+        objects.extend([(24, vec![(parent, U(1)), (47, F(6.0))]), (18, vec![(parent, U(5)), (37, C(0xffff_0000))])]);
+        objects.push((506, [vec![(parent, U(5))], dash].concat()));
+        objects.extend(lengths.iter().map(|(length, share)| (507, vec![(parent, U(7)), (692, F(*length)), (693, B(*share))])));
+        objects.extend(more);
+        let (source, notes) = import_bytes("dashed.riv", &riv_bytes(7, &[], &objects)).unwrap();
+        zuri_import::build(&source, &assets()).unwrap();
+        (source, notes)
+    };
+    let stroke = |source: &str| {
+        let document: Value = serde_json::from_str(source).unwrap();
+        let shape = document["children"][0]["children"][0].clone();
+        shape["children"].as_array().unwrap().iter().find(|o| o["type"] == "Stroke").cloned().unwrap_or_default()
+    };
+    // Which of the points 5 apart along the line are drawn, from its start.
+    let drawn = |source: &str| {
+        let px = render(source, 200, 100, 0.0);
+        (0..32).map(|n| pixel(&px, 200, 22 + 5 * n, 50)[3] > 128).collect::<Vec<bool>>()
+    };
+    let every = |on: &[usize]| (0..32).map(|n| on.contains(&(n % 8))).collect::<Vec<bool>>();
+
+    // Dashes of 20 and gaps of 20, as Rive draws them from the line's start: the stroke's
+    // `dash` and `gap`.
+    let (source, notes) = line(vec![], &[(20.0, false), (20.0, false)], vec![]);
+    let dashed = stroke(&source);
+    assert_eq!((&dashed["dash"], &dashed["gap"], notes.len()), (&json!(20.0), &json!(20.0), 0));
+    assert_eq!(drawn(&source), every(&[0, 1, 2, 3]));
+    // Moved on 10 (690): Rive's first dash begins 10 along, and so does Zuri's, its own
+    // offset the other way round (the line is a whole number of dashes and gaps long,
+    // so what is before it is the same as well). Said, for lines that are not.
+    let (source, notes) = line(vec![(690, F(10.0))], &[(20.0, false), (20.0, false)], vec![]);
+    assert_eq!(stroke(&source)["dashOffset"], json!(-10.0));
+    assert_eq!(drawn(&source), every(&[2, 3, 4, 5]));
+    assert_eq!(notes, ["dash offsets (before the offset, a path that is not a whole number of dashes and gaps long is dashed otherwise)"]);
+    // One length is the dash and the gap alike.
+    let (source, _) = line(vec![], &[(20.0, false)], vec![]);
+    let once = stroke(&source);
+    assert_eq!((&once["dash"], once.get("gap")), (&json!(20.0), None));
+    // Keys of the offset (the other way round) and of the second length (the gap).
+    let mut keyed = vec![(31, vec![]), (25, vec![(51, U(7))]), (26, vec![(53, U(690))]), (30, vec![(70, F(15.0))])];
+    keyed.extend([(25, vec![(51, U(9))]), (26, vec![(53, U(692))]), (30, vec![(70, F(5.0))])]);
+    let (source, notes) = line(vec![], &[(20.0, false), (20.0, false)], keyed);
+    // (A keyed offset is an offset all the same: said.)
+    assert_eq!(notes, ["dash offsets (before the offset, a path that is not a whole number of dashes and gaps long is dashed otherwise)"]);
+    for wanted in [r#""property": "dashOffset""#, r#""value": -15.0"#, r#""property": "gap""#, r#""value": 5.0"#] {
+        assert!(source.contains(wanted), "{wanted} in {source}");
+    }
+    // A share of the path's length, more than two lengths, none of any length, a second
+    // path in the Shape (10): each said.
+    let notes = |dash: Vec<(u64, Rv)>, lengths: &[(f32, bool)], more: Objects| line(dash, lengths, more).1;
+    assert_eq!(notes(vec![], &[(0.1, true)], vec![]), ["dashes that are a share of the path's length (the stroke is solid)"]);
+    assert_eq!(notes(vec![], &[(20.0, false), (10.0, false), (5.0, false)], vec![]), ["dash patterns of more than a dash and a gap (the first two are kept)"]);
+    // (A gap of no length: Rive's stroke is whole, and so is Zuri's.)
+    let (source, said) = line(vec![], &[(20.0, false), (0.0, false)], vec![]);
+    assert_eq!(
+        (said, stroke(&source).get("dash").is_none()),
+        (vec!["dashes or gaps of no length (Rive draws dots or none: the stroke is solid)".to_string()], true)
+    );
+    assert_eq!(drawn(&source), vec![true; 32]);
+    // A DashPath with no length, or none at all: Rive draws nothing of the stroke, and
+    // it is left out.
+    for lengths in [&[(0.0, false), (0.0, false)][..], &[]] {
+        let (source, said) = line(vec![], lengths, vec![]);
+        assert_eq!(
+            (said, stroke(&source), drawn(&source)),
+            (vec!["strokes dashed with no length (Rive draws nothing of them)".to_string()], Value::Null, vec![false; 32])
+        );
+    }
+    assert_eq!(notes(vec![(691, B(true)), (690, F(0.5))], &[(20.0, false)], vec![]), ["dash offsets that are a share of the path's length (left)"]);
+    let second = vec![(4, vec![(parent, U(1)), (20, F(10.0)), (21, F(10.0))])];
+    assert_eq!(notes(vec![], &[(20.0, false)], second), ["dashes over a Shape of several paths (each starts the pattern again)"]);
+    // A Fill's DashPath (10 on a Fill, 9) is no dash of Zuri's, nor are keys of it.
+    let mut filled = vec![(20, vec![(parent, U(1))]), (506, vec![(parent, U(9))]), (507, vec![(parent, U(10)), (692, F(20.0))])];
+    filled.extend([(31, vec![]), (25, vec![(51, U(10))]), (26, vec![(53, U(690))]), (30, vec![(70, F(15.0))])]);
+    filled.extend([(25, vec![(51, U(11))]), (26, vec![(53, U(692))]), (30, vec![(70, F(5.0))])]);
+    let (source, notes) = line(vec![], &[(20.0, false)], filled);
+    let keyed = source.contains("dashOffset") || source.contains(r#""property": "dash""#);
+    assert!(!keyed && notes.contains(&"DashPath".to_string()), "{notes:?} {source}");
+}
+
+#[test]
 fn a_rive_file_comes_in_with_its_constraints() {
     use serde_json::{json, Value};
     use Rv::*;
