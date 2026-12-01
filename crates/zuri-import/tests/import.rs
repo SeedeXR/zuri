@@ -681,6 +681,22 @@ enum Rv {
     D(Vec<u8>),
 }
 
+/// Every object of the kind `kind` in the document `source`, the first first.
+fn all(source: &str, kind: &str) -> Vec<serde_json::Value> {
+    let mut found = Vec::new();
+    of_kind(&serde_json::from_str(source).unwrap(), kind, &mut found);
+    found
+}
+
+fn of_kind(under: &serde_json::Value, kind: &str, found: &mut Vec<serde_json::Value>) {
+    if under["type"] == kind {
+        found.push(under.clone());
+    }
+    for child in under["children"].as_array().into_iter().flatten() {
+        of_kind(child, kind, found);
+    }
+}
+
 /// The bytes of a `.riv` of format 7: `listed` are the properties it says the kind of
 /// itself (key, kind), then each object as its type and its properties.
 fn riv_bytes(major: u64, listed: &[(u64, u8)], objects: &[(u64, Vec<(u64, Rv)>)]) -> Vec<u8> {
@@ -1387,19 +1403,6 @@ fn a_rive_file_comes_in_with_its_state_machines() {
         import_bytes("machine.riv", &riv_bytes(7, &[], &objects)).unwrap()
     };
     // What the objects of a kind in a document are, in its order.
-    fn of_kind(under: &serde_json::Value, kind: &str, found: &mut Vec<serde_json::Value>) {
-        if under["type"] == kind {
-            found.push(under.clone());
-        }
-        for child in under["children"].as_array().into_iter().flatten() {
-            of_kind(child, kind, found);
-        }
-    }
-    let all = |source: &str, kind: &str| {
-        let mut found = Vec::new();
-        of_kind(&serde_json::from_str(source).unwrap(), kind, &mut found);
-        found
-    };
 
     // A switch: a bool (not on), a number and a trigger; a layer that starts with the
     // lamp out, goes to lit over half a second when On, and back at once when not,
@@ -1619,7 +1622,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
         (vec!["B".into(), "A".into()], vec!["On".to_string(), "On 2".into()], vec!["entry".to_string(), "entry 2".into()])
     );
     assert_eq!(inputs, [json!("On"), json!("On 2")]);
-    assert_eq!(notes, ["inputs of a name another state machine of the artboard has (they have a number after it)"]);
+    assert_eq!(notes, ["inputs of a name another state machine's input or a view-model property of the artboard has (they have a number after it)"]);
 
     // A layer with no state to start in is left out, and so is a listener on what is not
     // in the document (a Shape in a Solo that does not show it: places 11 and 12). Both
@@ -3779,4 +3782,182 @@ fn a_font_with_glyphs_is_subset_and_draws_the_same() {
     let built = zuri_import::build(&small, &assets()).unwrap();
     let dumped = zuri_core::json::decompile(&zuri_core::format::read(&built).unwrap()).unwrap();
     assert!(!dumped.contains("glyphs") && zuri_import::build(&dumped, &assets()).unwrap() == built);
+}
+
+#[test]
+fn a_rive_file_comes_in_with_its_view_model() {
+    use serde_json::json;
+    use Rv::{B, C, D, F, S, U};
+    let parent = 5;
+    // A font; an enum of two values; a view model of a number, a color, a string, a bool, a
+    // trigger, the enum, and a list (which Zuri has not); its first instance, whose values
+    // are the Properties' (the trigger's is none), and a second, which is not looked at.
+    let font = std::fs::read(assets().join("Outfit.ttf")).unwrap();
+    let model = vec![
+        (23, vec![]),
+        (141, vec![(203, S("Outfit"))]),
+        (106, vec![(212, D(font))]),
+        (438, vec![(572, S("mode"))]),
+        (445, vec![(578, S("idle"))]),
+        (445, vec![(578, S("busy"))]),
+        (438, vec![(572, S("none"))]),
+        (435, vec![(557, S("vm"))]),
+        (431, vec![(557, S("x"))]),
+        (440, vec![(557, S("tint"))]),
+        (443, vec![(557, S("label"))]),
+        (448, vec![(557, S("on"))]),
+        (502, vec![(557, S("go"))]),
+        (439, vec![(557, S("mode")), (574, U(0))]),
+        (434, vec![(557, S("rows"))]),
+        (448, vec![(557, S("a/b"))]),
+        (439, vec![(557, S("blank")), (574, U(1))]),
+        (439, vec![(557, S("loose"))]),
+        (437, vec![(566, U(0))]),
+        (442, vec![(554, U(0)), (575, F(30.0))]),
+        (426, vec![(554, U(1)), (555, C(0xff00_ff00))]),
+        (433, vec![(554, U(2)), (561, S("hi"))]),
+        (449, vec![(554, U(3)), (593, B(true))]),
+        (432, vec![(554, U(5)), (560, U(7))]),
+        (427, vec![]),
+        (437, vec![(566, U(0))]),
+        (442, vec![(554, U(0)), (575, F(99.0))]),
+        (435, vec![(557, S("spare"))]),
+    ];
+    let bind = |key: u64, ids: &[u8], more: Vec<(u64, Rv)>| (447, [vec![(586, U(key)), (588, D(ids.to_vec()))], more].concat());
+    // (And an enum of no values, one of no enum, a bool whose name has a "/", and in the instance an
+    // item of a list, which is no value of a property, and the enum's value past its
+    // last, which is its last.)
+    // The artboard is of it. A Shape whose x is bound to the number (13: x) and its turn
+    // too (15, in degrees), its fill's color to the color (37), a text's run to the string
+    // (268); then what is said: the bool bound to a width (another kind), a bind through
+    // a converter, one by names, one of a nested view model's (a path of three), a turn
+    // bound back, and one of what nothing in the artboard holds; the number bound to a
+    // place keyed by an animation; a color bound to a place and a number to a color; a
+    // path from another view model (the spare one, which no artboard is of); a color
+    // bound to a stop of a gradient that is half faded (a stop of no color, which
+    // shows nothing); and a state machine's own (left to it).
+    let scene = |inside: Vec<(u64, Vec<(u64, Rv)>)>| {
+        let mut objects = model.clone();
+        objects.push((1, vec![(7, F(100.0)), (8, F(100.0)), (583, U(0))]));
+        objects.extend(inside);
+        import_bytes("model.riv", &riv_bytes(7, &[], &objects)).unwrap()
+    };
+    let (source, notes) = scene(vec![
+        (3, vec![(parent, U(0)), (13, F(70.0)), (14, F(50.0))]),
+        bind(13, &[0, 0], vec![]),
+        bind(15, &[0, 0], vec![]),
+        bind(14, &[0, 1], vec![]),
+        bind(14, &[1, 0], vec![]),
+        (7, vec![(parent, U(1)), (20, F(40.0)), (21, F(40.0))]),
+        bind(20, &[0, 3], vec![]),
+        bind(21, &[0, 0], vec![(660, U(0))]),
+        bind(21, &[0, 0], vec![(587, U(16))]),
+        bind(21, &[0, 4, 0], vec![]),
+        (20, vec![(parent, U(1))]),
+        (18, vec![(parent, U(3)), (37, C(0xffff_0000))]),
+        bind(37, &[0, 1], vec![]),
+        bind(37, &[0, 0], vec![]),
+        (2, vec![(parent, U(0))]),
+        bind(15, &[0, 0], vec![(587, U(1))]),
+        (3, vec![(parent, U(99))]),
+        bind(13, &[0, 0], vec![]),
+        (134, vec![(parent, U(0))]),
+        (137, vec![(parent, U(7)), (274, F(20.0)), (279, U(0))]),
+        (135, vec![(parent, U(7)), (272, U(8)), (268, S("III"))]),
+        bind(268, &[0, 2], vec![]),
+        (20, vec![(parent, U(1))]),
+        (22, vec![(parent, U(10)), (46, F(0.5))]),
+        (19, vec![(parent, U(11)), (38, C(0))]),
+        bind(38, &[0, 1], vec![]),
+        (31, vec![(55, S("move"))]),
+        (25, vec![(51, U(1))]),
+        (26, vec![(53, U(13))]),
+        (30, vec![(70, F(70.0))]),
+        (53, vec![(55, S("machine"))]),
+        (473, vec![]),
+        bind(636, &[0, 0], vec![]),
+    ]);
+    let properties = all(&source, "Property");
+    assert_eq!(
+        properties,
+        [
+            json!({ "type": "Property", "name": "x", "valueType": "number", "value": 30.0 }),
+            json!({ "type": "Property", "name": "tint", "valueType": "color", "value": "#00ff00" }),
+            json!({ "type": "Property", "name": "label", "valueType": "string", "value": "hi" }),
+            json!({ "type": "Property", "name": "on", "valueType": "bool", "value": true }),
+            json!({ "type": "Property", "name": "go", "valueType": "trigger" }),
+            json!({ "type": "Property", "name": "mode", "valueType": "enum", "value": 1,
+                "children": [{ "type": "Option", "name": "idle" }, { "type": "Option", "name": "busy" }] }),
+            json!({ "type": "Property", "name": "a-b", "valueType": "bool", "value": false }),
+        ],
+        "{source}"
+    );
+    let binds = all(&source, "Bind");
+    assert_eq!(
+        binds,
+        [
+            json!({ "type": "Bind", "source": "label", "property": "text" }),
+            json!({ "type": "Bind", "source": "tint", "property": "color" }),
+            json!({ "type": "Bind", "source": "x", "property": "x" }),
+            json!({ "type": "Bind", "source": "x", "property": "rotation", "mul": 180.0 / std::f64::consts::PI }),
+        ],
+        "{source}"
+    );
+    assert_eq!(
+        notes,
+        [
+            "binds back from what Zuri has turned (a turn in degrees, a dash's offset, a gradient's end, a range's end)",
+            "binds by the names of what they bind",
+            "binds of a color to a stop of a gradient that is faded",
+            "binds of a view-model property to what is of another kind (3)",
+            "binds of what an animation keys (Rive's animation has it until the value changes; Zuri's bind, every frame)",
+            "binds of what is not a property of the artboard's own view model (a nested view model's) (2)",
+            "binds of what is not in the document",
+            "binds through a converter",
+            "objects that nothing of their artboard holds",
+            "view models that no artboard is of",
+            "view-model enums with no values (2)",
+            "view-model properties that are lists, view models, artboards, pictures and the like",
+            "view-model properties with a / in their name (it is a -)",
+        ]
+    );
+    zuri_import::build(&source, &assets()).unwrap();
+    // (A group's place bound back to the number, to it alone (1) and both ways (2), and
+    // its size once (4: said). A nested artboard placed by its middle, whose place is
+    // its group's, bound there. And another artboard of the view model: what is said of
+    // the view model is said once.)
+    let (back, notes) = scene(vec![
+        (2, vec![(parent, U(0))]),
+        bind(13, &[0, 0], vec![(587, U(1))]),
+        bind(14, &[0, 0], vec![(587, U(2))]),
+        bind(16, &[0, 0], vec![(587, U(4))]),
+        (92, vec![(parent, U(0)), (197, U(1)), (13, F(50.0)), (14, F(30.0)), (4, S("badge"))]),
+        bind(13, &[0, 0], vec![]),
+        (1, vec![(4, S("Leaf")), (7, F(40.0)), (8, F(20.0)), (11, F(0.5)), (12, F(0.5))]),
+        (1, vec![(4, S("Again")), (7, F(10.0)), (8, F(10.0)), (583, U(0))]),
+    ]);
+    assert_eq!(
+        all(&back, "Bind"),
+        [
+            json!({ "type": "Bind", "source": "x", "property": "x" }),
+            json!({ "type": "Bind", "source": "x", "property": "x", "direction": "toSource" }),
+            json!({ "type": "Bind", "source": "x", "property": "y", "direction": "twoWay" }),
+            json!({ "type": "Bind", "source": "x", "property": "scaleX" }),
+        ]
+    );
+    assert!(back.contains(r#""name": "badge place""#) && all(&back, "NestedArtboard")[0].get("children").is_none(), "{back}");
+    assert_eq!(
+        notes,
+        [
+            "binds that write once (Zuri's writes every frame)",
+            "fonts that no text that is drawn is in",
+            "view models that no artboard is of",
+            "view-model enums with no values (2)",
+            "view-model properties that are lists, view models, artboards, pictures and the like",
+            "view-model properties with a / in their name (it is a -)",
+        ]
+    );
+    // Drawn: the box where the number puts it (30, not 70), in the color (green).
+    let pixel_at = |source: &str, x: u32, y: u32| pixel(&render(source, 100, 100, 0.0), 100, x, y);
+    assert_eq!((pixel_at(&source, 30, 50), pixel_at(&source, 70, 50)), ([0, 255, 0, 255], [0, 0, 0, 0]));
 }

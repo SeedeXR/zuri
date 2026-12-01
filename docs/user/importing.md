@@ -331,7 +331,8 @@ What is imported:
   the artboard's view model, which is called `inputs`: a host sets them by name, as
   it sets a Rive input. Two machines of one artboard with an input of one name share
   no Property: the one that is played keeps the name, the other's has a number after
-  it, and that is said. A "/" in an input's name is a "-" (said too: Zuri parts a
+  it, and that is said; so has an input of a name a property of the artboard's view
+  model has (those are named first). A "/" in an input's name is a "-" (said too: Zuri parts a
   path there). Layers
   and their states: one that plays an animation (with its speed), the entry, any and
   exit states, a blend along a number, a direct blend with weights of its own. Zuri's
@@ -350,6 +351,17 @@ What is imported:
 - Events, by their names; one that opens a link has its address. An event keyed in
   an animation is a Cue of it; a transition and a listener report the one they fire.
 - The machine an artboard says is played is the first, which is the one Zuri plays.
+- The artboard's view model (2026-12-01): its numbers, bools, strings, colors,
+  triggers and enums (with their values as Options) are Properties of `inputs`, by
+  their names, before the machines' inputs, with the values of the view model's
+  first instance, which is the one Rive binds an artboard to when nothing else is
+  said. A bind of one of them to a property of what the artboard draws is a Bind of
+  it: a number to a place, a turn (in degrees: the Bind multiplies), a size, a
+  stroke's width and the like, a color to a fill's or a stroke's, a string to a run of
+  text; to the object alone, back from it (`toSource`), or both ways (`twoWay`).
+  Measured against Rive's WebGL2 renderer with that instance bound
+  (`scripts/rive-reference`, `bind=1`): a box placed and colored by its view model,
+  the same to the pixel.
 
 What is not imported: the command says which of these a file has ("not imported: ...";
 `notes` with `--json` and from the MCP tool).
@@ -358,7 +370,7 @@ What is not imported: the command says which of these a file has ("not imported:
   its animations with its weight on top of what the frame before left, one after
   another, so two animations at half and half settle at a third and two thirds, and a
   value keyed by one alone comes to all of it; Zuri's blend is the even mix: said for
-  each blend state. A direct blend by an input goes by a number up to 1, where
+  each blend state of more than one animation. A direct blend by an input goes by a number up to 1, where
   Rive's goes to 100 (it comes in, and is said: give it a hundredth); events a state
   fires as it is come to or left, and a second event of one transition or listener;
   a trigger of a view model that a transition fires; the wait before a blend is left
@@ -370,7 +382,17 @@ What is not imported: the command says which of these a file has ("not imported:
   view model, or an input of another kind; what an event holds for a host to read,
   where its link opens, and its sound. A transition may fire during a fade in Zuri,
   and in Rive only where it is allowed to leave early: that is not told apart.
-- View models and data binding.
+- Of view models: properties that are lists, view models, artboards and pictures (and
+  so binds of a nested view model's), view models no artboard is of, instances other
+  than the first, enums of no values; binds through a converter, by names, between
+  kinds (a bool to a place, a color to a number), back from what Zuri turns (a turn,
+  a dash's offset, a gradient's end), and of a property Zuri has no bind for (a
+  list's source, a Solo's shown group, a nested artboard's artboard, an image's
+  picture), and a color bound to a stop of a gradient that is faded. A bind of what an
+  animation keys: Rive's bind writes when the value changes, and the animation has it
+  until then; Zuri's writes every frame (said). A bind that Rive writes once comes in
+  as one that writes every frame (said).
+  A state machine's binds (conditions on a view model, a blend or a listener by one).
 - In animations ("keys of ..." names the object and the property): keys that are not
   numbers or colors (which of a Solo's groups shows, what is hidden, events), the
   ends of a round gradient, a gradient's own opacity, every key of a

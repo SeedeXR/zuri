@@ -5,6 +5,82 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 19:42:30 - Session 4 (continued): a Rive file's view model comes in
+
+**Found at the start of this unit.** aceccb8 (the clockwise fill rule) with 0116e20
+under it went to `main`: CI `success` on the three systems, engines exit 0. The first
+run of 0116e20 had its macOS job cancelled twice, never given a runner (no runner name,
+no steps, 15 minutes queued): pushing aceccb8 to `ci` started a run that passed. The
+waiter is now `target/scratch/waiter.sh` (scratch, not committed).
+
+**Why.** View models were the second most frequent note of the sweep (320 files);
+93 of the 101 files whose transitions have a condition that is not imported have it on
+a view model.
+
+**Read.** A spec of Rive's encoding of view models and binds, from the runtime checkout
+of the commit `riv_keys.rs` was made from (aa5f224b), written by an agent with
+`file:line` for each claim; the keys and the flags (`data_bind_flags.hpp`) checked here
+against `riv_keys.rs`. Load-bearing: a property is a number among its view model's; an
+instance value names its property by that number; an artboard's `viewModelId` (583);
+the default instance is the view model's first, before the artboards
+(`File::createDefaultViewModelInstance`); a DataBind binds the object before it (the
+last that is no bind); `sourcePathIds` are varuints, the view model's number then the
+property's; flags 1 toSource, 2 twoWay, 4 once, 16 by name.
+
+**Measured.** Rive's low-level web API binds nothing unless told: the reference page
+(`scripts/rive-reference/index.html`, committed) takes `bind=1` (the default instance,
+as Rive's editor shows a file) and `gl=1` (Rive's WebGL2 renderer, folded in from the
+scratch page). A scratch file (`make_vm.py`: a box whose x is bound to a number of 30,
+not its own 70, and its fill to a green) drawn by Rive bound: Zuri's import the same,
+mean 0.00. The sweep shot again with `gl=1&bind=1` (534; solar-system does not load):
+of the 54 files where Zuri now makes a Bind, 22 are within 1% of Rive's picture; some
+were far off unbound and are now the same (`hide_test` 56% to 0, `scripted_color` 100%
+to 0, `reset_phase` 67% to 9). Over all files, against the GL bound pictures 287 are
+within 1%, 56 within 5%, 191 further; against the Canvas2D unbound ones (as before)
+332, 43, 159. The difference is mostly what binding brings in that Zuri has not
+(component lists, converters, scripts) and Rive's two renderers differing
+(`saturation`: 0.09% against Canvas2D, 31% against GL).
+
+**Done** (`riv.rs`). The file's view models, enums and each view model's first instance
+are gathered; the artboard's view model becomes Properties of `inputs` (numbers, bools,
+strings, colors, triggers, enums with Options), named before the machines' inputs.
+`bound` makes a Bind of a DataBindContext whose path is the artboard's view model and a
+property of it, through `keyed` (the same mapping animation keys use: a turn in degrees
+gets `mul`, a dash offset -1, a gradient's end `add`) or a run's text; `toSource` and
+`twoWay` from the flags. What is left out is said (converters, by name, nested paths,
+other kinds, turned values bound back, properties with no bind, what an animation keys
+as well, a bind that writes once). Binds are attached by name after the tree is made
+(a nested artboard's place by its group's, as a Track's); one of what is not in the
+document is said. What is said of a view model's properties is said once, however many
+artboards are of it. An input of a name a view-model property has gets a number after
+it (said).
+
+**Reviews.** Ponytail: one table of kinds, `varuint` a function that `ids` reads with,
+the set of used view models made in the artboards' loop, one `all` in the tests. Code
+review (high): binds of a nested artboard's place go to its group (a Track's target);
+the once bit (4) said; an enum of no enum named has no values (`enumId` is empty by
+default: `viewmodel_property_enum_custom_base.hpp:21`); notes once per view model; a
+faded gradient's stop said for what it is; the input-clash note says what clashed;
+`gl=0` and `bind=0` are off on the page. Not taken: a color's default of #1d1d1d. Rive's
+`ViewModelInstanceColorBase` has 0xFF000000 (`viewmodel_instance_color_base.hpp:23`),
+which is what is used.
+
+**Verified.** `a_rive_file_comes_in_with_its_view_model` (every kind of property with
+its first instance's values, a second instance ignored, binds of a number, a turn, a
+color, a run's text, both directions, eleven refusals, and the box drawn where and in
+the color the view model says); `ids_are_read_in_sevens_of_bits`. Mutation checks: 33,
+all failing a test (cases added where the first runs missed). The sweep: 535 import,
+build and render.
+
+**Gates.** `bash scripts/verify.sh`: OK (exit 0; the lite wasm 90,917 bytes brotli, unchanged); clippy with every feature: clean; the import tests: 26 passed, the importer's own 4; the sweep after the reviews' fixes: 535 import, build and render.
+
+**Open.** A state machine's binds: conditions on a view model (TransitionViewModelCondition
+with its comparators, through BindableProperty objects), blends and listeners by one.
+Converters (to a string: 236 binds of a run's text go through one), lists, nested view
+models.
+
+---
+
 ## 2026-12-01 19:01:34 - Session 4 (continued): Rive's clockwise fill rule, as Rive's GPU renderer draws it
 
 **Found at the start of this unit.** e5fb8e5 (curves of values, with the elastic eases)

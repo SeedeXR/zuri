@@ -71,6 +71,21 @@ impl Obj {
     }
 }
 
+/// The number at `at` in `data`, in sevens of bits, the least first (the top bit of a
+/// byte says there is more); `at` is moved past it.
+fn varuint(data: &[u8], at: &mut usize) -> Option<u64> {
+    let mut value = 0u64;
+    for shift in (0..64).step_by(7) {
+        let byte = *data.get(*at)?;
+        *at += 1;
+        value |= u64::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return Some(value);
+        }
+    }
+    None
+}
+
 /// The objects of a `.riv`, in the order they are written.
 fn read(data: &[u8]) -> Result<Vec<Obj>> {
     let cut = || Error("this .riv is cut short, or is not what it says it is".into());
@@ -80,19 +95,7 @@ fn read(data: &[u8]) -> Result<Vec<Obj>> {
         *at += n;
         Some(bytes)
     };
-    // A number in sevens of bits, the least first; the top bit of a byte says there is more.
-    let varuint = |at: &mut usize| {
-        let mut value = 0u64;
-        for shift in (0..64).step_by(7) {
-            let byte = *data.get(*at)?;
-            *at += 1;
-            value |= u64::from(byte & 0x7f) << shift;
-            if byte & 0x80 == 0 {
-                return Some(value);
-            }
-        }
-        None
-    };
+    let varuint = |at: &mut usize| varuint(data, at);
     if take(&mut at, 4) != Some(b"RIVE") {
         return Err(Error("this is not a Rive file (a .riv begins with RIVE)".into()));
     }
@@ -251,6 +254,11 @@ fn elastic(easing: usize, amplitude: f64, period: f64, t: f64) -> f64 {
 }
 
 #[test]
+fn ids_are_read_in_sevens_of_bits() {
+    assert_eq!(ids(&[0, 0x80, 0x01, 5]), [0, 128, 5]);
+}
+
+#[test]
 fn elastic_eases_as_rives_does() {
     // Out, swinging 1.5 past, a swing 0.3 long, at 0.15 of the way: worked out by hand from
     // `ElasticEase::easeOut` (s = 0.3 / 2π · asin(1 / 1.5) = 0.03484), 1.3533.
@@ -278,6 +286,17 @@ fn is_path(name: &str) -> bool {
 /// Why a constraint is left out that follows what has no place of its own in the
 /// document (a path, a point), or is not in it (what a Solo does not show).
 const UNSEEN: &str = "constraints that follow what is not in the document";
+
+/// The kinds of a view model's properties that are Zuri's Properties: the property's
+/// class, the class of its value in an instance, and the kind of Property.
+const KINDS: [(&str, &str, &str); 6] = [
+    ("ViewModelPropertyNumber", "ViewModelInstanceNumber", "number"),
+    ("ViewModelPropertyBoolean", "ViewModelInstanceBoolean", "bool"),
+    ("ViewModelPropertyString", "ViewModelInstanceString", "string"),
+    ("ViewModelPropertyColor", "ViewModelInstanceColor", "color"),
+    ("ViewModelPropertyTrigger", "ViewModelInstanceTrigger", "trigger"),
+    ("ViewModelPropertyEnumCustom", "ViewModelInstanceEnum", "enum"),
+];
 
 /// What is said of a blend state of Rive's (see where blend states come in).
 const BLENDED: &str = "blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix)";
@@ -747,7 +766,7 @@ impl Riv<'_> {
             }
             let called = given.0.give(&wanted, &|_| true);
             if called != wanted {
-                self.leave("inputs of a name another state machine of the artboard has (they have a number after it)");
+                self.leave("inputs of a name another state machine's input or a view-model property of the artboard has (they have a number after it)");
             }
             let mut o = json!({ "type": "Property", "name": called, "valueType": "trigger" });
             match from.name() {
@@ -2202,6 +2221,107 @@ impl Riv<'_> {
             o.insert(property.into(), json!(name));
         }
     }
+
+    /// The Bind that the bind `o` is, of a property of the object `to` (the last before
+    /// it that is no bind), and what in the document it is a Bind of: where it binds a
+    /// property of the artboard's view model `model` (`kinds`: its properties' names and
+    /// kinds, by number) as it is to one of Zuri's of that kind.
+    fn bound(&mut self, to: usize, o: &Obj, model: Option<u64>, kinds: &BTreeMap<u64, (String, &str)>) -> Option<(usize, J)> {
+        let class = self.objects[to].name();
+        // (A state machine's are its own, and say what they leave out there: a condition's,
+        // a blend's, a listener's.)
+        if ["Bindable", "Transition", "StateTransition", "BlendState", "BlendAnimation", "Listener"].iter().any(|of| class.starts_with(of)) {
+            return None;
+        }
+        if o.name() != "DataBindContext" {
+            self.leave(o.name());
+            return None;
+        }
+        let key = o.u("propertyKey", 0);
+        let property = u16::try_from(key).ok().and_then(property).map_or("", |property| property.0);
+        let Some((target, zuri, turn)) =
+            self.keyed(to, property).or_else(|| (class == "TextValueRun" && property == "text").then_some((to, "text", Turn::Same)))
+        else {
+            self.leave(&format!("binds of {class}'s {property}"));
+            return None;
+        };
+        let (flags, path) = (o.u("flags", 0), if let Some(Val::Bytes(bytes)) = o.get("sourcePathIds") { ids(bytes) } else { Vec::new() });
+        let source = match path[..] {
+            [of, at] if Some(of) == model => kinds.get(&at),
+            _ => None,
+        };
+        let why = match (source, o.get("converterId")) {
+            (_, Some(_)) => "binds through a converter",
+            _ if matches!(turn, Turn::Color(fade) if fade != 1.0) => "binds of a color to a stop of a gradient that is faded",
+            _ if flags & 16 != 0 => "binds by the names of what they bind",
+            (None, _) => "binds of what is not a property of the artboard's own view model (a nested view model's)",
+            _ => "",
+        };
+        let fits = |kind: &str| match kind {
+            "number" => !matches!(turn, Turn::Color(_) | Turn::Outline) && zuri != "text",
+            "color" => matches!(turn, Turn::Color(1.0)),
+            "string" => zuri == "text",
+            _ => false,
+        };
+        let Some((name, _)) = source.filter(|(_, kind)| why.is_empty() && fits(kind)) else {
+            self.leave(if why.is_empty() { "binds of a view-model property to what is of another kind" } else { why });
+            return None;
+        };
+        let mut bind = Map::from_iter([("type".to_string(), json!("Bind")), ("source".to_string(), json!(name)), ("property".to_string(), json!(zuri))]);
+        // (Zuri's turn is in degrees, its dash offset the other way, a gradient's ends from
+        // the artboard's corner, a range's end a hair on: a value is turned on its way in.)
+        let (mul, add) = match turn {
+            Turn::Degrees => (180.0 / std::f64::consts::PI, 0.0),
+            Turn::Negated => (-1.0, 0.0),
+            Turn::Moved(by) => (1.0, by),
+            Turn::Nudged => (1.0, NUDGE),
+            _ => (1.0, 0.0),
+        };
+        let direction = match flags & 3 {
+            0 => None,
+            1 => Some("toSource"),
+            _ => Some("twoWay"),
+        };
+        if (mul, add) != (1.0, 0.0) {
+            if direction.is_some() {
+                self.leave("binds back from what Zuri has turned (a turn in degrees, a dash's offset, a gradient's end, a range's end)");
+                return None;
+            }
+            put(&mut bind, "mul", json!(mul), 1.0);
+            put(&mut bind, "add", json!(add), 0.0);
+        }
+        bind.extend(direction.map(|direction| ("direction".to_string(), json!(direction))));
+        // ponytail: Rive's bind writes when the value changes, and what an animation keys
+        // keeps it until then; Zuri's writes every frame. A Bind that writes on a change
+        // would be it.
+        // (Nor one that writes once: Rive's leaves the value to what else changes it.)
+        if flags & 4 != 0 {
+            self.leave("binds that write once (Zuri's writes every frame)");
+        }
+        if direction.is_none() && self.moving.contains(&(to, key)) {
+            self.leave("binds of what an animation keys (Rive's animation has it until the value changes; Zuri's bind, every frame)");
+        }
+        Some((target, J::Object(bind)))
+    }
+}
+
+/// The numbers in `bytes`, one after another (see `varuint`).
+fn ids(bytes: &[u8]) -> Vec<u64> {
+    let mut at = 0;
+    std::iter::from_fn(|| varuint(bytes, &mut at)).collect()
+}
+
+/// Puts each of `binds` (by the name of what it binds) into what has that name in `o`,
+/// taking it out of `binds`.
+fn attach(o: &mut J, binds: &mut BTreeMap<String, Vec<J>>) {
+    if let Some(found) = o.get("name").and_then(J::as_str).and_then(|name| binds.remove(name)) {
+        if let Some(children) = o.as_object_mut().and_then(|o| o.entry("children").or_insert_with(|| json!([])).as_array_mut()) {
+            children.extend(found);
+        }
+    }
+    for child in o.get_mut("children").and_then(J::as_array_mut).into_iter().flatten() {
+        attach(child, binds);
+    }
 }
 
 /// What the numbers in a state machine mean: the artboard's places, its animations
@@ -2315,6 +2435,32 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
     }
     if boards.is_empty() {
         return Err(Error("this .riv has no artboard".into()));
+    }
+    // The file's view models, each with its properties (a property is a number among its
+    // view model's), and its enums, each with its values (an enum is a number among the
+    // file's). And of each view model its first instance, of those before the artboards:
+    // what Rive binds an artboard to when nothing else is said (`File::
+    // createDefaultViewModelInstance`), each of its values by the property's number.
+    let (mut models, mut enums): (Vec<Vec<usize>>, Vec<Vec<usize>>) = (Vec::new(), Vec::new());
+    let (mut first, mut filling): (BTreeMap<u64, BTreeMap<u64, usize>>, Option<u64>) = (BTreeMap::new(), None);
+    for (at, o) in objects.iter().enumerate() {
+        match o.name() {
+            "ViewModel" => models.push(Vec::new()),
+            "DataEnumCustom" | "DataEnum" => enums.push(Vec::new()),
+            "DataEnumValue" => enums.last_mut().into_iter().for_each(|values| values.push(at)),
+            name if name.starts_with("ViewModelProperty") => models.last_mut().into_iter().for_each(|model| model.push(at)),
+            "ViewModelInstance" if at < boards[0][0] => {
+                let model = o.u("viewModelId", 0);
+                filling = (!first.contains_key(&model)).then_some(model);
+                first.entry(model).or_default();
+            }
+            name if KINDS.iter().any(|kind| kind.1 == name) && at < boards[0][0] => {
+                if let Some(values) = filling.and_then(|model| first.get_mut(&model)) {
+                    values.insert(o.u("viewModelPropertyId", 0), at);
+                }
+            }
+            _ => {}
+        }
     }
     // What is inside what, asked once every place is known: a file may have what holds
     // an object after it. A Component that does not say is the artboard's own.
@@ -2517,7 +2663,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             size[board] = Some(sum);
         }
     }
-    let mut children = Vec::new();
+    let (mut children, mut used) = (Vec::new(), BTreeSet::new());
     for (places, (name, anims, parts, machines, animated)) in boards.iter().zip(&titles) {
         let (i, from) = (places[0], &objects[places[0]]);
         // What an animation keys is found by its name, which no other object of the
@@ -2529,6 +2675,60 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             parts.iter().flat_map(|part| &part.parts).filter(|layer| objects[layer.at].name() == "StateMachineLayer").filter_map(|layer| r.called(layer.at));
         for name in places.iter().filter_map(|at| r.called(*at)).chain(machines.iter().cloned()).chain(layers).chain(["inputs".to_string()]) {
             *heard.entry(name).or_default() += 1;
+        }
+        // The artboard's view model as Properties, before its inputs (which have names of
+        // their own after them), each by its number among the view model's, with the
+        // value its first instance gives it, or else the kind's own.
+        let (mut properties, mut naming) = (Vec::new(), (Names::default(), Names::default()));
+        let mut kinds: BTreeMap<u64, (String, &str)> = BTreeMap::new();
+        let model = from.get("viewModelId").map(|_| from.u("viewModelId", 0)).filter(|model| (*model as usize) < models.len());
+        // (What is said of a view model's properties is said once, for the first artboard of it.)
+        let fresh = model.is_some_and(|model| used.insert(model));
+        let say = |r: &mut Riv, why: &str| {
+            if fresh {
+                r.leave(why);
+            }
+        };
+        for (n, &at) in model.map_or(&[][..], |model| &models[model as usize]).iter().enumerate() {
+            let Some(&(_, _, kind)) = KINDS.iter().find(|kind| kind.0 == objects[at].name()) else {
+                say(&mut r, "view-model properties that are lists, view models, artboards, pictures and the like");
+                continue;
+            };
+            let value = model.and_then(|model| first.get(&model)?.get(&(n as u64))).map(|value| &objects[*value]);
+            let options: Vec<String> = objects[at]
+                .get("enumId")
+                .and_then(|_| enums.get(objects[at].u("enumId", 0) as usize))
+                .into_iter()
+                .flatten()
+                .map(|value| objects[*value].text("key").unwrap_or_default())
+                .collect();
+            if kind == "enum" && options.is_empty() {
+                say(&mut r, "view-model enums with no values");
+                continue;
+            }
+            let said = r.called(at).unwrap_or_else(|| "property".into());
+            let wanted = said.replace('/', "-");
+            if wanted != said {
+                say(&mut r, "view-model properties with a / in their name (it is a -)");
+            }
+            let name = naming.0.give(&wanted, &|_| true);
+            let mut o = json!({ "type": "Property", "name": name, "valueType": kind });
+            let color = |value: &Obj| if let Some(Val::Color(color)) = value.get("propertyValue") { *color } else { 0xff00_0000 };
+            match kind {
+                "number" => o["value"] = num(value.map_or(0.0, |value| value.f("propertyValue", 0.0))),
+                "bool" => o["value"] = json!(value.is_some_and(|value| value.u("propertyValue", 0) != 0)),
+                "string" => o["value"] = json!(value.and_then(|value| value.text("propertyValue")).unwrap_or_default()),
+                "color" => o["value"] = hex(value.map_or(0xff00_0000, color), 1.0),
+                "enum" => {
+                    let mut called = Names::default();
+                    let options: Vec<J> = options.iter().map(|option| json!({ "type": "Option", "name": called.give(option, &|_| true) })).collect();
+                    o["value"] = json!(value.map_or(0, |value| value.u("propertyValue", 0)).min(options.len() as u64 - 1));
+                    o["children"] = J::Array(options);
+                }
+                _ => {}
+            }
+            properties.push(o);
+            kinds.insert(n as u64, (name, kind));
         }
         // What something is clipped to is found by name too: the one Shape that a
         // ClippingShape names or that what it names holds. (How many Shapes each object
@@ -2577,6 +2777,17 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         }
         let jointed: Vec<usize> = places.iter().filter_map(|at| r.tendons.get(at)).flat_map(|bound| bound.0.iter().flatten().copied()).collect();
         r.moving.extend(anims.iter().flat_map(|anim| &anim.tracks).filter_map(|track| Some((track.0?, track.1))));
+        // What the file binds to the view model: a bind binds a property of the object before
+        // it (the last that is no bind), and is found by its name.
+        let end = objects[i + 1..].iter().position(|o| o.name() == "Artboard").map_or(objects.len(), |at| i + 1 + at);
+        let (mut binds, mut last) = (Vec::new(), i);
+        for (at, o) in objects.iter().enumerate().take(end).skip(i + 1) {
+            if !o.name().starts_with("DataBind") {
+                last = at;
+                continue;
+            }
+            binds.extend(r.bound(last, o, model, &kinds));
+        }
         // (Only what a Track will be of: keys of a kind that is not imported name nothing.)
         let keyed = anims.iter().flat_map(|anim| &anim.tracks).filter_map(|(object, key, frames)| {
             let to = object.zip(u16::try_from(*key).ok().and_then(property)).and_then(|(object, of)| r.keyed(object, of.0));
@@ -2585,7 +2796,8 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         // What a listener listens on, and what it moves to the pointer, are found by name as well.
         let listened = parts.iter().flat_map(|part| &part.parts).flat_map(|listener| std::iter::once(listener).chain(&listener.parts));
         let listened = listened.filter(|of| objects[of.at].name().contains("Listener")).filter_map(|of| place_of(&objects[of.at], "targetId", places));
-        let found: Vec<usize> = keyed.chain(listened).chain(clipped).chain(jointed.iter().copied()).chain(r.aims.values().copied()).collect();
+        let bound = binds.iter().map(|bind| bind.0);
+        let found: Vec<usize> = keyed.chain(listened).chain(clipped).chain(jointed.iter().copied()).chain(r.aims.values().copied()).chain(bound).collect();
         // (A run of a text names its style by its place.)
         let style = |run: &usize| place_of(&objects[*run], "styleId", places).filter(|style| objects[*style].name() == "TextStylePaint");
         r.styled.extend(places.iter().filter(|at| objects[**at].name() == "TextValueRun").filter_map(|run| Some((*run, style(run)?))));
@@ -2668,6 +2880,17 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             }
         }
         inside.extend(drawn);
+        let mut binds = binds.into_iter().fold(BTreeMap::<String, Vec<J>>::new(), |mut by, (to, bind)| {
+            // (As a Track does: a nested artboard's place is its group's.)
+            by.entry(r.target(to).cloned().unwrap_or_default()).or_default().push(bind);
+            by
+        });
+        inside.iter_mut().for_each(|o| attach(o, &mut binds));
+        // (One of what is not in the document is of nothing.)
+        let unbound = binds.values().map(Vec::len).sum::<usize>();
+        if unbound > 0 {
+            *r.left.entry("binds of what is not in the document".into()).or_default() += unbound;
+        }
         for (at, name) in &events {
             let mut o = json!({ "type": "Event", "name": name });
             match objects[*at].name() {
@@ -2825,14 +3048,13 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             o.insert("children".into(), J::Array(tracks));
             inside.push(J::Object(o));
         }
-        let (mut properties, mut given) = (Vec::new(), (Names::default(), Names::default()));
         // What plays unless a host says: the machine the artboard names, where it names one;
         // Zuri's is the first. (It is first to name its inputs too: a host knows them by those.)
         let mut order: Vec<usize> = (0..parts.len()).collect();
         if let Some(first) = from.get("defaultStateMachineId").map(|_| from.u("defaultStateMachineId", 0) as usize).filter(|first| *first < order.len()) {
             order[..=first].rotate_right(1);
         }
-        let made: Vec<J> = order.into_iter().map(|at| r.machine(&parts[at], &machines[at], (places, &played, &events), &mut given, &mut properties)).collect();
+        let made: Vec<J> = order.into_iter().map(|at| r.machine(&parts[at], &machines[at], (places, &played, &events), &mut naming, &mut properties)).collect();
         if !properties.is_empty() {
             inside.push(json!({ "type": "ViewModel", "name": "inputs", "children": properties }));
         }
@@ -2842,10 +3064,11 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         children.push(json!({ "type": "Artboard", "name": name, "width": num(w), "height": num(h), "clip": from.u("clip", 1) != 0, "children": inside }));
     }
     // What is not in an artboard at all, or in one and not in its tree: view models, assets.
-    for o in &objects {
-        if matches!(o.name(), "ViewModel" | "AudioAsset") {
-            r.leave(o.name());
-        }
+    for o in objects.iter().filter(|o| o.name() == "AudioAsset") {
+        r.leave(o.name());
+    }
+    for _ in (0..models.len() as u64).filter(|model| !used.contains(model)) {
+        r.leave("view models that no artboard is of");
     }
     // The pictures that an Image shows and the fonts that a Text is in, before the
     // artboards: each with its bytes as the file has them (a host decodes a picture),

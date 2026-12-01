@@ -7,6 +7,11 @@
     curl -o canvas_advanced.mjs https://unpkg.com/@rive-app/canvas-advanced@2.52.0/canvas_advanced.mjs
     curl -o rive.wasm https://unpkg.com/@rive-app/canvas-advanced@2.52.0/rive.wasm
 
+  and, for Rive's GPU renderer (`gl=1`), those of @rive-app/webgl2-advanced in `gl/`:
+
+    curl -o gl/webgl2_advanced.mjs https://unpkg.com/@rive-app/webgl2-advanced@2.52.0/webgl2_advanced.mjs
+    curl -o gl/rive.wasm https://unpkg.com/@rive-app/webgl2-advanced@2.52.0/rive.wasm
+
   Copy the .riv here too, serve the folder (`python3 -m http.server 8765 --bind 127.0.0.1`)
   and open, in a browser:
 
@@ -14,7 +19,11 @@
     index.html?f=<file.riv>&anim=<animation>&t=<seconds>&steps=<n>
 
   It advances in n equal steps to t and draws once, 500 by 500, fitted as `zuri render`
-  fits by default; `window.done` is "ok" when it has. Render the same with `zuri render
+  fits by default, into the image `#copy`; `window.done` is "ok" when it has. With
+  `&gl=1` Rive's WebGL2 renderer draws (its GPU renderer, as Rive's editor and native
+  runtimes draw: the Canvas2D one draws the clockwise fill rule as nonzero). With
+  `&bind=1` the artboard's view model is bound by its default instance, as Rive's
+  editor shows a file (and as `zuri import` takes its values); without it nothing is. Render the same with `zuri render
   <file.zur> -o z.png --width 500 --height 500 --time <t>` and `--state-machine <sm>` or
   `--animation <anim>`, and compare the two pictures: `python3 -I
   scripts/rive-reference/diff.py rive.png z.png`.
@@ -22,14 +31,19 @@
 <html><body style="margin:0;background:#000">
 <canvas id="c" width="500" height="500"></canvas>
 <script type="module">
-  import RiveCanvas from "./canvas_advanced.mjs";
   const q = new URLSearchParams(location.search);
+  const gl = q.get('gl') === '1';
   try {
-    const rive = await RiveCanvas({ locateFile: () => 'rive.wasm' });
+    const { default: RiveCanvas } = await import(gl ? './gl/webgl2_advanced.mjs' : './canvas_advanced.mjs');
+    const rive = await RiveCanvas({ locateFile: () => gl ? 'gl/rive.wasm' : 'rive.wasm' });
     const file = await rive.load(new Uint8Array(await (await fetch(q.get('f'))).arrayBuffer()));
     const ab = file.defaultArtboard();
     const sm = q.get('sm') ? new rive.StateMachineInstance(ab.stateMachineByName(q.get('sm')), ab) : null;
     const anim = q.get('anim') ? new rive.LinearAnimationInstance(ab.animationByName(q.get('anim')), ab) : null;
+    // (`bind=1`: the artboard's view model bound, by its default instance, as Rive's
+    // editor shows a file; without it nothing is bound, as this API leaves it.)
+    const vm = q.get('bind') === '1' && file.defaultArtboardViewModel(ab), given = vm && vm.defaultInstance();
+    if (given) (sm || ab).bindViewModelInstance(given);
     const t = Number(q.get('t') || 0), steps = Number(q.get('steps') || 1);
     for (let i = 0; i <= steps; i++) {
       const dt = i === 0 ? 0 : t / steps;
@@ -45,7 +59,15 @@
     r.align(rive.Fit.contain, rive.Alignment.center, { minX: 0, minY: 0, maxX: 500, maxY: 500 }, ab.bounds);
     ab.draw(r);
     r.restore();
+    if (r.flush) r.flush();
     rive.resolveAnimationFrame();
+    // (A WebGL canvas is cleared once it is shown: its picture is taken at once.)
+    const copy = new Image();
+    copy.id = 'copy';
+    copy.width = 500; copy.height = 500;
+    copy.src = document.getElementById('c').toDataURL('image/png');
+    await copy.decode();
+    document.body.replaceChildren(copy);
     window.done = 'ok';
   } catch (e) { window.done = 'error ' + e; }
 </script></body></html>
