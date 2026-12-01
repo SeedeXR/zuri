@@ -2,7 +2,7 @@
 //! shared by all instances (scene topology, animations, state machines, view-model layout).
 
 use crate::format::{self, RawObject};
-use crate::geom::{self, parse_svg_path, sort_keyed, Path};
+use crate::geom::{self, parse_svg_path, sort_keyed, Mat, Path};
 use crate::model::Mesh;
 use crate::schema::{self, p, t, Kind};
 use crate::{Error, Result};
@@ -198,6 +198,8 @@ pub struct Skin {
     pub path: u32,
     pub bone: u32,
     pub weights: Vec<f32>,
+    /// `bind`: from the Path's space into the bone's, as they were when it was bound.
+    pub bind: Option<Mat>,
 }
 
 pub struct Artboard {
@@ -503,9 +505,14 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                     describe(objects, skin as usize)
                 );
             };
+            let bind = match o(skin).str(p::BIND_POSE).map(geom::numbers) {
+                None => None,
+                Some(Some(m)) if m.len() == 6 && m.iter().all(|v| v.is_finite()) => Some(Mat { a: m[0], b: m[1], c: m[2], d: m[3], tx: m[4], ty: m[5] }),
+                Some(_) => bail!("{}: `bind` takes six numbers (a b c d tx ty)", describe(objects, skin as usize)),
+            };
             // A Skin without a `target` is not bound yet, like a Constraint without one.
             if let Some(&bone) = o(skin).uint(p::TARGET).and_then(|b| out.local.get(&(b as u32))) {
-                out.skins.push(Skin { path: path as u32, bone, weights });
+                out.skins.push(Skin { path: path as u32, bone, weights, bind });
             }
         }
     }

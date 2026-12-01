@@ -636,7 +636,10 @@ A **Constraint** child makes its parent follow another object, after animation h
   (`zuri dump` shows them), and they are a place to start from: copy those of all the
   Path's Skins into the source to adjust any. The path fits its bones in the pose the document's own values describe
   (`x`, `y`, `rotation`, `length`, before Constraints, animation and Binds), so draw it
-  over the bones as they are written. See [`examples/tail.json`](../../examples/tail.json).
+  over the bones as they are written; or a Skin says how it was bound with `bind`, six
+  numbers `a b c d tx ty` of the matrix that takes a point of the path, in its own
+  space as it was then, into the bone's as it was then (what an importer writes, from
+  a file that keeps a bind pose of its own). See [`examples/tail.json`](../../examples/tail.json).
 - Several constraints on one object apply in order. An object is constrained after what
   it follows, wherever the two are in the document: a constraint reads its target where
   the target's own constraints, and those of the groups it is in, have brought it (a

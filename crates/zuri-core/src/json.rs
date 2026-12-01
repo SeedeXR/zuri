@@ -317,6 +317,12 @@ fn auto_weights(objects: &mut [RawObject]) -> Result<()> {
     if autos.is_empty() {
         return Ok(());
     }
+    // (`auto` measures where the document's own values put things: a Skin that says how it
+    // was bound otherwise needs its weights given.)
+    if let Some(&bound) = autos.iter().find(|&&skin| objects[skin].str(p::BIND_POSE).is_some()) {
+        let path = objects[bound].parent().and_then(|path| objects[path].str(p::NAME)).unwrap_or("");
+        bail!("Path \"{path}\": a Skin with `bind` takes its `weights` written out, not `auto` (which measures the pose the document's own values describe)");
+    }
     let paths: HashSet<usize> = autos.iter().filter_map(|&skin| objects[skin].parent()).collect();
     if let Some(mixed) =
         (0..objects.len()).find(|&i| objects[i].type_key == t::SKIN && !autos.contains(&i) && objects[i].parent().is_some_and(|path| paths.contains(&path)))

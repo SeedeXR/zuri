@@ -176,11 +176,14 @@ struct Riv<'a> {
     /// For each point of a path that is bound to bones (a vertex: itself, its handle in,
     /// its handle out): what brings the file's place of it to where it stands in the
     /// design, in the path's own space; and its four shares, each with which of the
-    /// path's bones it is of (one more than there are for what no bone holds).
+    /// For each point of a path that is bound to bones: its four shares, each with
+    /// which of the path's bones it is of (one past the last for the one that stands still).
     bent: BTreeMap<usize, [Bent; 3]>,
-    /// For each such path, its bones, in that order; and how large a thing of the
-    /// artboard's own measure is in the path's.
-    tendons: BTreeMap<usize, (Vec<Option<usize>>, f64)>,
+    /// For each such path: see `Tendons`.
+    tendons: BTreeMap<usize, Tendons>,
+    /// The bound paths whose Skins are not written after all: their points are put
+    /// where they were bound.
+    baked: BTreeSet<usize>,
     /// What a constraint places.
     placed: BTreeSet<usize>,
     /// How many shares may yet be written: see `SHARES`.
@@ -213,6 +216,10 @@ struct Riv<'a> {
     boxed: BTreeSet<usize>,
 }
 
+/// Why a constraint is left out that follows what has no place of its own in the
+/// document (a path, a point), or is not in it (what a Solo does not show).
+const UNSEEN: &str = "constraints that follow what is not in the document";
+
 /// Rive's constraints that come in, in the order of Zuri's `constrain`.
 const CONSTRAINTS: [&str; 7] =
     ["TranslationConstraint", "RotationConstraint", "ScaleConstraint", "TransformConstraint", "DistanceConstraint", "FollowPathConstraint", "IKConstraint"];
@@ -224,9 +231,15 @@ const CONSTRAINTS: [&str; 7] =
 const NOT_ONE: &str = "clipping by what is not one Shape of the document (by several, or by one that holds others)";
 const NO_SHAPE: &str = "clipping by what has no Shape that shows (Rive draws nothing of what is clipped: it is drawn whole)";
 
-/// A point of a path that is bound to bones: what brings the file's place of it to where
-/// it stands in the design, and its four shares, each with the bone it is of.
-type Bent = (Mat, [(usize, f64); 4]);
+/// A point of a path that is bound to bones: its four shares, each with the bone it is
+/// of (one past the last for the bone that stands still).
+type Bent = [(usize, f64); 4];
+
+/// The bones a path is bound to; how it was bound to each (and to the bone that stands
+/// still, last); how large a thing of the artboard's measure is in the path's; and what
+/// puts a point where it was bound, in the path's own space (for a path that is not
+/// bound after all).
+type Tendons = (Vec<Option<usize>>, Vec<Mat>, f64, Mat);
 
 /// A vertex of a Rive path: where it is, its handle in, its handle out (both the point
 /// itself for a straight one) and its radius (not a number for one with handles).
@@ -922,6 +935,11 @@ impl Riv<'_> {
         let Some(&target) = self.aims.get(&i) else {
             return Some("constraints with no target (they hold what they are on within limits: that is not kept)");
         };
+        // (What a constraint can follow in the document: what is placed there in its own right.)
+        let made = matches!(self.objects[target].name(), "Node" | "Shape" | "Image" | "Text" | "NestedArtboard" | "Bone" | "RootBone" | "Solo");
+        if !made {
+            return Some(UNSEEN);
+        }
         let copies = from.u("doesCopy", 1) != 0 || (ty != "RotationConstraint" && from.u("doesCopyY", 1) != 0);
         let tip = self.up[i].is_some_and(|tip| self.objects[tip].name().ends_with("Bone"));
         match ty {
@@ -1357,11 +1375,11 @@ impl Riv<'_> {
         match from.name() {
             "Rectangle" if ty == "Path" => drop(o.insert("d".into(), json!(self.rounded(i).unwrap_or_default()))),
             "PointsPath" => {
-                let (d, inwards, which) = self.outline(i, &|_, _| None);
+                let (mut d, inwards, which) = self.outline(i, &|_, _| None);
                 // A Skin for each bone that holds the path, with how much of each point of
                 // the path data it holds; and one to the bone that stands still.
-                if let Some(held) = self.tendons.get(&i).map(|bound| bound.0.clone()) {
-                    let shares = |(vertex, part): &(usize, usize)| self.bent.get(vertex).map(|bend| bend[*part].1).into_iter().flatten();
+                if let Some((held, binds, ..)) = self.tendons.get(&i).cloned() {
+                    let shares = |(vertex, part): &(usize, usize)| self.bent.get(vertex).map(|bend| bend[*part]).into_iter().flatten();
                     let used: BTreeSet<usize> = which.iter().flat_map(shares).filter(|share| share.1 > 0.0).map(|share| share.0).collect();
                     // (A point's shares of one bone are one share, and no more than all of it.)
                     let share =
@@ -1369,14 +1387,22 @@ impl Riv<'_> {
                     let skin = |bone: &usize| {
                         let name = held.get(*bone).map_or(self.still.as_ref(), |to| self.names.get(to.as_ref()?))?;
                         let weights: Vec<String> = which.iter().map(|point| share(point, *bone).to_string()).collect();
-                        Some(json!({ "type": "Skin", "target": name, "weights": weights.join(" ") }))
+                        let m = binds[*bone];
+                        // (Exactly: a turn written to three places is a pixel off far from its bone.)
+                        let bind = [m.a, m.b, m.c, m.d, m.tx, m.ty].map(|v| (v + 0.0).to_string()).join(" ");
+                        Some(json!({ "type": "Skin", "target": name, "weights": weights.join(" "), "bind": bind }))
                     };
                     match self.shares.checked_sub(used.len() * which.len()) {
                         Some(left) => {
                             o.insert("children".into(), J::Array(used.iter().filter_map(skin).collect()));
                             self.shares = left;
                         }
-                        None => self.leave("paths bound to bones past what a file may have of shares (they stand as in the design)"),
+                        // (Its points are then put where they were bound, now and in its keys.)
+                        None => {
+                            self.leave("paths bound to bones past what a file may have of shares (they stand as they were bound)");
+                            self.baked.insert(i);
+                            d = self.outline(i, &|_, _| None).0;
+                        }
                     }
                 }
                 if inwards {
@@ -1456,14 +1482,19 @@ impl Riv<'_> {
                 "CubicAsymmetricVertex" => (polar(f("rotation"), -f("inDistance")), polar(f("rotation"), f("outDistance")), f64::NAN),
                 _ => continue,
             };
-            // (Where bones have a point of the path in the design.)
-            let stands = |p: [f64; 2], part: usize| {
-                let at = self.bent.get(&child).map(|bend| bend[part].0.apply(pt(p[0] as f32, p[1] as f32)));
-                at.map_or(p, |at| [f64::from(at.x), f64::from(at.y)])
-            };
             // (Rive rounds a path that is bound in the artboard's measure.)
-            let radius = radius * self.tendons.get(&i).map_or(1.0, |bound| bound.1);
-            points.push((stands(at, 0), stands(inward, 1), stands(outward, 2), radius));
+            // ponytail: a path whose Skins are not written after all is rounded in the
+            // measure it was bound in; in its own, it would be its own scale's.
+            let radius = radius * self.tendons.get(&i).map_or(1.0, |bound| bound.2);
+            let baked = self.tendons.get(&i).map(|bound| bound.3).filter(|_| self.baked.contains(&i));
+            let put = |p: [f64; 2]| match baked {
+                Some(m) => {
+                    let q = m.apply(pt(p[0] as f32, p[1] as f32));
+                    [f64::from(q.x), f64::from(q.y)]
+                }
+                None => p,
+            };
+            points.push((put(at), put(inward), put(outward), radius));
             of.push(child);
             inverted |= radius < 0.0;
         }
@@ -1494,36 +1525,42 @@ impl Riv<'_> {
                 [("xx", 1.0), ("xy", 0.0), ("yx", 0.0), ("yy", 1.0), ("tx", 0.0), ("ty", 0.0)].map(|(of_it, rest)| of.f(of_it, rest) as f32);
             Mat { a, b, c, d, tx, ty }
         };
-        // As Rive bends a point: the path's place when it was bound, then for each bone
-        // that holds it, back out of where the bone was then and on to where it is now.
-        let (Some(back), space) = (self.world(path).invert(), mat(&objects[skin])) else { return false };
+        // As Rive bends a point: from the path's place when it was bound (the Skin's), out
+        // of where each bone that holds it was then (its Tendon's) and on to where it is
+        // now. Zuri's Skin keeps the first two as its `bind`, and the path its points as
+        // the file has them.
+        let space = mat(&objects[skin]);
         let tendons: Vec<&Obj> = self.inside[skin].iter().map(|tendon| &objects[*tendon]).filter(|tendon| tendon.name() == "Tendon").collect();
-        let held: Vec<Option<usize>> =
-            tendons.iter().map(|tendon| place_of(tendon, "boneId", places).filter(|bone| objects[*bone].name().ends_with("Bone"))).collect();
+        // (A bone that is not in the document, in what a Solo does not show, holds nothing:
+        // what it holds stands as bound, with the one that stands still.)
+        let held: Vec<Option<usize>> = tendons
+            .iter()
+            .map(|tendon| place_of(tendon, "boneId", places).filter(|bone| objects[*bone].name().ends_with("Bone") && self.reaches(*bone, places[0])))
+            .collect();
         // ponytail: where a constraint that is left out places a bone, or what the bone is
-        // in, is not known here: such a bone is taken to stand as it was bound, which is
-        // near where the bones were bound with the constraints on. Bringing in what such
-        // constraints do would put it where it stands. (One that comes in places it in
-        // Zuri as in Rive, and the path is bound as the document stands before it.)
+        // in, is not known here: such a bone is taken to have stood, when the path was
+        // bound, where the document has it, so the path is as bound until it moves.
+        // Bringing in what such constraints do would put it where it stands. (One that
+        // comes in places it in Zuri as in Rive.)
         let above = |bone: usize| std::iter::successors(Some(bone), |at| self.up[*at]).take(2 * DEEPEST + 1);
         let placed: Vec<bool> = held.iter().map(|bone| bone.is_some_and(|bone| above(bone).any(|at| self.placed.contains(&at)))).collect();
-        // (Nor is it known where a bone stands that is in what a Solo does not show.)
-        let turn = |((tendon, bone), placed): ((&&Obj, &Option<usize>), &bool)| match bone.filter(|bone| !placed && above(*bone).last() == Some(places[0])) {
-            Some(bone) => self.world(bone).mul(&mat(tendon).invert().unwrap_or(Mat::IDENTITY)),
-            None => Mat::IDENTITY,
-        };
-        let turns: Vec<Mat> = tendons.iter().zip(&held).zip(&placed).map(turn).collect();
-        // (Bones a file has too large to count with, here or further on: the path is not bound.)
+        // (Rive takes a bind it cannot turn back for none: so does this.)
+        let mut binds: Vec<Mat> = tendons
+            .iter()
+            .zip(&held)
+            .zip(&placed)
+            .map(|((tendon, bone), placed)| if *placed { self.world(bone.unwrap_or(path)) } else { mat(tendon) }.invert().unwrap_or(Mat::IDENTITY).mul(&space))
+            .collect();
+        // (And the bone that stands still: Rive's own space.)
+        binds.push(space);
+        // (Bones a file has too large to count with, here or where they put the path: it
+        // is not bound.)
         let finite = |m: &Mat| [m.a, m.b, m.c, m.d, m.tx, m.ty].iter().all(|of| of.is_finite());
-        if !turns.iter().all(finite) {
+        let mut put = held.iter().zip(&binds).filter_map(|(bone, bind)| Some(self.world((*bone)?).mul(bind)));
+        let bake = self.world(path).invert().unwrap_or(Mat::IDENTITY).mul(&space);
+        if !binds.iter().all(finite) || !put.all(|m| finite(&m)) || !finite(&bake) {
             return false;
         }
-        // ponytail: Zuri binds a path where it stands in the document, which is where the
-        // points are put here. That is Rive's own answer in the design, and at every
-        // other time too where the bones stand in the design as they stood when the path
-        // was bound; where they do not, it is near. A Skin that kept how its bone stood
-        // when bound, in the runtime, would be Rive's answer always.
-        let near = |m: &Mat| [m.a - 1.0, m.b, m.c, m.d - 1.0, m.tx / 50.0, m.ty / 50.0].iter().all(|off| off.abs() < 1e-3);
         let (mut still, mut bent) = (false, Vec::new());
         for vertex in self.inside[path].clone().into_iter().filter(|vertex| objects[*vertex].name().ends_with("Vertex")) {
             let weight = self.inside[vertex].iter().map(|weight| &objects[*weight]).find(|weight| matches!(weight.name(), "Weight" | "CubicWeight"));
@@ -1531,36 +1568,36 @@ impl Riv<'_> {
             // byte: 0 is no bone, and 1 the first.
             let mut part = |values: &str, indices: &str| {
                 let (values, indices) = weight.map_or((0xff, 0), |weight| (weight.u(values, 255), weight.u(indices, 1)));
-                let (mut shares, mut m) = ([(held.len(), 0.0); 4], [0.0f32; 6]);
+                let mut shares = [(held.len(), 0.0); 4];
                 for (slot, share) in shares.iter_mut().enumerate().map(|(slot, share)| (slot * 8, share)) {
                     let bone = (indices >> slot & 0xff) as usize;
                     *share = (
                         bone.checked_sub(1).filter(|to| held.get(*to).is_some_and(Option::is_some)).unwrap_or(held.len()),
                         (values >> slot & 0xff) as f64 / 255.0,
                     );
-                    let turn = turns.get(share.0).unwrap_or(&Mat::IDENTITY);
-                    m.iter_mut().zip([turn.a, turn.b, turn.c, turn.d, turn.tx, turn.ty]).for_each(|(sum, of)| *sum += of * share.1 as f32);
                 }
                 still |= shares.iter().any(|share| share.0 == held.len() && share.1 > 0.0);
-                let [a, b, c, d, tx, ty] = m;
-                (back.mul(&Mat { a, b, c, d, tx, ty }).mul(&space), shares)
+                shares
             };
             let at = part("values", "indices");
             let cubic = weight.is_some_and(|weight| weight.name() == "CubicWeight");
             let [inward, outward] = if cubic { [part("inValues", "inIndices"), part("outValues", "outIndices")] } else { [at, at] };
             bent.push((vertex, [at, inward, outward]));
         }
-        if !bent.iter().flat_map(|(_, parts)| parts).all(|part| finite(&part.0)) {
-            return false;
-        }
         if placed.contains(&true) {
             self.leave("paths bound to bones that a constraint places (the bones are taken to stand as they were bound)");
         }
-        if !turns.iter().all(near) {
-            self.leave("paths bound to bones that have been moved since in the design (they are bound as they stand)");
-        }
+        let unseen = tendons
+            .iter()
+            .zip(&held)
+            .filter(|(tendon, bone)| bone.is_none() && place_of(tendon, "boneId", places).is_some_and(|bone| objects[bone].name().ends_with("Bone")))
+            .count();
+        (0..unseen).for_each(|_| self.leave("skins to bones that are not in the document"));
         self.bent.extend(bent);
-        self.tendons.insert(path, (held, f64::from(back.a * back.d - back.b * back.c).abs().sqrt()));
+        // (Rive rounds a bound path's corners in the artboard's measure: in the path's own
+        // as it was bound, a radius is as much smaller as that was larger.)
+        let measure = f64::from(space.a * space.d - space.b * space.c).abs().sqrt();
+        self.tendons.insert(path, (held, binds, if measure > 0.0 { 1.0 / measure } else { 1.0 }, bake));
         still
     }
 
@@ -1907,6 +1944,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         whole: BTreeSet::new(),
         bent: BTreeMap::new(),
         tendons: BTreeMap::new(),
+        baked: BTreeSet::new(),
         placed: BTreeSet::new(),
         shares: SHARES,
         still: None,
@@ -2162,13 +2200,14 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             r.leave("a stacking of shapes that goes across their groups (they are stacked group by group)");
         }
         // (What all of an artboard is clipped to clips what is in it, not its own paints.)
+        // (The bone that stands still, for the points that no bone holds: where Rive's
+        // world is, from the artboard's origin.)
+        drawn.extend(r.still.iter().map(|still| json!({ "type": "Bone", "name": still })));
         let clips = r.clips(i);
         if origin != (0.0, 0.0) || !clips.is_empty() {
             drawn.extend(clips);
             drawn = vec![json!({ "type": "Node", "x": num(origin.0), "y": num(origin.1), "children": drawn })];
         }
-        // (The bone that stands still, for the points that no bone holds.)
-        drawn.extend(r.still.iter().map(|still| json!({ "type": "Bone", "name": still })));
         // A Clip was made before it was known whether its Shape is in the document, and
         // a Skin before its bone was.
         let bones: BTreeSet<String> =
@@ -2179,7 +2218,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             settle(o, &whole, &bones, &mut gone);
         }
         if unaimed > 0 {
-            *r.left.entry("constraints that follow what is not in the document".into()).or_default() += unaimed;
+            *r.left.entry(UNSEEN.into()).or_default() += unaimed;
         }
         for (gone, why) in gone.into_iter().zip([NOT_ONE, "skins to bones that are not in the document"]) {
             if gone > 0 {

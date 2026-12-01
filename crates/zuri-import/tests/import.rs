@@ -1798,33 +1798,35 @@ fn a_rive_file_comes_in_with_its_bones_and_skins() {
     assert_eq!(at(&source, 54, 48), red);
 
     // Bound when the second bone was ten higher than it stands in the design: Rive has
-    // the far corners ten lower in the design than the file has them, and so are they
-    // here, where Zuri binds a path as it stands. That is said (it is the same as Rive
-    // only while the bones are as they are in the design); and a corner that is keyed
-    // is keyed there.
+    // the far corners ten lower than the file has them, and so has Zuri, where the
+    // second bone's Skin says how it was bound and the points are as the file has them
+    // (a corner that is keyed is keyed so). As the bones move, they go from there, as in
+    // Rive. (`lowered`: the far end of the bar is ten lower than its points say.)
+    let lowered = |source: &str| (at(source, 120, 62), at(source, 120, 47));
     let mut keyed = vec![(31, vec![]), (25, vec![(51, U(6))]), (26, vec![(53, U(24))])];
     keyed.extend([(30, vec![(68, U(1)), (70, F(130.0))]), (30, vec![(67, U(60)), (70, F(140.0))])]);
     let (source, notes) = bar([near, far, far, near], [(50.0, 50.0), (90.0, 40.0)], keyed);
-    assert_eq!(notes, ["paths bound to bones that have been moved since in the design (they are bound as they stand)"]);
-    assert!(source.contains(r#""d": "M50 45 L130 55 L130 65 L50 55 Z""#) && source.contains(r#""value": "M50 45 L140 55 L130 65 L50 55 Z""#), "{source}");
+    assert!(notes.is_empty() && source.contains(r#""bind": "1 0 0 1 -90 -40""#) && source.contains(r#""bind": "1 0 0 1 -50 -50""#), "{notes:?} {source}");
+    assert!(source.contains(r#""d": "M50 45 L130 45 L130 55 L50 55 Z""#) && source.contains(r#""value": "M50 45 L140 45 L130 55 L50 55 Z""#), "{source}");
+    assert_eq!(lowered(&source), (red, none));
     // A bone that a constraint that is left out places (83, on the root bone, following
-    // nothing) is taken to stand as it was bound, since where the constraint has it is
-    // not known: the points are as the file has them, and that is said.
+    // nothing) is taken to have stood where the document has it when the path was bound,
+    // since where the constraint has it is not known: the bar is as its points say, and
+    // that is said.
     let (source, notes) = bar([near, far, far, near], [(50.0, 50.0), (90.0, 40.0)], vec![(83, vec![(parent, U(1))])]);
-    assert!(source.contains(r#""d": "M50 45 L130 45 L130 55 L50 55 Z""#), "{source}");
+    assert_eq!(lowered(&source), (none, red));
     let left = "constraints with no target (they hold what they are on within limits: that is not kept)";
     assert_eq!(notes, [left, "paths bound to bones that a constraint places (the bones are taken to stand as they were bound)"]);
-    // One that comes in (following a Node, 18) places the bone in Zuri as in Rive, and Zuri
-    // binds as the document stands before its constraints: the points are put where Rive
-    // has them with the bones as the document has them, as they are with none.
+    // One that comes in (following a Node, 18) places the bone in Zuri as in Rive, and the
+    // path is bound as the file says: as with none.
     let followed = vec![(2, vec![(parent, U(0)), (4, S("anchor")), (13, F(50.0)), (14, F(50.0))]), (83, vec![(parent, U(1)), (173, U(18))])];
     let (source, notes) = bar([near, far, far, near], [(50.0, 50.0), (90.0, 40.0)], followed);
-    assert!(source.contains(r#""d": "M50 45 L130 55 L130 65 L50 55 Z""#) && source.contains(r#""target": "anchor""#), "{source}");
-    assert_eq!(notes, ["paths bound to bones that have been moved since in the design (they are bound as they stand)"]);
+    assert!(notes.is_empty() && source.contains(r#""target": "anchor""#), "{notes:?} {source}");
+    assert_eq!(lowered(&source), (red, none));
     // (One that is left out all the same, copying nothing: as bound, and said.)
     let nothing = vec![(2, vec![(parent, U(0)), (13, F(50.0))]), (87, vec![(parent, U(1)), (173, U(18)), (189, B(false)), (192, B(false))])];
     let (source, notes) = bar([near, far, far, near], [(50.0, 50.0), (90.0, 40.0)], nothing);
-    assert!(source.contains(r#""d": "M50 45 L130 45 L130 55 L50 55 Z""#), "{source}");
+    assert_eq!(lowered(&source), (none, red));
     let copies = "constraints that copy nothing (they hold what they are on within limits: that is not kept)";
     assert_eq!(notes, [copies, "paths bound to bones that a constraint places (the bones are taken to stand as they were bound)"]);
     // (And one that follows what is not in the document: in a Solo, 18, that shows
@@ -1832,15 +1834,14 @@ fn a_rive_file_comes_in_with_its_bones_and_skins() {
     let gone =
         vec![(147, vec![(parent, U(0)), (273, U(20))]), (2, vec![(parent, U(18))]), (2, vec![(parent, U(18))]), (83, vec![(parent, U(1)), (173, U(19))])];
     let (source, notes) = bar([near, far, far, near], [(50.0, 50.0), (90.0, 40.0)], gone);
-    assert!(source.contains(r#""d": "M50 45 L130 45 L130 55 L50 55 Z""#), "{source}");
+    assert_eq!(lowered(&source), (none, red));
     let unseen = "constraints that follow what is not in the document";
     assert_eq!(notes, [unseen, "paths bound to bones that a constraint places (the bones are taken to stand as they were bound)"]);
 
-    // A tendon to what is no bone holds nothing; one to a bone that is not in the
-    // document (in a Solo that does not show it: places 18 to 20) has its Skin taken
-    // out again, which is said: the document builds. (Where such a bone stands is not
-    // worked out, for what it is in is not there: it is taken to stand as bound, and
-    // the points it holds are as the file has them.)
+    // A tendon to what is no bone holds nothing; nor does one to a bone that is not in
+    // the document (in a Solo that does not show it: places 18 to 20), which is said:
+    // what it holds stands as bound, with the bone that stands still, and the document
+    // builds.
     let lost = vec![
         (147, vec![(parent, U(0))]),
         (2, vec![(parent, U(18))]),
@@ -1851,7 +1852,8 @@ fn a_rive_file_comes_in_with_its_bones_and_skins() {
     let (source, notes) = bar([near, far, (255, 3), (255, 4)], as_bound, lost);
     zuri_import::build(&source, &assets()).unwrap();
     assert_eq!(notes, ["skins to bones that are not in the document"]);
-    assert!(source.contains(r#""weights": "0.0 0.0 0.0 1.0""#) && source.contains(r#""target": "still""#), "{source}");
+    assert!(source.contains(r#""weights": "0.0 0.0 1.0 1.0""#) && source.contains(r#""target": "still""#), "{source}");
+    assert_eq!((at(&source, 120, 50), at(&source, 60, 50)), (red, red));
 
     // A bone that holds nothing of a path has no Skin of it.
     assert_eq!(bar([near; 4], as_bound, vec![]).0.matches(r#""type": "Skin""#).count(), 1);
@@ -1920,6 +1922,18 @@ fn a_rive_file_comes_in_with_its_bones_and_skins() {
     scaled[13].1.extend([(104, F(2.0)), (107, F(2.0))]);
     let (source, notes) = import(&scaled);
     assert!(notes.is_empty() && source.contains(r#""d": "M25 22.5 L63 22.5 C"#), "{notes:?} {source}");
+    // Bound when the path was 10 further right than it stands (the Skin's own place,
+    // 108), every point is 10 further right, the one no bone holds as well.
+    let mut moved = barred([(255, 0), far, far, near], as_bound);
+    moved[13].1.push((108, F(10.0)));
+    let (source, _) = import(&moved);
+    assert_eq!((at(&source, 63, 47), at(&source, 55, 47)), (red, none));
+    // In an artboard whose origin is 20 in from its left (11: `originX` 0.1), a corner
+    // that no bone holds is as far in as the rest of the bar.
+    let mut shifted = barred([(255, 0), far, far, near], as_bound);
+    shifted[0].1.push((11, F(0.1)));
+    let (source, _) = import(&shifted);
+    assert_eq!((at(&source, 73, 47), at(&source, 60, 47)), (red, none));
     // A path with two Skins is bound by the last, as in Rive: here one with no bones.
     let (source, _) = bar([near, far, far, near], as_bound, vec![(43, vec![(parent, U(4))])]);
     assert!(source.contains(r#""target": "still""#) && !source.contains(r#""target": "Bone""#), "{source}");
@@ -1950,13 +1964,16 @@ fn a_rive_file_comes_in_with_its_bones_and_skins() {
         many.extend((0..250).map(|n| (41, vec![(parent, U(0)), (13, F(n as f32))])));
         many.extend((0..corners).map(|n| (5, vec![(parent, U(2)), (24, F(n as f32))])));
         many.extend((0..corners).map(|n| (45, vec![(parent, U(253 + n)), (103, U(n % 250 + 1))])));
-        many.push((43, vec![(parent, U(2))]));
-        many.extend((0..250).map(|n| (44, vec![(parent, U(253 + 2 * corners)), (95, U(3 + n)), (100, F(n as f32))])));
+        // (Bound when the path was 7 lower than it stands: 109, the Skin's own place.)
+        many.push((43, vec![(parent, U(2)), (109, F(7.0))]));
+        many.extend((0..250).map(|n| (44, vec![(parent, U(253 + 2 * corners)), (95, U(3 + n)), (100, F(n as f32)), (101, F(7.0))])));
         let (source, notes) = import(&many);
-        (source.matches(r#""type": "Skin""#).count(), notes)
+        (source.matches(r#""type": "Skin""#).count(), notes, source.contains(r#""d": "M0 7 L1 7"#), source.contains(r#""d": "M0 0 L1 0"#))
     };
-    assert_eq!(many(2000), (250, vec![]));
-    assert_eq!(many(17_000), (0, vec!["paths bound to bones past what a file may have of shares (they stand as in the design)".to_string()]));
+    assert_eq!(many(2000), (250, vec![], false, true));
+    // (Not bound, it stands where it was bound: 7 lower.)
+    let past = "paths bound to bones past what a file may have of shares (they stand as they were bound)".to_string();
+    assert_eq!(many(17_000), (0, vec![past], true, false));
 }
 
 #[test]
@@ -2528,6 +2545,9 @@ fn a_rive_file_comes_in_with_its_constraints() {
     let nothing = "constraints that copy nothing (they hold what they are on within limits: that is not kept)".to_string();
     assert_eq!(one(89, vec![(173, U(1)), (189, B(false))]), (Value::Null, vec![nothing]));
     assert_eq!(one(81, vec![(173, U(1))]), (Value::Null, vec!["constraints that reach for a target from what is not a bone".to_string()]));
+    // (One that follows what has no place of its own in the document, the track's circle
+    // (8), is left, and said, before anything is drawn.)
+    assert_eq!(one(87, vec![(173, U(8))]), (Value::Null, vec!["constraints that follow what is not in the document".to_string()]));
     assert_eq!(one(87, vec![]), (Value::Null, vec!["constraints with no target (they hold what they are on within limits: that is not kept)".to_string()]));
 
     // A turn (89) has one axis, and its limits are in radians; a size (88) copied on one

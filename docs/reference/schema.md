@@ -394,12 +394,13 @@ A joint of a skeleton: it carries what is inside it, as a Node does, and a Bone 
 
 ## Skin
 
-Binds its parent Path to a Bone, so that the outline bends when the bone moves: one Skin per bone, each with `weights`. The path fits its bones in the pose the document's own values describe (before Constraints, animation and Binds). Lives inside Path.
+Binds its parent Path to a Bone, so that the outline bends when the bone moves: one Skin per bone, each with `weights`. The path fits its bones in the pose the document's own values describe (before Constraints, animation and Binds), or as its `bind` says. Lives inside Path.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `target` | reference |  | Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. |
 | `weights` | string |  | Skin: how firmly the bone holds each point of the Path, from 0 to 1, as numbers separated by spaces: one per point, in the order of the path data. A line (`M`, `L`, `H`, `V`) has one point; every curve has three, its two handles and then its end (`C`; `S`, `Q` and `T` each become one such curve, an arc `A` one per quarter turn). A point goes with its bones in proportion to their weights. Without `weights` the bone holds every point alike. `auto`, in the source: the numbers are worked out when the file is built, each point held by the Path's Skins, which are then all `auto`, the more the nearer their bones are to it (as the document's own values place them, before Constraints). |
+| `bind` | string |  | Skin: how the Path was bound to the bone: six numbers, `a b c d tx ty`, of the matrix that takes a point of the Path, in its own space as it was then, into the bone's space as it was then (a point is at `a·x + c·y + tx`, `b·x + d·y + ty`). The Path's points are where they were then, and each goes with its bones from there. Without it the Path is bound as the document's own values pose it. |
 
 ## Run
 

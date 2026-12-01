@@ -2758,6 +2758,19 @@ fn skinned_paths_bend_with_their_bones() {
     assert_eq!(bounds(&rigid), [55.0, 10.0, 65.0, 110.0]);
     assert_eq!(refused("M0 0 C1 1 2 2 3 3 Z", &skin("upper", "1 1 1 1")), "");
     assert!(refused("M0 0 C1 1 2 2 3 3 Z", &skin("upper", "1 1")).contains("which has 4"));
+    // Bound when the upper bone was 30 higher than the document has it (`bind`: from the
+    // path's space then into the bone's, which was at (10, 30)), the strip is drawn 30
+    // lower than its points say, at rest; and goes with the bone from there.
+    let bound = r#"{ "type": "Skin", "target": "upper", "bind": "1 0 0 1 -10 -30" }"#;
+    let inst = play(&File::from_objects(compiled(d, bound).unwrap()).unwrap());
+    assert_eq!(bounds(&inst), [10.0, 85.0, 110.0, 95.0]);
+    assert!(refused(d, r#"{ "type": "Skin", "target": "upper", "bind": "1 0 0 1" }"#).contains("`bind` takes six numbers"));
+    // (`auto` weights are worked out in the document's pose: with a `bind`, they are written out.)
+    let auto = json::compile(
+        &format!(r#"{{ "zuri": 1, "children": [ {} ] }}"#, strip(d, r#"{ "type": "Skin", "target": "upper", "weights": "auto", "bind": "1 0 0 1 0 0" }"#)),
+        &|_| unreachable!(),
+    );
+    assert!(auto.err().is_some_and(|e| e.0.contains("a Skin with `bind` takes its `weights` written out")));
     // Weights are from 0 to 1, and are checked before the Skin has a target.
     assert!(refused(d, &skin("upper", "1 1 1 1 1 -1")).contains("from 0 to 1"));
     assert!(refused(d, r#"{ "type": "Skin", "weights": "1 2 x" }"#).contains("from 0 to 1"));

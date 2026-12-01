@@ -5,6 +5,76 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 16:35:07 - Session 4 (continued): a Skin keeps how it was bound
+
+**Found at the start of this unit.** c314123 (a Rive file's constraints come in) went
+to `main`: CI `success` on the three systems, the engines gate exit 0.
+
+**Why.** Rive's own renderer showed it: the button test file's ends came out pointed
+in Zuri and round in Rive. Its paths were bound to bones that were moved after, and
+Zuri bound a path as the document stands, which is only near Rive's answer where a
+point is shared among bones that have moved apart (the todo's "a skin's own bind
+pose in the runtime").
+
+**Read first** (rive-runtime at the commit `riv_keys.rs` names): `skin.cpp` (each
+bone's world times its Tendon's inverse bind; the Skin's own transform first; index 0
+is no bone, the identity), `weight.cpp: Weight::deform`, `tendon.cpp` (the bind is
+inverted, identity where it cannot be). Zuri's `instance.rs: skinned` and the bind
+worked out in `Instance::new`.
+
+**Done.**
+- Runtime: Skin has `bind` (property 180, six numbers): the matrix from the path's
+  space into the bone's as they were when bound. With it, that is the bind; without,
+  the document's pose as before (`rest` runs only when some Skin has none). Six
+  finite numbers or the file is refused; `weights: auto` with `bind` is refused (it
+  measures the document's pose).
+- Importer: each Skin's `bind` is the inverse of its Tendon's matrix times the Rive
+  Skin's (the still bone's is the Skin's), written exactly; the path keeps the file's
+  points. So a path bends from where it was bound, as in Rive, however its bones
+  were moved since: the "moved since in the design" note is gone. A bone placed by
+  a constraint that is left out is taken to have stood where the document has it
+  (its bind is from there); a bone not in the document holds nothing (its points go
+  with the still bone, said); a path whose Skins are not written (past the shares)
+  has its points put where they were bound (`baked`). The still bone is inside the
+  artboard's origin group, where Rive's world is.
+
+**Verified.** By Rive's renderer: the button is now a pill with round ends, the same
+size and place as Rive's (cropped side by side); the off-road car, also bound to
+moved bones, looks as Rive draws it. `juice`, `light_switch` import as before.
+Kept: `features.rs: skinned_paths_bend_with_their_bones` (a strip bound when its bone
+was 30 higher is drawn 30 lower; `bind` of four numbers refused; `auto` with `bind`
+refused); `import.rs: a_rive_file_comes_in_with_its_bones_and_skins` (binds written
+from the Tendons; the bar's far end 10 lower by pixels; a keyed corner keyed as the
+file has it; a constraint left out, one that comes in, one that follows what is
+hidden; a Skin moved 10 right; an artboard origin 20 in; a bone in a hidden Solo; a
+path past the shares, 7 lower as it was bound) and the constraints test (a target
+that is a path's point is left before drawing).
+Mutation checks: 10 over the first form (one survived: the still bone's bind, every
+test Skin having no transform; the moved-Skin case was added), 1 more for the origin
+case, and 8 over what the reviews changed: all failing the tests (one malformed).
+
+**Found, not done.** Rive's button machine at its start shows the white label and
+the electric strokes in its first frames, Zuri's about a second in: Rive's page was
+sampled by wall-clock time, so this needs stepping Rive's low-level runtime (todo).
+
+**Reviews.** Ponytail: six cuts, all taken (stale comments, one `put` without a
+Vec, the `back` closure inlined, `join` on an array, `Some(..)` for `.into()`).
+Code review (high): six findings, five fixed: Skins not written left the points in
+the bind's space (baked now); `auto` with `bind`; a constraint whose target is never
+made (a path's point) was taken as brought before drawing and dropped after (now
+`dropped` says so before); a bone not in the document; no handover entry yet. Not
+changed: "a Text's box read as zero": every way a Text's outline is set goes through
+`lay_text`, which sets its box, and a Constraint is only worked out where the
+artboard has an order.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree. Lite wasm 90,767
+brotli (90,479 before: the parsing of `bind`; under the 91,000 tripwire), default
+148,786, editor 206,810.
+
+**Open.** The button machine's start (above); the rest of the todo's `.riv` line.
+
+---
+
 ## 2026-12-01 16:11:45 - Session 4 (continued): a Rive file's constraints come in
 
 **Found at the start of this unit.** 17c7ef8 (a Rive file's text comes in) went to

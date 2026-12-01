@@ -210,14 +210,12 @@ What is imported:
   each bone holds (a point's own, and each of its handles'), becomes a Skin for each
   bone, so the path bends as its bones are turned. Zuri shares a point among bones
   only, so a point that no bone holds, or holds in part, is held for the rest by a
-  bone the importer adds that never moves (`still`). Zuri binds a path as it stands
-  in the document, where Rive keeps how each bone stood when the path was bound:
-  the points are put where Rive has them in the design, which is right for good
-  where the bones stand there as they stood then. Where one has been moved since,
-  the path is as in Rive in the design and near it as the bones turn, and the
-  command says so. A path is bound by the last Skin it has, as in Rive; a hidden
-  path is not bound. The Skins of a file have 4 million shares between them at most:
-  a path past that stands as in the design, and is named.
+  bone the importer adds that never moves (`still`). Each Skin keeps how the path
+  was bound to its bone (`bind`, from Rive's Skin and Tendon), and the path keeps
+  its points as the file has them, so it bends from there as Rive's does, however
+  the bones have been moved since. A path is bound by the last Skin it has, as in
+  Rive; a hidden path is not bound. The Skins of a file have 4 million shares
+  between them at most: a path past that stands as it was bound, and is named.
 - Rectangles (with their corner radius), ellipses, polygons, stars and triangles, each
   placed by the point of its box that the file says; and paths of points: straight
   points, points with handles, and corners rounded by a radius, as Rive's runtime
@@ -268,9 +266,7 @@ What is imported:
   anything else by its place); of a distance (100 unless said); along the path of a
   Shape; and IK, reaching up as many bones as the file says. Rive bends an IK chain
   one way, or the other where it says so; Zuri the way the chain bends as it
-  stands: which way the document's chain bends says which Zuri's is told. A bone that
-  a constraint places is bound as the document stands, which in Zuri and Rive alike
-  is where the constraint then has it.
+  stands: which way the document's chain bends says which Zuri's is told.
 - A stroke's trim path: where it starts and ends, how far it is shifted, and whether
   the paths of the Shape are trimmed as one or each by itself. They are keyed on the
   stroke (`trimStart`, `trimEnd`, `trimOffset`). Zuri's start and end are within
@@ -357,7 +353,8 @@ What is not imported: the command says which of these a file has ("not imported:
   (it is worked out on the artboard); IK from what is not a bone; one that follows
   what is not in the document; scroll constraints and the rest; keys of
   constraints. A bone that one of these places, or that is in what one places, is
-  taken to stand as it stood when its paths were bound, which is said: so are the
+  taken to have stood where the document has it when its paths were bound, so they
+  are as bound until it moves, which is said: so are the
   bones above an IK constraint that is left out. A chain that bends one way at its
   top and the other further down is told by its top. Sounds and the other assets; layouts; dashes and
   feathers; a trim path on a fill; draw rules (a shape drawn out of the order of the

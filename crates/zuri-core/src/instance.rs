@@ -370,11 +370,11 @@ impl Instance {
         inst.count();
         inst.resize(budget);
         // A skinned Path fits its bones in the pose the document's own values describe:
-        // before Constraints, animation and Binds.
-        if !ab.skins.is_empty() {
+        // before Constraints, animation and Binds; or as its `bind` says.
+        if ab.skins.iter().any(|s| s.bind.is_none()) {
             inst.rest(ab);
-            inst.bind = ab.skins.iter().map(|s| Some(inst.world[s.bone as usize].invert()?.mul(&inst.world[s.path as usize]))).collect();
         }
+        inst.bind = ab.skins.iter().map(|s| s.bind.or_else(|| Some(inst.world[s.bone as usize].invert()?.mul(&inst.world[s.path as usize])))).collect();
         inst.update_world();
         Ok(inst)
     }
