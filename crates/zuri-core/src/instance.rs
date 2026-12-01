@@ -2688,7 +2688,7 @@ impl Instance {
                 text: self.s(*run, p::TEXT),
                 size: self.f(*run, p::SIZE),
                 weight: self.f(*run, p::WEIGHT),
-                axes: [*run, text].map(|n| self.s(n, p::AXES)).into_iter().find(|axes| !axes.is_empty()).unwrap_or(""),
+                axes: [if *run == text { "" } else { self.s(text, p::AXES) }, self.s(*run, p::AXES)],
                 spacing: self.f(*run, p::LETTER_SPACING),
             }
         };

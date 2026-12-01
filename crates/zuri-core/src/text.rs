@@ -99,8 +99,9 @@ pub struct Span<'a> {
     pub text: &'a str,
     pub size: f32,
     pub weight: f32,
-    /// Its font's other axes, each a four-letter tag and a number (`opsz 14 slnt -10`).
-    pub axes: &'a str,
+    /// Its font's other axes, each a four-letter tag and a number (`opsz 14 slnt -10`):
+    /// its Text's, without a `wght` (a Run has its own weight), and then its own.
+    pub axes: [&'a str; 2],
     pub spacing: f32,
 }
 
@@ -231,10 +232,12 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
             let mut face = Face::parse(span.font, 0).ok()?;
             // Variable fonts interpolate their outlines to the requested weight; static fonts ignore this.
             face.set_variation(ttf_parser::Tag::from_bytes(b"wght"), span.weight);
-            let mut said = span.axes.split_whitespace();
-            while let (Some(tag), Some(value)) = (said.next(), said.next()) {
-                if let (Ok(tag), Ok(value)) = (<[u8; 4]>::try_from(tag.as_bytes()), value.parse::<f32>()) {
-                    face.set_variation(ttf_parser::Tag::from_bytes(&tag), value);
+            for (n, axes) in span.axes.into_iter().enumerate() {
+                let mut said = axes.split_whitespace();
+                while let (Some(tag), Some(value)) = (said.next(), said.next()) {
+                    if let (Ok(tag), Ok(value), false) = (<[u8; 4]>::try_from(tag.as_bytes()), value.parse::<f32>(), n == 0 && tag == "wght") {
+                        face.set_variation(ttf_parser::Tag::from_bytes(&tag), value);
+                    }
                 }
             }
             let scale = span.size / face.units_per_em() as f32;
@@ -249,7 +252,9 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
         let advance = faces[i].as_ref().map_or(0.0, |(face, scale, _)| glyph.and_then(|g| face.glyph_hor_advance(g)).unwrap_or(0) as f32 * scale);
         let mut tuck = before.map_or(0.0, |before| spans[before.0].spacing);
         if let (Some(&(before, _, Some(left), ..)), Some(right), Some((_, scale, kern))) = (before, glyph, &faces[i]) {
-            if std::ptr::eq(spans[before].font, spans[i].font) && spans[before].size == spans[i].size {
+            // (Not across a change of weight or axes: the font is another there.)
+            let (a, b) = (&spans[before], &spans[i]);
+            if std::ptr::eq(a.font, b.font) && a.size == b.size && a.weight == b.weight && a.axes == b.axes {
                 tuck += kern(left, right) as f32 * scale;
             }
         }

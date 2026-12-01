@@ -94,6 +94,16 @@ export function resolveRef(schema: Schema, roots: readonly Node[], ownerId: stri
   return global.length === 1 ? global[0] : undefined;
 }
 
+/**
+ * What a NestedArtboard `nest` can `play`: the state machines of the artboard it is of,
+ * then its animations, by name (the runtime looks among the state machines first).
+ */
+export function playChoices(roots: readonly Node[], nest: Node): string[] {
+  const of = roots.find((n) => n.type === 'Artboard' && n.props.name === nest.props.artboard);
+  const named = (type: string) => (of?.children ?? []).filter((n) => n.type === type).map((n) => n.props.name).filter((n): n is string => typeof n === 'string' && n !== '');
+  return [...new Set([...named('StateMachine'), ...named('Animation')])];
+}
+
 /** Named objects a reference property of `ownerId` may sensibly point at, in document order. */
 export function refCandidates(schema: Schema, roots: readonly Node[], ownerId: string, prop: string): string[] {
   const path = pathTo(roots, ownerId);

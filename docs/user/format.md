@@ -111,9 +111,10 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   unless it names an `asset` of its own. Its `size` and `weight` are its own (16 and 400
   unless it says otherwise: it does not take the Text's), and the Text's `text` is not
   shown once it has Runs. A variable font's other axes are set by `axes`, each a tag of
-  four letters and a number (`"axes": "opsz 14 slnt -10"`), on a Text or a Run (one that
-  names none is as its Text); an axis not named is as the font has it, and a `wght`
-  there wins over `weight`. A Run's `text` can be bound and its `size` and `weight`
+  four letters and a number (`"axes": "opsz 14 slnt -10"`), on a Text or a Run; an axis
+  not named is as the font has it, and a `wght` there wins over `weight`. A Run's are set
+  over its Text's (what it names is its own, the rest its Text's), but for the Text's
+  `wght`: a Run keeps its own `weight`. A Run's `text` can be bound and its `size` and `weight`
   animated, like any property.
 - A **Modifier** child of a Text changes some of its letters where they stand: letters
   that come in one by one, a wave through a word, a line that slides in.

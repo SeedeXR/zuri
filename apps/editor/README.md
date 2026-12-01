@@ -90,7 +90,9 @@ control, docs become tooltips, `parents` decides what can be added or dropped wh
 `class` says which names share a namespace, a reference's `target` says what it points at
 and `scene` says what a track can animate. Three facts the schema does not carry are kept
 by hand in `src/doc/schema.ts` (the geometry types, what a pointer listener can hit, which
-asset type each `asset` wants).
+asset type each `asset` wants), and one more: what a NestedArtboard's `play` can be (its
+artboard's state machines and animations, `playChoices`), a string the inspector offers
+as a choice of those, the first (no `play`) or nothing (`""`).
 
 | Path | Owns |
 |---|---|

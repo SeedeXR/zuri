@@ -3,7 +3,7 @@
 // while the user edits freely. Framework-free.
 
 import { type Node, find, remove, rootOf, setProps, walk } from './model.ts';
-import { type Schema, classOf, isGlobal, propDef, resolveRef } from './schema.ts';
+import { type Schema, classOf, isGlobal, playChoices, propDef, resolveRef } from './schema.ts';
 
 /** Nodes whose names share a namespace with a node of `type` inside `root`: those of its class. */
 function namespace(schema: Schema, roots: readonly Node[], root: Node | undefined, type: string): Node[] {
@@ -38,6 +38,14 @@ export function rename(roots: readonly Node[], id: string, name: string, schema:
   for (const n of walk(roots)) {
     for (const [prop, value] of refsOf(n, schema)) {
       if (value === old && resolveRef(schema, roots, n.id, prop, value)?.id === id) out = setProps(out, n.id, { [prop]: name });
+    }
+  }
+  // (What a nested artboard plays is a name too, of a state machine or animation of its artboard.)
+  const of = find(roots, id);
+  if (of?.type === 'StateMachine' || of?.type === 'Animation') {
+    const artboard = rootOf(roots, id)?.props.name;
+    for (const n of walk(roots)) {
+      if (n.type === 'NestedArtboard' && n.props.artboard === artboard && n.props.play === old) out = setProps(out, n.id, { play: name });
     }
   }
   return out;
@@ -113,6 +121,11 @@ export function removeWithDependents(roots: readonly Node[], ids: ReadonlySet<st
     next = remove(next, dead);
     if (next === out) break;
     out = next;
+  }
+  // (A nested artboard that played what is gone plays the first.)
+  for (const n of walk(out)) {
+    const play = n.props.play;
+    if (n.type === 'NestedArtboard' && typeof play === 'string' && play !== '' && !playChoices(out, n).includes(play)) out = setProps(out, n.id, { play: undefined });
   }
   return out;
 }

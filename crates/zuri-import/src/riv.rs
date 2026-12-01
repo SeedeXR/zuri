@@ -1007,14 +1007,17 @@ impl<'a> Riv<'a> {
             if !more.is_empty() {
                 o.insert("children".into(), J::Array(more));
             }
+            if !changes.is_empty() && o.contains_key("alignTarget") {
+                self.leave("what a listener for a change of the view model brings to the pointer (it has no pointer)");
+            }
             let pointed = target.iter().flat_map(|target| kinds.iter().map(move |event| [("target", json!(target)), ("event", json!(event))]));
             for said in pointed.chain(changes.into_iter().map(|with| [("event", json!("change")), ("with", json!(with))])) {
                 let mut o = o.clone();
                 o.extend(said.map(|(key, value)| (key.to_string(), value)));
                 // (Bringing a group to the pointer is a pointer's: a change has none.)
-                if o["event"] == "change" && o.remove("alignTarget").is_some() {
+                if o["event"] == "change" {
+                    o.remove("alignTarget");
                     o.remove("preserveOffset");
-                    self.leave("what a listener for a change of the view model brings to the pointer (it has no pointer)");
                 }
                 children.push(J::Object(o));
             }

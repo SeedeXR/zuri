@@ -5,6 +5,53 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 23:05:13 - Session 4 (continued): the editor chooses what a nested artboard plays
+
+**Found at the start of this unit.** 3d44cf7 (font axes) on `ci` with its waiter.
+
+**Why.** The todo's editor item: a NestedArtboard's `play` of `""` (plays nothing, what
+the `.riv` importer writes where Rive plays nothing) showed as an empty text field, as
+no `play` does, and emptied the field could not write `""`.
+
+**Done.** `apps/editor/src/doc/schema.ts`: `playChoices` (the nested artboard's
+artboard's state machines, then its animations, by name). `PropControl`: for a
+NestedArtboard's `play`, a select of "The first" (no `play`), "Nothing" (`""`) and
+those names. The README says so beside the other facts kept by hand.
+
+**Verified.** `doc.test.ts`: the Meter's `logic` then `pop` for the components
+example's `cpuMeter`, none for an artboard that is not there, and a `play` of `""`
+compiles. The editor in headless Chrome (`test/browser.mjs`): the components example
+opened, `cpuMeter` selected, the inspector offers "The first", "Nothing", "logic",
+"pop"; "Nothing" chosen writes `play: ""` and shows "Nothing". `tsc --noEmit`: clean.
+
+**Reviews.** Ponytail: lean (a doc comment put back above `refCandidates`). Code review
+(high), which read 3d44cf7 (font axes, still on `ci`) as well:
+- A Run took its Text's `axes` whole, so a Text's `wght` beat a Run's own `weight`. Now
+  a Run's axes are set over its Text's, which come without `wght`
+  (`Span.axes: [the Text's, its own]`).
+- A Run of `"axes": ""` adds nothing, which the schema and format.md now say (no
+  "unset").
+- A malformed `axes` (an odd count, a tag of other than four printable letters, a word
+  that is no number) is refused when the file loads, with the object named
+  (`file.rs`).
+- Kerning between two Runs needs their weight and axes alike as well. This has no test
+  of its own: it only narrows when Runs kern together.
+- A rename of a state machine or animation carries to the `play` of the nested
+  artboards of its artboard, and after a removal a `play` that names nothing left plays
+  the first (`refs.ts`).
+- The select reads the value shown.
+- The unit test checks that `""` stays in the source.
+- The align note is said once per listener.
+
+Each has a case. Mutation checks: 6 more, all failing a test (the editor's two were made
+by hand, as `mutate.py` runs cargo).
+
+**Gates.** `bash scripts/verify.sh`: OK (exit 0; the lite wasm 90,919 bytes brotli. A first run with the `axes` check in every build had it at 91,558, over the 91,000 tripwire: the check is only built with text, which the lite player has not); clippy with every feature: clean; the editor's unit tests (22), its type check and its headless run: pass; the import tests: 27, the importer's own 5.
+
+**Open.** The rest of the todo.
+
+---
+
 ## 2026-12-01 22:45:45 - Session 4 (continued): a font's other axes (`axes`)
 
 **Found at the start of this unit.** a4ad288 (listeners of a view model) on `ci` with

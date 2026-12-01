@@ -29,5 +29,6 @@ check(r.workArea.from === 6 && r.workArea.to === 12 && r.workArea.kept && r.work
 check(r.workArea.start >= 6 && r.workArea.start < 9, `with the playhead outside it, Play starts at its first frame (frame ${r.workArea.start} after the first frames)`);
 check(r.workArea.cleared && r.workArea.after.playing && r.workArea.after.frame < 13 && r.workArea.end === 18, `a click with Shift clears it, and the animation plays on from the playhead to its end (${JSON.stringify(r.workArea.after)}, then ${r.workArea.end})`);
 check(JSON.stringify(r.wholeNumber) === JSON.stringify({ keys: [[0, 0], [9, 10]], shown: ['0', '10'] }), `a whole-number property is keyed by its diamond and by changing it, and the runtime steps between its keys (${JSON.stringify(r.wholeNumber)})`);
+check(JSON.stringify(r.play) === JSON.stringify({ offered: ['The first', 'Nothing', 'logic', 'pop'], chosen: '', shown: 'Nothing' }), `a nested artboard plays the first, nothing, or one of its artboard's by name, chosen in the inspector (${JSON.stringify(r.play)})`);
 check(same(r.problems, []), 'the page reported no error or warning');
 console.log('editor browser checks passed');

@@ -298,6 +298,27 @@ fn text_keeps_to_its_box() {
     let heavy = ink(r#""weight": 900,"#, "Zuri").1;
     assert_eq!(ink(r#""weight": 100, "axes": "wght 900","#, "Zuri").1, heavy);
     assert!(ink(r#""weight": 100,"#, "Zuri").1 < heavy);
+    // A Run's axes are set over its Text's, but for the Text's `wght`: a Run of weight 100
+    // in a Text whose axes say `wght 900` stays light.
+    let source = |axes: &str| {
+        format!(
+            r##"{{ "zuri": 1, "children": [ {{ "type": "FontAsset", "name": "Outfit", "bytes": "@assets/Outfit.ttf" }},
+              {{ "type": "Artboard", "width": 300, "height": 200, "children": [
+                {{ "type": "Text", "asset": "Outfit", "x": 20, "y": 20, "axes": "{axes}", "children": [
+                  {{ "type": "Run", "text": "Zuri", "size": 20, "weight": 100 }}, {{ "type": "Fill", "color": "#ffffff" }} ] }} ] }} ] }}"##
+        )
+    };
+    let mut inst = Instance::new(&compile(&source("wght 900")), 0).unwrap();
+    inst.advance(0.0);
+    let inked = frame(&mut inst, 300, 200).chunks(4).filter(|px| px[3] > 0x80).count();
+    assert!(inked < heavy, "{inked} against {heavy}");
+    // (A tag that is no four letters, or one with no number, is refused when the file loads.)
+    for wrong in ["opsz slnt -10", "optical 14", "opsz 14 slnt"] {
+        let dir = root().join("examples");
+        let objects = json::compile(&source(wrong), &|rel| std::fs::read(dir.join(rel)).map_err(|e| zuri_core::Error(e.to_string()))).unwrap();
+        let refused = File::load(&format::write(&objects, 0).unwrap()).map(|_| ()).unwrap_err().0;
+        assert!(refused.contains("`axes` takes"), "{refused}");
+    }
 }
 
 #[test]

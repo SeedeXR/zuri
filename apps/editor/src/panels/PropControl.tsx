@@ -5,7 +5,7 @@ import { setProp, setPropsMany } from '../actions.ts';
 import { valueOf, valuePatch } from '../doc/autokey.ts';
 import { type Node, parentOf } from '../doc/model.ts';
 import { bindable } from '../doc/ops.ts';
-import { type PropDef, defaultOf, isAnimatable, propDef, refCandidates, resolveRef } from '../doc/schema.ts';
+import { type PropDef, defaultOf, isAnimatable, playChoices, propDef, refCandidates, resolveRef } from '../doc/schema.ts';
 import { schema } from '../runtime.ts';
 import { useStore } from '../store.ts';
 import { Checkbox, ColorField, NumberField, SelectField, TextField } from './fields.tsx';
@@ -52,6 +52,20 @@ export function PropControl({ node, prop, shown }: { node: Node; prop: string; s
   const value = shown ?? node.props[prop] ?? defaultOf(def);
   const set = (v: unknown, coalesce = '') => setProp(node.id, def.name, v, coalesce);
   const text = typeof value === 'string' ? value : '';
+  // What a nested artboard plays: its first state machine (no `play`), one of its own by
+  // name, or nothing (`""`, which a text field would take for no `play` at all).
+  if (node.type === 'NestedArtboard' && def.name === 'play') {
+    const nothing = '\u0000nothing';
+    return (
+      <SelectField
+        label={def.name}
+        value={value === '' && 'play' in node.props ? nothing : text}
+        options={[{ value: nothing, label: 'Nothing' }, ...playChoices(doc, node)]}
+        placeholder="The first"
+        onChange={(v) => set(v === nothing ? '' : v || undefined)}
+      />
+    );
+  }
   switch (def.kind) {
     case 'number':
     case 'integer':

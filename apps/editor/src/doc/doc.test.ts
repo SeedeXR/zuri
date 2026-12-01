@@ -10,7 +10,7 @@ import { locatePath } from './jsonpath.ts';
 import { type Node, append, atIndex, clone, find, fromSource, indexOf, insert, move, node, parentOf, remove, setProps, toSource, walk } from './model.ts';
 import { addTarget, defaultDocument, duplicate, group, makeChild, makePenShape, makeShape, makeState, mergeImport, penPath } from './ops.ts';
 import { ensureName, removeWithDependents, rename, uniqueName } from './refs.ts';
-import { GEOMETRY_TYPES, canParent, classOf, isAsset, isGlobal, makeSchema, propDef, refCandidates, resolveRef } from './schema.ts';
+import { GEOMETRY_TYPES, canParent, classOf, isAsset, isGlobal, makeSchema, playChoices, propDef, refCandidates, resolveRef } from './schema.ts';
 
 const runtime = await loadRuntime(new URL(import.meta.resolve('@seedexr/zuri/zuri-editor.wasm')));
 const schema = makeSchema(runtime.schema());
@@ -436,4 +436,25 @@ test('edits are keyed only while the stage shows the timeline at the playhead', 
   assert.ok(!isKeyed(schema, animate, bounce));
   assert.ok(!isKeyed(schema, animate, roots[0]));
   assert.ok(!isKeyed(schema, animate, byName(roots, 'far')));
+});
+
+test('a nested artboard plays one of its artboard\'s state machines or animations, or nothing', () => {
+  const roots = example('components');
+  // The Meter's state machine first, then its animation; none of the Dashboard's own.
+  assert.deepEqual(playChoices(roots, byName(roots, 'cpuMeter')), ['logic', 'pop']);
+  // Of an artboard that is not there, none; and `""` (nothing) compiles, as no `play` does.
+  assert.deepEqual(playChoices(roots, node('NestedArtboard', { artboard: 'Gone' })), []);
+  const meter = byName(roots, 'cpuMeter').id;
+  const still = setProps(roots, meter, { play: '' });
+  assert.ok(compiles(still).length > 0);
+  assert.equal(JSON.parse(toSource(still)).children.find((a: Node['props']) => a.name === 'Dashboard').children.find((n: Node['props']) => n.name === 'cpuMeter').play, '');
+  // Renamed, what it plays is renamed with it; removed, it plays the first again (and the
+  // document compiles either way).
+  const playing = setProps(roots, meter, { play: 'logic' });
+  const renamed = rename(playing, byName(playing, 'logic').id, 'main', schema);
+  assert.equal(find(renamed, meter)?.props.play, 'main');
+  assert.ok(compiles(renamed).length > 0);
+  const gone = removeWithDependents(renamed, new Set([byName(renamed, 'main').id]), schema);
+  assert.equal('play' in find(gone, meter)!.props, false);
+  assert.ok(compiles(gone).length > 0);
 });

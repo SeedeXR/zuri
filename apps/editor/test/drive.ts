@@ -194,6 +194,20 @@ try {
     shown.push(solo().value);
   }
   out.wholeNumber = { keys: track?.children.map((key) => [key.props.frame, key.props.value]), shown };
+
+  // What a nested artboard plays is chosen from its artboard's state machines and
+  // animations, or is the first (no `play`), or nothing (`""`, which a text field, emptied,
+  // would take for no `play`).
+  await openBytes('components.zur', new Uint8Array(await (await fetch('/components.zur')).arrayBuffer()), null);
+  const meter = [...walk(store.get().doc)].find((node) => node.props.name === 'cpuMeter')!;
+  store.set({ selection: [meter.id] });
+  await frames(2);
+  const play = () => document.querySelector<HTMLSelectElement>('select[aria-label="play"]')!;
+  const offered = [...play().options].map((option) => option.textContent);
+  play().value = play().options[1]!.value;
+  play().dispatchEvent(new Event('change', { bubbles: true }));
+  await frames(2);
+  out.play = { offered, chosen: find(store.get().doc, meter.id)?.props.play, shown: play().selectedOptions[0]?.textContent };
 } catch (e) {
   out.failed = e instanceof Error ? `${e.message}\n${e.stack}` : String(e);
 }
