@@ -252,7 +252,8 @@ What is imported:
   placed, turned, sized, faded, keyed and listened on as a group is, with its runs as
   Runs (a host sets one's words by its name), each with its style's size, room
   between letters, weight (of a font that varies by weight: where its style says
-  none, the font's own, as Rive draws it) and font where it is not the Text's. Where all the runs are in one style its paints are the Text's; where
+  none, the font's own, as Rive draws it), its other axes (`axes`, 2026-12-01: a slant,
+  an optical size and the like) and font where it is not the Text's. Where all the runs are in one style its paints are the Text's; where
   they are in several, each Run has its style's (a style that several Runs are in
   has its paints on each, named on the first: a key of one is of the first's). Its
   lines are as far apart as the font says, or as its style says; it is set from the
@@ -417,7 +418,8 @@ What is not imported: the command says which of these a file has ("not imported:
   artboard's view model (events, keys, a gamepad, focus) or for a button that is not
   the first, and what a listener does to a nested artboard, to a view model's string,
   color or picture, by a value it heard (a pointer's, a key's), by a converter, or by
-  another property than the one it changes, or to an input of another kind; what an event holds for a host to read,
+  another property than the one it changes, or to an input of another kind, and what
+  a listener for a change brings to the pointer (it has none); what an event holds for a host to read,
   where its link opens, and its sound. A transition may fire during a fade in Zuri,
   and in Rive only where it is allowed to leave early: that is not told apart.
 - Of layouts: lengths that are shares of the room (percent), a row or a column in
@@ -499,8 +501,9 @@ What is not imported: the command says which of these a file has ("not imported:
   in layouts; an animation that is not playing (Rive holds its first frame), or one at
   a remapped time with nothing playing (Rive shows that frame): it stands as its
   artboard has it, which is said. One that is hidden is a group of what it holds.
-- Of text: justified lines (set from the left); what a font varies by other than its
-  weight, and what a style has besides its paints and its weight (OpenType features
+- Of text: justified lines (set from the left); keys of a font's axes other than its
+  weight, an axis whose tag is no four letters, and what a style has besides its
+  paints and its axes (OpenType features
   and the like); a run whose style is not in the file; of text modifiers, all but a
   group's first range, a first range that takes away, multiplies or takes the least,
   turning or sizing words or lines or about a point of a modifier's own (Rive turns

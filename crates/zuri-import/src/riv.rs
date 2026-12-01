@@ -975,7 +975,7 @@ impl<'a> Riv<'a> {
                         held.1.push(does);
                         continue;
                     }
-                    ("ListenerViewModelChange", _) => self.changed(&held, does),
+                    ("ListenerViewModelChange", _) => self.changed(&std::mem::take(&mut held), does),
                     ("ListenerBoolChange", Some((input, "StateMachineBool"))) if does.u("value", 1) == 2 => {
                         vec![("input", json!(input)), ("action", json!("toggle"))]
                     }
@@ -1011,6 +1011,11 @@ impl<'a> Riv<'a> {
             for said in pointed.chain(changes.into_iter().map(|with| [("event", json!("change")), ("with", json!(with))])) {
                 let mut o = o.clone();
                 o.extend(said.map(|(key, value)| (key.to_string(), value)));
+                // (Bringing a group to the pointer is a pointer's: a change has none.)
+                if o["event"] == "change" && o.remove("alignTarget").is_some() {
+                    o.remove("preserveOffset");
+                    self.leave("what a listener for a change of the view model brings to the pointer (it has no pointer)");
+                }
                 children.push(J::Object(o));
             }
         }
@@ -1383,13 +1388,22 @@ impl<'a> Riv<'a> {
             ro.insert("text".into(), json!(text));
             ro.insert("size".into(), num(of.f("fontSize", 12.0)));
             put(&mut ro, "letterSpacing", num(of.f("letterSpacing", 0.0)), 0.0);
-            // (A font that varies: how heavy it is here. 'wght', as four letters in a number.)
+            // (A font that varies: how heavy it is here, and where it is on its other axes,
+            // each a tag of four letters in a number: 'wght' and the rest.)
+            let mut axes = Vec::new();
             for axis in self.inside[style].iter().map(|axis| &objects[*axis]).filter(|axis| axis.name() == "TextStyleAxis").collect::<Vec<_>>() {
-                match axis.u("tag", 0) {
-                    WGHT => drop(ro.insert("weight".into(), num(axis.f("axisValue", 400.0)))),
+                let tag = axis.u("tag", 0);
+                match (tag, u32::try_from(tag).ok().map(u32::to_be_bytes)) {
+                    (WGHT, _) => drop(ro.insert("weight".into(), num(axis.f("axisValue", 400.0)))),
+                    (_, Some(tag)) if tag.iter().all(u8::is_ascii_graphic) => {
+                        axes.push(format!("{} {}", String::from_utf8_lossy(&tag), num(axis.f("axisValue", 0.0))))
+                    }
                     _ if again => {}
-                    _ => self.leave("what a font varies by other than its weight"),
+                    _ => self.leave("font axes that are no four letters"),
                 }
+            }
+            if !axes.is_empty() {
+                ro.insert("axes".into(), json!(axes.join(" ")));
             }
             // (A font that varies by weight, where the style says none, is as heavy as the
             // font is unless told: Zuri's Run is 400 unless told.)

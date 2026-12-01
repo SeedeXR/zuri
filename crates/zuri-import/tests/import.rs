@@ -2776,10 +2776,16 @@ fn a_rive_file_comes_in_with_its_text() {
     let (_, _, source) = scene(1, vec![], pinned);
     assert!(source.contains(r#""target": "Text""#) && !source.contains("Text box"), "{source}");
     assert_eq!(scene(1, vec![], vec![]).0["type"], "Node");
+    // A font's other axes are the Run's `axes`: 'slnt' at -5; one whose tag is no four
+    // letters (nor one of spaces, which the runtime would part) is said.
     let mut odd = plain(vec![]);
     odd.push((144, vec![(parent, U(2)), (289, U(0x736c_6e74)), (288, F(-5.0))]));
-    let said = ["justified text (it is set from the left)", "the blend mode of a text", "what a font varies by other than its weight"];
-    assert_eq!(scene(1, vec![(281, U(3)), (23, U(24))], odd).1, said);
+    odd.push((144, vec![(parent, U(2)), (289, U(0xffff_ffff)), (288, F(1.0))]));
+    odd.push((144, vec![(parent, U(2)), (289, U(0x2020_2020)), (288, F(1.0))]));
+    let said = ["font axes that are no four letters (2)", "justified text (it is set from the left)", "the blend mode of a text"];
+    let (_, notes, source) = scene(1, vec![(281, U(3)), (23, U(24))], odd);
+    assert_eq!(notes, said);
+    assert!(source.contains(r#""axes": "slnt -5.0""#), "{source}");
 }
 
 #[test]
@@ -4087,7 +4093,8 @@ fn a_rive_file_comes_in_with_its_view_model() {
     // being 1: left out, and said. (The number times 3 over 1 is over a third, unrounded.)
     let names = [vec![0, 9, 2, 0, 2], b"zz".to_vec(), vec![1, 2], b"on".to_vec(), vec![1, 4, 1, 7, 1, 1], vec![2, 4, 1, 7, 1, 0]].concat();
     let side = |bindable: u64, key: u64, ids: &[u8], flags: u64| [(bindable, vec![]), bind(key, ids, vec![(587, U(flags))]), (479, vec![])];
-    let mut machine = vec![(642, vec![]), (106, vec![(212, D(names))]), (1, vec![(7, F(100.0)), (8, F(100.0)), (583, U(0))])];
+    let mut machine =
+        vec![(642, vec![]), (106, vec![(212, D(names))]), (1, vec![(7, F(100.0)), (8, F(100.0)), (583, U(0))]), (2, vec![(parent, U(0)), (4, S("pad"))])];
     machine.extend([(31, vec![(55, S("idle"))]), (53, vec![(138, S("machine"))]), (57, vec![]), (63, vec![]), (65, vec![(151, U(1))])]);
     machine.extend([(61, vec![(149, U(0))]), (65, vec![(151, U(1))]), (482, vec![(650, U(5))])]);
     machine.extend(side(473, 636, &[0, 0], 0));
@@ -4134,8 +4141,11 @@ fn a_rive_file_comes_in_with_its_view_model() {
     machine.push((114, vec![(225, U(11)), (868, D(vec![0, 5]))]));
     machine.extend([(472, vec![(634, B(true))]), bind(634, &[0, 3], vec![(587, U(1))]), (487, vec![])]);
     machine.extend([(473, vec![]), bind(636, &[0, 0], vec![(587, U(1))]), bind(636, &[0, 0], vec![(660, U(8))]), (487, vec![])]);
-    machine.extend([(503, vec![]), bind(686, &[0, 4], vec![(587, U(1))]), (487, vec![])]);
+    // (After the trigger's, a change with no property of its own, which is none.)
+    machine.extend([(503, vec![]), bind(686, &[0, 4], vec![(587, U(1))]), (487, vec![]), (487, vec![])]);
     machine.extend([(471, vec![]), bind(635, &[0, 2], vec![(587, U(1))]), (487, vec![])]);
+    // (And the pad brought to the pointer, which a change has none of: said.)
+    machine.push((126, vec![(224, U(1))]));
     // (A listener of the newer kind, the enum's change an object of it: it would set the
     // bool to what it heard, and add to the number what the enum is plus 1, neither of
     // which Zuri's Actions do; it fires the trigger. And one for a change of the spare view
@@ -4166,7 +4176,8 @@ fn a_rive_file_comes_in_with_its_view_model() {
         ]
     );
     assert!(said.contains(&"listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model (3)".to_string()), "{said:?}");
-    assert!(said.contains(&"ListenerViewModelChange (4)".to_string()), "{said:?}");
+    assert!(said.contains(&"ListenerViewModelChange (5)".to_string()), "{said:?}");
+    assert!(said.contains(&"what a listener for a change of the view model brings to the pointer (it has no pointer)".to_string()), "{said:?}");
     let transitions = all(&machined, "Transition");
     assert_eq!(transitions.len(), 2, "{said:?} {transitions:?}");
     assert_eq!(

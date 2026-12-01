@@ -99,6 +99,8 @@ pub struct Span<'a> {
     pub text: &'a str,
     pub size: f32,
     pub weight: f32,
+    /// Its font's other axes, each a four-letter tag and a number (`opsz 14 slnt -10`).
+    pub axes: &'a str,
     pub spacing: f32,
 }
 
@@ -229,6 +231,12 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
             let mut face = Face::parse(span.font, 0).ok()?;
             // Variable fonts interpolate their outlines to the requested weight; static fonts ignore this.
             face.set_variation(ttf_parser::Tag::from_bytes(b"wght"), span.weight);
+            let mut said = span.axes.split_whitespace();
+            while let (Some(tag), Some(value)) = (said.next(), said.next()) {
+                if let (Ok(tag), Ok(value)) = (<[u8; 4]>::try_from(tag.as_bytes()), value.parse::<f32>()) {
+                    face.set_variation(ttf_parser::Tag::from_bytes(&tag), value);
+                }
+            }
             let scale = span.size / face.units_per_em() as f32;
             let kern = kerning(&face);
             Some((face, scale, kern))

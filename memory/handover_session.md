@@ -5,6 +5,48 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 22:45:45 - Session 4 (continued): a font's other axes (`axes`)
+
+**Found at the start of this unit.** a4ad288 (listeners of a view model) on `ci` with
+its waiter.
+
+**Why.** "what a font varies by other than its weight" was in 126 of the 535 files once
+layouts brought their texts in: the axes there are optical size (`opsz`, 277 objects)
+and slant (`slnt`, 231).
+
+**Done.** The runtime: `axes` (182, a string) on Text and Run, four-letter tags and
+numbers (`opsz 14 slnt -10`), set on the font after its weight (`text.rs`, by
+ttf-parser's `set_variation`); a Run that names none is as its Text. The importer: a
+TextStyleAxis other than `wght` is a part of its Run's `axes`; a tag that is no four
+printable letters is said. Keys of those axes are left (said as keys).
+
+**Measured.** The sweep: 535 import, build and render; no picture moved by more than
+0.3% (the axes there are mostly at their fonts' defaults); in `text_listener_simpler`,
+whose "here" is set at a slant of -10, Zuri's is slanted as Rive's is (seen on both
+pictures). The lite wasm: 90,919 bytes brotli (the property table grew; brotli came
+out smaller all the same).
+
+**Verified.** `runtime.rs: text_keeps_to_its_box`: `"axes": "wght 900"` on a text of
+weight 100 inks as weight 900 does, and more than weight 100. The text test: a run's
+`slnt -5`, and a tag of no four letters said. Mutation checks: 4, all failing a test (a
+mutation that left the parse's type to be inferred did not compile: the parse names
+its type now).
+
+**Reviews.** Ponytail: lean (the tag read once). Code review (high): a listener that
+both changes the view model and brings a group to the pointer made change Listeners with
+`alignTarget`, which the runtime refuses (the document would not build: from a4ad288,
+fixed here, said now); a tag must be four printable letters without a space (the
+runtime parts `axes` at spaces); a change uses the property it held once (a second with
+none of its own is said, not a copy of the first); the schema and format.md say a
+`wght` in `axes` wins over `weight`. Each has a case; mutation checks: 3 more, all
+failing a test.
+
+**Gates.** `bash scripts/verify.sh`: OK (exit 0; the lite wasm 90,919 bytes brotli); clippy with every feature: clean; the import tests: 27 passed, the importer's own 5; `runtime.rs` and `features.rs` pass; the sweep after the reviews' fixes: 535 import, build and render. (a4ad288 went to `main` meanwhile: CI `success`, engines exit 0.)
+
+**Open.** Keys of a font's other axes; view-model lists; component lists.
+
+---
+
 ## 2026-12-01 22:17:56 - Session 4 (continued): a Rive file's listeners of its view model come in
 
 **Found at the start of this unit.** 845aa94 (layouts) on `ci` with its waiter.

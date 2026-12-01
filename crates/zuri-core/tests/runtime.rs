@@ -293,6 +293,11 @@ fn text_keeps_to_its_box() {
     // The room after the last letter of a line is not the line's: set to the right, it ends where it did.
     let right = |how: &str| ink(&format!(r#""width": 100, "align": "right", {how}"#), "one").0;
     assert_eq!((right(r#""letterSpacing": 5,"#)[2], right("")[0] - right(r#""letterSpacing": 5,"#)[0]), (right("")[2], 10));
+    // A font's other axes (`axes`, four letters and a number each) are set after its
+    // weight: `wght 900` makes a text of weight 100 as heavy as one of 900.
+    let heavy = ink(r#""weight": 900,"#, "Zuri").1;
+    assert_eq!(ink(r#""weight": 100, "axes": "wght 900","#, "Zuri").1, heavy);
+    assert!(ink(r#""weight": 100,"#, "Zuri").1 < heavy);
 }
 
 #[test]

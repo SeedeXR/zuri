@@ -261,6 +261,7 @@ Text set in a FontAsset, painted by its Fill/Stroke children. `width` > 0 wraps 
 | `letterSpacing` | number | `0.0` | Text or Run: more room after each letter but the last of a line, in artboard units (less, with a negative number). |
 | `paragraphSpacing` | number | `0.0` | Text: more room after each line that a newline ends, in artboard units. |
 | `weight` | number | `400.0` | Font weight (100..900) for variable fonts; ignored by static fonts. Animatable. |
+| `axes` | string |  | Text, Run: where a variable font is set on its axes other than the weight (`weight` is that), each a four-letter tag and a number: `opsz 14 slnt -10`. An axis it does not name, or the font has not, is as the font is; a `wght` here is set after `weight`, and wins. A Run that names none is as its Text. |
 | `follow` | reference |  | Text: a Shape whose outline the text is set along, its baseline on the line, each letter turned to it. `position` says where along the outline (0..1) the text starts (or is centered, or ends: `align`), and can be animated. A closed outline wraps; letters past the end of an open one are not drawn. |
 | `position` | number | `0.0` | Gradient stop position, 0..1. `followPath` Constraint: where along the target's outline, 0..1 (it wraps, so it can be animated past 1). Text with `follow`: where along the outline the text sits. |
 
@@ -413,6 +414,7 @@ A stretch of a Text in its own style. A Text with Runs shows them one after anot
 | `asset` | reference |  | The ImageAsset, FontAsset, MeshAsset or ShaderAsset this object uses, or the AudioAsset an Event plays. |
 | `size` | number | `16.0` | Font size in artboard units. |
 | `weight` | number | `400.0` | Font weight (100..900) for variable fonts; ignored by static fonts. Animatable. |
+| `axes` | string |  | Text, Run: where a variable font is set on its axes other than the weight (`weight` is that), each a four-letter tag and a number: `opsz 14 slnt -10`. An axis it does not name, or the font has not, is as the font is; a `wght` here is set after `weight`, and wins. A Run that names none is as its Text. |
 | `letterSpacing` | number | `0.0` | Text or Run: more room after each letter but the last of a line, in artboard units (less, with a negative number). |
 
 ## Modifier
