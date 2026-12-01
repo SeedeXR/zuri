@@ -265,6 +265,8 @@ props! {
     FALLOFF_TO = 179, "falloffTo", Float, 1.0, "Modifier: how far into its range the change begins to go again, from 0 to 1 of the range: 0.75 lets it go over the last quarter. 1, the default: it ends at once. Where the two cross (`falloffFrom` above `falloffTo`) a unit gets the lesser of the two. With `interp` `cubic` and the `ease` numbers, it comes and goes along that curve.";
     BIND_POSE = 180, "bind", Str, 0.0, "Skin: how the Path was bound to the bone: six numbers, `a b c d tx ty`, of the matrix that takes a point of the Path, in its own space as it was then, into the bone's space as it was then (a point is at `a·x + c·y + tx`, `b·x + d·y + ty`). The Path's points are where they were then, and each goes with its bones from there. Without it the Path is bound as the document's own values pose it.";
     COPY = 183, "copy", Uint, 0.0, "Start: the copy of a list it starts, 1 the first, 2 the second; 0 (the default) every copy.";
+    CODE = 184, "code", Str, 0.0, "ScriptAsset: its Luau source, compiled when the file is loaded.";
+    SCRIPT = 185, "script", Ref, 0.0, "Bind: the ScriptAsset (a converter) its value goes through on its way to the object: the script's `convert` is called with the Property's value when that changes, and what it gives back is written.";
     AXES = 182, "axes", Str, 0.0, "Text, Run: where a variable font is set on its axes other than the weight (`weight` is that), each a four-letter tag and a number: `opsz 14 slnt -10`. An axis it does not name, or the font has not, is as the font is; a `wght` here is set after `weight`, and wins. A Run's are set over its Text's (what it names is its own, the rest its Text's), but for the Text's `wght`: a Run has its own `weight`.";
     ALIGN_CONTENT = 181, "alignContent", Enum(names(&["start", "center", "end"])), 0.0, "Layout that wraps: where its lines go across the room: from the start (the top of a row), in the middle, or against the end.";
     SOLO = 85, "solo", Uint, 0.0, "Draw only this child: 1 is the first drawable child, 2 the second, and so on. 0 draws all. Key it to switch between children.";
@@ -323,12 +325,13 @@ types! {
     VIEW_MODEL = 40, "ViewModel", [NAMED], [ARTBOARD], "The artboard's data contract with the host: a set of typed Properties.";
     PROPERTY_NODE = 41, "Property", [NAMED, &[VALUE_TYPE, VALUE, COLOR_VALUE, TEXT_VALUE]], [VIEW_MODEL], "A typed value the host, listeners and state machines read and write.";
     OPTION = 43, "Option", [NAMED], [PROPERTY_NODE], "One of the values an `enum` Property can take, by name.";
-    BIND = 42, "Bind", [&[SOURCE, PROPERTY, MUL, ADD, MIN, MAX, ROUND, INTO, INDEX, DIRECTION, FORMAT, DECIMALS, SMOOTH, PAD, PAD_WITH, PAD_END, TRIM, COMMAS, TRIM_ZEROS]], [NODE, SHAPE, RECTANGLE, ELLIPSE, POLYGON, STAR, PATH, FILL, STROKE, LINEAR_GRADIENT, RADIAL_GRADIENT, GRADIENT_STOP, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, SHADER_PAINT, CONSTRAINT, BONE, RUN, LAYOUT, JOYSTICK, MODIFIER], "Writes a view-model Property into `property` of the parent object every frame (or `into` a nested artboard's Property).";
+    BIND = 42, "Bind", [&[SOURCE, PROPERTY, MUL, ADD, MIN, MAX, ROUND, INTO, INDEX, DIRECTION, FORMAT, DECIMALS, SMOOTH, PAD, PAD_WITH, PAD_END, TRIM, COMMAS, TRIM_ZEROS, SCRIPT]], [NODE, SHAPE, RECTANGLE, ELLIPSE, POLYGON, STAR, PATH, FILL, STROKE, LINEAR_GRADIENT, RADIAL_GRADIENT, GRADIENT_STOP, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, SHADER_PAINT, CONSTRAINT, BONE, RUN, LAYOUT, JOYSTICK, MODIFIER], "Writes a view-model Property into `property` of the parent object every frame (or `into` a nested artboard's Property).";
     IMAGE_ASSET = 50, "ImageAsset", [NAMED, SIZED, &[BYTES]], [], "An encoded image (PNG, JPEG, WebP). The host decodes it.";
     FONT_ASSET = 51, "FontAsset", [NAMED, &[BYTES, GLYPHS]], [], "A TTF or OTF font. `glyphs` keeps the file small.";
     MESH_ASSET = 52, "MeshAsset", [NAMED, &[BYTES]], [], "A 3D mesh in Zuri's packed format. Produced by `zuri import`.";
     AUDIO_ASSET = 54, "AudioAsset", [NAMED, &[BYTES]], [], "An encoded sound (WAV, MP3, OGG...). The host decodes and plays it when an Event that names it is reported; the runtime itself makes no sound.";
     START_NODE = 55, "Start", [&[INTO, VALUE, COLOR_VALUE, TEXT_VALUE, COPY]], [NESTED_ARTBOARD], "A value the nested artboard's view-model Property `into` starts with, once, when it is made (each copy of a list, as it is made: all of them, or the one `copy` says): a number, a bool, an enum's position or name, a #color or a string, in `value`. After that it is the nested artboard's own, to change; a Bind `into` writes every frame instead, and the two do not go together. A `copy` the list never makes starts nothing.";
+    SCRIPT_ASSET = 56, "ScriptAsset", [NAMED, &[CODE]], [], "A Luau script (see docs/dev/scripting.md): its top level gives back a function that makes the script's `self`, on which the runtime calls `init`, then `convert` for a converter. Only in a build with scripting.";
     SHADER_ASSET = 53, "ShaderAsset", [NAMED, &[WGSL, GLSL, HLSL]], [], "A fragment shader.";
 }
 
@@ -388,7 +391,7 @@ pub fn ref_class(ty: u16) -> u8 {
         ANIMATION => 2,
         PROPERTY_NODE => 3,
         EVENT_NODE => 4,
-        IMAGE_ASSET | FONT_ASSET | MESH_ASSET | SHADER_ASSET | AUDIO_ASSET => 5,
+        IMAGE_ASSET | FONT_ASSET | MESH_ASSET | SHADER_ASSET | AUDIO_ASSET | SCRIPT_ASSET => 5,
         ARTBOARD => 6,
         OPTION => 7,
         _ => 0,
@@ -402,7 +405,7 @@ pub fn expected_class(owner: u16, prop: u16) -> u8 {
         INPUT | WITH => 3,
         SOURCE if owner == BIND => 3,
         EMIT => 4,
-        ASSET => 5,
+        ASSET | SCRIPT => 5,
         ARTBOARD_REF => 6,
         _ => 0,
     }
@@ -417,6 +420,7 @@ pub fn ref_types(owner: u16, prop: u16) -> &'static [u16] {
         (MODEL, ASSET) => &[MESH_ASSET],
         (SHADER_PAINT, ASSET) => &[SHADER_ASSET],
         (EVENT_NODE, ASSET) => &[AUDIO_ASSET],
+        (BIND, SCRIPT) => &[SCRIPT_ASSET],
         (LISTENER, TARGET) => &[NODE, SHAPE, TEXT_NODE, IMAGE, MODEL, BONE, LAYOUT],
         (CLIP_NODE, SOURCE) => &[SHAPE, TEXT_NODE, IMAGE, MODEL, LAYOUT],
         (CONSTRAINT, TARGET) | (LISTENER, ALIGN_TARGET) | (JOYSTICK, HANDLE_SOURCE) => &[NODE, SHAPE, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, BONE, LAYOUT],

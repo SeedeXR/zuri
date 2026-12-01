@@ -505,6 +505,33 @@ The **view model** is the contract between a scene and the app that hosts it.
   gets a new value (or, for a trigger, fires): it can change other Properties with
   Actions and `emit` an Event. That is how a scene tells the host that its data changed.
   It runs once a frame, before the layers; a trigger it fires is heard on the next frame.
+- A Bind's value can go through a **script**, a converter written in Luau (a build of
+  Zuri with scripting: the `zuri` command and the desktop editor's build; not the lite
+  build, the web packages or the engine plugins yet, which refuse a file with a script;
+  the editor's preview runs none, and shows the value unconverted;
+  [the design](../dev/scripting.md)):
+  ```json
+  { "type": "ScriptAsset", "name": "lives", "code": "return function(context) return { convert = function(self, n) return tostring(n) .. ' lives' end } end" },
+  ...
+  { "type": "Bind", "source": "lives", "property": "text", "script": "lives" }
+  ```
+  The script's top level gives back a function that makes its `self` (once for each Bind
+  that uses it); `init(self, context)`, where there is one, is called then, and turns the
+  script off for that Bind if it gives back false. `convert(self, value)` is called with
+  the Property's value when it changes (a number; a bool; a string; an enum's Option by
+  name; a color as a number, `0xAARRGGBB`), and what it gives back goes on as the Bind's
+  value (a number to a number or a color, which wraps round; a string to a text; a bool
+  as 1 or 0 to a number), through the Bind's own `mul`, `decimals`, `format` and the
+  rest; what the property cannot hold is said, and the value goes on unconverted. A
+  Bind with a script writes to a property of its object only: not back (`direction`),
+  `into` a nested artboard, or to a list's `count`, yet. The code is compiled when the file is
+  loaded: a file whose script does not compile is refused, with Luau's message. Each
+  call may run for 200 ms and an instance's scripts may
+  hold 16 MB; a script that fails, runs past either, or gives back nothing passes the
+  value on unchanged, and the instance keeps what went wrong (its nested artboards' too)
+  for the host to read.
+  Scripts run in Luau's sandbox, with its table, string, utf8, bit32, math and buffer
+  libraries: no files, no system, no network, no coroutines.
 
 ## Assets
 
@@ -513,7 +540,8 @@ The **view model** is the contract between a scene and the app that hosts it.
 { "type": "MeshAsset",  "name": "rings",  "bytes": "@assets/rings.glb" },
 { "type": "ImageAsset", "name": "logo",   "bytes": "@assets/logo.png", "width": 256, "height": 256 },
 { "type": "ShaderAsset","name": "plasma", "wgsl": "fn shade(uv: vec2f) -> vec4f { ... }" },
-{ "type": "AudioAsset", "name": "click",  "bytes": "@assets/click.wav" }
+{ "type": "AudioAsset", "name": "click",  "bytes": "@assets/click.wav" },
+{ "type": "ScriptAsset","name": "lives",  "code": "return function(context) return { ... } end" }
 ```
 
 **Sound.** An Event with an `asset` plays that AudioAsset each time it is reported:

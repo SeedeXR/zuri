@@ -696,6 +696,7 @@ Writes a view-model Property into `property` of the parent object every frame (o
 | `trim` | boolean | `false` | Bind of a string onto a string property: without the spaces and line ends at its two ends. |
 | `commas` | boolean | `false` | Bind of a number onto a string property: a comma before every three digits of the whole part (1,234,567). |
 | `trimZeros` | boolean | `false` | Bind of a number onto a string property: without the zeros that end its decimals, and the point where none is left (2.50 is 2.5, and 3.00 is 3). |
+| `script` | reference |  | Bind: the ScriptAsset (a converter) its value goes through on its way to the object: the script's `convert` is called with the Property's value when that changes, and what it gives back is written. |
 
 ## ImageAsset
 
@@ -747,6 +748,15 @@ A value the nested artboard's view-model Property `into` starts with, once, when
 | `colorValue` | color |  | Color value of a Key, a Property or a Start. |
 | `textValue` | string |  | String value of a Key, a Property or a Start (also path data for `d` tracks). |
 | `copy` | integer | `0.0` | Start: the copy of a list it starts, 1 the first, 2 the second; 0 (the default) every copy. |
+
+## ScriptAsset
+
+A Luau script (see docs/dev/scripting.md): its top level gives back a function that makes the script's `self`, on which the runtime calls `init`, then `convert` for a converter. Only in a build with scripting. Lives at the top level of the document.
+
+| Property | Kind | Default | Description |
+|---|---|---|---|
+| `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
+| `code` | string |  | ScriptAsset: its Luau source, compiled when the file is loaded. |
 
 ## ShaderAsset
 

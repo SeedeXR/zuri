@@ -56,15 +56,17 @@ fn a_c_program_can_drive_the_runtime() {
     let zur = target.join("abi-smoke.zur");
     std::fs::write(&zur, zuri_core::format::write(&objects, 0).unwrap()).unwrap();
 
-    // The system's C compiler and what Rust's standard library links against there. On
+    // The system's C compiler and what Rust's standard library links against there, and
+    // the C++ runtime that Luau needs (the workspace's library has scripting: cargo unifies
+    // the features of the crates it builds; on Windows the objects name theirs). On
     // Windows that is clang (it targets MSVC, like the library); CC overrides.
     let (compiler, libs): (&str, &[&str]) = if cfg!(windows) {
         // _CRT_SECURE_NO_WARNINGS: the Windows headers mark fopen deprecated, and warnings are errors here.
         ("clang", &["-D_CRT_SECURE_NO_WARNINGS", "-lkernel32", "-lntdll", "-luserenv", "-lws2_32", "-ladvapi32", "-lbcrypt", "-ldbghelp"])
     } else if cfg!(target_os = "macos") {
-        ("cc", &["-lSystem"])
+        ("cc", &["-lSystem", "-lc++"])
     } else {
-        ("cc", &["-lm", "-lpthread", "-ldl"])
+        ("cc", &["-lm", "-lpthread", "-ldl", "-lstdc++"])
     };
     let exe = target.join(if cfg!(windows) { "abi-smoke.exe" } else { "abi-smoke" });
     let cc = Command::new(std::env::var("CC").unwrap_or(compiler.into()))

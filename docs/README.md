@@ -20,4 +20,5 @@
 - [Architecture](../memory/architecture.md) and [how to implement things](../memory/instruction.md)
 - [Rendering](dev/rendering.md) - how the reference renderer works, measured performance, the GPU roadmap.
 - [The C ABI](dev/abi.md) - conventions every host follows.
+- [Scripting](dev/scripting.md) - the design of Luau scripts: what they are, reach and are bounded by.
 - [Testing](../memory/test.md), [documentation standards](../memory/docs.md), [design system](../memory/design.md)

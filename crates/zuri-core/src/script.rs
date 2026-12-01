@@ -1,0 +1,116 @@
+//! Luau scripts (docs/dev/scripting.md): a ScriptAsset's source is compiled when the file
+//! is loaded, and an instance runs it in a VM of its own, every call within a time limit
+//! and the VM within a memory limit. What crosses between Zuri and a script is a `Value`,
+//! copied in and out: a script never holds a reference into the scene.
+
+use std::{cell::Cell, collections::HashMap, rc::Rc, sync::Arc, time::Duration, time::Instant};
+
+use mlua::{Function, Lua, LuaOptions, StdLib, Table, VmState};
+
+/// What a script is given and gives back.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    /// A number; a color is one too, `0xAARRGGBB` (as Rive's scripts have it).
+    Number(f64),
+    Bool(bool),
+    Text(Arc<str>),
+}
+
+/// Bytecode of `source`, or Luau's word on why it does not compile.
+pub fn compile(source: &str) -> Result<Vec<u8>, String> {
+    mlua::Compiler::new().compile(source).map_err(|e| e.to_string())
+}
+
+/// How long one call may run (Rive's default).
+/// ponytail: one for all; the host's to set when a host can reach scripts.
+pub const TIME_LIMIT: Duration = Duration::from_millis(200);
+/// How much memory an instance's scripts may hold together.
+pub const MEMORY_LIMIT: usize = 16 << 20;
+/// How many messages are kept for the host to read.
+const KEPT: usize = 32;
+
+/// The VM of one instance: each user of a script (a Bind) has a `self` of its own.
+pub(crate) struct Vm {
+    lua: Lua,
+    deadline: Rc<Cell<Instant>>,
+    /// By user: its `self`, or none where it could not be made (said once).
+    selves: HashMap<usize, Option<Table>>,
+    /// What went wrong, oldest first, for the host.
+    pub(crate) errors: Vec<String>,
+}
+
+impl Vm {
+    pub(crate) fn new() -> Vm {
+        // The libraries Rive opens, less `os`; no `coroutine` or `debug`; the sandbox.
+        let libs = StdLib::TABLE | StdLib::STRING | StdLib::UTF8 | StdLib::BIT | StdLib::MATH | StdLib::BUFFER;
+        let lua = Lua::new_with(libs, LuaOptions::new()).expect("the libraries Zuri asks for are Luau's");
+        let deadline = Rc::new(Cell::new(Instant::now()));
+        let past = deadline.clone();
+        lua.set_interrupt(move |_| match Instant::now() > past.get() {
+            true => Err(mlua::Error::runtime("the script ran past its time limit")),
+            false => Ok(VmState::Continue),
+        });
+        // (Neither fails on a fresh Luau state.)
+        let _ = lua.sandbox(true);
+        let _ = lua.set_memory_limit(MEMORY_LIMIT);
+        Vm { lua, deadline, selves: HashMap::new(), errors: Vec::new() }
+    }
+
+    pub(crate) fn said(&mut self, what: String) {
+        if self.errors.len() < KEPT {
+            self.errors.push(what);
+        }
+    }
+
+    /// The `self` of `user`, made from `bytecode` the first time: the script's top level
+    /// gives back a function, which is called with a context and gives back `self`; then
+    /// `init`, which turns the script off for this user by giving back false.
+    fn this(&mut self, user: usize, name: &str, bytecode: &[u8]) -> Option<Table> {
+        if let Some(made) = self.selves.get(&user) {
+            return made.clone();
+        }
+        self.deadline.set(Instant::now() + TIME_LIMIT);
+        let made = (|| {
+            let make: Function = self.lua.load(bytecode).set_name(name).set_mode(mlua::ChunkMode::Binary).eval()?;
+            let context = self.lua.create_table()?;
+            let this: Table = make.call(context.clone())?;
+            let init: Option<Function> = this.get("init")?;
+            match init.map(|init| init.call::<mlua::Value>((this.clone(), context))).transpose()? {
+                Some(mlua::Value::Boolean(false)) => Err(mlua::Error::runtime("its init gave back false")),
+                _ => Ok(this),
+            }
+        })();
+        // ponytail: one that could not be made is not tried again, though it ran out of time
+        // only because the machine was slow: a slow `init` would cost each change. Tried
+        // again after a while if that comes up.
+        let made = made.map_err(|e| self.said(format!("{name}: {e}"))).ok();
+        self.selves.insert(user, made.clone());
+        made
+    }
+
+    /// What `user`'s script gives back from its `method` for `value`: none where it has no
+    /// such method, fails, runs past its time limit, or gives back what is not a Value.
+    pub(crate) fn call(&mut self, user: usize, name: &str, bytecode: &[u8], method: &str, value: Value) -> Option<Value> {
+        let this = self.this(user, name, bytecode)?;
+        self.deadline.set(Instant::now() + TIME_LIMIT);
+        let out = (|| {
+            let Some(method) = this.get::<Option<Function>>(method)? else { return Ok(None) };
+            let value = match value {
+                Value::Number(n) => mlua::Value::Number(n),
+                Value::Bool(b) => mlua::Value::Boolean(b),
+                Value::Text(text) => mlua::Value::String(self.lua.create_string(&*text)?),
+            };
+            Ok(match method.call::<mlua::Value>((this, value))? {
+                mlua::Value::Number(n) => Some(Value::Number(n)),
+                mlua::Value::Integer(n) => Some(Value::Number(n as f64)),
+                mlua::Value::Boolean(b) => Some(Value::Bool(b)),
+                mlua::Value::String(text) => Some(Value::Text(text.to_string_lossy().into())),
+                _ => None,
+            })
+        })();
+        out.unwrap_or_else(|e: mlua::Error| {
+            self.said(format!("{name}: {method}: {e}"));
+            None
+        })
+    }
+}

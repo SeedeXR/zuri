@@ -5,6 +5,57 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 02:18:23 - Session 4 (continued): scripting, a converter in Luau
+
+**Found at the start of this unit.** 86eba17 (component lists) on `main`: CI `success`,
+engines exit 0.
+
+**Checked first (the owner's note asked).** A `.riv` holds its scripts as Luau bytecode,
+signed by Rive (libhydrogen, context "RiveCode"; the bytes: a flags byte, a 64-byte
+signature when bit 7 is set, the bytecode; `script_artboard_test.riv`'s starts version
+6, types 3). Luau in a native library: 16.7 KB to 956 KB (macOS arm64, a scratch cdylib,
+size-optimized, LTO, stripped), linking the system libc++. Rive's API read from
+rive-runtime aa5f224b (protocols, the generator and `self`, inputs as fields, a 200 ms
+interrupt per call, no memory limit, no `coroutine` or `debug`).
+
+**Done.** `docs/dev/scripting.md`, the design (Zuri's API, handles not references, the
+bounds, the builds), and its first slice: a `ScriptAsset` (`code`), a Bind's `script`, the
+script's `convert` called with the Property's value when it changes; `script.rs` (a Luau
+state per instance, made at the first call, a `self` per Bind, the sandbox, the
+interrupt, 16 MB); `Instance::script_errors` (the time limit, Rive's 200 ms, is not the host's to set yet). The
+`scripting` feature of `zuri-core` (mlua 0.10, `luau`, `vendored`), on in the `zuri`
+command and `zuri-import` (the desktop editor); a player without it refuses a file with a
+ScriptAsset, an authoring build without it (the editor's wasm) keeps the scripts and runs
+none (`verify.sh` now runs `zuri-core`'s unit tests in that build too). A script on a
+Bind that writes back, `into` a nested artboard, or to a list's `count` is refused.
+
+**Reviews.** The code review: clippy's `new_without_default` (the VM is the crate's
+own now); a script on a list's `count` or `into` a nested artboard was taken and not
+run (refused); a nested artboard's scripts' errors never reached the host (gathered);
+authoring builds refused a scripted scene (they keep it); what a property cannot hold
+was written unconverted without a word (said); a color wrapped wrong (`as i64 as u32`);
+the memory test could reach the time limit first on a slow machine (it fills 1 MB at a
+time). Kept: a script that could not be made is not tried again (a `ponytail:` note).
+The ponytail review: the host's time limit setter, with no host to call it, gone; the
+bytecode a `Vec`; the design's trait and the first slice's restatements cut.
+
+**Verified.** `bash scripts/verify.sh` exit 0 (OK); the lite wasm 91,894 bytes brotli
+(the Bind's script checks, and the bytecode map, are only in builds that run or author
+scripts: the first try cost the lite 716 bytes); the C ABI test links the C++ runtime
+(`-lc++`, `-lstdc++`: the workspace's library has scripting, as cargo unifies features;
+the engines' builds of `zuri-ffi` alone have none); `zuri render` of a scripted file (a
+width bound through `n * 10`); mutation checks of the VM (sandbox, memory limit, the
+libraries, the kept messages, the `self` made once, `init`, the deadline of each call),
+the converter (the cache, colors and their wrap, a bool and an enum in, what comes back
+and whether it fits, nested errors) and the refusals: each caught but one equivalent
+(a bool back as 1 or 0 is the same to the Bind).
+
+**Open.** The owner's answer on a `.riv`'s scripts (run the bytecode Rive signs, or leave
+them out and say so); `reverseConvert`, inputs, the C ABI and hosts, the WASI web build,
+the other kinds; Luau's size on Windows, Linux, Android and iOS.
+
+---
+
 ## 2026-12-02 01:27:00 - Session 4 (continued): a Rive file's component lists
 
 **Found at the start of this unit.** e341d09 (Start) on `ci`, its waiter running.

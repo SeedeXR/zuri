@@ -5097,3 +5097,141 @@ fn an_event_names_the_sound_the_host_plays() {
     let wrong = json::compile(&src.replace(r#""asset": "click""#, r#""asset": "picture""#), &|_| unreachable!()).unwrap_err().0;
     assert!(wrong.contains("AudioAsset"), "{wrong}");
 }
+
+#[cfg(feature = "scripting")]
+#[test]
+fn a_bind_goes_through_its_script() {
+    use std::time::{Duration, Instant};
+    // A Property `n` bound to a text and to `dot`'s x through the converter `conv`, whose
+    // Luau is `code`; `out` reads back what the text was given.
+    let source = |code: &str, n: &str| {
+        let code = serde_json::to_string(code).unwrap();
+        format!(
+            r#"{{ "type": "ScriptAsset", "name": "conv", "code": {code} }},
+            {{ "type": "Artboard", "width": 10, "height": 10, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", {n} }},
+                {{ "type": "Property", "name": "out", "valueType": "string" }} ] }},
+              {{ "type": "Text", "name": "t", "children": [
+                {{ "type": "Bind", "source": "n", "property": "text", "script": "conv" }},
+                {{ "type": "Bind", "source": "out", "property": "text", "direction": "toSource" }} ] }},
+              {{ "type": "Node", "name": "dot", "children": [ {{ "type": "Bind", "source": "n", "property": "x", "script": "conv" }} ] }} ] }}"#
+        )
+    };
+    let scene = |code: &str, n: &str| play(&load(&source(code, n)));
+    let converter = |body: &str| format!("return function(context) return {{ {body} }} end");
+    let three = r#""valueType": "number", "value": 3"#;
+    // What it gives back is written: a string to the text, a number to x (and to the
+    // text, as a number is).
+    let lives = scene(&converter(r#"convert = function(self, n) return tostring(n) .. " lives" end"#), three);
+    assert_eq!(lives.string("out"), Some("3 lives"));
+    let doubled = scene(&converter("convert = function(self, n) return n * 2 end"), three);
+    assert_eq!((doubled.string("out"), x_of(&doubled, "dot")), (Some("6"), 6.0));
+    // A string, a bool and an enum's Option go in as Luau has them.
+    let named = |n: &str, body: &str| scene(&converter(body), n).string("out").unwrap().to_string();
+    assert_eq!(named(r#""valueType": "string", "value": "abc""#, "convert = function(self, s) return string.upper(s) end"), "ABC");
+    assert_eq!(named(r#""valueType": "bool", "value": false"#, r#"convert = function(self, on) return if on then "on" else "off" end"#), "off");
+    // A bool that comes back is 1 or 0.
+    assert_eq!(named(three, "convert = function(self, n) return n > 2 end"), "1");
+    let mode = r#""valueType": "enum", "value": 1, "children": [ { "type": "Option", "name": "idle" }, { "type": "Option", "name": "busy" } ]"#;
+    assert_eq!(named(mode, r#"convert = function(self, s) return s .. "!" end"#), "busy!");
+    // Each Bind has a `self` of its own, made once (`init` too), and `convert` is called
+    // when the Property changes, not each frame.
+    let counting =
+        converter("init = function(self) self.calls = 0 end, convert = function(self, n) for _ = 1, 1000 do end self.calls += 1 return self.calls end");
+    let mut counted = scene(&counting, three);
+    counted.advance(0.1);
+    counted.advance(0.1);
+    assert_eq!((counted.string("out"), x_of(&counted, "dot")), (Some("1"), 1.0));
+    // (Each call has its own time: one after the first call's time is up runs; the loop is
+    // where Luau looks at the time.)
+    std::thread::sleep(zuri_core::script::TIME_LIMIT + Duration::from_millis(20));
+    assert!(counted.set_number("n", 4.0));
+    counted.advance(0.1);
+    assert_eq!(counted.string("out"), Some("2"));
+    // What fails passes the value on, and is said: an error, an `init` that gives back
+    // false, and a script with no `convert`.
+    let mut failed = scene(&converter(r#"convert = function(self, n) error("boom") end"#), three);
+    assert_eq!(failed.string("out"), Some("3"));
+    let said = failed.script_errors();
+    assert!(said.len() == 2 && said.iter().all(|e| e.starts_with("conv: convert: ") && e.contains("boom")), "{said:?}");
+    assert!(failed.script_errors().is_empty());
+    let mut refused = scene(&converter("init = function(self) return false end, convert = function(self, n) return 0 end"), three);
+    assert_eq!((refused.string("out"), x_of(&refused, "dot")), (Some("3"), 3.0));
+    assert!(refused.script_errors().iter().any(|e| e.contains("its init gave back false")));
+    assert_eq!(scene(&converter(""), three).string("out"), Some("3"));
+    // A script that never ends is stopped at its time limit, and one that fills its memory
+    // at the limit of that; the value is passed on.
+    let at = Instant::now();
+    let mut endless = scene(&converter("convert = function(self, n) while true do end end"), three);
+    assert!(at.elapsed() < Duration::from_secs(2), "{:?}", at.elapsed());
+    assert_eq!(endless.string("out"), Some("3"));
+    let said = endless.script_errors();
+    assert!(said.len() == 2 && said.iter().all(|e| e.contains("time limit")), "{said:?}");
+    let mut greedy =
+        scene(&converter(r#"convert = function(self, n) local t = {} for i = 1, 1e9 do t[i] = string.rep("x", 1e6) .. i end return 0 end"#), three);
+    assert_eq!(greedy.string("out"), Some("3"));
+    assert!(greedy.script_errors().iter().any(|e| e.contains("memory")), "{:?}", greedy.script_errors());
+    // The sandbox: no files, no system, no coroutines, no debug library, and Luau's own
+    // libraries cannot be changed.
+    let reach = converter("convert = function(self, n) return tostring(io) .. tostring(os) .. tostring(coroutine) .. tostring(debug) end");
+    assert_eq!(scene(&reach, three).string("out"), Some("nilnilnilnil"));
+    let mut changed = scene(&converter(r#"convert = function(self, n) string.upper = nil return "changed" end"#), three);
+    assert_eq!(changed.string("out"), Some("3"));
+    assert!(changed.script_errors().iter().any(|e| e.contains("readonly")), "{:?}", changed.script_errors());
+    // What comes back that the property cannot hold passes the value on, and is said.
+    let mut stringy = scene(&converter(r#"convert = function(self, n) return "wide" end"#), three);
+    assert_eq!((stringy.string("out"), x_of(&stringy, "dot")), (Some("wide"), 3.0));
+    assert_eq!(stringy.script_errors(), ["conv: convert gave back a string for a x"]);
+    // A color goes in as a number, 0xAARRGGBB, and a number that comes back is a color to
+    // a color (wrapping round): red made blue, and none made white less nothing.
+    let colored = |from: &str, code: &str| {
+        let source = format!(
+            r##"{{ "type": "ScriptAsset", "name": "blue", "code": "return function() return {{ convert = function(self, c) return {code} end }} end" }},
+        {{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "c", "valueType": "color", "value": "{from}" }},
+            {{ "type": "Property", "name": "back", "valueType": "color" }} ] }},
+          {{ "type": "Shape", "children": [ {{ "type": "Rectangle", "width": 10, "height": 10 }}, {{ "type": "Fill", "children": [
+            {{ "type": "Bind", "source": "c", "property": "color", "script": "blue" }},
+            {{ "type": "Bind", "source": "back", "property": "color", "direction": "toSource" }} ] }} ] }} ] }}"##
+        );
+        let mut inst = play(&load(&source));
+        (inst.color("back"), inst.script_errors())
+    };
+    assert_eq!((colored("#ff0000", "c - 0xff0000 + 0xff").0, colored("#00000000", "c - 1").0), (Some(0xff00_00ff), Some(0xffff_ffff)));
+    // (A bool is no color: the color goes on, and that is said.)
+    assert_eq!(colored("#ff0000", "true"), (Some(0xffff_0000), vec!["blue: convert gave back a bool for a color".to_string()]));
+    // What a nested artboard's scripts say comes to the host with its own.
+    let nested = r#"{ "type": "ScriptAsset", "name": "boom", "code": "return function() return { convert = function(self, n) error('boom') end } end" },
+        { "type": "Artboard", "width": 10, "height": 10, "children": [ { "type": "NestedArtboard", "artboard": "Row" } ] },
+        { "type": "Artboard", "name": "Row", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "n", "valueType": "number" } ] },
+          { "type": "Node", "children": [ { "type": "Bind", "source": "n", "property": "x", "script": "boom" } ] } ] }"#;
+    let said = play(&load(nested)).script_errors();
+    assert!(said.len() == 1 && said[0].contains("boom"), "{said:?}");
+    // Refused when the file is loaded: a script that does not compile, and a script on a
+    // Bind that writes back.
+    let objects = json::compile(&format!(r#"{{ "zuri": 1, "children": [ {} ] }}"#, source("return function(", three)), &|_| unreachable!()).unwrap();
+    let error = File::load(&format::write(&objects, 0).unwrap()).map(|_| ()).unwrap_err().0;
+    assert!(error.contains("ScriptAsset") && error.contains("conv"), "{error}");
+    let both = source(&converter(""), three).replace(r#""property": "x", "script": "conv""#, r#""property": "x", "script": "conv", "direction": "twoWay""#);
+    let objects = json::compile(&format!(r#"{{ "zuri": 1, "children": [ {both} ] }}"#), &|_| unreachable!()).unwrap();
+    let error = File::load(&format::write(&objects, 0).unwrap()).map(|_| ()).unwrap_err().0;
+    assert!(error.contains("a Bind with a script writes to the object only"), "{error}");
+    // Nor yet a script `into` a nested artboard, or on a list's `count`.
+    for bind in [r#""into": "n""#, r#""property": "count""#] {
+        let objects = json::compile(
+            &format!(
+                r#"{{ "zuri": 1, "children": [ {{ "type": "ScriptAsset", "name": "conv", "code": "return function() return {{}} end" }},
+                {{ "type": "Artboard", "width": 10, "height": 10, "children": [
+                  {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", "valueType": "number" }} ] }},
+                  {{ "type": "NestedArtboard", "artboard": "Row", "children": [ {{ "type": "Bind", "source": "n", {bind}, "script": "conv" }} ] }} ] }},
+                {{ "type": "Artboard", "name": "Row", "width": 10, "height": 10, "children": [
+                  {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", "valueType": "number" }} ] }} ] }} ] }}"#
+            ),
+            &|_| unreachable!(),
+        )
+        .unwrap();
+        let error = File::load(&format::write(&objects, 0).unwrap()).map(|_| ()).unwrap_err().0;
+        assert!(error.contains("not `into` a nested artboard, nor a list's `count`"), "{error}");
+    }
+}

@@ -264,6 +264,15 @@ pub struct Instance {
     eased: Vec<Option<(PVal, PVal, f32)>>,
     /// The text each Bind onto a string property last built, and the value it was built from.
     texts: Vec<Option<(Held, Arc<str>)>>,
+    /// The VM this instance's scripts run in, made when one is first called.
+    /// ponytail: a VM per instance that runs scripts; one a file's instances share if
+    /// lists of many scripted copies come up.
+    #[cfg(feature = "scripting")]
+    scripts: Option<crate::script::Vm>,
+    /// Per Bind with a script: the Property's value it last converted, what that gave back
+    /// (as the Property holds a value), and of what kind it is.
+    #[cfg(feature = "scripting")]
+    converted: Vec<Option<(Held, VmVal, u32)>>,
     pub(crate) time: f64,
     /// `File::image_gen` as last seen: a late `set_image` must redraw a settled scene.
     image_gen: u32,
@@ -352,6 +361,10 @@ impl Instance {
             synced: ab.binds.iter().map(|_| None).collect(),
             eased: ab.binds.iter().map(|_| None).collect(),
             texts: ab.binds.iter().map(|_| None).collect(),
+            #[cfg(feature = "scripting")]
+            scripts: None,
+            #[cfg(feature = "scripting")]
+            converted: ab.binds.iter().map(|_| None).collect(),
             time: 0.0,
             image_gen: 0,
             textures: HashMap::new(),
@@ -1013,6 +1026,79 @@ impl Instance {
         shaped(b, self.vm[b.slot].num)
     }
 
+    /// The value of the Property of Bind `i` as its script converts it, and of what kind
+    /// that is (as a Property's `ty`); none where it has no script. A script that fails
+    /// passes the value on. It is called when the Property changes, not every frame.
+    #[cfg(feature = "scripting")]
+    fn converted(&mut self, i: usize, b: &crate::file::BindDef, from: &crate::file::VmProp, to: Kind) -> Option<(VmVal, u32)> {
+        use crate::script::{Value, Vm};
+        let script = b.script?;
+        let src = &self.vm[b.slot];
+        match &self.converted[i] {
+            Some((of, out, ty)) if *of == src.value() => return Some((out.clone(), *ty)),
+            _ => {}
+        }
+        let value = match from.ty {
+            1 => Value::Bool(src.num != 0.0),
+            3 => Value::Number(src.color as f64),
+            4 => Value::Text(src.text.clone()),
+            5 => Value::Text(from.options.get(src.num as usize).cloned().unwrap_or_default()),
+            _ => Value::Number(src.num as f64),
+        };
+        let file = self.file.clone();
+        let (name, bytecode) = (file.objects[script as usize].str(p::NAME).unwrap_or("script"), file.scripts.get(&script)?);
+        let (held, mut out) = (src.value(), src.clone());
+        let vm = self.scripts.get_or_insert_with(Vm::new);
+        let mut back = vm.call(i, name, bytecode, "convert", value);
+        // What it gives back must be what the property holds: a text takes anything (a
+        // number as a number is written), a color a number, the rest a number or a bool.
+        if matches!(
+            (&back, to),
+            (Some(Value::Text(_)), Kind::Float | Kind::Uint | Kind::Bool | Kind::Enum(_) | Kind::Color) | (Some(Value::Bool(_)), Kind::Color)
+        ) {
+            vm.said(format!(
+                "{name}: convert gave back a {} for a {}",
+                if matches!(back, Some(Value::Text(_))) { "string" } else { "bool" },
+                schema::prop(b.prop).map_or("", |d| d.name)
+            ));
+            back = None;
+        }
+        // (A number is a number and a color, `0xAARRGGBB`, which wraps round: what it is
+        // written to takes the one it holds.)
+        let ty = match back {
+            Some(Value::Number(n)) => {
+                (out.num, out.color) = (n as f32, n as i64 as u32);
+                0
+            }
+            Some(Value::Bool(on)) => {
+                out.num = f32::from(u8::from(on));
+                1
+            }
+            Some(Value::Text(text)) => {
+                out.text = text;
+                4
+            }
+            None => from.ty,
+        };
+        self.converted[i] = Some((held, out.clone(), ty));
+        Some((out, ty))
+    }
+    #[cfg(not(feature = "scripting"))]
+    fn converted(&mut self, _: usize, _: &crate::file::BindDef, _: &crate::file::VmProp, _: Kind) -> Option<(VmVal, u32)> {
+        None
+    }
+
+    /// What the instance's scripts, and its nested artboards', said went wrong since this
+    /// was last asked, oldest first (each instance's).
+    #[cfg(feature = "scripting")]
+    pub fn script_errors(&mut self) -> Vec<String> {
+        let mut said = self.scripts.as_mut().map(|vm| std::mem::take(&mut vm.errors)).unwrap_or_default();
+        for copy in self.nested.iter_mut().flat_map(|nest| nest.1.iter_mut()) {
+            said.extend(copy.script_errors());
+        }
+        said
+    }
+
     /// True while a Bind that is `smooth` is still on its way.
     fn apply_binds(&mut self, dt: f32) -> bool {
         let file = self.file.clone();
@@ -1020,8 +1106,11 @@ impl Instance {
         let mut active = false;
         for (i, b) in ab.binds.iter().enumerate() {
             let Some(def) = schema::prop(b.prop) else { continue };
-            let (src, from) = (&self.vm[b.slot], &ab.vm[b.slot]);
-            let number = self.bound(b);
+            let from = &ab.vm[b.slot];
+            // (Through its script, where it has one: what that gives back, of its own kind.)
+            let converted = self.converted(i, b, from, def.kind);
+            let (src, ty) = converted.as_ref().map_or((&self.vm[b.slot], from.ty), |(value, ty)| (value, *ty));
+            let number = shaped(b, src.num);
             let mut v = match def.kind {
                 Kind::Float => PVal::F(number),
                 Kind::Color => PVal::C(src.color),
@@ -1030,7 +1119,7 @@ impl Instance {
                 Kind::Str => match &self.texts[i] {
                     Some((of, text)) if *of == src.value() => PVal::S(text.clone()),
                     _ => {
-                        let text: Arc<str> = match from.ty {
+                        let text: Arc<str> = match ty {
                             0 | 1 => fixed(number, b.decimals).into(),
                             5 => from.options.get(src.num as usize).cloned().unwrap_or_default(),
                             _ => src.text.clone(),
@@ -1039,7 +1128,7 @@ impl Instance {
                         // `str::replacen`, and slicing a str at all, bring 10 KB of
                         // searching and error formatting into the wasm.
                         // (Finished and formatted on its way to the object: the other ways it is handed on as it is.)
-                        let text = if b.dir == 0 { finished(text.as_bytes(), b, from.ty <= 1) } else { text.as_bytes().to_vec() };
+                        let text = if b.dir == 0 { finished(text.as_bytes(), b, ty <= 1) } else { text.as_bytes().to_vec() };
                         let format = b.format.as_deref().filter(|_| b.dir == 0).map_or(&[][..], str::as_bytes);
                         let text: Arc<str> = match format.windows(2).position(|w| w == b"{}") {
                             Some(at) => String::from_utf8([&format[..at], &text, &format[at + 2..]].concat()),

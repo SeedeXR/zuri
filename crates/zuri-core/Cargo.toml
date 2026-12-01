@@ -12,10 +12,13 @@ default = []
 json = ["dep:serde_json"]
 # Text nodes (glyph outlines from embedded TTF/OTF fonts).
 text = ["dep:ttf-parser"]
+# Luau scripts (docs/dev/scripting.md): C++, so never in the lite build.
+scripting = ["dep:mlua"]
 
 [dependencies]
 serde_json = { version = "1", optional = true }
 ttf-parser = { workspace = true, optional = true }
+mlua = { version = "0.10", features = ["luau", "vendored"], optional = true }
 
 [dev-dependencies]
 png = "0.18"

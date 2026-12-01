@@ -86,7 +86,7 @@ Last updated 2026-12-02.
 |---|---|---|
 | 3D models inside a scene (OBJ, glTF / GLB, FBX) | Partial | Geometry, transforms, normals, material and vertex colors; animatable rotation (`import.rs`). No textures, skinning or imported animation. |
 | WGSL shader paints | Partial | Web: drawn with WebGL2 (`test/browser.mjs`). CLI, Unity, Unreal: fallback color. |
-| Scripting | Planned | Rive uses Luau. |
+| Scripting | Partial | Luau, as Rive's (the owner's decision, 2026-12-02; `docs/dev/scripting.md`). A converter (a Bind's `script`), in the `zuri` command (`features.rs: a_bind_goes_through_its_script`); what is not there yet is listed in the design. |
 
 ## Runtimes
 

@@ -165,6 +165,8 @@ pub struct BindDef {
     pub trim: bool,
     pub commas: bool,
     pub trim_zeros: bool,
+    /// The ScriptAsset (a converter) its value goes through, by file index.
+    pub script: Option<u32>,
 }
 
 /// What a nested artboard plays.
@@ -257,6 +259,11 @@ pub struct File {
     pub meshes: HashMap<u32, Arc<Mesh>>,
     /// Something in the file is `opaque`, or can become so (a Bind or a Track of it).
     pub veils: bool,
+    /// Each ScriptAsset's bytecode, by file index, compiled from its source when the file
+    /// is loaded (empty in an authoring build without scripting; a player without it has
+    /// no scripts).
+    #[cfg(any(feature = "scripting", feature = "json"))]
+    pub scripts: HashMap<u32, Vec<u8>>,
 }
 
 impl File {
@@ -284,7 +291,36 @@ impl File {
             artboards[i].nests = build_nests(&objects, &children, &artboards, &artboards[i])?;
         }
         let veils = objects.iter().any(|o| o.uint(p::OPAQUE_TARGET) == Some(1) || o.uint(p::PROPERTY) == Some(p::OPAQUE_TARGET as u64));
-        Ok(Arc::new(File { objects, artboards, images: Mutex::new(HashMap::new()), image_gen: AtomicU32::new(0), meshes, veils }))
+        // (An authoring build without scripting keeps a scene's scripts, and runs none: a
+        // Bind's value goes on unconverted. A player without it refuses them.)
+        #[cfg(not(any(feature = "scripting", feature = "json")))]
+        if let Some(i) = objects.iter().position(|o| o.type_key == t::SCRIPT_ASSET) {
+            bail!("{}: scripts need a build of Zuri with scripting", describe(&objects, i));
+        }
+        #[cfg(any(feature = "scripting", feature = "json"))]
+        let scripts = (objects.iter().enumerate().filter(|(_, o)| o.type_key == t::SCRIPT_ASSET))
+            .map(|(i, o)| {
+                #[cfg(feature = "scripting")]
+                return crate::script::compile(o.str(p::CODE).unwrap_or(""))
+                    .map(|code| (i as u32, code))
+                    .map_err(|e| Error(format!("{}: {e}", describe(&objects, i))));
+                #[cfg(not(feature = "scripting"))]
+                return {
+                    let _ = o;
+                    Ok((i as u32, Vec::new()))
+                };
+            })
+            .collect::<Result<_>>()?;
+        Ok(Arc::new(File {
+            objects,
+            artboards,
+            images: Mutex::new(HashMap::new()),
+            image_gen: AtomicU32::new(0),
+            meshes,
+            veils,
+            #[cfg(any(feature = "scripting", feature = "json"))]
+            scripts,
+        }))
     }
 
     /// File indices of root objects of type `ty` (assets, artboards).
@@ -779,6 +815,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             if o(b).str(p::INTO).is_some() && node.ty != t::NESTED_ARTBOARD {
                 bail!("{}: 'into' is for a Bind inside a NestedArtboard", describe(objects, b as usize));
             }
+            let script = bind_script(objects, b as usize)?;
             let (Some(slot), Some(prop)) = (slot(b, p::SOURCE)?, o(b).uint(p::PROPERTY)) else { continue };
             // A Bind that writes back needs a Property that can hold what the object holds.
             let (holds, kind) = match schema::prop(prop as u16).map(|d| d.kind) {
@@ -820,10 +857,38 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                 trim: u(o(b), p::TRIM) != 0,
                 commas: u(o(b), p::COMMAS) != 0,
                 trim_zeros: u(o(b), p::TRIM_ZEROS) != 0,
+                script,
             });
         }
     }
     Ok(out)
+}
+
+/// The ScriptAsset that the Bind `b`'s value goes through, checked where scripts are run
+/// or authored (a player without scripting refuses every script, and so needs no word on
+/// a Bind's: it has none).
+#[cfg(any(feature = "scripting", feature = "json"))]
+fn bind_script(objects: &[RawObject], b: usize) -> Result<Option<u32>> {
+    let Some(script) = objects[b].uint(p::SCRIPT) else { return Ok(None) };
+    if objects.get(script as usize).is_none_or(|s| s.type_key != t::SCRIPT_ASSET) {
+        bail!("{}: a Bind's script is a ScriptAsset", describe(objects, b));
+    }
+    // ponytail: a converter on its way to a property of the object; `reverseConvert` on the
+    // way back, `into` a nested artboard and a list's `count` when they need one.
+    if objects[b].uint(p::PROPERTY).is_none_or(|prop| prop == p::COUNT as u64) {
+        bail!(
+            "{}: a Bind's script converts what it writes to a property of its object (not `into` a nested artboard, nor a list's `count`, yet)",
+            describe(objects, b)
+        );
+    }
+    if u(&objects[b], p::DIRECTION) != 0 {
+        bail!("{}: a Bind with a script writes to the object only (its script's reverseConvert is not called yet)", describe(objects, b));
+    }
+    Ok(Some(script as u32))
+}
+#[cfg(not(any(feature = "scripting", feature = "json")))]
+fn bind_script(_: &[RawObject], _: usize) -> Result<Option<u32>> {
+    Ok(None)
 }
 
 /// Resolve the NestedArtboard nodes of `ab`: which artboard, what it plays, what data goes in.
@@ -917,4 +982,23 @@ fn build_nests(objects: &[RawObject], children: &[Vec<u32>], artboards: &[Artboa
         nests.push(Nest { node: node as u32, artboard, play, binds, indexed, starts });
     }
     Ok(nests)
+}
+
+#[cfg(all(test, not(feature = "scripting")))]
+mod tests {
+    // (The player's build refuses a script; an authoring build without scripting, the
+    // editor's wasm, keeps it and runs none.)
+    use super::*;
+    use crate::format::Value;
+
+    #[test]
+    fn a_build_without_scripting_refuses_a_script() {
+        let script =
+            RawObject { type_key: t::SCRIPT_ASSET, props: vec![(p::NAME, Value::Bytes(b"conv".to_vec())), (p::CODE, Value::Bytes(b"return 1".to_vec()))] };
+        let loaded = File::from_objects(vec![script]);
+        #[cfg(not(feature = "json"))]
+        assert!(loaded.map(|_| ()).unwrap_err().0.contains("scripts need a build of Zuri with scripting"));
+        #[cfg(feature = "json")]
+        assert!(loaded.is_ok_and(|file| file.scripts.contains_key(&0)));
+    }
 }
