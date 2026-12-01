@@ -5,6 +5,94 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 16:11:45 - Session 4 (continued): a Rive file's constraints come in
+
+**Found at the start of this unit.** 17c7ef8 (a Rive file's text comes in) went to
+`main`: CI `success` on the three systems, the engines gate exit 0.
+
+**Why.** The todo's "Importer: `.riv`, what is left": constraints. Rive's own button
+test file has four TransformConstraints that put the corners of the button at the
+corners of its label's box; without them the label ran past the button.
+
+**Read first** (rive-runtime at the commit `riv_keys.rs` names): `translation_`,
+`scale_`, `rotation_`, `transform_`, `distance_`, `follow_path_` and `ik_constraint.cpp`,
+their generated headers, `text.cpp: Text::localBounds` (a Text's box, offset by its
+origin) and `transform_component.hpp: constraintBounds` (no box for anything else but
+Text and Layouts). Zuri's `instance.rs: constrained` and `reach`, and `file.rs: order`
+(Constraints worked out in an order of what follows what, as in Rive).
+
+**Done.**
+- `riv.rs`: a Constraint for each of Rive's seven kinds Zuri has, on what it is on, in
+  the order of the file (`drawn` keeps them so); what each says (axes copied, rates,
+  limits, radians to degrees, offset, spaces, origin of a Text's box, distance 100
+  unsaid, path position, orientation, IK bones = parents + 1). `dropped` says why one
+  is left out (no target, copies nothing, follow-path of what is not a Shape, IK from
+  what is not a bone), used both when drawing and before (`brought`), so a bone that a
+  left-out constraint places is still taken to stand as bound. Targets are named
+  after drawing (`aim`): the group where a thing is in one, but the Text or Shape
+  itself (`boxes`) for a Transform constraint's box or a FollowPath's outline. A
+  Shape with constraints of its own stays a Shape (`hold`).
+- IK: Rive bends one way (as the top bone's parent sees it), Zuri the way the chain
+  bends as it stands; `invert` is worked out from the document's chain at its top.
+- Runtime (`instance.rs`): a `transform` Constraint's box of a Text is the box of its
+  lines (Rive's), not the outline of its letters; such Texts are set before the
+  Constraints are worked out (`lines` is now sized when an instance is made). A Text
+  set along a path keeps the box of its letters.
+
+**Decided.**
+- Constraints that only hold within limits (no target, or copying nothing) are left
+  and said: Zuri's always follow something. Per-axis rates and limits keep the copied
+  axis's or the first's, said.
+- A bone that a constraint that comes in places is bound as the document stands
+  before its constraints: in Zuri and Rive alike the constraint then puts it where
+  it is. (Before, all such bones were taken to stand as bound.)
+
+**Verified.** Rive's own renderer, for the first time in this work: a local page with
+`@rive-app/canvas@2.52.0` from unpkg draws a `.riv` in a browser
+(`target/scratch/riv/web`, served on 127.0.0.1; screenshots there). The button: Rive's
+spans x 126 to 372, Zuri's 127 to 371 with the constraints in (it was the width of
+the old label before). Rive's ends are round and Zuri's pointed: the skin's bones were
+moved after the path was bound, and Zuri binds as the document stands (the note
+"moved since in the design" says so): the skin's own bind pose in the runtime is the
+next unit. `off_road_car`, `juice`, `light_switch` import as before.
+Kept: `import.rs: a_rive_file_comes_in_with_its_constraints` (each kind's fields and
+notes; a square drawn where the leader is; two in the order of the file; one that
+follows what is not in the document; a Shape with its own constraint stays a Shape;
+a square that goes round a circle inside a group, by pixels; IK by pixels, three rest
+bends each way, against Rive's two-bone answer worked out by hand: (80, 90), or
+(80, 10) inverted); additions to the text test (a Text's box by name, in a group and
+not) and the bones test (bones placed by a constraint that comes in, one left out,
+one that follows what is hidden); `runtime.rs:
+a_constraint_puts_a_thing_at_a_point_of_the_box_of_a_texts_lines` (the first frame,
+no Layout; and a Text along an arc).
+Mutation checks: 36 over the first form (30 failed the test at first; six cases were
+added), 3 in the runtime, and 23 over what the reviews changed (three cases added):
+all failing the tests.
+
+**Reviews.** Ponytail: thirteen cuts, all taken (one `drawn` chain, no `box` field,
+one offset block, `lines` sized once, one `square` helper, and the rest).
+Code review (high): eight findings. Seven fixed:
+- A Shape with a constraint became a group, so a FollowPath along it found no
+  outline and a Clip to it was dropped as "not one Shape": constraints no longer stop
+  a thing from being alone, and a FollowPath goes along the Shape inside a group.
+- A Text set along a path was given the box of its straight lines: it keeps its
+  letters' box.
+- Bones placed by a constraint that was then left out were not taken as bound:
+  `dropped` decides both.
+- Stale comments (`bind`, `lines`), two `ponytail:` lines without an upgrade path, no
+  handover entry yet.
+Not changed: "IK side judged from the wrong end": Zuri's `reach` reads the triple the
+importer measures (top bone's start, the next one's, the tip's far end), so the code
+is right; the comment said "the first two bones" and now says what it reads.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree. Lite wasm 90,479
+brotli (90,515 before), default 148,580, editor 206,212.
+
+**Open.** A skin's own bind pose in the runtime (next); constraints that hold within
+limits; keys of constraints; the rest of the todo's `.riv` line.
+
+---
+
 ## 2026-12-01 15:35:50 - Session 4 (continued): a Rive file's text comes in
 
 **Found at the start of this unit.** 9082a8b (a Rive file's nested artboards come in)

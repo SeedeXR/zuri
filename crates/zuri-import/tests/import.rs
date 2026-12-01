@@ -1807,12 +1807,34 @@ fn a_rive_file_comes_in_with_its_bones_and_skins() {
     let (source, notes) = bar([near, far, far, near], [(50.0, 50.0), (90.0, 40.0)], keyed);
     assert_eq!(notes, ["paths bound to bones that have been moved since in the design (they are bound as they stand)"]);
     assert!(source.contains(r#""d": "M50 45 L130 55 L130 65 L50 55 Z""#) && source.contains(r#""value": "M50 45 L140 55 L130 65 L50 55 Z""#), "{source}");
-    // A bone that a constraint places (83, on the root bone) is taken to stand as it was
-    // bound, since where the constraint has it is not known: the points are as the file
-    // has them, and that is said.
+    // A bone that a constraint that is left out places (83, on the root bone, following
+    // nothing) is taken to stand as it was bound, since where the constraint has it is
+    // not known: the points are as the file has them, and that is said.
     let (source, notes) = bar([near, far, far, near], [(50.0, 50.0), (90.0, 40.0)], vec![(83, vec![(parent, U(1))])]);
     assert!(source.contains(r#""d": "M50 45 L130 45 L130 55 L50 55 Z""#), "{source}");
-    assert_eq!(notes, ["TransformConstraint", "paths bound to bones that a constraint places (the bones are taken to stand as they were bound)"]);
+    let left = "constraints with no target (they hold what they are on within limits: that is not kept)";
+    assert_eq!(notes, [left, "paths bound to bones that a constraint places (the bones are taken to stand as they were bound)"]);
+    // One that comes in (following a Node, 18) places the bone in Zuri as in Rive, and Zuri
+    // binds as the document stands before its constraints: the points are put where Rive
+    // has them with the bones as the document has them, as they are with none.
+    let followed = vec![(2, vec![(parent, U(0)), (4, S("anchor")), (13, F(50.0)), (14, F(50.0))]), (83, vec![(parent, U(1)), (173, U(18))])];
+    let (source, notes) = bar([near, far, far, near], [(50.0, 50.0), (90.0, 40.0)], followed);
+    assert!(source.contains(r#""d": "M50 45 L130 55 L130 65 L50 55 Z""#) && source.contains(r#""target": "anchor""#), "{source}");
+    assert_eq!(notes, ["paths bound to bones that have been moved since in the design (they are bound as they stand)"]);
+    // (One that is left out all the same, copying nothing: as bound, and said.)
+    let nothing = vec![(2, vec![(parent, U(0)), (13, F(50.0))]), (87, vec![(parent, U(1)), (173, U(18)), (189, B(false)), (192, B(false))])];
+    let (source, notes) = bar([near, far, far, near], [(50.0, 50.0), (90.0, 40.0)], nothing);
+    assert!(source.contains(r#""d": "M50 45 L130 45 L130 55 L50 55 Z""#), "{source}");
+    let copies = "constraints that copy nothing (they hold what they are on within limits: that is not kept)";
+    assert_eq!(notes, [copies, "paths bound to bones that a constraint places (the bones are taken to stand as they were bound)"]);
+    // (And one that follows what is not in the document: in a Solo, 18, that shows
+    // another, 20.)
+    let gone =
+        vec![(147, vec![(parent, U(0)), (273, U(20))]), (2, vec![(parent, U(18))]), (2, vec![(parent, U(18))]), (83, vec![(parent, U(1)), (173, U(19))])];
+    let (source, notes) = bar([near, far, far, near], [(50.0, 50.0), (90.0, 40.0)], gone);
+    assert!(source.contains(r#""d": "M50 45 L130 45 L130 55 L50 55 Z""#), "{source}");
+    let unseen = "constraints that follow what is not in the document";
+    assert_eq!(notes, [unseen, "paths bound to bones that a constraint places (the bones are taken to stand as they were bound)"]);
 
     // A tendon to what is no bone holds nothing; one to a bone that is not in the
     // document (in a Solo that does not show it: places 18 to 20) has its Skin taken
@@ -1875,10 +1897,11 @@ fn a_rive_file_comes_in_with_its_bones_and_skins() {
     assert_eq!((&group["type"], &group["children"][0]["name"], &group["children"][0]["x"]), (&json!("Node"), &json!("tip"), &json!(30.0)), "{source}");
 
     // An IK constraint on a bone places the bones above it too, as many as it says (175):
-    // the root bone, bound ten higher than the file has it, is taken to stand as bound.
+    // left out (it follows nothing), the root bone, bound ten higher than the file has
+    // it, is taken to stand as bound.
     let (source, notes) = bar([near, far, far, near], [(50.0, 40.0), (90.0, 50.0)], vec![(81, vec![(parent, U(2)), (175, U(1))])]);
     assert!(source.contains(r#""d": "M50 45 L130 45 L130 55 L50 55 Z""#), "{source}");
-    assert_eq!(notes, ["IKConstraint", "paths bound to bones that a constraint places (the bones are taken to stand as they were bound)"]);
+    assert_eq!(notes, [left, "paths bound to bones that a constraint places (the bones are taken to stand as they were bound)"]);
 
     // Shares of one point that come to more than all of it (two of one bone) are all of
     // it: the document builds.
@@ -2391,11 +2414,217 @@ fn a_rive_file_comes_in_with_its_text() {
     let (text, notes, _) = scene(1, vec![], more);
     assert_eq!((&text["type"], notes), (&json!("Text"), vec!["TextStyleFeature".to_string(), "runs of text whose style is not in the file".to_string()]));
     assert_eq!(scene(1, vec![(129, U(1))], plain(vec![])).1, ["fonts that no text that is drawn is in"]);
+    // A TransformConstraint (83) on a Node (6, 7) that puts it at a corner of the Text's
+    // box (372: `originX`): the box is the Text's own, inside its group where it is in
+    // one (placed by its middle), which has a name of its own; the Text itself where not.
+    let mut pinned = plain(vec![]);
+    pinned.extend([(2, vec![(parent, U(0))]), (83, vec![(parent, U(6)), (173, U(1)), (372, F(1.0))])]);
+    let (_, _, source) = scene(1, vec![(366, F(0.5))], pinned.clone());
+    let document: Value = serde_json::from_str(&source).unwrap();
+    let drawn = document["children"].as_array().unwrap().last().unwrap()["children"].as_array().unwrap().clone();
+    let pin = drawn.iter().find_map(|o| o["children"].as_array()?.first().cloned()).filter(|pin| pin["type"] == "Constraint").unwrap_or_default();
+    let group = drawn.iter().find(|o| o["name"] == "Text").cloned().unwrap_or_default();
+    assert_eq!(
+        (pin, &group["name"], &group["children"][0]["name"]),
+        (json!({ "type": "Constraint", "constrain": "transform", "target": "Text box", "originX": 1.0, "originY": 0.0 }), &json!("Text"), &json!("Text box"))
+    );
+    let (_, _, source) = scene(1, vec![], pinned);
+    assert!(source.contains(r#""target": "Text""#) && !source.contains("Text box"), "{source}");
     assert_eq!(scene(1, vec![], vec![]).0["type"], "Node");
     let mut odd = plain(vec![]);
     odd.push((144, vec![(parent, U(2)), (289, U(0x736c_6e74)), (288, F(-5.0))]));
     let said = ["justified text (it is set from the left)", "the blend mode of a text", "what a font varies by other than its weight"];
     assert_eq!(scene(1, vec![(281, U(3)), (23, U(24))], odd).1, said);
+}
+
+#[test]
+fn a_rive_file_comes_in_with_its_constraints() {
+    use serde_json::{json, Value};
+    use Rv::*;
+    let parent = 5;
+    type Objects = Vec<(u64, Vec<(u64, Rv)>)>;
+    // A red square 6 wide (a Shape on what is at `on`, its rectangle, its fill) from place `at`.
+    let square = |on: u64, at: u64| {
+        vec![
+            (3, vec![(parent, U(on))]),
+            (7, vec![(parent, U(at)), (20, F(6.0)), (21, F(6.0))]),
+            (20, vec![(parent, U(at))]),
+            (18, vec![(parent, U(at + 2)), (37, C(0xffff_0000))]),
+        ]
+    };
+    // An artboard of 200 by 100: a Node "leader" at (150, 30) (place 1); a Node
+    // "follower" at (30, 70) (2) with a square (3 to 6); a Shape "track" at (100, 50)
+    // with a circle 40 wide (7, 8); then `more` (from place 9).
+    let scene = |more: Objects| {
+        let mut objects: Objects = vec![(1, vec![(7, F(200.0)), (8, F(100.0))])];
+        objects.push((2, vec![(parent, U(0)), (4, S("leader")), (13, F(150.0)), (14, F(30.0))]));
+        objects.push((2, vec![(parent, U(0)), (4, S("follower")), (13, F(30.0)), (14, F(70.0))]));
+        objects.extend(square(2, 3));
+        objects.extend([(3, vec![(parent, U(0)), (4, S("track")), (13, F(100.0)), (14, F(50.0))]), (4, vec![(parent, U(7)), (20, F(40.0)), (21, F(40.0))])]);
+        objects.extend(more);
+        let (source, notes) = import_bytes("held.riv", &riv_bytes(7, &[], &objects)).unwrap();
+        zuri_import::build(&source, &assets()).unwrap();
+        (source, notes)
+    };
+    // The Constraints of a document, in order.
+    let constraints = |source: &str| {
+        fn walk(o: &Value, out: &mut Vec<Value>) {
+            if o["type"] == "Constraint" {
+                out.push(o.clone());
+            }
+            o["children"].as_array().into_iter().flatten().for_each(|child| walk(child, out));
+        }
+        let mut out = Vec::new();
+        walk(&serde_json::from_str(source).unwrap(), &mut out);
+        out
+    };
+    // One constraint of type `ty` on the follower, with what it says of itself.
+    let one = |ty: u64, says: Vec<(u64, Rv)>| {
+        let (source, notes) = scene(vec![(ty, [vec![(parent, U(2))], says].concat())]);
+        (constraints(&source).first().cloned().unwrap_or(Value::Null), notes)
+    };
+    let (red, none) = ([255, 0, 0, 255], [0, 0, 0, 0]);
+
+    // A TranslationConstraint (87) that follows the leader (173): the follower's square
+    // is drawn where the leader is, not where the follower is.
+    let (source, notes) = scene(vec![(87, vec![(parent, U(2)), (173, U(1))])]);
+    assert_eq!((constraints(&source), notes.len()), (vec![json!({ "type": "Constraint", "constrain": "translation", "target": "leader" })], 0));
+    let px = render(&source, 200, 100, 0.0);
+    assert_eq!((pixel(&px, 200, 150, 30), pixel(&px, 200, 30, 70)), (red, none));
+
+    // What is copied of which axis (189, 192), at what rate (182), between what limits
+    // (190 and 183, 191 and 184), with its own place on top (188), how much (172), read
+    // and put where (179, 180), the limits measured where (195).
+    let said = vec![(173, U(1)), (192, B(false)), (182, F(2.0)), (190, B(true)), (183, F(10.0)), (191, B(true)), (184, F(300.0)), (188, B(true))];
+    let said = [said, vec![(172, F(0.5)), (179, U(1)), (195, U(1))]].concat();
+    let wanted = json!({ "type": "Constraint", "constrain": "translation", "target": "leader", "axis": "x", "factor": 2.0, "min": 10.0, "max": 300.0,
+        "offset": true, "strength": 0.5, "sourceSpace": "local", "minMaxSpace": "local" });
+    assert_eq!(one(87, said), (wanted, vec![]));
+    // (Each axis at a rate of its own, or with limits of its own; limits that cross; one
+    // axis put within the parent: said. Copying nothing, or following nothing, it holds
+    // what it is on within limits, which Zuri has no way to: left, and said.)
+    for (says, why) in [
+        (vec![(173, U(1)), (185, F(3.0))], "constraints that copy each axis at a rate of its own (both are at the first's)"),
+        (vec![(173, U(1)), (193, B(true))], "constraints with limits of their own on each axis, or on one they do not copy (the copied one's are kept)"),
+        (
+            vec![(173, U(1)), (192, B(false)), (193, B(true))],
+            "constraints with limits of their own on each axis, or on one they do not copy (the copied one's are kept)",
+        ),
+        (
+            vec![(173, U(1)), (189, B(false)), (193, B(true)), (186, F(5.0)), (194, B(true)), (187, F(1.0))],
+            "constraints whose limits cross (Rive keeps to the least, Zuri to the most)",
+        ),
+        (
+            vec![(173, U(1)), (192, B(false)), (180, U(1))],
+            "constraints that put one axis within the parent and leave the other (Rive puts that one at 0, Zuri leaves it)",
+        ),
+    ] {
+        assert_eq!(one(87, says).1, [why]);
+    }
+    assert_eq!(
+        one(87, vec![(173, U(1)), (189, B(false)), (192, B(false))]),
+        (Value::Null, vec!["constraints that copy nothing (they hold what they are on within limits: that is not kept)".to_string()])
+    );
+    let nothing = "constraints that copy nothing (they hold what they are on within limits: that is not kept)".to_string();
+    assert_eq!(one(89, vec![(173, U(1)), (189, B(false))]), (Value::Null, vec![nothing]));
+    assert_eq!(one(81, vec![(173, U(1))]), (Value::Null, vec!["constraints that reach for a target from what is not a bone".to_string()]));
+    assert_eq!(one(87, vec![]), (Value::Null, vec!["constraints with no target (they hold what they are on within limits: that is not kept)".to_string()]));
+
+    // A turn (89) has one axis, and its limits are in radians; a size (88) copied on one
+    // axis; a TransformConstraint (83) of what has no box is put at its place.
+    let (turn, notes) = one(
+        89,
+        vec![
+            (173, U(1)),
+            (182, F(0.5)),
+            (190, B(true)),
+            (183, F(-std::f32::consts::FRAC_PI_2)),
+            (191, B(true)),
+            (184, F(std::f32::consts::FRAC_PI_4)),
+            (180, U(1)),
+        ],
+    );
+    let round = |v: &Value| v.as_f64().map(|v| (v * 1000.0).round() / 1000.0);
+    assert_eq!(
+        (&turn["constrain"], &turn["factor"], round(&turn["min"]), round(&turn["max"]), turn.get("axis"), notes.len(), &turn["destSpace"]),
+        (&json!("rotation"), &json!(0.5), Some(-90.0), Some(45.0), None, 0, &json!("local"))
+    );
+    assert_eq!(one(88, vec![(173, U(1)), (189, B(false))]).0, json!({ "type": "Constraint", "constrain": "scale", "target": "leader", "axis": "y" }));
+    assert_eq!(one(83, vec![(173, U(1)), (372, F(1.0))]).0, json!({ "type": "Constraint", "constrain": "transform", "target": "leader" }));
+    // A DistanceConstraint (82) keeps 100 unless it says (177), and how (178: 2 exactly).
+    assert_eq!(
+        one(82, vec![(173, U(1)), (178, U(2))]).0,
+        json!({ "type": "Constraint", "constrain": "distance", "target": "leader", "distance": 100.0, "limit": "exact" })
+    );
+    // A FollowPathConstraint (165): how far along (363), whether it turns (364), with its
+    // own place on top (365). Of what is not a Shape, or within a parent: said.
+    let along = one(165, vec![(173, U(7)), (363, F(0.25)), (364, B(false)), (365, B(true))]);
+    assert_eq!(
+        along,
+        (json!({ "type": "Constraint", "constrain": "followPath", "target": "track", "position": 0.25, "orient": false, "offset": true }), vec![])
+    );
+    assert_eq!(one(165, vec![(173, U(1))]), (Value::Null, vec!["constraints that follow the path of what is not a Shape".to_string()]));
+    let within = one(165, vec![(173, U(7)), (179, U(1)), (180, U(1))]);
+    let why = "constraints that follow a path within a parent (they are worked out on the artboard)".to_string();
+    assert_eq!(within, (json!({ "type": "Constraint", "constrain": "followPath", "target": "track" }), vec![why]));
+
+    // A Shape with a constraint of its own is a Shape still (what is clipped to it, or
+    // goes along it, is to it). One that holds what is drawn is a group, and what goes
+    // along it goes along the Shape inside, which has a name of its own: the square goes
+    // round the circle (40 wide about (100, 50)), and is drawn nowhere else.
+    let (source, notes) = scene(vec![(82, vec![(parent, U(7)), (173, U(1))]), (165, vec![(parent, U(2)), (173, U(7))])]);
+    let document: Value = serde_json::from_str(&source).unwrap();
+    let track = document["children"][0]["children"].as_array().unwrap().iter().find(|o| o["name"] == "track").cloned().unwrap_or_default();
+    assert_eq!(
+        (&track["type"], &track["children"].as_array().map(|c| c.last().cloned()), notes.len()),
+        (&json!("Shape"), &Some(Some(constraints(&source)[0].clone())), 0)
+    );
+    assert_eq!(constraints(&source)[1]["target"], "track");
+    let (source, notes) = scene(vec![(2, vec![(parent, U(7))]), (165, vec![(parent, U(2)), (173, U(7))])]);
+    let px = render(&source, 200, 100, 0.0);
+    let reds: Vec<(f64, f64)> = (0..100)
+        .flat_map(|y| (0..200).map(move |x| (x, y)))
+        .filter(|(x, y)| pixel(&px, 200, *x, *y) == red)
+        .map(|(x, y)| (f64::from(x), f64::from(y)))
+        .collect();
+    let middle = reds.iter().fold((0.0, 0.0), |sum, at| (sum.0 + at.0 / reds.len() as f64, sum.1 + at.1 / reds.len() as f64));
+    let off = ((middle.0 - 99.5).hypot(middle.1 - 49.5) - 20.0).abs();
+    assert!(!reds.is_empty() && off < 1.5 && constraints(&source)[0]["target"] == "track outline" && notes.is_empty(), "{middle:?} {notes:?}");
+
+    // Two on one thing work in the order of the file.
+    let (source, _) = scene(vec![(87, vec![(parent, U(2)), (173, U(1))]), (82, vec![(parent, U(2)), (173, U(7))])]);
+    assert_eq!(constraints(&source).iter().map(|c| c["constrain"].clone()).collect::<Vec<_>>(), [json!("translation"), json!("distance")]);
+    // One that follows what is not in the document (in a Solo, 9, that shows another,
+    // 10: the leader is moved into it) is left out, and said.
+    let (source, notes) = scene(vec![
+        (147, vec![(parent, U(0)), (273, U(10))]),
+        (2, vec![(parent, U(9))]),
+        (2, vec![(parent, U(9)), (4, S("gone"))]),
+        (87, vec![(parent, U(2)), (173, U(11))]),
+    ]);
+    assert_eq!((constraints(&source).len(), notes), (0, vec!["constraints that follow what is not in the document".to_string()]));
+
+    // An IKConstraint (81) on the second of two bones 50 long from (50, 50), one above it
+    // (175), reaching for a Node at (110, 50): as Rive solves it, the joint between them
+    // goes to (80, 90), or with `invertDirection` (174) to (80, 10), however the chain is
+    // bent as it stands (15: the second bone's turn). A square on the second bone shows
+    // where its start is.
+    let reach = |bent: f32, invert: bool, above: u64| {
+        let mut objects: Objects = vec![(1, vec![(7, F(200.0)), (8, F(100.0))])];
+        objects.extend([(41, vec![(parent, U(0)), (13, F(50.0)), (14, F(50.0)), (89, F(50.0))]), (40, vec![(parent, U(1)), (89, F(50.0)), (15, F(bent))])]);
+        objects.extend(square(2, 3));
+        objects.push((2, vec![(parent, U(0)), (4, S("goal")), (13, F(110.0)), (14, F(50.0))]));
+        objects.push((81, vec![(parent, U(2)), (173, U(7)), (175, U(above)), (174, B(invert))]));
+        let (source, notes) = import_bytes("reach.riv", &riv_bytes(7, &[], &objects)).unwrap();
+        let px = render(&source, 200, 100, 0.0);
+        (pixel(&px, 200, 80, 90), pixel(&px, 200, 80, 10), constraints(&source)[0]["bones"].clone(), notes)
+    };
+    // (None above it: the bone it is on alone turns.)
+    assert_eq!(reach(0.0, false, 0).2, json!(1));
+    for bent in [0.0, -0.5, 0.5] {
+        assert_eq!(reach(bent, false, 1), (red, none, json!(2), vec![]), "bent {bent}");
+        assert_eq!(reach(bent, true, 1), (none, red, json!(2), vec![]), "bent {bent}, inverted");
+    }
 }
 
 #[test]

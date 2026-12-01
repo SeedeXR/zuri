@@ -203,7 +203,19 @@ struct Riv<'a> {
     /// and those that are in one.
     aside: BTreeMap<usize, String>,
     wrapped: BTreeSet<usize>,
+    /// What each constraint that has a target follows.
+    aims: BTreeMap<usize, usize>,
+    /// For each Text that a Transform constraint puts something at a point of the box of,
+    /// and each Shape that a FollowPath constraint goes along: a name for the Text or
+    /// the Shape inside its group (whose box or outline that is), where it is in one;
+    /// and those that are.
+    boxes: BTreeMap<usize, String>,
+    boxed: BTreeSet<usize>,
 }
+
+/// Rive's constraints that come in, in the order of Zuri's `constrain`.
+const CONSTRAINTS: [&str; 7] =
+    ["TranslationConstraint", "RotationConstraint", "ScaleConstraint", "TransformConstraint", "DistanceConstraint", "FollowPathConstraint", "IKConstraint"];
 
 /// Why a clipping is left out.
 // ponytail: a Clip is to one Shape. Clipping to several would be a Clip that takes more
@@ -777,7 +789,174 @@ impl Riv<'_> {
     /// on top, Zuri the last.
     fn drawn(&mut self, i: usize) -> Vec<J> {
         let inside = self.inside[i].clone();
-        inside.into_iter().rev().filter_map(|child| self.drawable(child, i)).collect()
+        // (Constraints work in the order of the file, after one another.)
+        let (constraints, mut drawn): (Vec<J>, Vec<J>) =
+            inside.into_iter().rev().filter_map(|child| self.drawable(child, i)).partition(|o| o["type"] == "Constraint");
+        drawn.extend(constraints.into_iter().rev());
+        drawn
+    }
+
+    /// The constraint `i` as a Constraint of the document, its target its place (named
+    /// once the artboard is drawn: `aim`). None where Zuri has no such constraint, which
+    /// is said.
+    fn constraint(&mut self, i: usize) -> Option<J> {
+        let (from, ty) = (&self.objects[i], self.objects[i].name());
+        let kind = CONSTRAINTS.iter().position(|of| *of == ty)?;
+        if let Some(why) = self.dropped(i) {
+            self.leave(why);
+            return None;
+        }
+        let target = self.aims[&i];
+        let names = ["translation", "rotation", "scale", "transform", "distance", "followPath", "ik"];
+        let mut o = Map::from_iter([("type".to_string(), json!("Constraint")), ("constrain".to_string(), json!(names[kind]))]);
+        self.call(&mut o, i, false);
+        o.insert("target".into(), json!({ "place": target }));
+        put(&mut o, "strength", num(from.f("strength", 1.0)), 1.0);
+        let space = ["world", "local"];
+        if kind <= 3 {
+            Self::name_of(&mut o, "sourceSpace", from.u("sourceSpaceValue", 0), &space);
+            Self::name_of(&mut o, "destSpace", from.u("destSpaceValue", 0), &space);
+        }
+        let flag = |on: &str, value: &str| (from.u(on, 0) != 0).then(|| from.f(value, 0.0));
+        // (Of a place, a turn, a size, a path: with the thing's own on top.)
+        if from.u("offset", 0) != 0 && [0, 1, 2, 5].contains(&kind) {
+            o.insert("offset".into(), json!(true));
+        }
+        match kind {
+            0..=2 => {
+                // What is copied of each axis, at what rate, between what limits; a turn
+                // has one of each, in radians.
+                let x = (from.u("doesCopy", 1) != 0, from.f("copyFactor", 1.0), [flag("min", "minValue"), flag("max", "maxValue")]);
+                let y = if kind == 1 {
+                    x
+                } else {
+                    (from.u("doesCopyY", 1) != 0, from.f("copyFactorY", 1.0), [flag("minY", "minValueY"), flag("maxY", "maxValueY")])
+                };
+                // (One that copies nothing is `dropped`.)
+                let (copied, axis) = match (x.0, y.0) {
+                    (true, true) => (x, 0),
+                    (true, false) => (x, 1),
+                    _ => (y, 2),
+                };
+                Self::name_of(&mut o, "axis", axis, &["both", "x", "y"]);
+                if axis == 0 && x.1 != y.1 {
+                    self.leave("constraints that copy each axis at a rate of its own (both are at the first's)");
+                }
+                // (Zuri's limits are on what is copied, the same for both axes.)
+                let other = if axis == 2 { x } else { y };
+                if (axis == 0 && x.2 != y.2) || (axis != 0 && other.2.iter().any(Option::is_some)) {
+                    self.leave("constraints with limits of their own on each axis, or on one they do not copy (the copied one's are kept)");
+                }
+                if axis != 0 && from.u("destSpaceValue", 0) == 1 {
+                    self.leave("constraints that put one axis within the parent and leave the other (Rive puts that one at 0, Zuri leaves it)");
+                }
+                let degrees = if kind == 1 { 180.0 / std::f64::consts::PI } else { 1.0 };
+                put(&mut o, "factor", num(copied.1), 1.0);
+                for (key, limit) in ["min", "max"].into_iter().zip(copied.2) {
+                    o.extend(limit.map(|limit| (key.to_string(), num(limit * degrees))));
+                }
+                if let [Some(min), Some(max)] = copied.2 {
+                    if min > max {
+                        self.leave("constraints whose limits cross (Rive keeps to the least, Zuri to the most)");
+                    }
+                }
+                Self::name_of(&mut o, "minMaxSpace", from.u("minMaxSpaceValue", 0), &space);
+            }
+            3 => {
+                // Put by a point of a Text's box, always given (Rive's is its corner unless
+                // said). Rive has a box of nothing else here: anything else is followed by
+                // its place.
+                if self.objects[target].name() == "Text" {
+                    o.insert("originX".into(), num(from.f("originX", 0.0)));
+                    o.insert("originY".into(), num(from.f("originY", 0.0)));
+                }
+            }
+            4 => {
+                o.insert("distance".into(), num(from.f("distance", 100.0)));
+                Self::name_of(&mut o, "limit", from.u("modeValue", 0), &["closer", "further", "exact"]);
+            }
+            5 => {
+                put(&mut o, "position", num(from.f("distance", 0.0)), 0.0);
+                if from.u("orient", 1) == 0 {
+                    o.insert("orient".into(), json!(false));
+                }
+                if from.u("sourceSpaceValue", 0) != 0 || from.u("destSpaceValue", 0) != 0 {
+                    self.leave("constraints that follow a path within a parent (they are worked out on the artboard)");
+                }
+            }
+            _ => {
+                // The bone it is on and so many above it that are bones, as in Rive.
+                let up = |at: &usize| self.up[*at].filter(|on| self.objects[*on].name().ends_with("Bone"));
+                let chain: Vec<usize> = std::iter::successors(self.up[i], up).take(from.u("parentBoneCount", 0).min(2 * DEEPEST as u64) as usize + 1).collect();
+                o.insert("bones".into(), json!(chain.len()));
+                // Rive bends a chain one way (the other with `invertDirection`), as its first
+                // bone's parent sees it; Zuri the way it bends as it stands, clockwise when
+                // it is straight (the other with `invert`), reading that at each bone from
+                // its start, the next one's start and the tip's far end. Which way the
+                // document's chain bends there at its top says which Zuri's is.
+                // ponytail: told at the top bone only, so a chain that bends both ways
+                // further down may bend the other way there; an `invert` for each bone,
+                // in the runtime, would be Rive's always.
+                if let [.., second, top] = chain[..] {
+                    let (a, b, tip) = (self.world(top), self.world(second), self.world(chain[0]));
+                    let length = self.objects[chain[0]].f("length", 0.0) as f32;
+                    let end = (tip.tx + tip.a * length, tip.ty + tip.b * length);
+                    let cross = (b.tx - a.tx) * (end.1 - b.ty) - (b.ty - a.ty) * (end.0 - b.tx);
+                    let mirrored = self.up[top].is_some_and(|parent| {
+                        let m = self.world(parent);
+                        m.a * m.d - m.b * m.c < 0.0
+                    });
+                    if (cross < 0.0) != ((from.u("invertDirection", 0) != 0) == mirrored) {
+                        o.insert("invert".into(), json!(true));
+                    }
+                }
+            }
+        }
+        Some(J::Object(o))
+    }
+
+    /// Why the constraint `i` is left out, where it is (before what it follows is known
+    /// to be in the document: that is found by `aim`).
+    fn dropped(&self, i: usize) -> Option<&'static str> {
+        let (from, ty) = (&self.objects[i], self.objects[i].name());
+        let Some(&target) = self.aims.get(&i) else {
+            return Some("constraints with no target (they hold what they are on within limits: that is not kept)");
+        };
+        let copies = from.u("doesCopy", 1) != 0 || (ty != "RotationConstraint" && from.u("doesCopyY", 1) != 0);
+        let tip = self.up[i].is_some_and(|tip| self.objects[tip].name().ends_with("Bone"));
+        match ty {
+            "TranslationConstraint" | "RotationConstraint" | "ScaleConstraint" if !copies => {
+                Some("constraints that copy nothing (they hold what they are on within limits: that is not kept)")
+            }
+            "FollowPathConstraint" if self.objects[target].name() != "Shape" => Some("constraints that follow the path of what is not a Shape"),
+            "IKConstraint" if !tip => Some("constraints that reach for a target from what is not a bone"),
+            _ => None,
+        }
+    }
+
+    /// Names the target of each Constraint in `o` and what it holds, now that it is
+    /// known what is in the document and in which group: one whose target is not is
+    /// left out (counted in `gone`). A Transform constraint is put at a point of a
+    /// Text's own box, and a FollowPath one goes along a Shape's own outline: the Text
+    /// or Shape inside its group, where it is in one.
+    fn aim(&self, o: &mut J, gone: &mut usize) {
+        let Some(children) = o.get_mut("children").and_then(J::as_array_mut) else { return };
+        children.retain_mut(|child| {
+            let Some(place) = child.get("target").and_then(|target| target.get("place")).and_then(J::as_u64).map(|place| place as usize) else { return true };
+            let own = matches!(child["constrain"].as_str(), Some("transform" | "followPath")) && self.boxed.contains(&place);
+            let name = if own { self.boxes.get(&place) } else { self.target(place) };
+            match name.filter(|_| self.made.contains(&place)) {
+                Some(name) => {
+                    child["target"] = json!(name);
+                    true
+                }
+                None => {
+                    *gone += 1;
+                    false
+                }
+            }
+        });
+        children.iter_mut().for_each(|child| self.aim(child, gone));
     }
 
     /// The name in the document of the asset `asset`, if it is a `class` (a picture, a
@@ -965,7 +1144,8 @@ impl Riv<'_> {
         if seen {
             self.stack.push(i);
         }
-        let alone = own.as_ref().filter(|_| below.is_empty() && !apart).map(|own| own.0);
+        // (Its Constraints are its own, in a group or not.)
+        let alone = own.as_ref().filter(|_| below.iter().all(|o| o["type"] == "Constraint") && !apart).map(|own| own.0);
         let mut placed = self.placed(alone.unwrap_or("Node"), i, true);
         match own {
             Some((ty, o)) if alone.is_some() => {
@@ -973,6 +1153,9 @@ impl Riv<'_> {
                     self.whole.extend(self.names.get(&i).cloned());
                 }
                 placed.extend(o);
+                if !below.is_empty() {
+                    placed.entry("children").or_insert_with(|| json!([])).as_array_mut().into_iter().for_each(|children| children.append(&mut below));
+                }
             }
             own => {
                 if let Some((ty, mut o)) = own {
@@ -981,6 +1164,12 @@ impl Riv<'_> {
                     if let (true, Some(aside)) = (ty == "NestedArtboard", self.aside.get(&i)) {
                         o.extend(placed.insert("name".into(), json!(aside)).map(|name| ("name".to_string(), name)));
                         self.wrapped.insert(i);
+                    }
+                    // (What a constraint puts something at a point of the box of, or along
+                    // the outline of, is the Text or the Shape itself, inside its group.)
+                    if let Some(boxed) = self.boxes.get(&i) {
+                        o.insert("name".into(), json!(boxed));
+                        self.boxed.insert(i);
                     }
                     below.push(J::Object(o));
                 }
@@ -1128,6 +1317,7 @@ impl Riv<'_> {
             // (An artboard's events are with its animations, whatever group they are in.)
             // (What a group is clipped to is with the group.)
             "Fill" | "Stroke" | "Event" | "OpenUrlEvent" | "AudioEvent" | "ClippingShape" => None,
+            ty if CONSTRAINTS.contains(&ty) => self.constraint(i),
             // (Type 9 was the PathComposer of older files: every Shape has one, and it draws nothing.)
             "" if from.ty == 9 => None,
             _ => {
@@ -1310,9 +1500,11 @@ impl Riv<'_> {
         let tendons: Vec<&Obj> = self.inside[skin].iter().map(|tendon| &objects[*tendon]).filter(|tendon| tendon.name() == "Tendon").collect();
         let held: Vec<Option<usize>> =
             tendons.iter().map(|tendon| place_of(tendon, "boneId", places).filter(|bone| objects[*bone].name().ends_with("Bone"))).collect();
-        // ponytail: where a constraint places a bone, or what the bone is in, is not known
-        // here, for constraints are not imported: such a bone is taken to stand as it was
-        // bound. With constraints imported, where it stands would be worked out.
+        // ponytail: where a constraint that is left out places a bone, or what the bone is
+        // in, is not known here: such a bone is taken to stand as it was bound, which is
+        // near where the bones were bound with the constraints on. Bringing in what such
+        // constraints do would put it where it stands. (One that comes in places it in
+        // Zuri as in Rive, and the path is bound as the document stands before it.)
         let above = |bone: usize| std::iter::successors(Some(bone), |at| self.up[*at]).take(2 * DEEPEST + 1);
         let placed: Vec<bool> = held.iter().map(|bone| bone.is_some_and(|bone| above(bone).any(|at| self.placed.contains(&at)))).collect();
         // (Nor is it known where a bone stands that is in what a Solo does not show.)
@@ -1724,6 +1916,9 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         styled: BTreeMap::new(),
         nests: BTreeMap::new(),
         aside: BTreeMap::new(),
+        aims: BTreeMap::new(),
+        boxes: BTreeMap::new(),
+        boxed: BTreeSet::new(),
         wrapped: BTreeSet::new(),
     };
     let mut room = OUTLINES;
@@ -1880,7 +2075,16 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         // The paths that are bound to bones, and their bones, which a Skin finds by name.
         // (What a constraint places: what it is in, and for one that reaches up a chain of
         // bones, so many of those above.)
-        for &constraint in places.iter().filter(|at| objects[**at].name().ends_with("Constraint")) {
+        for &constraint in places.iter().filter(|at| CONSTRAINTS.contains(&objects[**at].name())) {
+            r.aims.extend(place_of(&objects[constraint], "targetId", places).map(|target| (constraint, target)));
+        }
+        // (What a constraint that comes in places is placed in the document as well.)
+        let brought: BTreeSet<usize> = places
+            .iter()
+            .copied()
+            .filter(|at| CONSTRAINTS.contains(&objects[*at].name()) && r.dropped(*at).is_none() && r.reaches(r.aims[at], places[0]))
+            .collect();
+        for &constraint in places.iter().filter(|at| objects[**at].name().ends_with("Constraint") && !brought.contains(at)) {
             let reach = if objects[constraint].name() == "IKConstraint" { objects[constraint].u("parentBoneCount", 0) as usize } else { 0 };
             let above: Vec<usize> = std::iter::successors(r.up[constraint], |at| r.up[*at]).take(reach.min(2 * DEEPEST) + 1).collect();
             r.placed.extend(above);
@@ -1906,7 +2110,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         // What a listener listens on, and what it moves to the pointer, are found by name as well.
         let listened = parts.iter().flat_map(|part| &part.parts).flat_map(|listener| std::iter::once(listener).chain(&listener.parts));
         let listened = listened.filter(|of| objects[of.at].name().contains("Listener")).filter_map(|of| place_of(&objects[of.at], "targetId", places));
-        let found: Vec<usize> = keyed.chain(listened).chain(clipped).chain(jointed.iter().copied()).collect();
+        let found: Vec<usize> = keyed.chain(listened).chain(clipped).chain(jointed.iter().copied()).chain(r.aims.values().copied()).collect();
         // (A run of a text names its style by its place.)
         let style = |run: &usize| place_of(&objects[*run], "styleId", places).filter(|style| objects[*style].name() == "TextStylePaint");
         r.styled.extend(places.iter().filter(|at| objects[**at].name() == "TextValueRun").filter_map(|run| Some((*run, style(run)?))));
@@ -1929,6 +2133,15 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
                     given.give(own.as_deref().unwrap_or(kind), &|name| heard.get(name).copied().unwrap_or(0) <= usize::from(own.as_deref() == Some(name)));
                 r.names.insert(to, name);
             }
+        }
+        for (constraint, target) in &r.aims {
+            let what = match (objects[*constraint].name(), objects[*target].name()) {
+                ("TransformConstraint", "Text") => "box",
+                ("FollowPathConstraint", "Shape") => "outline",
+                _ => continue,
+            };
+            let name = format!("{} {what}", r.names.get(target).map_or("", String::as_str));
+            r.boxes.entry(*target).or_insert_with(|| given.give(&name, &|name| !heard.contains_key(name)));
         }
         r.still = still.then(|| given.give("still", &|name| !heard.contains_key(name)));
         // The artboard's events, each by a name of its own.
@@ -1960,8 +2173,14 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         // a Skin before its bone was.
         let bones: BTreeSet<String> =
             jointed.iter().filter(|bone| r.made.contains(bone)).filter_map(|bone| r.names.get(bone).cloned()).chain(r.still.clone()).collect();
-        let (whole, mut gone) = (std::mem::take(&mut r.whole), [0; 2]);
-        drawn.iter_mut().for_each(|o| settle(o, &whole, &bones, &mut gone));
+        let (whole, mut gone, mut unaimed) = (std::mem::take(&mut r.whole), [0; 2], 0);
+        for o in drawn.iter_mut() {
+            r.aim(o, &mut unaimed);
+            settle(o, &whole, &bones, &mut gone);
+        }
+        if unaimed > 0 {
+            *r.left.entry("constraints that follow what is not in the document".into()).or_default() += unaimed;
+        }
         for (gone, why) in gone.into_iter().zip([NOT_ONE, "skins to bones that are not in the document"]) {
             if gone > 0 {
                 *r.left.entry(why.into()).or_default() += gone;

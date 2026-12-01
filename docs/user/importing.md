@@ -261,6 +261,16 @@ What is imported:
   fitting). Rive places a Text by a point of its box (its corner unless the file says
   another, or its first baseline) and Zuri by its corner: one placed by another
   point is a group there with the Text moved in it.
+- Constraints, as Constraints of what they are on, in the order of the file: of a
+  place, a turn or a size (which axes, at what rate, between what limits, with the
+  thing's own value on top, read and put on the artboard or within the parent); of
+  the whole (Transform: a Text is followed by a point of the box of its lines, and
+  anything else by its place); of a distance (100 unless said); along the path of a
+  Shape; and IK, reaching up as many bones as the file says. Rive bends an IK chain
+  one way, or the other where it says so; Zuri the way the chain bends as it
+  stands: which way the document's chain bends says which Zuri's is told. A bone that
+  a constraint places is bound as the document stands, which in Zuri and Rive alike
+  is where the constraint then has it.
 - A stroke's trim path: where it starts and ends, how far it is shifted, and whether
   the paths of the Shape are trimmed as one or each by itself. They are keyed on the
   stroke (`trimStart`, `trimEnd`, `trimOffset`). Zuri's start and end are within
@@ -338,10 +348,18 @@ What is not imported: the command says which of these a file has ("not imported:
   worked out from its size and its turn), a triangle's size, the paints of a hidden
   Shape; and eases that are not a cubic curve (elastic ones, curves of values), which
   go straight.
-- Constraints (a bone that a constraint places, or that is in what one places, is
+- Of constraints: one with no target, or that copies no axis (Rive's holds what it is
+  on within its limits; Zuri's always follows something); each axis at a rate or
+  between limits of its own (the copied one's, or the first's, are kept), limits on
+  an axis that is not copied, limits that cross (Rive keeps to the least, Zuri to
+  the most), one axis put within the parent and the other left (Rive puts the other
+  at 0); following the path of what is not a Shape, or along one within a parent
+  (it is worked out on the artboard); IK from what is not a bone; one that follows
+  what is not in the document; scroll constraints and the rest; keys of
+  constraints. A bone that one of these places, or that is in what one places, is
   taken to stand as it stood when its paths were bound, which is said: so are the
-  bones above one with an IK constraint, as many as it reaches); text; fonts,
-  sounds and the other assets; layouts; dashes and
+  bones above an IK constraint that is left out. A chain that bends one way at its
+  top and the other further down is told by its top. Sounds and the other assets; layouts; dashes and
   feathers; a trim path on a fill; draw rules (a shape drawn out of the order of the
   file).
 - Of images: one whose picture is not in the file (it is hosted elsewhere), which

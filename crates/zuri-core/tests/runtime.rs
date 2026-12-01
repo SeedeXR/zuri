@@ -849,6 +849,40 @@ fn a_layout_sizes_itself_around_its_text() {
 }
 
 #[test]
+fn a_constraint_puts_a_thing_at_a_point_of_the_box_of_a_texts_lines() {
+    // A pin at the far corner of a Text's box (`originX` 1, `originY` 1): where its line
+    // ends, and a line's height below its top (20 x 1.2), not where its letters do. So in
+    // the first frame, before anything is drawn, and in an artboard with no Layout.
+    let file = compile(
+        r##"{ "zuri": 1, "children": [ { "type": "FontAsset", "name": "Outfit", "bytes": "@assets/Outfit.ttf" },
+            { "type": "Artboard", "width": 200, "height": 100, "children": [
+              { "type": "Text", "name": "label", "asset": "Outfit", "text": "IIII", "size": 20, "x": 50, "y": 30, "children": [ { "type": "Fill", "color": "#ffffff" } ] },
+              { "type": "Node", "name": "pin", "children": [ { "type": "Constraint", "constrain": "transform", "target": "label", "originX": 1, "originY": 1 } ] } ] } ] }"##,
+    );
+    let mut inst = Instance::new(&file, 0).unwrap();
+    inst.advance(0.0);
+    let at = |name: &str| file.objects.iter().position(|o| o.str(zuri_core::schema::p::NAME) == Some(name)).unwrap() as u32;
+    // (`bounds` is of the letters: the line goes on past the last one by its side bearing,
+    // and below them by the descent and the room between lines.)
+    let (pin, ink) = (inst.world_matrix(at("pin")).unwrap(), inst.bounds(at("label")).unwrap());
+    assert!(pin.tx > ink[2] && pin.tx < ink[2] + 3.0 && (pin.ty - 54.0).abs() < 0.01 && ink[3] < 51.0, "{pin:?} by {ink:?}");
+    // A Text set along a path has no box of lines: it is the box of its letters where
+    // they are, bent round the arc.
+    let bent = compile(
+        r##"{ "zuri": 1, "children": [ { "type": "FontAsset", "name": "Outfit", "bytes": "@assets/Outfit.ttf" },
+            { "type": "Artboard", "width": 300, "height": 300, "children": [
+              { "type": "Shape", "name": "arc", "x": 30, "y": 150, "children": [ { "type": "Path", "d": "M0 0 Q120 -120 240 0" } ] },
+              { "type": "Text", "name": "label", "asset": "Outfit", "text": "AVATAR", "size": 20, "follow": "arc", "children": [ { "type": "Fill", "color": "#ffffff" } ] },
+              { "type": "Node", "name": "pin", "children": [ { "type": "Constraint", "constrain": "transform", "target": "label", "originX": 1, "originY": 1 } ] } ] } ] }"##,
+    );
+    let mut inst = Instance::new(&bent, 0).unwrap();
+    inst.advance(0.0);
+    let at = |name: &str| bent.objects.iter().position(|o| o.str(zuri_core::schema::p::NAME) == Some(name)).unwrap() as u32;
+    let (pin, ink) = (inst.world_matrix(at("pin")).unwrap(), inst.bounds(at("label")).unwrap());
+    assert!((pin.tx - ink[2]).abs() < 0.5 && (pin.ty - ink[3]).abs() < 0.5, "{pin:?} by {ink:?}");
+}
+
+#[test]
 fn a_constraint_in_a_file_made_by_hand_does_not_panic() {
     // The compiler puts a Constraint in something that has a place and points it at something
     // that has one. A file made some other way may hang it on the artboard itself, or point

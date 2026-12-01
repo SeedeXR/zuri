@@ -228,7 +228,8 @@ pub struct Instance {
     /// In the instance the host holds: where the pointer was when the wheel last moved
     /// something, until the next advance has put that in its place.
     rolled: Option<(f32, f32)>,
-    /// Per node, when the artboard has Layouts: the box of a Text's lines.
+    /// Per node: the box of a Text's lines, once they are set (by Layouts, by Constraints
+    /// that put something at a point of it, or by drawing).
     lines: Vec<[f32; 4]>,
     /// Texts whose letters a Modifier fades one by one: the outline of the Text or Run
     /// again (node, opacity, outline), in stretches of one opacity. `draw` paints these.
@@ -333,7 +334,7 @@ impl Instance {
             off: false,
             swiped: false,
             rolled: None,
-            lines: Vec::new(),
+            lines: vec![[0.0; 4]; ab.nodes.len()],
             tints: Vec::new(),
             vm: ab.vm.iter().map(|v| VmVal { num: v.num, color: v.color, text: v.text.clone(), fired: false, pending: false }).collect(),
             player: Player::None,
@@ -1109,6 +1110,17 @@ impl Instance {
         for skin in &ab.skins {
             self.geo[skin.path as usize] = None;
         }
+        // A Text that a `transform` Constraint puts something at a point of is measured by
+        // the box of its lines: they are set before the Constraints (drawing sets the rest,
+        // and skips these). One set along a path waits for where that path is.
+        if cfg!(feature = "text") && !ab.order.is_empty() {
+            for c in (0..ab.nodes.len() as u32).filter(|c| ab.nodes[*c as usize].ty == t::CONSTRAINT) {
+                let text = self.node_ref(c, p::TARGET).filter(|n| self.u(c, p::CONSTRAIN) == 3 && ab.nodes[*n as usize].ty == t::TEXT_NODE);
+                if let Some(text) = text.filter(|n| self.node_ref(*n, p::FOLLOW).is_none() && self.geo[*n as usize].is_none()) {
+                    self.lay_text(text);
+                }
+            }
+        }
         // What `ik` Constraints turn each bone by, in degrees (only the second pass has any).
         let mut turned = vec![0.0; ab.order.len()];
         for pass in 0..=usize::from(!ab.order.is_empty()) {
@@ -1187,7 +1199,6 @@ impl Instance {
         self.starts.resize(ab.nodes.len(), f32::INFINITY);
         // Texts are measured by their lines: lay out the ones that changed (once: the
         // outlines are kept for drawing).
-        self.lines.resize(ab.nodes.len(), [0.0; 4]);
         for n in 0..ab.nodes.len() {
             if cfg!(feature = "text") && ab.nodes[n].ty == t::TEXT_NODE && self.geo[n].is_none() {
                 self.lay_text(n as u32);
@@ -1606,7 +1617,11 @@ impl Instance {
                 let given = |key: u16| self.file.objects[ab.nodes[c as usize].obj as usize].get(key).is_some();
                 let mut at = pt(tw.tx, tw.ty);
                 if given(p::ORIGIN_X) || given(p::ORIGIN_Y) {
-                    if let Some(b) = geom::bounds(&self.contours(target, 0.25)) {
+                    // (A Text's box is that of its lines, whatever its letters are.)
+                    // (One set along a path is the box of its letters, where they are.)
+                    let lined = ab.nodes[target as usize].ty == t::TEXT_NODE && self.node_ref(target, p::FOLLOW).is_none();
+                    let text = lined.then(|| self.lines[target as usize]);
+                    if let Some(b) = text.or_else(|| geom::bounds(&self.contours(target, 0.25))) {
                         at = tw.apply(pt(b[0] + (b[2] - b[0]) * self.f(c, p::ORIGIN_X), b[1] + (b[3] - b[1]) * self.f(c, p::ORIGIN_Y)));
                     }
                 }
