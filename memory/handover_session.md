@@ -5,6 +5,65 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 01:27:00 - Session 4 (continued): a Rive file's component lists
+
+**Found at the start of this unit.** e341d09 (Start) on `ci`, its waiter running.
+
+**Done.** The importer gathers every instance of each view model before the artboards
+(`vms`: instances, their values, each list's items) and a component list
+(ArtboardComponentList) bound by `listSource` (800) to a list of the artboard's own view
+model (by number, or by name through the manifest) becomes a NestedArtboard of the
+artboard of its items' view model, `count` its items, laid out along its layout's flow
+and gap (an artboard that holds a component list lays out, as one that holds a layout
+does), each copy given its item's values by Starts with `copy` (attached at the end,
+once that artboard's Properties have names; an enum's value kept within its Options).
+Said: a list through a converter or of another view model, items of several view
+models or of one no artboard is of, and a nested artboard (a list's copies too) of an
+artboard that hugs what it holds (Zuri's are as big as their artboard). A list
+property is no longer said by itself: what reads it says what it loses.
+
+**Measured.** The 535 files against Rive's WebGL2 renderer, the default instance bound:
+315 within 1% (310), 67 between (64), 152 off by 5% or more (160).
+`component_list_row_click`, `component_list_hit_order`, `frozen_pose_rows`,
+`virtualized_list_display_none`, `virtualized_row_hover_exit` to 0%. Worse:
+`instance_value_binds` (0 to 40%): Rive's npm runtime draws nothing, rive-runtime's
+own test (`instance_value_bind_test.cpp`, "list item instance value binds follow the
+host both ways") has the rows; `nested_hug` and `global_variables_test`: their item
+artboards hug what they hold (said; the todo's NestedArtboardLayout sizing).
+
+**Reviews.** The code review: a list's copies went past the bounds of nested artboards
+(a list of its own artboard never ended): at the end, each list in turn is an edge of
+a graph of the nested artboards that are made (`nested`) and the lists kept so far;
+one that closes a ring, or takes an artboard past the 4096 or 8 deep (`bounded`), is
+taken out again (`detach`) and said. (A first try refused a list of an artboard that
+holds any list: two files with lists in a list's rows went from under 1% to 1.1 and
+1.4%; the graph keeps them.) Untested: a refused list's edge taken back out (it needs
+two lists in one host);
+a string that begins with `#` is a `textValue` (a `value` is a color: the build
+failed); two Starts of one Property for one copy are refused, a copy's own wins over
+one for every copy whatever their order (the runtime applies those of every copy
+first: a sort in `build_nests` cost the lite 1.3 KB), a bool's Start is 1 or 0; a bind of a list
+to what is not a component list says so (it said a nested view model's); a doc
+comment back on its function; a dead insert gone; the editor shows a Start of an enum
+(and an enum Property) as a choice of its Options (it showed 0), driven in headless
+Chrome (`browser.mjs`). Kept: the lite tripwire raised by 1 KB with Start, as it has
+been for each player feature, under the 100 KB budget. The ponytail review: one value
+helper for Properties and Starts (`valued`), one for what a bind reads (`read`), the
+enum's options from the file, not a map.
+
+**Verified.** `bash scripts/verify.sh` exit 0 (OK), the lite wasm 91,848 bytes brotli
+(92,000 tripwire); the editor driven in headless Chrome with the enum Start check;
+mutation checks of the import (copy, count, flow, gap, the artboard laying out a
+list, several view models, `listSource`, hug notes, an enum's options and its clamp,
+the bind's name and number and converter, `#` strings, the bounds' size, depth, copies,
+the refused-nest filter, `detach`), of Start (bool, two of one copy, the order) and of
+the editor's enum control: each caught; the sweep 315 / 67 / 152.
+
+**Open.** Artboards that hug what they hold; a list's own changes (add, remove) and
+items of several view models; then Luau (the API first).
+
+---
+
 ## 2026-12-02 00:58:57 - Session 4 (continued): Start, a value a nested artboard starts with
 
 **Found at the start of this unit.** 821d641 (a Solo's keys) on `main`: CI `success`,

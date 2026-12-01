@@ -1342,7 +1342,8 @@ fn a_nested_artboard_with_a_count_is_a_list() {
 #[test]
 fn a_nested_artboard_starts_with_what_its_starts_say() {
     // `Main` lists `n` Rows; each Row has a tint, a label, a bool `on` and a mode. Every
-    // copy starts `on`; the second starts green; the first starts labelled "hi"; every
+    // copy starts `on`; the second starts green, and every copy blue (the second's own
+    // wins, though it comes first); the first starts labelled "hi", the second "#1"; every
     // copy starts on the mode "busy", by name. `extra` is what the Starts are.
     let source = |extra: &str| {
         format!(
@@ -1361,12 +1362,13 @@ fn a_nested_artboard_starts_with_what_its_starts_say() {
         )
     };
     let starts = r##", { "type": "Start", "into": "on", "value": true }, { "type": "Start", "into": "tint", "value": "#00ff00", "copy": 2 },
-        { "type": "Start", "into": "label", "value": "hi", "copy": 1 }, { "type": "Start", "into": "mode", "value": "busy" }"##;
+        { "type": "Start", "into": "tint", "value": "#0000ff" }, { "type": "Start", "into": "label", "value": "hi", "copy": 1 },
+        { "type": "Start", "into": "label", "textValue": "#1", "copy": 2 }, { "type": "Start", "into": "mode", "value": "busy" }"##;
     let mut inst = play(&load(&source(starts)));
     inst.advance(0.0);
     assert_eq!(
         (inst.color("rows/0/tint"), inst.color("rows/1/tint"), inst.string("rows/0/label"), inst.string("rows/1/label")),
-        (Some(0xffff_0000), Some(0xff00_ff00), Some("hi"), Some(""))
+        (Some(0xff00_00ff), Some(0xff00_ff00), Some("hi"), Some("#1"))
     );
     assert_eq!(["rows/0/on", "rows/1/on", "rows/0/mode", "rows/1/mode"].map(|name| inst.number(name)), [Some(1.0), Some(1.0), Some(1.0), Some(1.0)]);
     // Only a start: set otherwise, it stays (a Bind `into` would write it back each frame).
@@ -1376,14 +1378,20 @@ fn a_nested_artboard_starts_with_what_its_starts_say() {
     // A copy made later starts as the Starts say too: the third, as the first two were.
     assert!(inst.set_number("n", 3.0));
     inst.advance(0.1);
-    assert_eq!((inst.number("rows/2/on"), inst.color("rows/2/tint"), inst.string("rows/2/label")), (Some(1.0), Some(0xffff_0000), Some("")));
+    assert_eq!((inst.number("rows/2/on"), inst.color("rows/2/tint"), inst.string("rows/2/label")), (Some(1.0), Some(0xff00_00ff), Some("")));
     // Refused when the file is built: a Start of what the artboard has not, of a trigger, of
-    // another kind, of an Option an enum has not, or of what a Bind writes into.
+    // another kind (a bool's is 1 or 0), of an Option an enum has not, two of one Property
+    // for one copy, or of what a Bind writes into.
     for (wrong, says) in [
         (r#", { "type": "Start", "into": "gone", "value": 1 }"#, "no view-model Property named 'gone'"),
         (r#", { "type": "Start", "into": "go", "value": 1 }"#, "a Start of 'go' needs a value of its kind"),
         (r##", { "type": "Start", "into": "on", "value": "#00ff00" }"##, "a Start of 'on' needs a value of its kind"),
         (r#", { "type": "Start", "into": "mode", "value": "asleep" }"#, "a Start of 'mode' needs a value of its kind"),
+        (r#", { "type": "Start", "into": "on", "value": 0.5 }"#, "a Start of 'on' needs a value of its kind"),
+        (
+            r#", { "type": "Start", "into": "on", "value": 1, "copy": 2 }, { "type": "Start", "into": "on", "value": 0, "copy": 2 }"#,
+            "two Starts of 'on' for the same copy",
+        ),
         (
             r#", { "type": "Bind", "source": "lit", "into": "on" }, { "type": "Start", "into": "on", "value": true }"#,
             "a Start of 'on' is written over by a Bind",

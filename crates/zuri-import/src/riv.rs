@@ -182,6 +182,12 @@ const SAME: Converted = Converted { mul: 1.0, add: 0.0, not: false, text: None }
 /// A file's manifest: names by number, and paths (of names) by number.
 type Manifest = (BTreeMap<u64, String>, BTreeMap<u64, Vec<u64>>);
 
+/// Each view model's instances, in order; each instance's values, by property; each list
+/// value's items, each a view model and its instance's number.
+type Vms = (BTreeMap<u64, Vec<usize>>, BTreeMap<usize, BTreeMap<u64, usize>>, BTreeMap<usize, Vec<(u64, u64)>>);
+/// A component list's items: each a view model and its instance.
+type Items = Vec<(u64, usize)>;
+
 struct Riv<'a> {
     objects: &'a [Obj],
     /// For each object, the objects inside it, in the order of the file.
@@ -232,6 +238,8 @@ struct Riv<'a> {
     /// For each NestedArtboard that is in the document: what it says of itself there
     /// (its artboard, what it plays), and whether it is off its own place.
     nests: BTreeMap<usize, (Map<String, J>, bool)>,
+    /// Of each artboard, the artboards its nested artboards that are made are of.
+    nested: Vec<Vec<usize>>,
     /// For each of those, a name for the group it is in where it is in one (a host
     /// finds a nested artboard by its own name, and a Track the group by this one);
     /// and those that are in one.
@@ -249,6 +257,18 @@ struct Riv<'a> {
     /// artboard and machine being made.
     inputs: BTreeMap<(usize, usize, u64), (String, &'static str)>,
     making: (usize, usize),
+    /// Each view model's instances (by number), each instance's values (by its property's
+    /// number), each list's items (a view model and an instance of it, by numbers).
+    vms: Vms,
+    /// Of each component list its items (a view model, and the instance), from its bind;
+    /// the lists made, to have Starts once their artboards' Properties have names (the
+    /// artboard, the list, the artboard of its items, the items); and each artboard's
+    /// name and view model; each artboard's Properties; an enum Property's Options, how
+    /// many, by its view model and its number.
+    lists: BTreeMap<usize, Items>,
+    listed: Vec<(usize, usize, usize, Items)>,
+    boarded: Vec<(String, Option<u64>, bool)>,
+    properties: BTreeMap<usize, Properties>,
     /// The places of the artboard being made: an id is a place among them.
     places: Vec<usize>,
     /// Whether a layout's own place, turn and scale count (files of 7.3 on: before, Rive
@@ -1829,6 +1849,10 @@ impl<'a> Riv<'a> {
                     self.leave("the blend mode of a nested artboard");
                 }
                 let (apart, seen) = (nest.as_ref().is_some_and(|nest| nest.1), nest.is_some());
+                let board = nest.as_ref().and_then(|nest| nest.0.get("artboard")).and_then(J::as_str);
+                if self.boarded.iter().any(|of| Some(of.0.as_str()) == board && of.2) {
+                    self.leave("nested artboards that hug what they hold (Zuri's are as big as their artboard)");
+                }
                 Some(self.hold(i, nest.map(|nest| ("NestedArtboard", nest.0)), apart, seen))
             }
             // (What a nested artboard plays is said by it.)
@@ -1843,6 +1867,31 @@ impl<'a> Riv<'a> {
             // (An artboard's events are with its animations, whatever group they are in.)
             // (What a group is clipped to is with the group.)
             "Fill" | "Stroke" | "Event" | "OpenUrlEvent" | "AudioEvent" | "ClippingShape" => None,
+            // A component list: copies of the artboard of its items' view model, as many as
+            // they are, each starting with its item's values (the Starts are made once that
+            // artboard's Properties have names).
+            "ArtboardComponentList" => {
+                let Some(items) = self.lists.get(&i).cloned() else {
+                    self.pass(i);
+                    return None;
+                };
+                let board = match items.first() {
+                    None => return None,
+                    Some(&(model, _)) if items.iter().all(|item| item.0 == model) => self.boarded.iter().position(|board| board.1 == Some(model)),
+                    _ => None,
+                };
+                let Some(board) = board else {
+                    self.leave("component lists of items of several view models, or of one no artboard is of");
+                    return None;
+                };
+                if self.boarded[board].2 {
+                    self.leave("nested artboards that hug what they hold (Zuri's are as big as their artboard)");
+                }
+                let mut o = self.placed("NestedArtboard", i, true);
+                o.extend([("artboard".to_string(), json!(self.boarded[board].0)), ("count".to_string(), json!(items.len()))]);
+                self.listed.push((self.making.0, i, board, items));
+                Some(J::Object(o))
+            }
             // (A layout's style is said by the layout; one of an artboard that holds no
             // layouts lays out nothing.)
             "LayoutComponentStyle" => None,
@@ -2041,6 +2090,18 @@ impl<'a> Riv<'a> {
         for at in self.inside[i].clone().into_iter().rev() {
             let (made_child, fill) = match self.objects[at].name() {
                 "LayoutComponent" => self.layout(at).map_or((None, None), |(o, fill)| (Some(o), Some(fill))),
+                // (A component list's items are laid out as the layout lays out its children:
+                // along its flow, its gap apart.)
+                "ArtboardComponentList" => {
+                    let mut list = self.drawable(at, i);
+                    if let Some(list) = list.as_mut().and_then(J::as_object_mut) {
+                        if !row {
+                            list.insert("flow".into(), json!("column"));
+                        }
+                        list.extend(o.get("gap").map(|gap| ("gap".to_string(), gap.clone())));
+                    }
+                    (list, Some([None, None]))
+                }
                 _ => (self.drawable(at, i), None),
             };
             let Some(mut child) = made_child else { continue };
@@ -2591,26 +2652,41 @@ impl<'a> Riv<'a> {
         }
     }
 
+    /// The number in the artboard's view model of the property that `bind` reads: by its
+    /// name (16: the path is the manifest's, of names), or by its number; none where it
+    /// is another view model's.
+    fn read(&self, bind: &Obj) -> Option<u64> {
+        let path = if let Some(Val::Bytes(bytes)) = bind.get("sourcePathIds") { ids(bytes) } else { Vec::new() };
+        match path[..] {
+            [id] if bind.u("flags", 0) & 16 != 0 => match self.manifest.1.get(&id)?.as_slice() {
+                [name] => self.model.2.get(self.manifest.0.get(name)?).copied(),
+                _ => None,
+            },
+            [of, at] if bind.u("flags", 0) & 16 == 0 && Some(of) == self.model.0 => Some(at),
+            _ => None,
+        }
+    }
+
+    /// The items of the list of the artboard's view model that `bind` reads (as its first
+    /// instance has them), each a view model and an instance of it; none where it reads
+    /// none, or through a converter.
+    fn items(&self, bind: &Obj) -> Option<Items> {
+        let at = self.read(bind).filter(|_| bind.get("converterId").is_none())?;
+        let list = *self.vms.1.get(self.vms.0.get(&self.model.0?)?.first()?)?.get(&at)?;
+        let items = self.vms.2.get(&list).into_iter().flatten();
+        Some(items.filter_map(|(model, n)| Some((*model, *self.vms.0.get(model)?.get(*n as usize)?))).collect())
+    }
+
     /// The property of the artboard's view model that the bind `bind` reads, by its name,
     /// with its kind; or why it is none.
     fn source(&self, bind: &Obj) -> std::result::Result<(String, &'static str), &'static str> {
-        let path = if let Some(Val::Bytes(bytes)) = bind.get("sourcePathIds") { ids(bytes) } else { Vec::new() };
-        // (By name (16): the path is the manifest's, of names from the artboard's view model.)
-        let named = |id: &u64| self.manifest.1.get(id)?.iter().map(|name| self.manifest.0.get(name)).collect::<Option<Vec<_>>>();
-        let source = match path[..] {
-            [id] if bind.u("flags", 0) & 16 != 0 => match named(&id).as_deref() {
-                Some([name]) => self.model.2.get(*name).and_then(|at| self.model.1.get(at)),
-                _ => None,
-            },
-            _ if bind.u("flags", 0) & 16 == 0 => self.numbered(&path),
-            _ => None,
-        };
-        match source {
+        match self.read(bind).map(|at| self.model.1.get(&at)) {
+            Some(None) => Err("binds of a view-model property that is a list, a view model, an artboard or a picture"),
             None if bind.u("flags", 0) & 16 != 0 => {
                 Err("binds by a name that is not one of the artboard's view model (no manifest gives it, or it is of a nested or a host's view model)")
             }
             None => Err("binds of what is not a property of the artboard's own view model (a nested view model's)"),
-            Some(source) => Ok(source.clone()),
+            Some(Some(source)) => Ok(source.clone()),
         }
     }
 
@@ -2794,6 +2870,14 @@ impl<'a> Riv<'a> {
             self.leave(o.name());
             return None;
         }
+        // (A component list's items are those of the list it is bound to: `drawable`.)
+        if class == "ArtboardComponentList" && o.u("propertyKey", 0) == 800 {
+            match self.items(o) {
+                Some(items) => drop(self.lists.insert(to, items)),
+                None => self.leave("component lists of a list that is not the artboard's own view model's, or through a converter"),
+            }
+            return None;
+        }
         let key = o.u("propertyKey", 0);
         let property = u16::try_from(key).ok().and_then(property).map_or("", |property| property.0);
         let Some((target, zuri, turn)) =
@@ -2919,9 +3003,72 @@ fn attach(o: &mut J, binds: &mut BTreeMap<String, Vec<J>>) {
     }
 }
 
+/// How many nested artboards the artboard `at` comes to, and how deep they go, where
+/// `edges` are each artboard's nested ones (an artboard, and how many copies of it);
+/// `done` holds what is worked out, `on` those being looked at. Why where it breaks a bound.
+fn bounded(
+    at: usize,
+    edges: &[Vec<(usize, usize)>],
+    done: &mut [Option<(usize, usize)>],
+    on: &mut [bool],
+) -> std::result::Result<(usize, usize), &'static str> {
+    if let Some(found) = done[at] {
+        return Ok(found);
+    }
+    if on[at] {
+        return Err("component lists of an artboard that holds them, itself or through others (it would never end)");
+    }
+    on[at] = true;
+    let (mut size, mut deep) = (0usize, 0);
+    for &(of, copies) in &edges[at] {
+        let (more, under) = bounded(of, edges, done, on)?;
+        (size, deep) = (size.saturating_add(copies.saturating_mul(more + 1)), deep.max(under + 1));
+    }
+    on[at] = false;
+    if size > MAX_NESTED as usize {
+        return Err("nested artboards past the 4096 that one instance may hold");
+    }
+    if deep > 8 {
+        return Err("nested artboards more than 8 deep (Zuri makes none below that)");
+    }
+    done[at] = Some((size, deep));
+    Ok((size, deep))
+}
+
+/// Takes the NestedArtboard called `name` out of what `o` holds, however deep.
+fn detach(o: &mut J, name: &str) {
+    if let Some(children) = o.get_mut("children").and_then(J::as_array_mut) {
+        children.retain(|child| child["type"] != "NestedArtboard" || child.get("name").and_then(J::as_str) != Some(name));
+        children.iter_mut().for_each(|child| detach(child, name));
+    }
+}
+
 /// What the numbers in a state machine mean: the artboard's places, its animations
 /// (name, seconds) and its events by where they are.
 type Told<'a> = (&'a [usize], &'a [(String, f64)], &'a BTreeMap<usize, String>);
+
+/// The value of a view-model property of `kind` that an instance's `value` holds, or the
+/// kind's own where it holds none (an enum's within its `options`), with the key it goes
+/// by (a string that begins with `#` is a `textValue`: a `value` that does is a color);
+/// none of a kind without one (a trigger).
+fn valued(kind: &str, value: Option<&Obj>, options: usize) -> Option<(&'static str, J)> {
+    let color = |value: &Obj| if let Some(Val::Color(color)) = value.get("propertyValue") { *color } else { 0xff00_0000 };
+    let text = value.and_then(|value| value.text("propertyValue")).unwrap_or_default();
+    if kind == "string" && text.starts_with('#') {
+        return Some(("textValue", json!(text)));
+    }
+    Some((
+        "value",
+        match kind {
+            "number" => num(value.map_or(0.0, |value| value.f("propertyValue", 0.0))),
+            "bool" => json!(value.is_some_and(|value| value.u("propertyValue", 0) != 0)),
+            "string" => json!(text),
+            "color" => hex(value.map_or(0xff00_0000, color), 1.0),
+            "enum" => json!(value.map_or(0, |value| value.u("propertyValue", 0)).min(options as u64 - 1)),
+            _ => return None,
+        },
+    ))
+}
 
 /// The object the id `id` of `of` names: a place among `places`.
 fn place_of(of: &Obj, id: &str, places: &[usize]) -> Option<usize> {
@@ -3051,26 +3198,36 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
     // what Rive binds an artboard to when nothing else is said (`File::
     // createDefaultViewModelInstance`), each of its values by the property's number.
     let (mut models, mut enums): (Vec<Vec<usize>>, Vec<Vec<usize>>) = (Vec::new(), Vec::new());
-    let (mut first, mut filling): (BTreeMap<u64, BTreeMap<u64, usize>>, Option<u64>) = (BTreeMap::new(), None);
+    // (All of each view model's instances, in order, and each instance's values; a list's
+    // value is followed by its items, each an instance of a view model, by its number.)
+    let (mut instances, mut values, mut items): Vms = Default::default();
+    let (mut instance, mut list) = (None, None);
+    let before = boards[0][0];
     for (at, o) in objects.iter().enumerate() {
         match o.name() {
             "ViewModel" => models.push(Vec::new()),
             "DataEnumCustom" | "DataEnum" => enums.push(Vec::new()),
             "DataEnumValue" => enums.last_mut().into_iter().for_each(|values| values.push(at)),
             name if name.starts_with("ViewModelProperty") => models.last_mut().into_iter().for_each(|model| model.push(at)),
-            "ViewModelInstance" if at < boards[0][0] => {
-                let model = o.u("viewModelId", 0);
-                filling = (!first.contains_key(&model)).then_some(model);
-                first.entry(model).or_default();
+            "ViewModelInstance" if at < before => {
+                instances.entry(o.u("viewModelId", 0)).or_default().push(at);
+                instance = Some(at);
             }
-            name if KINDS.iter().any(|kind| kind.1 == name) && at < boards[0][0] => {
-                if let Some(values) = filling.and_then(|model| first.get_mut(&model)) {
-                    values.insert(o.u("viewModelPropertyId", 0), at);
+            name if at < before && (KINDS.iter().any(|kind| kind.1 == name) || name == "ViewModelInstanceList") => {
+                if let Some(instance) = instance {
+                    values.entry(instance).or_default().insert(o.u("viewModelPropertyId", 0), at);
+                }
+                list = (name == "ViewModelInstanceList").then_some(at).or(list);
+            }
+            "ViewModelInstanceListItem" if at < before => {
+                if let Some(list) = list {
+                    items.entry(list).or_default().push((o.u("viewModelId", 0), o.u("viewModelInstanceId", 0)));
                 }
             }
             _ => {}
         }
     }
+
     // What is inside what, asked once every place is known: a file may have what holds
     // an object after it. A Component that does not say is the artboard's own.
     let (mut inside, mut up) = (vec![Vec::new(); objects.len()], vec![None; objects.len()]);
@@ -3152,6 +3309,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         styled: BTreeMap::new(),
         ranged: BTreeMap::new(),
         nests: BTreeMap::new(),
+        nested: Vec::new(),
         aside: BTreeMap::new(),
         aims: BTreeMap::new(),
         boxes: BTreeMap::new(),
@@ -3159,6 +3317,11 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         wrapped: BTreeSet::new(),
         model: (None, BTreeMap::new(), BTreeMap::new()),
         places: Vec::new(),
+        vms: (instances, values, items),
+        lists: BTreeMap::new(),
+        listed: Vec::new(),
+        boarded: Vec::new(),
+        properties: BTreeMap::new(),
         inputs: BTreeMap::new(),
         making: (0, 0),
         switched,
@@ -3321,9 +3484,21 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             size[board] = Some(sum);
         }
     }
+    r.nested = held.iter().map(|nests| nests.iter().filter(|nest| r.nests.contains_key(&nest.0)).filter_map(|nest| nest.1).collect()).collect();
     let (mut children, mut used) = (Vec::new(), BTreeSet::new());
+    r.boarded = boards
+        .iter()
+        .zip(&titles)
+        .map(|(places, title)| {
+            let from = &objects[places[0]];
+            let style = place_of(from, "styleId", places).map(|at| &objects[at]);
+            let hugs = style.is_some_and(|style| style.u("layoutWidthScaleType", 0) == 2 || style.u("layoutHeightScaleType", 0) == 2);
+            (title.0.clone(), from.get("viewModelId").map(|_| from.u("viewModelId", 0)), hugs)
+        })
+        .collect();
     for (board, (places, (name, anims, parts, machines, animated))) in boards.iter().zip(&titles).enumerate() {
         r.places = places.clone();
+        r.making = (board, 0);
         let (i, from) = (places[0], &objects[places[0]]);
         // What an animation keys is found by its name, which no other object of the
         // artboard may have: the file's name where that is so, or that and a number.
@@ -3349,11 +3524,21 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             }
         };
         for (n, &at) in model.map_or(&[][..], |model| &models[model as usize]).iter().enumerate() {
+            // By the name the file gives it, a list's too (a component list finds it so).
+            // ponytail: by its name, the first property of that name; Rive's is the first
+            // among its instance's values, which is that where they are in the properties'
+            // order. Keyed by the instance's order if two of one name ever differ.
+            let said = r.called(at).unwrap_or_else(|| "property".into());
+            known.entry(said.clone()).or_insert(n as u64);
             let Some(&(_, _, kind)) = KINDS.iter().find(|kind| kind.0 == objects[at].name()) else {
-                say(&mut r, "view-model properties that are lists, view models, artboards, pictures and the like");
+                // (A list is the items of the component lists bound to it, and what else
+                // reads it is said where it is read.)
+                if objects[at].name() != "ViewModelPropertyList" {
+                    say(&mut r, "view-model properties that are view models, artboards, pictures and the like");
+                }
                 continue;
             };
-            let value = model.and_then(|model| first.get(&model)?.get(&(n as u64))).map(|value| &objects[*value]);
+            let value = model.and_then(|model| r.vms.1.get(r.vms.0.get(&model)?.first()?)?.get(&(n as u64))).map(|value| &objects[*value]);
             let options: Vec<String> = objects[at]
                 .get("enumId")
                 .and_then(|_| enums.get(objects[at].u("enumId", 0) as usize))
@@ -3365,34 +3550,23 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
                 say(&mut r, "view-model enums with no values");
                 continue;
             }
-            let said = r.called(at).unwrap_or_else(|| "property".into());
             let wanted = said.replace('/', "-");
             if wanted != said {
                 say(&mut r, "view-model properties with a / in their name (it is a -)");
             }
             let name = naming.0.give(&wanted, &|_| true);
             let mut o = json!({ "type": "Property", "name": name, "valueType": kind });
-            let color = |value: &Obj| if let Some(Val::Color(color)) = value.get("propertyValue") { *color } else { 0xff00_0000 };
-            match kind {
-                "number" => o["value"] = num(value.map_or(0.0, |value| value.f("propertyValue", 0.0))),
-                "bool" => o["value"] = json!(value.is_some_and(|value| value.u("propertyValue", 0) != 0)),
-                "string" => o["value"] = json!(value.and_then(|value| value.text("propertyValue")).unwrap_or_default()),
-                "color" => o["value"] = hex(value.map_or(0xff00_0000, color), 1.0),
-                "enum" => {
-                    let mut called = Names::default();
-                    let options: Vec<J> = options.iter().map(|option| json!({ "type": "Option", "name": called.give(option, &|_| true) })).collect();
-                    o["value"] = json!(value.map_or(0, |value| value.u("propertyValue", 0)).min(options.len() as u64 - 1));
-                    o["children"] = J::Array(options);
-                }
-                _ => {}
+            if let Some((key, value)) = valued(kind, value, options.len()) {
+                o[key] = value;
+            }
+            if kind == "enum" {
+                let mut called = Names::default();
+                o["children"] = options.iter().map(|option| json!({ "type": "Option", "name": called.give(option, &|_| true) })).collect();
             }
             properties.push(o);
             kinds.insert(n as u64, (name, kind));
-            // ponytail: by its name, the first property of that name; Rive's is the first
-            // among its instance's values, which is that where they are in the properties'
-            // order. Keyed by the instance's order if two of one name ever differ.
-            known.entry(said).or_insert(n as u64);
         }
+        r.properties.insert(board, kinds.clone());
         r.model = (model, kinds, known);
         // What something is clipped to is found by name too: the one Shape that a
         // ClippingShape names or that what it names holds. (How many Shapes each object
@@ -3470,6 +3644,8 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             .chain(r.aims.values().copied())
             .chain(bound)
             .chain(clipping)
+            // (A component list is found by its name, for its Starts.)
+            .chain(r.lists.keys().copied().filter(|list| places.contains(list)))
             // (A Solo whose shown group is keyed is keyed by its name.)
             .chain(r.switched.iter().copied().filter(|solo| places.contains(solo)))
             .collect();
@@ -3520,9 +3696,9 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         // What is in an artboard, and its own paints, are placed from its origin, a point of its box.
         let origin = (from.f("originX", 0.0) * w, from.f("originY", 0.0) * h);
         let mut inside: Vec<J> = r.inside[i].clone().into_iter().filter_map(|child| r.paint(child, origin)).collect();
-        // An artboard that holds layouts lays them out: Rive's artboard is a layout too, of
-        // its own size and style. What it holds that is not a layout stays where it is.
-        let mut drawn = if r.inside[i].iter().any(|at| objects[*at].name() == "LayoutComponent") {
+        // An artboard that holds layouts (or component lists) lays them out: Rive's artboard
+        // is a layout too, of its own size and style. What it holds that is not a layout stays where it is.
+        let mut drawn = if r.inside[i].iter().any(|at| matches!(objects[*at].name(), "LayoutComponent" | "ArtboardComponentList")) {
             let mut root = Map::from_iter([("type".to_string(), json!("Layout")), ("width".to_string(), num(w)), ("height".to_string(), num(h))]);
             let style = r.style(i);
             let row = r.container(style, &mut root);
@@ -3776,6 +3952,46 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
     }
     for _ in (0..models.len() as u64).filter(|model| !used.contains(model)) {
         r.leave("view models that no artboard is of");
+    }
+    // What each item of a component list holds starts its copy: every property of its view
+    // model that its artboard has as a Property, with the item's value, or the kind's own.
+    // A list's copies are nested artboards, within their bounds: a list of an artboard that
+    // holds it, itself or through others, would never end, and none may take an artboard
+    // past the 4096 or 8 deep. Each list is taken in turn; one that breaks a bound is
+    // taken out again.
+    let mut edges: Vec<Vec<(usize, usize)>> = r.nested.iter().map(|of| of.iter().map(|of| (*of, 1)).collect()).collect();
+    let mut kept = Vec::new();
+    for entry in std::mem::take(&mut r.listed) {
+        edges[entry.0].push((entry.2, entry.3.len()));
+        let mut done = vec![None; edges.len()];
+        match (0..edges.len()).try_for_each(|at| bounded(at, &edges, &mut done, &mut vec![false; edges.len()]).map(drop)) {
+            Ok(()) => kept.push(entry),
+            Err(why) => {
+                edges[entry.0].pop();
+                r.leave(why);
+                if let (Some(artboard), Some(name)) = (children.get_mut(entry.0), r.names.get(&entry.1)) {
+                    detach(artboard, name);
+                }
+            }
+        }
+    }
+    for (board, list, of, items) in kept {
+        let (Some(properties), Some(name)) = (r.properties.get(&of), r.names.get(&list)) else { continue };
+        let mut starts = Vec::new();
+        for (copy, (model, instance)) in items.iter().enumerate() {
+            for (n, (into, kind)) in properties {
+                let value = r.vms.1.get(instance).and_then(|values| values.get(n)).map(|value| &objects[*value]);
+                // (An enum's value is kept within its Options.)
+                let property = &objects[models[*model as usize][*n as usize]];
+                let options = property.get("enumId").and_then(|_| enums.get(property.u("enumId", 0) as usize)).map_or(1, Vec::len);
+                let Some((key, value)) = valued(kind, value, options) else { continue };
+                starts.push(json!({ "type": "Start", "into": into, key: value, "copy": copy + 1 }));
+            }
+        }
+        let mut binds = BTreeMap::from([(name.clone(), starts)]);
+        if let Some(artboard) = children.get_mut(board) {
+            attach(artboard, &mut binds);
+        }
     }
     // What a nested artboard's inputs are given starts them there.
     for (board, nest, of, machine, input, kind, value) in given {

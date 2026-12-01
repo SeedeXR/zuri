@@ -867,12 +867,17 @@ fn build_nests(objects: &[RawObject], children: &[Vec<u32>], artboards: &[Artboa
                 4 => text.is_some(),
                 5 => num.fract() == 0.0 && num >= 0.0 && (num as usize) < prop.options.len(),
                 2 => false,
+                1 => color.is_none() && text.is_none() && (num == 0.0 || num == 1.0),
                 _ => color.is_none() && text.is_none(),
             };
             if !fits {
                 bail!("{here}: a Start of '{into}' needs a value of its kind (a number, a bool, one of an enum's Options, a #color or a string; a trigger has none)");
             }
-            starts.push(Start { to, copy: u(so, p::COPY), num, color: color.unwrap_or(prop.color), text: text.map_or_else(|| prop.text.clone(), Into::into) });
+            let copy = u(so, p::COPY);
+            if starts.iter().any(|start: &Start| (start.to, start.copy) == (to, copy)) {
+                bail!("{here}: two Starts of '{into}' for the same copy");
+            }
+            starts.push(Start { to, copy, num, color: color.unwrap_or(prop.color), text: text.map_or_else(|| prop.text.clone(), Into::into) });
         }
         for &b in children[n.obj as usize].iter().filter(binds_into) {
             let bo = &objects[b as usize];

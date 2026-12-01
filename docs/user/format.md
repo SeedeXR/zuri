@@ -687,8 +687,11 @@ takes pointer input, and its events reach the host.
   it, and nothing writes it back (a Bind `into` writes every frame instead). `value` is
   a number, a bool, an enum's Option (by position or name), a #color or a string, as
   the Property is; a trigger has none. In a list, it starts every copy as it is made,
-  or with `"copy": 2` the second only (1 is the first). The file is refused where the
-  Property is not there or the value is not of its kind.
+  or with `"copy": 2` the second only (1 is the first), which a copy starts with in
+  place of one for every copy. A string that begins with `#` is a `textValue` (a
+  `value` that does is a color). The file is refused where the Property is not
+  there, the value is not of its kind (a bool's is true or false, 1 or 0), or two
+  Starts give one Property to the same copy.
 - The host sets the outer artboard's properties and the data flows down. It can also
   reach a nested artboard's own view model, by the NestedArtboard's `name` and a `/`:
   with the example's Meter nested as `cpuMeter`, `cpuMeter/level` is that Meter's

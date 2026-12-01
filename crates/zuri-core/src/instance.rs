@@ -363,8 +363,10 @@ impl Instance {
             rng: SEED,
         };
         if let Some((vm, nest, position)) = fed {
-            // What it starts with, before anything plays.
-            for start in nest.starts.iter().filter(|start| start.copy == 0 || start.copy as usize == position + 1) {
+            // What it starts with, before anything plays: what every copy does, then its own
+            // (which is what it starts with, whatever their order).
+            let (every, own) = (nest.starts.iter().filter(|start| start.copy == 0), nest.starts.iter().filter(|start| start.copy as usize == position + 1));
+            for start in every.chain(own) {
                 let slot = &mut inst.vm[start.to];
                 (slot.num, slot.color, slot.text) = (start.num, start.color, start.text.clone());
             }

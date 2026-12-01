@@ -1,7 +1,7 @@
 // What test/browser.mjs loads: the editor, started by its own entry point, then driven
 // through its buttons and its stage as a person would, with what happened written down
 // for the checks. The document is read from the store, the picture from the canvas.
-import { find, walk } from '../src/doc/model.ts';
+import { find, node, walk } from '../src/doc/model.ts';
 import { openBytes } from '../src/io/files.ts';
 import { preview } from '../src/stage/preview.ts';
 import { store } from '../src/store.ts';
@@ -208,6 +208,21 @@ try {
   play().dispatchEvent(new Event('change', { bubbles: true }));
   await frames(2);
   out.play = { offered, chosen: find(store.get().doc, meter.id)?.props.play, shown: play().selectedOptions[0]?.textContent };
+
+  // A Start of an enum Property is one of its Options, shown by name (it says one by name
+  // or by position), and chosen is written by position.
+  const start = node('Start', { into: 'mode', value: 'busy' });
+  const options = [node('Option', { name: 'idle' }), node('Option', { name: 'busy' })];
+  const row = node('Artboard', { name: 'Row' }, [node('ViewModel', { name: 'vm' }, [node('Property', { name: 'mode', valueType: 'enum' }, options)])]);
+  store.open([node('Artboard', { name: 'Main' }, [node('NestedArtboard', { artboard: 'Row' }, [start])]), row], 'enum.json', null);
+  store.set({ selection: [start.id] });
+  await frames(2);
+  const mode = () => document.querySelector<HTMLSelectElement>('select[aria-label="value"]')!;
+  const listed = [...mode().options].map((option) => option.textContent).concat(mode().value);
+  mode().value = 'idle';
+  mode().dispatchEvent(new Event('change', { bubbles: true }));
+  await frames(2);
+  out.enumStart = { shown: listed, written: find(store.get().doc, start.id)?.props.value };
 } catch (e) {
   out.failed = e instanceof Error ? `${e.message}\n${e.stack}` : String(e);
 }

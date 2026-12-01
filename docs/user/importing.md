@@ -399,6 +399,13 @@ What is imported:
   Measured against Rive's WebGL2 renderer with that instance bound
   (`scripts/rive-reference`, `bind=1`): a box placed and colored by its view model,
   the same to the pixel.
+- Component lists (2026-12-02): a list bound to a list of the artboard's view model is
+  a NestedArtboard of the artboard of its items' view model, with a `count` of as many
+  as the first instance's list has, laid out along its layout's flow and gap, each
+  copy given its item's values by Starts (`copy`). Of the 535 test files of
+  rive-runtime, 315 come within 1% of Rive's WebGL2 picture (310 before), 152 are off
+  by 5% or more (160); `component_list_row_click` and `component_list_hit_order` from
+  20% and 41% off to the same.
 
 What is not imported: the command says which of these a file has ("not imported: ...";
 `notes` with `--json` and from the MCP tool).
@@ -436,9 +443,16 @@ What is not imported: the command says which of these a file has ("not imported:
   its corner, shapes and texts that take part in a layout (a LayoutParticipant),
   nested artboards laid out (NestedArtboardLayout); a picture in a layout (Rive fits it
   to the box) and a text (Rive sets its box by it) keep their own size.
-- Of view models: properties that are lists, view models, artboards and pictures (and
+- Of view models: properties that are view models, artboards and pictures (and
   so binds of a nested view model's), view models no artboard is of, instances other
-  than the first, enums of no values; binds through a converter of another kind (a
+  than the first (but as a list's items), enums of no values; component lists of a
+  list that is not the artboard's own view model's or through a converter, of items of
+  several view models, or of a view model no artboard is of, or of an artboard that
+  holds the list, itself or through others (it would never end), and copies past the
+  4096 nested artboards an instance holds or more than 8 deep (a list in a list's row
+  comes in); nested artboards (a list's copies too) of an artboard that hugs what
+  it holds (Zuri's are as big as their artboard); binds of a list to anything but a
+  component list; binds through a converter of another kind (a
   formula, a range, an interpolator, a list, a trigger, a script), one whose own
   values are bound, a trim of one end, a string of more than 9 places, or back through
   one,
@@ -446,7 +460,7 @@ What is not imported: the command says which of these a file has ("not imported:
   not one of the artboard's view model (a nested or a host's), between
   kinds (a bool to a place, a color to a number), back from what Zuri turns (a turn,
   a dash's offset, a gradient's end), and of a property Zuri has no bind for (a
-  list's source, a Solo's shown group, a nested artboard's artboard, an image's
+  Solo's shown group, a nested artboard's artboard, an image's
   picture), and a color bound to a stop of a gradient that is faded. A bind of what an
   animation keys: Rive's bind writes when the value changes, and the animation has it
   until then; Zuri's writes every frame (said). A bind that Rive writes once comes in

@@ -3823,7 +3823,7 @@ fn a_rive_file_comes_in_with_its_view_model() {
     use Rv::{B, C, D, F, S, U};
     let parent = 5;
     // A font; an enum of two values; a view model of a number, a color, a string, a bool, a
-    // trigger, the enum, and a list (which Zuri has not); its first instance, whose values
+    // trigger, the enum, and a view model (which Zuri has not); its first instance, whose values
     // are the Properties' (the trigger's is none), and a second, which is not looked at.
     let font = std::fs::read(assets().join("Outfit.ttf")).unwrap();
     let model = vec![
@@ -3881,7 +3881,7 @@ fn a_rive_file_comes_in_with_its_view_model() {
         (448, vec![(557, S("on"))]),
         (502, vec![(557, S("go"))]),
         (439, vec![(557, S("mode")), (574, U(0))]),
-        (434, vec![(557, S("rows"))]),
+        (436, vec![(557, S("rows"))]),
         (448, vec![(557, S("a/b"))]),
         (439, vec![(557, S("blank")), (574, U(1))]),
         (439, vec![(557, S("loose"))]),
@@ -3990,7 +3990,7 @@ fn a_rive_file_comes_in_with_its_view_model() {
             "objects that nothing of their artboard holds",
             "view models that no artboard is of",
             "view-model enums with no values (2)",
-            "view-model properties that are lists, view models, artboards, pictures and the like",
+            "view-model properties that are view models, artboards, pictures and the like",
             "view-model properties with a / in their name (it is a -)",
         ]
     );
@@ -4026,7 +4026,7 @@ fn a_rive_file_comes_in_with_its_view_model() {
             "fonts that no text that is drawn is in",
             "view models that no artboard is of",
             "view-model enums with no values (2)",
-            "view-model properties that are lists, view models, artboards, pictures and the like",
+            "view-model properties that are view models, artboards, pictures and the like",
             "view-model properties with a / in their name (it is a -)",
         ]
     );
@@ -4365,4 +4365,131 @@ fn a_rive_file_comes_in_with_its_solos_switched() {
     let (source, notes) = import_bytes("solo.riv", &riv_bytes(7, &[], &objects)).unwrap();
     zuri_import::build(&source, &assets()).unwrap();
     assert_eq!(notes, ["keys of Shape activeComponentId"]);
+}
+
+#[test]
+fn a_rive_file_comes_in_with_its_component_lists() {
+    use serde_json::json;
+    use Rv::{C, D, F, S, U};
+    let parent = 5;
+    // A view model "Host" with a list "rows" (0), its instance's list of `listed` items, each
+    // a view model and its instance: two of "Row" (1, 2), or others; "Row" of a number "w" and a color
+    // "tint", an enum "size" of two values and a string "label", red, the first and "#1"
+    // (a string, though it begins as a color does) in its first instance and blue and one
+    // past the last in its second; "Row" hugs what it holds when `hugs`, and
+    // "Host" then holds a Row of its own too; the list is bound through a converter when
+    // `converted`, and a Shape's x to the list.
+    let file = |listed: &[(u64, u64)], hugs: bool, converted: bool, more: Vec<(u64, Vec<(u64, Rv)>)>| {
+        let mut objects = vec![(23, vec![]), (438, vec![(572, S("size"))]), (445, vec![(578, S("s"))]), (445, vec![(578, S("l"))])];
+        objects.extend([(435, vec![(557, S("Host"))]), (434, vec![(557, S("rows"))])]);
+        objects.extend([(437, vec![(566, U(0))]), (441, vec![(554, U(0))])]);
+        objects.extend(listed.iter().map(|(model, n)| (427, vec![(549, U(*model)), (550, U(*n))])));
+        objects.extend([
+            (435, vec![(557, S("Row"))]),
+            (431, vec![(557, S("w"))]),
+            (440, vec![(557, S("tint"))]),
+            (439, vec![(557, S("size")), (574, U(0))]),
+            (443, vec![(557, S("label"))]),
+        ]);
+        for (w, tint, size) in [(1.0, 0xffff_0000, 0), (2.0, 0xff00_00ff, 7)] {
+            objects.extend([(437, vec![(566, U(1))]), (442, vec![(554, U(0)), (575, F(w))]), (426, vec![(554, U(1)), (555, C(tint))])]);
+            objects.push((432, vec![(554, U(2)), (560, U(size))]));
+            if size == 0 {
+                objects.push((433, vec![(554, U(3)), (561, S("#1"))]));
+            }
+        }
+        // An artboard of 100 by 100 of "Host" that lays out a column, 5 apart: in it the
+        // list, bound to "rows".
+        objects.extend([
+            (1, vec![(4, S("Host")), (7, F(100.0)), (8, F(100.0)), (583, U(0))]),
+            (420, vec![(parent, U(0)), (598, U(0)), (499, F(5.0)), (626, U(1))]),
+            (559, vec![(parent, U(0)), (4, S("rows"))]),
+            (447, [vec![(586, U(800)), (588, D(vec![0, 0]))], converted.then_some((660, U(0))).into_iter().collect()].concat()),
+        ]);
+        if converted {
+            objects.extend([(3, vec![(parent, U(0))]), (447, vec![(586, U(13)), (588, D(vec![0, 0]))])]);
+        }
+        if hugs {
+            objects.push((92, vec![(parent, U(0)), (197, U(1))]));
+        }
+        // An artboard of 40 by 20 of "Row", all of it its tint.
+        objects.extend([
+            (1, vec![(4, S("Row")), (7, F(40.0)), (8, F(20.0)), (583, U(1))]),
+            (3, vec![(parent, U(0)), (13, F(20.0)), (14, F(10.0))]),
+            (7, vec![(parent, U(1)), (20, F(40.0)), (21, F(20.0))]),
+            (20, vec![(parent, U(1))]),
+            (18, vec![(parent, U(3)), (37, C(0xff00_0000))]),
+            (447, vec![(586, U(37)), (588, D(vec![1, 1]))]),
+        ]);
+        objects.extend(more);
+        if hugs {
+            let row = objects.iter().rposition(|o| o.0 == 1).unwrap();
+            objects[row].1.push((494, U(5)));
+            objects.push((420, vec![(parent, U(0)), (655, U(2))]));
+        }
+        import_bytes("list.riv", &riv_bytes(7, &[], &objects)).unwrap()
+    };
+    let rows = [(1, 0), (1, 1)];
+    let (source, notes) = file(&rows, false, false, vec![]);
+    zuri_import::build(&source, &assets()).unwrap();
+    assert!(notes.is_empty(), "{notes:?}");
+    // The list is two copies of "Row", each starting with its item's values, one under the
+    // other, 5 apart.
+    let list = &all(&source, "NestedArtboard")[0];
+    assert_eq!((&list["artboard"], &list["count"], &list["flow"], &list["gap"]), (&json!("Row"), &json!(2), &json!("column"), &json!(5.0)));
+    let start = |copy: u64, into: &str, value: serde_json::Value| json!({ "type": "Start", "copy": copy, "into": into, "value": value });
+    assert_eq!(
+        list["children"],
+        json!([
+            start(1, "w", json!(1.0)),
+            start(1, "tint", json!("#ff0000")),
+            start(1, "size", json!(0)),
+            json!({ "type": "Start", "copy": 1, "into": "label", "textValue": "#1" }),
+            start(2, "w", json!(2.0)),
+            start(2, "tint", json!("#0000ff")),
+            start(2, "size", json!(1)),
+            start(2, "label", json!(""))
+        ])
+    );
+    let at = |x: u32, y: u32| pixel(&render(&source, 100, 100, 0.0), 100, x, y);
+    assert_eq!([at(10, 10), at(10, 22), at(10, 35), at(10, 50)], [[255, 0, 0, 255], [0, 0, 0, 0], [0, 0, 255, 255], [0, 0, 0, 0]]);
+    // Items of two view models are said, and the list is left out.
+    let (mixed, notes) = file(&[(1, 0), (1, 1), (0, 0)], false, false, vec![]);
+    assert_eq!(notes, ["component lists of items of several view models, or of one no artboard is of"]);
+    assert!(all(&mixed, "NestedArtboard").is_empty());
+    // A list through a converter is said, and left out; copies of an artboard that hugs
+    // what it holds, and a nested one, are as big as it is: said.
+    assert_eq!(
+        file(&rows, false, true, vec![]).1,
+        [
+            "ArtboardComponentList",
+            "binds of a view-model property that is a list, a view model, an artboard or a picture",
+            "component lists of a list that is not the artboard's own view model's, or through a converter"
+        ]
+    );
+    assert_eq!(file(&rows, true, false, vec![]).1, ["nested artboards that hug what they hold (Zuri's are as big as their artboard) (2)"]);
+    // A list of its own artboard would never end, nor would one past the 4096 nested
+    // artboards an instance may hold: said, and left out.
+    let endless = ["component lists of an artboard that holds them, itself or through others (it would never end)"];
+    let (own, notes) = file(&[(0, 0)], false, false, vec![]);
+    assert_eq!(notes, endless);
+    assert!(all(&own, "NestedArtboard").is_empty());
+    // So would one of an artboard that nests the list's own; a list in a row is a list
+    // (Row's is bound to nothing: said).
+    assert_eq!(file(&rows, false, false, vec![(92, vec![(parent, U(0)), (197, U(0))])]).1, endless);
+    let (inner, notes) = file(&rows, false, false, vec![(559, vec![(parent, U(0))])]);
+    assert_eq!((notes, all(&inner, "NestedArtboard").len()), (vec!["ArtboardComponentList".to_string()], 1));
+    assert_eq!(file(&[(1, 0); 4097], false, false, vec![]).1, ["nested artboards past the 4096 that one instance may hold"]);
+    // A nested artboard that is not made (Row's of itself, said) is no ring for the list.
+    let (kept, notes) = file(&rows, false, false, vec![(92, vec![(parent, U(0)), (197, U(1))])]);
+    assert_eq!((notes, all(&kept, "NestedArtboard").len()), (vec!["nested artboards of an artboard that holds them (it would never end)".to_string()], 1));
+    // A Row that nests 8 deep (artboards 2 to 9, each nesting the next) is too deep in a list.
+    let mut deep = vec![(92, vec![(parent, U(0)), (197, U(2))])];
+    for board in 2..10 {
+        deep.push((1, vec![(7, F(10.0)), (8, F(10.0))]));
+        if board < 9 {
+            deep.push((92, vec![(parent, U(0)), (197, U(board + 1))]));
+        }
+    }
+    assert_eq!(file(&rows, false, false, deep).1, ["nested artboards more than 8 deep (Zuri makes none below that)"]);
 }

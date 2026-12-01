@@ -22,27 +22,40 @@ function propertyNames(doc: readonly Node[], node: Node): string[] {
   return (schema.types.get(target?.type ?? '')?.properties ?? []).filter((p) => isAnimatable(p) || p.name === 'd').map((p) => p.name);
 }
 
+/** The Property a Start starts: the nested artboard's, by the Start's `into`. A Property is its own. */
+function startedProperty(doc: readonly Node[], node: Node): Node | undefined {
+  if (node.type !== 'Start') return node;
+  const artboard = doc.find((n) => n.type === 'Artboard' && n.props.name === parentOf(doc, node.id)?.props.artboard);
+  return [...walk(artboard ? [artboard] : [])].find((n) => n.type === 'Property' && n.props.name === node.props.into);
+}
+
 /**
  * What kind of value a Key, Property or Start holds: decided by the track's property, the
  * valueType, or (a Start's) the nested artboard's Property it starts.
  */
-export function valueKind(doc: readonly Node[], node: Node): 'number' | 'color' | 'string' | 'boolean' | 'none' {
+export function valueKind(doc: readonly Node[], node: Node): 'number' | 'color' | 'string' | 'boolean' | 'enum' | 'none' {
   if (node.type === 'Start') {
-    const artboard = doc.find((n) => n.type === 'Artboard' && n.props.name === parentOf(doc, node.id)?.props.artboard);
-    const started = [...walk(artboard ? [artboard] : [])].find((n) => n.type === 'Property' && n.props.name === node.props.into);
+    const started = startedProperty(doc, node);
     return started ? valueKind(doc, started) : 'number';
   }
   if (node.type === 'Property') {
     const type = node.props.valueType ?? 'number';
-    return type === 'bool' ? 'boolean' : type === 'trigger' ? 'none' : (type as 'number' | 'color' | 'string');
+    return type === 'bool' ? 'boolean' : type === 'trigger' ? 'none' : (type as 'number' | 'color' | 'string' | 'enum');
   }
   const kind = schema.props.get(String(parentOf(doc, node.id)?.props.property))?.kind;
   return kind === 'color' || kind === 'string' ? kind : 'number';
 }
 
 export function ValueControl({ node, kind }: { node: Node; kind: ReturnType<typeof valueKind> }) {
+  const doc = useStore((s) => s.doc);
   const value = valueOf(node);
   const write = (v: unknown, coalesce = '') => setPropsMany([[node.id, valuePatch(v, kind === 'string')]], coalesce);
+  // An enum's value is one of its Options, by position or by name: written by position.
+  if (kind === 'enum') {
+    const options = (startedProperty(doc, node)?.children ?? []).filter((n) => n.type === 'Option').map((n) => String(n.props.name ?? ''));
+    const name = typeof value === 'number' ? (options[value] ?? '') : String(value ?? options[0] ?? '');
+    return <SelectField label="value" value={name} options={options} onChange={(v) => write(options.indexOf(v))} />;
+  }
   if (kind === 'boolean') return <Checkbox label="value" value={Boolean(value)} onChange={write} />;
   if (kind === 'color') return <ColorField label="value" value={typeof value === 'string' ? value : '#000000'} onChange={(v) => write(v, `${node.id}:value`)} />;
   if (kind === 'string') return <TextField label="value" value={typeof value === 'string' ? value : ''} onChange={write} multiline />;
