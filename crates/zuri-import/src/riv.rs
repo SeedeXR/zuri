@@ -156,6 +156,13 @@ fn hex(argb: u32, opacity: f64) -> J {
     json!(format_color(alpha << 24 | argb & 0xff_ffff))
 }
 
+/// A view model's properties that are Properties of Zuri's, by their numbers in it: each
+/// Property's name and kind.
+type Properties = BTreeMap<u64, (String, &'static str)>;
+
+/// A file's manifest: names by number, and paths (of names) by number.
+type Manifest = (BTreeMap<u64, String>, BTreeMap<u64, Vec<u64>>);
+
 struct Riv<'a> {
     objects: &'a [Obj],
     /// For each object, the objects inside it, in the order of the file.
@@ -211,6 +218,10 @@ struct Riv<'a> {
     /// and those that are in one.
     aside: BTreeMap<usize, String>,
     wrapped: BTreeSet<usize>,
+    /// The artboard's view model, by its number, and its properties that are Properties
+    /// (their names and kinds) by theirs; and their numbers by the names the file gives them.
+    model: (Option<u64>, Properties, BTreeMap<String, u64>),
+    manifest: Manifest,
     /// What each constraint that has a target follows.
     aims: BTreeMap<usize, usize>,
     /// For each Text that a Transform constraint puts something at a point of the box of,
@@ -251,6 +262,16 @@ fn elastic(easing: usize, amplitude: f64, period: f64, t: f64) -> f64 {
         2 => 0.5 * (out(2.0 * t - 1.0) - 1.0) + 1.0,
         _ => out(t),
     }
+}
+
+#[test]
+fn a_manifest_is_read_a_whole_section_at_a_time() {
+    // Names: one, "a" as 4. Paths: 8 is [4], with a byte over (left out whole, as Rive's
+    // is); a section of a kind not known, which would read as paths (skipped); paths: 9
+    // is [4].
+    let bytes = [vec![0, 4, 1, 4, 1, b'a'], vec![1, 5, 1, 8, 1, 4, 0], vec![5, 4, 1, 6, 1, 4], vec![1, 4, 1, 9, 1, 4]].concat();
+    let (names, paths) = manifest(&bytes);
+    assert_eq!((names.get(&4).map(String::as_str), paths.get(&9), paths.len()), (Some("a"), Some(&vec![4]), 1));
 }
 
 #[test]
@@ -993,6 +1014,13 @@ impl Riv<'_> {
                     tests.push(json!({ "type": "Condition", "input": input, "value": 1 - op }))
                 }
                 ("TransitionTriggerCondition", Some((input, "StateMachineTrigger"))) => tests.push(json!({ "type": "Condition", "input": input })),
+                ("TransitionViewModelCondition", _) => match self.compared(test) {
+                    Some(condition) => tests.push(condition),
+                    None => {
+                        self.leave("transitions with a condition that is not imported");
+                        return None;
+                    }
+                },
                 // (A condition on an input the machine has not holds, in Rive.)
                 ("TransitionNumberCondition" | "TransitionBoolCondition" | "TransitionTriggerCondition", None) => {}
                 // (What a transition fires is no condition of it: a trigger of a view model is left out.)
@@ -2222,11 +2250,73 @@ impl Riv<'_> {
         }
     }
 
+    /// The property of the artboard's view model that the bind `bind` reads, by its name,
+    /// with its kind; or why it is none.
+    fn source(&self, bind: &Obj) -> std::result::Result<(String, &'static str), &'static str> {
+        let path = if let Some(Val::Bytes(bytes)) = bind.get("sourcePathIds") { ids(bytes) } else { Vec::new() };
+        // (By name (16): the path is the manifest's, of names from the artboard's view model.)
+        let named = |id: &u64| self.manifest.1.get(id)?.iter().map(|name| self.manifest.0.get(name)).collect::<Option<Vec<_>>>();
+        let source = match path[..] {
+            [id] if bind.u("flags", 0) & 16 != 0 => match named(&id).as_deref() {
+                Some([name]) => self.model.2.get(*name).and_then(|at| self.model.1.get(at)),
+                _ => None,
+            },
+            [of, at] if Some(of) == self.model.0 && bind.u("flags", 0) & 16 == 0 => self.model.1.get(&at),
+            _ => None,
+        };
+        match source {
+            _ if bind.get("converterId").is_some() => Err("binds through a converter"),
+            None if bind.u("flags", 0) & 16 != 0 => {
+                Err("binds by a name that is not one of the artboard's view model (no manifest gives it, or it is of a nested or a host's view model)")
+            }
+            None => Err("binds of what is not a property of the artboard's own view model (a nested view model's)"),
+            Some(source) => Ok(source.clone()),
+        }
+    }
+
+    /// The Condition that the condition on a view model `test` is, where its first side
+    /// is a property of the artboard's view model and its second a value, the property
+    /// itself (a trigger that has fired) or another property of it, of the same kind.
+    fn compared(&self, test: &Part) -> Option<J> {
+        // (Each side is a comparator, after the bind of what it compares, if it compares a property.)
+        let (mut bind, mut sides) = (None, Vec::new());
+        for o in test.parts.iter().map(|part| &self.objects[part.at]) {
+            match o.name() {
+                "DataBindContext" => bind = Some(o),
+                name if name.ends_with("Comparator") => sides.push((o, bind.take())),
+                _ => {}
+            }
+        }
+        let [(left, Some(bind)), (right, other)] = sides[..] else { return None };
+        let (input, kind) = self.source(bind).ok().filter(|_| left.name() == "TransitionPropertyViewModelComparator")?;
+        let op = self.objects[test.at].u("opValue", 0) as usize;
+        let mut o = json!({ "type": "Condition", "input": input });
+        match (right.name(), kind) {
+            ("TransitionValueNumberComparator", "number") | ("TransitionValueEnumComparator", "enum") if op < 6 => {
+                o["op"] = json!(OPS[op]);
+                o["value"] = if kind == "enum" { json!(right.u("value", 0)) } else { num(right.f("value", 0.0)) };
+            }
+            // (A bool is tested for being so, or for not being so.)
+            ("TransitionValueBooleanComparator", "bool") if op < 2 => o["value"] = json!(u64::from((right.u("value", 0) != 0) == (op == 0))),
+            ("TransitionSelfComparator" | "TransitionValueTriggerComparator", "trigger") => {}
+            ("TransitionPropertyViewModelComparator", "number" | "enum" | "bool") if op < 6 && (kind != "bool" || op < 2) => {
+                let (with, of) = self.source(other?).ok()?;
+                if of != kind {
+                    return None;
+                }
+                o["op"] = json!(OPS[op]);
+                o["with"] = json!(with);
+            }
+            _ => return None,
+        }
+        Some(o)
+    }
+
     /// The Bind that the bind `o` is, of a property of the object `to` (the last before
     /// it that is no bind), and what in the document it is a Bind of: where it binds a
-    /// property of the artboard's view model `model` (`kinds`: its properties' names and
-    /// kinds, by number) as it is to one of Zuri's of that kind.
-    fn bound(&mut self, to: usize, o: &Obj, model: Option<u64>, kinds: &BTreeMap<u64, (String, &str)>) -> Option<(usize, J)> {
+    /// property of the artboard's view model (`model`) as it is to one of Zuri's of that
+    /// kind.
+    fn bound(&mut self, to: usize, o: &Obj) -> Option<(usize, J)> {
         let class = self.objects[to].name();
         // (A state machine's are its own, and say what they leave out there: a condition's,
         // a blend's, a listener's.)
@@ -2245,17 +2335,11 @@ impl Riv<'_> {
             self.leave(&format!("binds of {class}'s {property}"));
             return None;
         };
-        let (flags, path) = (o.u("flags", 0), if let Some(Val::Bytes(bytes)) = o.get("sourcePathIds") { ids(bytes) } else { Vec::new() });
-        let source = match path[..] {
-            [of, at] if Some(of) == model => kinds.get(&at),
-            _ => None,
-        };
-        let why = match (source, o.get("converterId")) {
-            (_, Some(_)) => "binds through a converter",
+        let (flags, source) = (o.u("flags", 0), self.source(o));
+        let why = match &source {
             _ if matches!(turn, Turn::Color(fade) if fade != 1.0) => "binds of a color to a stop of a gradient that is faded",
-            _ if flags & 16 != 0 => "binds by the names of what they bind",
-            (None, _) => "binds of what is not a property of the artboard's own view model (a nested view model's)",
-            _ => "",
+            Err(why) => why,
+            Ok(_) => "",
         };
         let fits = |kind: &str| match kind {
             "number" => !matches!(turn, Turn::Color(_) | Turn::Outline) && zuri != "text",
@@ -2263,7 +2347,7 @@ impl Riv<'_> {
             "string" => zuri == "text",
             _ => false,
         };
-        let Some((name, _)) = source.filter(|(_, kind)| why.is_empty() && fits(kind)) else {
+        let Some((name, _)) = source.ok().filter(|(_, kind)| why.is_empty() && fits(kind)) else {
             self.leave(if why.is_empty() { "binds of a view-model property to what is of another kind" } else { why });
             return None;
         };
@@ -2303,6 +2387,36 @@ impl Riv<'_> {
         }
         Some((target, J::Object(bind)))
     }
+}
+
+/// The names and the paths of names in the bytes of a file's manifest: sections, each its
+/// number (names 0, paths 1) and its length; names, each a number and a string; paths,
+/// each a number and its names' numbers. (What cannot be read is none.)
+fn manifest(bytes: &[u8]) -> Manifest {
+    let (mut names, mut paths, mut at) = (BTreeMap::new(), BTreeMap::new(), 0);
+    while let (Some(section), Some(length)) = (varuint(bytes, &mut at), varuint(bytes, &mut at)) {
+        let Some(within) = bytes.get(at..at.saturating_add(length as usize)) else { break };
+        at += within.len();
+        // (A section is read whole, to its last byte, or not at all, as Rive's is.)
+        let read = || -> Option<Manifest> {
+            let (mut found, mut on) = ((BTreeMap::new(), BTreeMap::new()), 0);
+            for _ in 0..varuint(within, &mut on)? {
+                let (id, n) = (varuint(within, &mut on)?, varuint(within, &mut on)? as usize);
+                if section == 0 {
+                    found.0.insert(id, String::from_utf8_lossy(within.get(on..on.checked_add(n)?)?).into_owned());
+                    on += n;
+                } else {
+                    found.1.insert(id, (0..n).map(|_| varuint(within, &mut on)).collect::<Option<Vec<_>>>()?);
+                }
+            }
+            (on == within.len()).then_some(found)
+        };
+        if let Some((more, ways)) = read().filter(|_| section < 2) {
+            names.extend(more);
+            paths.extend(ways);
+        }
+    }
+    (names, paths)
 }
 
 /// The numbers in `bytes`, one after another (see `varuint`).
@@ -2372,6 +2486,13 @@ fn machines(objects: &[Obj], places: &[usize], end: usize) -> Vec<Part> {
             // (Every kind of state, known here or not: a transition counts them.)
             _ if name.ends_with("State") || name.starts_with("BlendState") || name.starts_with("Listener") => 2,
             _ if name.ends_with("Condition") => 4,
+            // (What a condition on a view model compares: each side a comparator, after the
+            // property it reads and the bind of that, where it reads one.)
+            _ if (name.starts_with("Bindable") || name.starts_with("DataBind") || name.ends_with("Comparator"))
+                && open.last().is_some_and(|last| last.0 >= 4) =>
+            {
+                5
+            }
             _ => continue,
         };
         close(&mut open, &mut done, deep);
@@ -2536,6 +2657,12 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         boxes: BTreeMap::new(),
         boxed: BTreeSet::new(),
         wrapped: BTreeSet::new(),
+        model: (None, BTreeMap::new(), BTreeMap::new()),
+        manifest: objects
+            .windows(2)
+            .find(|pair| pair[0].name() == "ManifestAsset" && pair[1].name() == "FileAssetContents")
+            .and_then(|pair| if let Some(Val::Bytes(bytes)) = pair[1].get("bytes") { Some(manifest(bytes)) } else { None })
+            .unwrap_or_default(),
     };
     let mut room = OUTLINES;
     if lost > 0 {
@@ -2680,7 +2807,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         // their own after them), each by its number among the view model's, with the
         // value its first instance gives it, or else the kind's own.
         let (mut properties, mut naming) = (Vec::new(), (Names::default(), Names::default()));
-        let mut kinds: BTreeMap<u64, (String, &str)> = BTreeMap::new();
+        let (mut kinds, mut known): (Properties, BTreeMap<String, u64>) = (BTreeMap::new(), BTreeMap::new());
         let model = from.get("viewModelId").map(|_| from.u("viewModelId", 0)).filter(|model| (*model as usize) < models.len());
         // (What is said of a view model's properties is said once, for the first artboard of it.)
         let fresh = model.is_some_and(|model| used.insert(model));
@@ -2729,7 +2856,12 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             }
             properties.push(o);
             kinds.insert(n as u64, (name, kind));
+            // ponytail: by its name, the first property of that name; Rive's is the first
+            // among its instance's values, which is that where they are in the properties'
+            // order. Keyed by the instance's order if two of one name ever differ.
+            known.entry(said).or_insert(n as u64);
         }
+        r.model = (model, kinds, known);
         // What something is clipped to is found by name too: the one Shape that a
         // ClippingShape names or that what it names holds. (How many Shapes each object
         // holds, itself with them, and one of them: nothing is deeper than `DEEPEST`.)
@@ -2786,7 +2918,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
                 last = at;
                 continue;
             }
-            binds.extend(r.bound(last, o, model, &kinds));
+            binds.extend(r.bound(last, o));
         }
         // (Only what a Track will be of: keys of a kind that is not imported name nothing.)
         let keyed = anims.iter().flat_map(|anim| &anim.tracks).filter_map(|(object, key, frames)| {

@@ -3830,7 +3830,7 @@ fn a_rive_file_comes_in_with_its_view_model() {
     // The artboard is of it. A Shape whose x is bound to the number (13: x) and its turn
     // too (15, in degrees), its fill's color to the color (37), a text's run to the string
     // (268); then what is said: the bool bound to a width (another kind), a bind through
-    // a converter, one by names, one of a nested view model's (a path of three), a turn
+    // a converter, one by names (of a path the file has no manifest of), one of a nested view model's (a path of three), a turn
     // bound back, and one of what nothing in the artboard holds; the number bound to a
     // place keyed by an animation; a color bound to a place and a number to a color; a
     // path from another view model (the spare one, which no artboard is of); a color
@@ -3907,7 +3907,7 @@ fn a_rive_file_comes_in_with_its_view_model() {
         notes,
         [
             "binds back from what Zuri has turned (a turn in degrees, a dash's offset, a gradient's end, a range's end)",
-            "binds by the names of what they bind",
+            "binds by a name that is not one of the artboard's view model (no manifest gives it, or it is of a nested or a host's view model)",
             "binds of a color to a stop of a gradient that is faded",
             "binds of a view-model property to what is of another kind (3)",
             "binds of what an animation keys (Rive's animation has it until the value changes; Zuri's bind, every frame)",
@@ -3957,6 +3957,61 @@ fn a_rive_file_comes_in_with_its_view_model() {
             "view-model properties with a / in their name (it is a -)",
         ]
     );
+    // A machine whose transition is taken where the number is over 5, the bool (found by
+    // its name, through the file's manifest: path 7 is the name 1, "on"; after the paths a
+    // section that is neither, a watermark) is not so, the trigger has fired (twice
+    // over: as a value and as itself), the enum is its second, and the number is no more
+    // than itself; and others, on the string, which Zuri has no condition of, on the
+    // number against the bool, on the bool being less than true, on a value against a
+    // value, and on the manifest's path read as a path of numbers: left out, and said.
+    let names = [vec![0, 9, 2, 0, 2], b"zz".to_vec(), vec![1, 2], b"on".to_vec(), vec![1, 4, 1, 7, 1, 1], vec![2, 4, 1, 7, 1, 0]].concat();
+    let side = |bindable: u64, key: u64, ids: &[u8], flags: u64| [(bindable, vec![]), bind(key, ids, vec![(587, U(flags))]), (479, vec![])];
+    let mut machine = vec![(642, vec![]), (106, vec![(212, D(names))]), (1, vec![(7, F(100.0)), (8, F(100.0)), (583, U(0))])];
+    machine.extend([(31, vec![(55, S("idle"))]), (53, vec![(138, S("machine"))]), (57, vec![]), (63, vec![]), (65, vec![(151, U(1))])]);
+    machine.extend([(61, vec![(149, U(0))]), (65, vec![(151, U(1))]), (482, vec![(650, U(5))])]);
+    machine.extend(side(473, 636, &[0, 0], 0));
+    machine.extend([(484, vec![(652, F(5.0))]), (482, vec![(650, U(1))])]);
+    machine.extend(side(472, 634, &[7], 16));
+    machine.extend([(481, vec![(647, B(true))]), (482, vec![])]);
+    machine.extend(side(503, 686, &[0, 4], 0));
+    machine.extend([(505, vec![]), (482, vec![])]);
+    machine.extend(side(503, 686, &[0, 4], 0));
+    machine.extend([(593, vec![]), (482, vec![])]);
+    machine.extend(side(474, 637, &[0, 5], 0));
+    machine.extend([(485, vec![(653, U(1))]), (482, vec![(650, U(2))])]);
+    machine.extend(side(473, 636, &[0, 0], 0));
+    machine.extend(side(473, 636, &[0, 0], 0));
+    machine.extend([(65, vec![(151, U(1))]), (482, vec![])]);
+    machine.extend(side(471, 635, &[0, 2], 0));
+    machine.push((486, vec![(654, S("hi"))]));
+    machine.extend([(65, vec![(151, U(1))]), (482, vec![])]);
+    machine.extend(side(473, 636, &[0, 0], 0));
+    machine.extend(side(472, 634, &[0, 3], 0));
+    machine.extend([(65, vec![(151, U(1))]), (482, vec![(650, U(4))])]);
+    machine.extend(side(472, 634, &[0, 3], 0));
+    machine.push((481, vec![(647, B(true))]));
+    machine.extend([(65, vec![(151, U(1))]), (482, vec![]), (473, vec![]), bind(636, &[0, 0], vec![]), (484, vec![]), (484, vec![])]);
+    machine.extend([(65, vec![(151, U(1))]), (482, vec![])]);
+    machine.extend(side(472, 634, &[7], 0));
+    machine.push((481, vec![(647, B(true))]));
+    let mut objects = model.clone();
+    objects.extend(machine);
+    let (machined, said) = import_bytes("machine.riv", &riv_bytes(7, &[], &objects)).unwrap();
+    let transitions = all(&machined, "Transition");
+    assert_eq!(transitions.len(), 2, "{said:?} {transitions:?}");
+    assert_eq!(
+        transitions[1]["children"],
+        json!([
+            { "type": "Condition", "input": "x", "op": "gt", "value": 5.0 },
+            { "type": "Condition", "input": "on", "value": 0 },
+            { "type": "Condition", "input": "go" },
+            { "type": "Condition", "input": "go" },
+            { "type": "Condition", "input": "mode", "op": "eq", "value": 1 },
+            { "type": "Condition", "input": "x", "op": "le", "with": "x" },
+        ])
+    );
+    assert!(said.contains(&"transitions with a condition that is not imported (5)".to_string()), "{said:?}");
+    zuri_import::build(&machined, &assets()).unwrap();
     // Drawn: the box where the number puts it (30, not 70), in the color (green).
     let pixel_at = |source: &str, x: u32, y: u32| pixel(&render(source, 100, 100, 0.0), 100, x, y);
     assert_eq!((pixel_at(&source, 30, 50), pixel_at(&source, 70, 50)), ([0, 255, 0, 255], [0, 0, 0, 0]));

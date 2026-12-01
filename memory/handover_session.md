@@ -5,6 +5,64 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 20:10:35 - Session 4 (continued): conditions on a Rive file's view model come in
+
+**Found at the start of this unit.** 1673f28 (the view model) on `ci` with its waiter.
+
+**Why.** 93 of the 101 sweep files whose transitions had a condition that was not
+imported have it on a view model.
+
+**Read.** In the stream a TransitionViewModelCondition (`opValue`, Rive's six
+comparisons in `OPS`' order) is followed by its two sides, each a comparator, after
+the BindableProperty it claims and the DataBindContext that binds that, where it reads
+a property (spec in the last entry; `transition_comparator.cpp`). Of the binds of the
+sweep's bindables, 966 are by name (flag 16): their one id is a path of the file's
+ManifestAsset, whose bytes are sections (`manifest_asset.cpp`: number, length; names 0:
+id and string; paths 1: id and name ids; others skipped), and a path of one name is a
+property of the artboard's own instance (`data_context.cpp`,
+`tryGetRelativeViewModelProperty`).
+
+**Done** (`riv.rs`). `machines` keeps what follows a condition under it (depth 5).
+`source` finds the property a bind reads, by number or by name through the manifest
+(`manifest` reads it); binds of what an artboard draws use it too. `compared` makes a
+Condition: a number or an enum against a value, a bool being so or not, a trigger
+having fired (against a trigger value or itself), or two properties of one kind with
+`with`. The importer keeps the artboard's view model (`model`) while it works on the
+artboard. The note "binds by the names of what they bind" is gone: such a bind is
+found, or is said as by a name that is not the artboard's view model's.
+
+**Reviews.** Ponytail: the manifest's string skip in its match arm, the manifest found
+with `windows(2)`. Code review (high): a manifest's section is read whole or not at all,
+within its length, as Rive's is (`a_manifest_is_read_a_whole_section_at_a_time`); a
+by-name miss has its own note; the docs and the todo no longer list binds by name as
+left out; by name the first property of that name is taken (Rive's
+`ViewModelInstance::propertyValue(name)` takes the first among the instance's values:
+a `ponytail:` note says where that differs); a condition is made once; the manifest
+is read only from a FileAssetContents (not exercised by a test: no file has another
+object there).
+
+**Measured.** Of the 2929 view-model conditions in the 535 files, 2800 find their
+property; files with a condition not imported went from 101 to 48 (the rest: nested
+view models, converters, an object's property). Against Rive's WebGL2 renderer with the
+default instance bound, six files closer by more than a point (`custom_property_enum`
+9.0% to 0, `relative_data_bind_path` 25.1% to 1.2%, `echo_show_demo` 65% to 50%,
+`data_binding_lists` 9.2% to 5.7%), none further.
+
+**Verified.** The view-model test: a machine whose transition has each kind of
+condition (a number over 5, a bool by name through a manifest of two names with a
+watermark section after the paths, a trigger as a value and as itself, an enum, a
+number against itself) and five transitions left out (a string, a number against a
+bool, a bool less than true, a value against a value, a manifest's path read as
+numbers). Mutation checks: 22 on this unit, all failing a test (cases added where the
+first run missed); the earlier lists run again on the reworked `bound`: all failing.
+
+**Gates.** `bash scripts/verify.sh`: OK (exit 0; the lite wasm 90,917 bytes brotli, unchanged); clippy with every feature: clean; the import tests: 26 passed, the importer's own 5; the sweep: 535 import, build and render. (1673f28 went to `main` meanwhile: CI `success` after its macOS job, cancelled unrun, was run again; engines exit 0.)
+
+**Open.** Blends and listeners by a view model; nested view models (paths of more than
+one name or number: most of the 129 conditions left); converters.
+
+---
+
 ## 2026-12-01 19:42:30 - Session 4 (continued): a Rive file's view model comes in
 
 **Found at the start of this unit.** aceccb8 (the clockwise fill rule) with 0116e20

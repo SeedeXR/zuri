@@ -342,7 +342,11 @@ What is imported:
   of the animation), the wait before it as a part of the animation (also where the
   file has it in time), whether the state being left is held, a fade along a cubic
   curve or one that switches at the end, and the lots a state draws between its ways
-  out. Conditions on a number (the six comparisons), a bool and a trigger. A
+  out. Conditions on a number (the six comparisons), a bool and a trigger; and on
+  a property of the artboard's view model (2026-12-01): a number or an enum against a
+  value (the six comparisons) or against another property of its kind (`with`), a
+  bool being so or not, a trigger having fired. The property is found by its number
+  in the view model, or by its name through the file's manifest. A
   transition that is off is left out, and so is one with no lot where lots are drawn.
 - Listeners for the pointer on a group or a Shape (enter, exit, down, up, move,
   click, drag), as older files write them and as newer ones do (one that listens for
@@ -355,8 +359,8 @@ What is imported:
   triggers and enums (with their values as Options) are Properties of `inputs`, by
   their names, before the machines' inputs, with the values of the view model's
   first instance, which is the one Rive binds an artboard to when nothing else is
-  said. A bind of one of them to a property of what the artboard draws is a Bind of
-  it: a number to a place, a turn (in degrees: the Bind multiplies), a size, a
+  said. A bind of one of them (by its number in the view model, or by its name through
+  the file's manifest) to a property of what the artboard draws is a Bind of it: a number to a place, a turn (in degrees: the Bind multiplies), a size, a
   stroke's width and the like, a color to a fill's or a stroke's, a string to a run of
   text; to the object alone, back from it (`toSource`), or both ways (`twoWay`).
   Measured against Rive's WebGL2 renderer with that instance bound
@@ -375,16 +379,19 @@ What is not imported: the command says which of these a file has ("not imported:
   fires as it is come to or left, and a second event of one transition or listener;
   a trigger of a view model that a transition fires; the wait before a blend is left
   (Rive waits on one of the blend's animations, Zuri on a state's own: it is left at
-  once); transitions with a condition on a view model, on anything else that is no
-  input, or of another kind than its input (left out whole: they would hold
-  always); listeners for anything but the pointer (events, keys, view models) or for
+  once); transitions with a condition on a view model's property through a converter,
+  on a nested view model's, on a string, a color, a picture or an artboard, on two
+  properties of different kinds, on what an object of the artboard holds, on anything
+  else that is no input, or of another kind than its input (left out whole: they
+  would hold always); listeners for anything but the pointer (events, keys, view models) or for
   a button that is not the first, and what a listener does to a nested artboard, a
   view model, or an input of another kind; what an event holds for a host to read,
   where its link opens, and its sound. A transition may fire during a fade in Zuri,
   and in Rive only where it is allowed to leave early: that is not told apart.
 - Of view models: properties that are lists, view models, artboards and pictures (and
   so binds of a nested view model's), view models no artboard is of, instances other
-  than the first, enums of no values; binds through a converter, by names, between
+  than the first, enums of no values; binds through a converter, by a name that is
+  not one of the artboard's view model (a nested or a host's), between
   kinds (a bool to a place, a color to a number), back from what Zuri turns (a turn,
   a dash's offset, a gradient's end), and of a property Zuri has no bind for (a
   list's source, a Solo's shown group, a nested artboard's artboard, an image's
@@ -392,7 +399,7 @@ What is not imported: the command says which of these a file has ("not imported:
   animation keys: Rive's bind writes when the value changes, and the animation has it
   until then; Zuri's writes every frame (said). A bind that Rive writes once comes in
   as one that writes every frame (said).
-  A state machine's binds (conditions on a view model, a blend or a listener by one).
+  A state machine's other binds (a blend or a listener by a view model's property).
 - In animations ("keys of ..." names the object and the property): keys that are not
   numbers or colors (which of a Solo's groups shows, what is hidden, events), the
   ends of a round gradient, a gradient's own opacity, every key of a
