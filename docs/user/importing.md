@@ -192,7 +192,7 @@ machines.
 What is imported:
 
 - Artboards, with their size, their background paints and whether they clip (a Rive
-  artboard does not unless it says so). Two artboards of one name are told apart
+  artboard does unless it says not to). Two artboards of one name are told apart
   (`Main`, `Main 2`).
 - Groups (Rive's Nodes) and Shapes, with their place, turn, scale, opacity and blend
   mode. What a Rive file has first is on top, and Zuri draws the last of a group last:
@@ -351,7 +351,11 @@ What is imported:
 What is not imported: the command says which of these a file has ("not imported: ...";
 `notes` with `--json` and from the MCP tool).
 
-- In state machines: a direct blend by an input goes by a number up to 1, where
+- In state machines: a blend state settles where Rive's does not. Rive applies each of
+  its animations with its weight on top of what the frame before left, one after
+  another, so two animations at half and half settle at a third and two thirds, and a
+  value keyed by one alone comes to all of it; Zuri's blend is the even mix: said for
+  each blend state. A direct blend by an input goes by a number up to 1, where
   Rive's goes to 100 (it comes in, and is said: give it a hundredth); events a state
   fires as it is come to or left, and a second event of one transition or listener;
   a trigger of a view model that a transition fires; the wait before a blend is left
@@ -455,7 +459,14 @@ The numbers of the format (which is which object, which is which property) are f
 the headers of Rive's own runtime, at the commit `crates/zuri-import/src/riv_keys.rs`
 names (`scripts/riv-keys.py` makes that table from a checkout of the runtime). Tried
 on four files of that runtime's tests, the largest of 93 shapes, some of them on
-bones: they come out as the pictures they are. Compared with Rive's own renderer,
+bones: they come out as the pictures they are. All 535 `.riv` files of that runtime's
+tests (`tests/unit_tests/assets`) import, build and render; drawn half a second into
+their first state machine or animation, 336 are within a percent of pixels of Rive's
+renderer (2026-12-01, on a Mac with Apple silicon: `zuri import`, `build`, and `render
+--time 0.5 --width 500 --height 500` against `scripts/rive-reference` and its `diff.py`,
+every second pixel; Rive's own runtime could not load one of them), and of those further
+off all but one say what they leave out (layouts, view models, scripting and the like):
+the one is a blend state, which Rive settles otherwise (below). Compared with Rive's own renderer,
 stepped to the same time (`scripts/rive-reference`: its web runtime in a browser, and
 a measure of how far two pictures are apart), each of the four at 500 by 500 is within
 a channel's 0.6 of 255 on average, with no more than a quarter of a percent of pixels

@@ -279,6 +279,9 @@ fn is_path(name: &str) -> bool {
 /// document (a path, a point), or is not in it (what a Solo does not show).
 const UNSEEN: &str = "constraints that follow what is not in the document";
 
+/// What is said of a blend state of Rive's (see where blend states come in).
+const BLENDED: &str = "blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix)";
+
 /// Rive's constraints that come in, in the order of Zuri's `constrain`.
 const CONSTRAINTS: [&str; 7] =
     ["TranslationConstraint", "RotationConstraint", "ScaleConstraint", "TransformConstraint", "DistanceConstraint", "FollowPathConstraint", "IKConstraint"];
@@ -621,6 +624,10 @@ impl Riv<'_> {
                 put(o, "period", num(half.max(0.05)), 0.5);
                 // (Swinging less than all the way past, or swings shorter than Zuri's
                 // shortest, are more than a little otherwise.)
+                // (Zuri's color does not go past its key: a swing of one is lost.)
+                if self.objects[k].name() == "KeyFrameColor" {
+                    return Some("elastic eases of a color (Zuri's color does not swing past its key)".into());
+                }
                 return Some(if amplitude < 1.0 || half < 0.05 {
                     "elastic eases that swing less than all the way past, or faster than Zuri's fastest (they swing as far, and as fast, as Zuri's do)".into()
                 } else {
@@ -666,9 +673,9 @@ impl Riv<'_> {
             // transition, goes straight, as here with none.)
             "CubicValueInterpolator" => {
                 let next = next.filter(|_| from.name() == "KeyFrameDouble")?;
-                let written = |at: usize| (self.objects[at].f("value", 0.0) * 1000.0).round() / 1000.0;
-                let ([x1, y1, x2, y2], from, to) = (handles(curve), written(k), written(next));
-                if to != from {
+                let (value, written) = (|at: usize| self.objects[at].f("value", 0.0), |v: f64| (v * 1000.0).round());
+                let ([x1, y1, x2, y2], from, to) = (handles(curve), value(k), value(next));
+                if written(to) != written(from) {
                     Curve::Cubic([x1, (y1 - from) / (to - from), x2, (y2 - from) / (to - from)])
                 } else {
                     Curve::Other("CubicValueInterpolator")
@@ -760,11 +767,18 @@ impl Riv<'_> {
                         o.extend(animation(from).map(|animation| ("animation".to_string(), json!(animation.0))));
                         put(&mut o, "speed", num(from.f("speed", 1.0)), 1.0);
                     }
+                    // ponytail: Zuri's even mix, not Rive's mix stacked on the frame before
+                    // (`BLENDED`, importing.md): weights worked out to land where Rive settles,
+                    // or Rive's kind of blend in the runtime, would be it.
                     "BlendState1DInput" => {
+                        self.leave(BLENDED);
                         o.insert("kind".into(), json!("blend"));
                         o.extend(input(from).filter(|input| input.1 == "StateMachineNumber").map(|input| ("input".to_string(), json!(input.0))));
                     }
-                    "BlendStateDirect" => drop(o.insert("kind".into(), json!("direct"))),
+                    "BlendStateDirect" => {
+                        self.leave(BLENDED);
+                        o.insert("kind".into(), json!("direct"));
+                    }
                     // (It keeps its number among the states, and does nothing.)
                     _ => self.pass(state.at),
                 }
@@ -2458,7 +2472,11 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
                     .map(|play| &objects[*play])
                     .any(|play| play.name() == "NestedSimpleAnimation" && play.u("isPlaying", 0) == 0 && play.f("mix", 1.0) != 0.0);
                 if held {
-                    r.leave("animations of a nested artboard that are not playing (Rive holds the first frame of one: it stands as its artboard has it)");
+                    r.leave(if plays.is_some() {
+                        "animations of a nested artboard that are not playing, beside one that is (Rive holds the first frame of one under it)"
+                    } else {
+                        "animations of a nested artboard that are not playing (Rive holds the first frame of one: it stands as its artboard has it)"
+                    });
                 }
                 let remapped = r.inside[nest].iter().any(|play| objects[*play].name() == "NestedRemapAnimation" && objects[*play].f("mix", 1.0) != 0.0);
                 if plays.is_none() && remapped {
@@ -2747,7 +2765,8 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
                         let seen: Vec<(u64, Vec<f64>)> = run.iter().map(|(frame, numbers, _)| (*frame, numbers.clone())).collect();
                         // (A swing is kept frame by frame: Zuri's dies away otherwise.)
                         match lead.filter(|k| {
-                            !matches!(r.curve(*k, None, places), Some(Curve::Elastic(..))) && goes(&seen, &|way| r.along(*k, None, places, way), near)
+                            (r.objects[*k].u("interpolationType", 0) == 0 || !matches!(r.curve(*k, None, places), Some(Curve::Elastic(..))))
+                                && goes(&seen, &|way| r.along(*k, None, places, way), near)
                         }) {
                             Some(k) => {
                                 let mut o = key(pair[0], &run[0].2);
@@ -2798,7 +2817,9 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             inside.push(json!({ "type": "ViewModel", "name": "inputs", "children": properties }));
         }
         inside.extend(made);
-        children.push(json!({ "type": "Artboard", "name": name, "width": num(w), "height": num(h), "clip": from.u("clip", 0) != 0, "children": inside }));
+        // (An artboard clips unless it says not to: Rive's Artboard turns the clip of what it
+        // is made from, a LayoutComponent's, on.)
+        children.push(json!({ "type": "Artboard", "name": name, "width": num(w), "height": num(h), "clip": from.u("clip", 1) != 0, "children": inside }));
     }
     // What is not in an artboard at all, or in one and not in its tree: view models, assets.
     for o in &objects {

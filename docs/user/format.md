@@ -135,7 +135,9 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   `"byIndex": true` a count of units from 0 (`start` 1 and `end` 2 is the second word).
   `shift` moves the range along: key it, or bind it to a number, and the change runs
   through the text. A unit is in the range where its middle is, from `start` up to
-  `end` and not at it, so two ranges that meet share nothing.
+  `end` and not at it, so two ranges that meet share nothing. A range that ends before
+  it starts holds nothing (before 2026-12-01 it held the units between its end and its
+  start).
 
   Its **change** is what a unit in the range gets: moved by `x` and `y`, turned by
   `rotation`, sized by `scaleX` / `scaleY`, faded to `opacity`. A unit is turned and

@@ -5,6 +5,56 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 18:36:32 - Session 4 (continued): all of Rive's test files against Rive's renderer
+
+**Found at the start of this unit.** e5fb8e5 (curves of values, with f3a565a, elastic eases,
+before it) on `ci` with one waiter.
+
+**Why.** Each unit had been checked against Rive's renderer with a few files; the weight
+of a font (found that way) showed that a wider sweep finds what reading does not.
+
+**Done.**
+- A sweep (scratch: `target/scratch/riv/tools/sweep.sh`, the reference page, a list of
+  each file's first state machine or animation): the 535 `.riv` files of rive-runtime's
+  `tests/unit_tests/assets`, each imported, built and rendered by `zuri`, and drawn by
+  Rive's runtime (`@rive-app/canvas-advanced` 2.52.0) half a second into the same state
+  machine or animation; pictures compared as `scripts/rive-reference/diff.py` does. All
+  535 import, build and render without an error or a panic. Rive could not load one
+  (`solar-system`: its own runtime fails on it). Of 534 compared, 334 were within 1% of
+  pixels; every file 1% or more off said what it left out, but two.
+- `walle`: Rive's Artboard turns its clip on (`artboard.cpp:133`, "Artboards need to
+  override default clip value to true"; the LayoutComponent it is made from has it off),
+  and the importer took an unsaid clip as off: an artboard clips now unless it says not to.
+  `walle` comes to 0.28%, and two others under 1% with it (336).
+- `oneshotblend`: a blend state of two animations at half and half. Rive applies each with
+  its weight on top of what the frame before left, one after another, so the arrow settles
+  at 30 degrees (the fixed point of `x = 0.5 · (0.5 · x - 45) + 45`; Rive's picture at 0.5 s
+  shows about 30, as the iteration from 90 gives); Zuri's even mix is 0. Not made: said for
+  every blend state, with the reason and the way to do it in a `ponytail:` and the todo.
+
+**Verified.** The sweep before and after (counts above). Kept: the shapes test (an artboard
+clips unless it says not to (196), and one that says so does not); the machines test (the
+blend note). The `walle` side by side, by eye, before the fix.
+
+**Reviews.** Ponytail: the clip test made from the artboard helper, the blend comment cut
+to the way to do it (the reason is in `BLENDED` and importing.md): taken. Code review
+(high), which read e5fb8e5 and f3a565a too: six findings, all fixed: an outline key that
+holds but names an elastic curve was keyed frame by frame (a one-frame ramp where Rive
+jumps: by pixels at 0.95 s now); a curve of values' heights are parts of the values as
+they are (the rounding only says whether two are one); an elastic color key said apart
+(Zuri's colors do not go past their key); a dated line in the format guide for a reversed
+Modifier range; the sweep's numbers with their date, machine and command; a held nested
+animation beside one that plays said in words of its own. Mutation checks: 5 over this
+unit (one survived at first: the held outline key; the pixel check added): all failing.
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (the runtime changed only in
+the earlier units).
+
+**Open.** The 153 files 5% or more off, all of them saying what they leave out: layouts,
+view models and data binding, scripting, lists, focus and the rest of the todo's `.riv` line.
+
+---
+
 ## 2026-12-01 18:16:55 - Session 4 (continued): a Rive file's curves of values come in
 
 **Found at the start of this unit.** 6586c0d (a nested artboard that plays nothing) went to

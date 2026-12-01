@@ -768,14 +768,19 @@ fn a_rive_file_comes_in_with_its_shapes() {
     let (red, blue, none) = ([255, 0, 0, 255], [0, 0, 255, 255], [0, 0, 0, 0]);
 
     // An artboard with a red box at 60 and a blue one at 80, which the file has second:
-    // the first of a file is on top. An artboard does not cut off unless it says so.
+    // the first of a file is on top. An artboard cuts off what is out of it unless it says
+    // not to (Rive's Artboard turns its clip on).
     let mut two = vec![(23, vec![]), artboard("Main")];
     two.extend(boxed(1, 60.0, 0xffff_0000));
     two.extend(boxed(5, 80.0, 0xff00_00ff));
     two.push((ANIMATION, vec![(55, S("idle"))]));
     let (px, source, notes) = scene(two);
     assert_eq!([at(&px, 45, 50), at(&px, 70, 50), at(&px, 95, 50), at(&px, 110, 50), at(&px, 60, 30)], [red, red, blue, none, none]);
-    assert!(source.contains(r#""name": "Main""#) && source.contains(r#""clip": false"#), "{source}");
+    assert!(source.contains(r#""name": "Main""#) && source.contains(r#""clip": true"#), "{source}");
+    // (One that says not to (196) does not.)
+    let mut open = artboard("Main");
+    open.1.push((196, B(false)));
+    assert!(scene(vec![(23, vec![]), open]).1.contains(r#""clip": false"#));
     assert!(notes.is_empty() && source.contains(r#""name": "idle""#), "{notes:?} {source}");
 
     // An object of a kind that is not known keeps its place in the list, so that the ids
@@ -1087,6 +1092,11 @@ fn a_rive_file_comes_in_with_its_animations() {
     drift.extend(keyed(1, 13));
     drift.extend([key(0, 20.0, vec![(68, U(2)), (69, U(10))]), key(10, 20.000_02, vec![])]);
     assert_eq!(scene(drift).1, ["eases that are a CubicValueInterpolator (they go straight)"]);
+    // (A color's key along an elastic swing: Zuri's color does not go past its key, said.)
+    let mut swinging = vec![(174, vec![(405, U(1))]), animation(vec![])];
+    swinging.extend(keyed(4, 37));
+    swinging.extend([(37, vec![(67, U(0)), (68, U(2)), (69, U(10)), (88, C(0xffff_0000))]), (37, vec![(67, U(10)), (88, C(0xff00_00ff))])]);
+    assert_eq!(scene(swinging).1, ["elastic eases of a color (Zuri's color does not swing past its key)"]);
     // (A color's key along one goes straight in Rive, as here, and nothing is said.)
     let mut tint = vec![(138, vec![(64, F(100.0))]), animation(vec![])];
     tint.extend(keyed(4, 37));
@@ -1275,6 +1285,15 @@ fn a_rive_file_comes_in_with_its_animations() {
     level.extend(keyed(4, 24));
     level.extend([key(0, 60.0, vec![(68, U(2)), (69, U(10))]), key(10, 60.0, vec![])]);
     assert_eq!(cornered(level).1, ["eases that are a CubicValueInterpolator (they go straight)"]);
+    // (A key that holds holds, whatever curve it still names: one key, not a frame each.)
+    let mut held = vec![(174, vec![(405, U(1))]), (31, vec![(56, U(10)), (57, U(10))])];
+    for corner in [4, 5] {
+        held.extend(keyed(corner, 24));
+        held.extend([key(0, 60.0, vec![(68, U(0)), (69, U(10))]), key(10, 160.0, vec![])]);
+    }
+    let held = cornered(held).0;
+    // (Half a frame before the next key it is where it was: held, not on its way.)
+    assert!(keys(&held) <= 3 && at(&held, 0.95, 100, 40) == none, "{held}");
     let (source, _) = swung(10);
     assert!(keys(&source) > 2 && !source.contains(r#""interp": "elastic""#), "{source}");
     assert_eq!((at(&source, 0.2, 144, 40), at(&source, 0.2, 153, 40)), (red, none), "{source}");
@@ -1481,7 +1500,9 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     assert!(!swung.contains(r#""interp": "elastic""#) && said.contains(&"eases that are a ElasticInterpolator (they go straight)".to_string()), "{said:?}");
     let (source, notes) = scene(None, ways);
     zuri_import::build(&source, &assets()).unwrap();
+    // (Each blend state is said: Rive mixes each animation into what the frame before left.)
     let said = [
+        "blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix) (2)",
         "direct blends by an input: Rive's goes to 100, Zuri's to 1 (give it a hundredth)",
         "listeners for what is not a pointer on a group or a Shape",
         "transitions with a condition that is not imported",
@@ -1554,6 +1575,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     let said = [
         "ListenerAlignTarget",
         "ListenerBoolChange",
+        "blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix)",
         "events a state fires as it is come to or left",
         "inputs with a / in their name (it is a -)",
         "listeners for what is not a pointer on a group or a Shape",
@@ -2277,7 +2299,10 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
     // remapped (98) and nothing playing: Rive shows that frame, said.)
     let beside = vec![nest(1, vec![]), (96, vec![(parent, U(1)), (198, U(0))]), (95, vec![(parent, U(1)), (198, U(0))])];
     let (_, notes, _) = import(vec![host("Main", beside), leaf(0.0)]);
-    assert!(notes.iter().any(|note| note.starts_with("animations of a nested artboard that are not playing")), "{notes:?}");
+    assert!(
+        notes.contains(&"animations of a nested artboard that are not playing, beside one that is (Rive holds the first frame of one under it)".to_string()),
+        "{notes:?}"
+    );
     let (drawn, notes, _) = import(vec![host("Main", vec![nest(1, vec![]), (98, vec![(parent, U(1)), (198, U(0))])]), leaf(0.0)]);
     let remapped = "animations of a nested artboard at a time that is remapped (Rive shows that frame: it stands as its artboard has it)";
     assert!(drawn[0]["play"] == "" && notes.contains(&remapped.to_string()), "{notes:?}");
