@@ -2843,6 +2843,41 @@ fn a_rive_file_comes_in_with_its_constraints() {
     let off = ((middle.0 - 99.5).hypot(middle.1 - 49.5) - 20.0).abs();
     assert!(!reds.is_empty() && off < 1.5 && constraints(&source)[0]["target"] == "track outline" && notes.is_empty(), "{middle:?} {notes:?}");
 
+    // Keys of a constraint (9): its strength (172), a turn's least (183, in radians, kept
+    // to: 190) and a place's rate on the one axis it copies (185 of y alone); not of a
+    // limit it does not keep to (184 without 191), nor of the axis it does not copy (182).
+    let key = |property: u64, value: f32| [(25, vec![(51, U(9))]), (26, vec![(53, U(property))]), (30, vec![(70, F(value))])];
+    let mut turns = vec![(89, vec![(parent, U(2)), (173, U(1)), (190, B(true))]), (31, vec![])];
+    turns.extend(key(172, 0.5).into_iter().chain(key(183, std::f32::consts::FRAC_PI_2)).chain(key(184, 1.0)));
+    let (source, _) = scene(turns);
+    assert!(source.contains(r#""property": "strength""#) && source.contains(r#""property": "min""#) && source.contains(r#""value": 90.0"#), "{source}");
+    assert!(!source.contains(r#""property": "max""#), "{source}");
+    let mut places = vec![(87, vec![(parent, U(2)), (173, U(1)), (189, B(false))]), (31, vec![])];
+    places.extend(key(185, 2.0).into_iter().chain(key(182, 3.0)));
+    let (source, _) = scene(places);
+    assert!(source.contains(r#""property": "factor""#) && source.contains(r#""value": 2.0"#) && !source.contains(r#""value": 3.0"#), "{source}");
+    // (Of one that copies both axes, a key of a rate is none: Zuri's is of both, Rive's of
+    // one. Nor is a key of the point of a box of what has none.)
+    let mut both = vec![(87, vec![(parent, U(2)), (173, U(1))]), (31, vec![])];
+    both.extend(key(182, 3.0));
+    let (source, notes) = scene(both);
+    assert!(!source.contains(r#""property": "factor""#) && notes.contains(&"keys of TranslationConstraint copyFactor".to_string()), "{notes:?}");
+    let mut pinned = vec![(83, vec![(parent, U(2)), (173, U(1))]), (31, vec![])];
+    pinned.extend(key(372, 1.0));
+    assert!(!scene(pinned).0.contains(r#""property": "originX""#));
+    // (A keyed one that follows what a Solo (10) does not show (12; it shows 11) is left,
+    // keys and all: the document builds.)
+    let mut hidden = vec![(87, vec![(parent, U(2)), (173, U(12))])];
+    hidden.extend([(147, vec![(parent, U(0)), (273, U(11))]), (2, vec![(parent, U(10))]), (2, vec![(parent, U(10))]), (31, vec![])]);
+    hidden.extend(key(172, 0.5));
+    let (source, notes) = scene(hidden);
+    assert!(!source.contains(r#""property": "strength""#) && notes.contains(&"constraints that follow what is not in the document".to_string()), "{notes:?}");
+    // (Its strength keyed to nothing: the square is where the follower is, as it plays.)
+    let mut faded = vec![(87, vec![(parent, U(2)), (173, U(1))]), (31, vec![])];
+    faded.extend(key(172, 0.0));
+    let px = render(&scene(faded).0, 200, 100, 0.0);
+    assert_eq!((pixel(&px, 200, 30, 70), pixel(&px, 200, 150, 30)), (red, none));
+
     // Two on one thing work in the order of the file.
     let (source, _) = scene(vec![(87, vec![(parent, U(2)), (173, U(1))]), (82, vec![(parent, U(2)), (173, U(7))])]);
     assert_eq!(constraints(&source).iter().map(|c| c["constrain"].clone()).collect::<Vec<_>>(), [json!("translation"), json!("distance")]);

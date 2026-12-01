@@ -457,6 +457,28 @@ impl Riv<'_> {
                 let stroke = above(i).filter(|stroke| stroke.1.name() == "Stroke" && from.u("offsetIsPercentage", 0) == 0 && self.dashed(i))?.0;
                 return Some((stroke, "dashOffset", Turn::Negated));
             }
+            // A constraint is a Constraint: what it says is its own, of the axis it copies.
+            (kind, _) if CONSTRAINTS.contains(&kind) => {
+                // (The one axis a place or a size is copied on, or a turn's: Zuri's rate and
+                // limits are of both axes alike, so of one that copies both, keys of either's
+                // are none.)
+                let turn = kind == "RotationConstraint";
+                let (x, y) = (from.u("doesCopy", 1) != 0, !turn && from.u("doesCopyY", 1) != 0);
+                let axis = match (x, y) {
+                    (true, false) => "",
+                    (false, true) => "Y",
+                    _ => return self.keyed_whole(i, kind, property),
+                };
+                let limit = if turn { Turn::Degrees } else { Turn::Same };
+                // (A limit that it does not keep to, keyed, is none.)
+                let kept = |flag: &str| from.u(&format!("{flag}{axis}"), 0) != 0;
+                return match property.strip_suffix(axis) {
+                    Some("copyFactor") => Some((i, "factor", Turn::Same)),
+                    Some("minValue") if kept("min") => Some((i, "min", limit)),
+                    Some("maxValue") if kept("max") => Some((i, "max", limit)),
+                    _ => self.keyed_whole(i, kind, property),
+                };
+            }
             // A text modifier group is a Modifier, and its first range is that Modifier's.
             // (Of what its flags say it changes.)
             ("TextModifierGroup", "rotation") if from.u("modifierFlags", 0) & 8 != 0 => ("rotation", Turn::Degrees),
@@ -487,6 +509,21 @@ impl Riv<'_> {
             _ => return None,
         };
         Some((i, to, turn))
+    }
+
+    /// A key of what a constraint `i` (of the kind `kind`) says of itself as a whole: its
+    /// strength, a distance, a place along a path, a point of a Text's box.
+    fn keyed_whole(&self, i: usize, kind: &str, property: &str) -> Option<(usize, &'static str, Turn)> {
+        let text = || self.aims.get(&i).is_some_and(|target| self.objects[*target].name() == "Text");
+        let to = match (kind, property) {
+            (_, "strength") => "strength",
+            ("DistanceConstraint", "distance") => "distance",
+            ("FollowPathConstraint", "distance") => "position",
+            ("TransformConstraint", "originX") if text() => "originX",
+            ("TransformConstraint", "originY") if text() => "originY",
+            _ => return None,
+        };
+        Some((i, to, Turn::Same))
     }
 
     /// Whether `frames` are keyframes (one at least) of the kind of value `turn` is of.
@@ -2472,6 +2509,8 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             r.aim(o, &mut unaimed);
             settle(o, &whole, &bones, &mut gone);
         }
+        // (`dropped` has left out, before drawing, what follows what is not made: what is
+        // left out here follows what has no name, which nothing does that is made.)
         if unaimed > 0 {
             *r.left.entry(UNSEEN.into()).or_default() += unaimed;
         }

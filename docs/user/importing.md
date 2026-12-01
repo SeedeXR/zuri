@@ -266,7 +266,9 @@ What is imported:
   anything else by its place); of a distance (100 unless said); along the path of a
   Shape; and IK, reaching up as many bones as the file says. Rive bends an IK chain
   one way, or the other where it says so; Zuri the way the chain bends as it
-  stands: which way the document's chain bends says which Zuri's is told.
+  stands: which way the document's chain bends says which Zuri's is told. Keys of a
+  constraint's strength, rate, limits, distance, place along a path and point of a
+  Text's box are keys of the Constraint.
 - Text modifiers: each group of a Text is a Modifier of it (of a Run, where its range
   is of one run), by its first range: units, by index or as parts of the text, where
   it starts and ends, how far it is shifted, its falloff (Rive's is where in the text
@@ -375,8 +377,10 @@ What is not imported: the command says which of these a file has ("not imported:
   the most), one axis put within the parent and the other left (Rive puts the other
   at 0); following the path of what is not a Shape, or along one within a parent
   (it is worked out on the artboard); IK from what is not a bone; one that follows
-  what is not in the document; scroll constraints and the rest; keys of
-  constraints. A bone that one of these places, or that is in what one places, is
+  what is not in the document; scroll constraints and the rest; keys of the rate or
+  limits of a constraint that copies both axes (Zuri's are of both alike), of an axis
+  it does not copy, or of a limit it does not keep to; keyed limits that cross (Rive
+  keeps to the least, Zuri to the most). A bone that one of these places, or that is in what one places, is
   taken to have stood where the document has it when its paths were bound, so they
   are as bound until it moves, which is said: so are the
   bones above an IK constraint that is left out. A chain that bends one way at its

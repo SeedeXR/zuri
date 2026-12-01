@@ -5,6 +5,44 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 17:36:05 - Session 4 (continued): keys of a Rive file's constraints come in
+
+**Found at the start of this unit.** 9c50f28 (dashes) on `ci` with its waiter; b2dc544
+(text modifiers) committed after it, waiting its turn.
+
+**Why.** The todo's `.riv` line: keys of constraints (a constraint faded in or out by its
+strength is common).
+
+**Done** (`riv.rs: keyed`, `keyed_whole`). Keys of a constraint's strength, a distance,
+a place along a path and (of a Text's box only) its origin are keys of the Constraint; of
+its rate and limits, on the one axis it copies (a turn's in degrees), and of a limit only
+where it keeps to it. Of one that copies both axes, keys of the rate or limits are left
+(Zuri's are of both axes alike, Rive's of one): said as keys of what is not brought in.
+
+**Verified.** Kept: the constraints test (keys of strength, a turn's least in degrees, a
+rate on the y axis alone; none of a limit not kept to, of the axis not copied, of a rate
+on both axes, of an origin of what has no box; a strength keyed to nothing leaves the
+square where the follower is, by pixels; a keyed constraint that follows what a Solo hides
+is left, keys and all, and the document builds). Mutation checks: 5 over the first form
+and 6 over the reworked one: all failing the test.
+
+**Reviews.** Ponytail: two cuts taken (the match as the arm's value, one arm per property
+for the axis copied); its outside-scope point (an origin key of what has no box) taken.
+Code review (high): five findings. Fixed: keys of a rate or limit of a constraint that
+copies both axes acted on both; the docs; no handover entry. Not changed: "a keyed
+constraint dropped after it is made fails the build": its example (a target a Solo hides)
+is left out before drawing since `made_at` walks to the artboard (the case is kept and
+builds); I added a removal from `made` in `aim` and a mutation of it survived, so nothing
+reaches it, and it was taken out again (a comment says why). Keyed limits that cross: said
+in the docs, not checked per key (`keyed` cannot say anything).
+
+**Gates.** `bash scripts/verify.sh` exit 0 on the reviewed tree (the runtime did not
+change).
+
+**Open.** The rest of the todo's `.riv` line.
+
+---
+
 ## 2026-12-01 17:26:52 - Session 4 (continued): a Rive file's text modifiers come in, and a font's own weight
 
 **Found at the start of this unit.** 6fdd75c (Rive's renderer, stepped) went to `main`
