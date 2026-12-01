@@ -1188,7 +1188,8 @@ impl Instance {
     // and the boxes of its children are measured by flattening their outlines; remember
     // what each depends on if a scene with many Layouts shows this in a profile. A
     // skinned Path is measured as it was last drawn. Lines of a wrapping Layout are packed
-    // at the start across the flow; only Layouts grow or stretch, and only upright ones.
+    // together across the flow (at the start, the middle or the end: `alignContent`, never
+    // spread out); only Layouts grow or stretch, and only upright ones.
     fn lay_out(&mut self, ab: &Artboard) {
         self.sizes.clear();
         self.sizes.resize(ab.nodes.len(), (0.0, 0.0));
@@ -1268,10 +1269,10 @@ impl Instance {
                 let hug = (flat - if held.is_empty() { 0.0 } else { gap }, done + line.1);
                 let size = (if own.0 > 0.0 { own.0 } else { (hug.0 + pad.0).max(0.0) }, if own.1 > 0.0 { own.1 } else { (hug.1 + pad.1).max(0.0) });
                 self.sizes[l as usize] = bounded(self, l, axes(column, size));
-                items.push((held, ends, axes(column, self.sizes[l as usize]).0));
+                items.push((held, ends, axes(column, self.sizes[l as usize]).0, hug.1));
             }
             // Places, from the outside in: a Layout's size is final once its parent has placed it.
-            for (&l, (held, ends, sized)) in ab.layouts.iter().zip(items.iter().rev()) {
+            for (&l, (held, ends, sized, lines)) in ab.layouts.iter().zip(items.iter().rev()) {
                 let (column, gap, justify, align) = (self.u(l, p::FLOW) == 1, self.f(l, p::GAP), self.u(l, p::JUSTIFY), self.u(l, p::ALIGN_ITEMS));
                 let (lead, pad) = pads(self, l, column);
                 let (room, wraps) = (axes(column, self.sizes[l as usize]), self.u(l, p::WRAP) != 0);
@@ -1289,6 +1290,13 @@ impl Instance {
                 // and `over` is how much longer its line is than its room.
                 let (scrolls, mut over) = (self.u(l, p::SCROLL) != 0, 0.0f32);
                 let (mut from, mut top) = (0, lead.1);
+                // The lines of one that wraps go from the start across, or (`alignContent`) as
+                // far on as puts them all in the middle of the room or against its end.
+                // (Into the room to spare only: lines that overflow start at the start, so that
+                // one that scrolls can be scrolled to all of them.)
+                if wraps {
+                    top += (room.1 - lines).max(0.0) * [0.0, 0.5, 1.0][self.u(l, p::ALIGN_CONTENT).min(2) as usize];
+                }
                 for &end in ends {
                     let line = &held[from..end];
                     from = end;

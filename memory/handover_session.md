@@ -5,6 +5,80 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 21:25:42 - Session 4 (continued): a Rive file's layouts come in
+
+**Found at the start of this unit.** 6de40db (converters) on `ci` with its waiter; it
+went to `main` during the unit (CI `success` after its macOS job, cancelled unrun, was
+run again; engines exit 0).
+
+**Why.** Layouts were the most frequent note left: a LayoutComponentStyle in 364 of the
+535 files, a LayoutComponent in 208.
+
+**Read** (rive-runtime aa5f224b; a cited spec by an agent, the load-bearing parts
+checked here). A LayoutComponent (409) is laid out by Yoga with the
+LayoutComponentStyle (420) it holds; the artboard is one too, the root, of its own size.
+Only layouts take part (and NestedArtboardLayouts, component lists, and Shapes, Texts,
+Images that hold a LayoutParticipant); what else a layout holds stays where its own
+place puts it from the layout's corner. Units are Yoga's: 0 none, 1 points, 2 percent
+(`layout_component_style.cpp:86-145`). Scale types: 0 fixed, 1 fill (grow and shrink by
+`fractionalWidth`, across `alignSelf: stretch`), 2 hug. Direction: Yoga's (0 column, 2
+row, the default). Alignment: nine points by rows and three spread-outs; in a row the
+across part is justify and the down part alignItems (and alignContent), in a column the
+other way. A layout's own x, y, turn and scale count only in files of 7.3 and on
+(`layout_component.cpp:271-279`; 308 of the 535 are 7.0). A picture in a layout is
+fitted to its box (`Image::controlSize`), a text's box set by it.
+
+**Done.** `riv.rs`: `layout` (a LayoutComponent as a Layout: sizes, min/max, absolute
+from its left and top, radius, its fills, a Clip of itself), `container` (direction,
+wrap, alignment, gap along the flow, padding), `flowed` (its children: layouts laid out,
+`grow` along and `stretch` across for those that fill, the rest `absolute`; drawn in
+Rive's order but laid out in the file's), `style`, `points`; the artboard that holds a
+layout becomes a root Layout; a clipping layout is named and taken as a whole outline
+to clip to. What is left is said (above, in importing.md). The runtime: `alignContent`
+(181) on a Layout that wraps puts its lines in the middle or at the end of the room
+across (Yoga's alignContent, which Rive sets as its alignItems); the importer writes it.
+
+**Measured.** Against Rive's WebGL2 renderer, the default instance bound, the 535 files
+half a second in: 308 within a percent (290 before), 63 within 5, 163 further (188),
+after the reviews' fixes (307 and 164 before them);
+many layout tests from all off to the same (`layout_scroll_vertical`,
+`layout_scroll_horizontal`, `virtualize_blendmode`, `scroll_fingers`, `gamepad_test`),
+others much nearer (`grid_min_content` 100% to 10%, `global_variables_test` 100% to 5%).
+Further off: where Rive draws over a layout's box what Zuri has not (a component list:
+`reset_phase` 9% to 71%), where its pictures are bound to an empty view-model value
+(`image_fit_alignment_2`), where keys of a layout's style or of a Solo change it
+(`text_layout_7_3`, `layout_alignment` before `alignContent`).
+
+**Verified.** `a_rive_file_comes_in_with_its_layouts` (a row with padding, gap and
+alignment; a fixed layout that clips with a radius; one that fills along with a shape
+left where it is; one placed absolutely; one of a percent width, and a margin: said;
+drawn, pixel by pixel; read as 7.0 and as 7.3; a column at the top right). The
+constraints test's case of what the importer passes over now uses a ScriptedDrawable.
+`features.rs`: `alignContent` center and end. Mutation checks: 21, all failing a test
+(cases added where the first run missed four).
+
+**Reviews.** Ponytail: the lines' height across is the one already measured (`hug.1`),
+`justify` written only where it is not the start, one mention of `alignContent` in
+format.md. Code review (high): a layout's ClippingShapes clip it; `alignContent` moves
+lines into the room to spare only (lines that overflow a Layout that scrolls start at
+the start, all of them reachable); a layout's style is the one its `styleId` names
+(`layout_component.cpp:726-737`), else one it holds; an absolute layout with no left or
+top is said (Yoga places it by its parent's alignment); an absolute one neither grows
+nor counts against stretching; the comment on drawing order says what is so (laid-out
+children draw in the file's order, the first under the rest, which Rive draws over:
+a `ponytail:` note); auto units (3) in a length are none, not a percent; the runtime's
+ceiling comment names `alignContent`. Not taken: a fixed size with auto units is a
+fixed size in points in Rive (`layout_component.cpp:1162-1180`), as imported. Each has
+a case; mutation checks: 7 more, all failing a test.
+
+**Gates.** `bash scripts/verify.sh`: OK (exit 0; the lite wasm 90,977 bytes brotli, up 60 for `alignContent`: 23 under its 91,000 limit, so the next runtime addition to the lite build needs room made or the limit raised, with a word on why); clippy with every feature: clean (a first run of verify caught a variable a review's case left unused); the import tests: 27 passed, the importer's own 5; the sweep after the reviews' fixes: 535 import, build and render.
+
+**Open.** Percent lengths, margins, NestedArtboardLayout and LayoutParticipant, pictures
+fitted to their layout, texts sized by it, layouts in groups, keys of a layout's style,
+layout animation.
+
+---
+
 ## 2026-12-01 20:36:53 - Session 4 (continued): a Rive file's converters come in, where a Bind can say them
 
 **Found at the start of this unit.** 033e47b (conditions on a view model) on `ci` with

@@ -204,7 +204,8 @@ and can paint its own box:
 - With `"wrap": true`, a child that does not fit along the flow starts a further line:
   a row below (or, in a column, a column to the right), `gap` away. Each line is as
   tall as its tallest child, the lines start at the top (the left, in a column), and
-  `justify`, `alignItems` and `grow` work line by line. The room is the Layout's own
+  `justify`, `alignItems` and `grow` work line by line; `alignContent` puts the lines
+  together in the middle of the room across (`center`) or against its end (`end`). The room is the Layout's own
   size along the flow, or the one its parent gives it with `grow` or `stretch` (a row
   of tags in a column that stretches it, say); a Layout that fits its content has one
   line, unless a `maxWidth` (`maxHeight`, in a column) stops it short.

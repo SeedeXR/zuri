@@ -3317,6 +3317,14 @@ fn layouts_wrap_onto_lines_and_pad_each_side() {
     // nothing jumps when `d` goes to a second line. `a` ends where `b` does, 20 under the padding.
     let low = |width: u32| at(&format!(r#""width": {width}, "height": 100, "wrap": true, "alignItems": "end","#), &["a"]);
     assert_eq!((low(160), low(159)), (vec![[15., 25., 45., 35.]], vec![[15., 25., 45., 35.]]));
+    // With `alignContent` the lines (20 and 10 tall, a gap apart: 40 of the 90 across) go
+    // to the middle of the room, 25 down, or against its end, 50 down.
+    let lines = |content: &str| at(&format!(r#""width": 100, "height": 100, "wrap": true, "alignContent": "{content}","#), &["a", "c"]);
+    assert_eq!(lines("center"), [[15., 40., 45., 50.], [15., 70., 45., 80.]]);
+    assert_eq!(lines("end")[0], [15., 65., 45., 75.]);
+    // (Lines that do not fit, 40 in 20, start at the start: none is pushed off before it.)
+    let over = at(r#""width": 100, "height": 30, "wrap": true, "alignContent": "end","#, &["a"]);
+    assert_eq!(over, [[15., 15., 45., 25.]]);
     // A line that holds something is full when the next child does not fit, also when what it holds takes
     // no room: 15 of room has the empty Layout, and `wide` goes on a line of its own, a gap (-10) from it.
     let pulled = load(

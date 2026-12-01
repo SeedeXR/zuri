@@ -358,6 +358,23 @@ What is imported:
 - Events, by their names; one that opens a link has its address. An event keyed in
   an animation is a Cue of it; a transition and a listener report the one they fire.
 - The machine an artboard says is played is the first, which is the one Zuri plays.
+- Layouts (2026-12-01): a LayoutComponent is a Layout, and an artboard that holds one
+  is a Layout of its own size and style around what it holds (Rive's artboard is a
+  layout too). Its size: fixed (in points), as large as what it holds (Zuri's 0), or
+  filling the room: along its parent's flow that is its share of what is to spare
+  (`grow`), across it its parent's `stretch` (where all its siblings fill across). Its
+  style: a row or a column, wrapping, where its children go (one of Rive's nine points
+  of the box, or spread out: `justify`, `alignItems`, and for its lines
+  `alignContent`), its gap along the flow, its padding, its least and most sizes, its
+  corners' radius, placed absolutely by its left and top. Its fills and strokes paint
+  its box, and one that clips is clipped to it (and to the Shapes it is clipped to, as a
+  group is). Its style is the one its `styleId` names. What a layout holds that is not a layout
+  (a Shape, a Text, a group) Rive does not lay out: it is `absolute`, where its own
+  place puts it from the layout's corner. A layout's own place, turn and scale count in
+  files of 7.3 and on, as in Rive. Measured against Rive's WebGL2 renderer with the
+  default instance bound, on Rive's 535 test files: 308 within a percent of its pixels
+  (290 before layouts came in), 163 off by 5% or more (188); several of its layout
+  tests from all off to the same (`layout_scroll_vertical`, `virtualize_blendmode`).
 - The artboard's view model (2026-12-01): its numbers, bools, strings, colors,
   triggers and enums (with their values as Options) are Properties of `inputs`, by
   their names, before the machines' inputs, with the values of the view model's
@@ -397,6 +414,17 @@ What is not imported: the command says which of these a file has ("not imported:
   view model, or an input of another kind; what an event holds for a host to read,
   where its link opens, and its sound. A transition may fire during a fade in Zuri,
   and in Rive only where it is allowed to leave early: that is not told apart.
+- Of layouts: lengths that are shares of the room (percent), a row or a column in
+  reverse, wrapping in reverse, a gap between the lines it wraps into other than the
+  one along them, margins, borders, grids and stacks, right to left, a ratio of the
+  sides kept, a place from the parent's right or bottom, or none from its left or top
+  (Rive places it as its parent places what it lays out), corners of different radii, a
+  layout turned or scaled, one that goes to where it is laid out over time, a layout
+  in a group (Rive lays it out as if the group were not there), layouts that fill
+  across beside others that do not, an artboard of layouts placed by another point than
+  its corner, shapes and texts that take part in a layout (a LayoutParticipant),
+  nested artboards laid out (NestedArtboardLayout); a picture in a layout (Rive fits it
+  to the box) and a text (Rive sets its box by it) keep their own size.
 - Of view models: properties that are lists, view models, artboards and pictures (and
   so binds of a nested view model's), view models no artboard is of, instances other
   than the first, enums of no values; binds through a converter of another kind (a

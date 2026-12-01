@@ -482,6 +482,7 @@ A box that arranges what is inside it in a row or a column, like a CSS flex cont
 | `wrap` | boolean | `false` | Layout: a child that does not fit along the flow starts a further line (a row below, or a column to the right), `gap` away; each line is as large across as its largest child. `justify`, `alignItems` and `grow` then work line by line. The room is its size along the flow: its own, one given by `grow` or `stretch`, or for one that fits its content its `maxWidth` (`maxHeight` in a column). |
 | `justify` | `start` `center` `end` `spaceBetween` | `start` | Layout: where the children go along the flow when there is room to spare: at the start, in the middle, at the end, or spread out with the room between them. |
 | `alignItems` | `start` `center` `end` `stretch` | `start` | Layout: where each child goes across the flow: at the start (the top of a row), in the middle, at the end; `stretch` also makes child Layouts as large as the room. |
+| `alignContent` | `start` `center` `end` | `start` | Layout that wraps: where its lines go across the room: from the start (the top of a row), in the middle, or against the end. |
 | `grow` | number | `0.0` | A Layout inside a Layout: its share of the room left over along the parent's flow (0 keeps its own size). Two children with `grow` 1 and 2 take a third and two thirds of it. |
 | `radius` | number | `0.0` | Corner radius (Rectangle, Layout) or gradient radius (RadialGradient). |
 

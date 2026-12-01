@@ -1960,13 +1960,17 @@ fn a_rive_file_comes_in_with_its_bones_and_skins() {
     assert_eq!(notes, [unseen, "paths bound to bones that a constraint places (the bones are taken to have stood where the document has them when bound)"]);
 
     // (And one that follows what this importer passes over: a Node, 19, in a
-    // LayoutComponent, 18.)
-    let passed = vec![(409, vec![(parent, U(0))]), (2, vec![(parent, U(18))]), (83, vec![(parent, U(1)), (173, U(19))])];
+    // ScriptedDrawable, 18.)
+    let passed = vec![(603, vec![(parent, U(0))]), (2, vec![(parent, U(18))]), (83, vec![(parent, U(1)), (173, U(19))])];
     let (source, notes) = bar([near, far, far, near], [(50.0, 50.0), (90.0, 40.0)], passed);
     assert_eq!(lowered(&source), (none, red));
     assert_eq!(
         notes,
-        ["LayoutComponent", unseen, "paths bound to bones that a constraint places (the bones are taken to have stood where the document has them when bound)"]
+        [
+            "ScriptedDrawable",
+            unseen,
+            "paths bound to bones that a constraint places (the bones are taken to have stood where the document has them when bound)"
+        ]
     );
 
     // A tendon to what is no bone holds nothing; nor does one to a bone that is not in
@@ -1985,13 +1989,13 @@ fn a_rive_file_comes_in_with_its_bones_and_skins() {
     assert_eq!(notes, ["skins to bones that are not in the document"]);
     assert!(source.contains(r#""weights": "0.0 0.0 1.0 1.0""#) && source.contains(r#""target": "still""#), "{source}");
     assert_eq!((at(&source, 120, 50), at(&source, 60, 50)), (red, red));
-    // (So it is for one in what this importer passes over, a LayoutComponent (409): the
+    // (So it is for one in what this importer passes over, a ScriptedDrawable (603): the
     // corner it holds stands as bound, with the path's Skin 10 to the right, as the rest.)
     let mut laid = barred([near, far, far, (255, 3)], as_bound);
     laid[13].1.push((108, F(10.0)));
-    laid.extend([(409, vec![(parent, U(0))]), (41, vec![(parent, U(18)), (13, F(5.0))]), (44, vec![(parent, U(13)), (95, U(19))])]);
+    laid.extend([(603, vec![(parent, U(0))]), (41, vec![(parent, U(18)), (13, F(5.0))]), (44, vec![(parent, U(13)), (95, U(19))])]);
     let (source, notes) = import(&laid);
-    assert_eq!(notes, ["LayoutComponent", "skins to bones that are not in the document"]);
+    assert_eq!(notes, ["ScriptedDrawable", "skins to bones that are not in the document"]);
     assert_eq!((at(&source, 63, 53), at(&source, 55, 53)), (red, none));
 
     // A bone that holds nothing of a path has no Skin of it.
@@ -4145,4 +4149,106 @@ fn a_rive_file_comes_in_with_its_view_model() {
     // Drawn: the box where the number puts it (30, not 70), in the color (green).
     let pixel_at = |source: &str, x: u32, y: u32| pixel(&render(source, 100, 100, 0.0), 100, x, y);
     assert_eq!((pixel_at(&source, 30, 50), pixel_at(&source, 70, 50)), ([0, 255, 0, 255], [0, 0, 0, 0]));
+}
+
+#[test]
+fn a_rive_file_comes_in_with_its_layouts() {
+    use serde_json::json;
+    use Rv::{B, C, F, S, U};
+    let parent = 5;
+    let points = |key: u64, units: u64, value: f32| [(key, F(value)), (units, U(1))];
+    // (A fill of what is at `of`, itself at `at`, and its color.)
+    let paint = |of: u64, at: u64, color: u32| [(20, vec![(parent, U(of))]), (18, vec![(parent, U(at)), (37, C(color))])];
+    // An artboard of 200 by 100 that lays out a row, its children at the right, in the
+    // middle down (alignment 5: B takes the room to spare all the same), 5 apart, 10 in from each side. In it: `A`, 40 by 20, red, its corners
+    // rounded 4, clipping (2 to 5); `B`, filling the room along, 20 tall, blue, holding a
+    // green dot 3 across and 4 down from its corner, 7 across of its own (6 to 13); `C`, 10 by 10 and white,
+    // placed absolutely 5 across and 6 down, 20 across of its own, with a margin (14 to
+    // 17); `D`, absolute, as wide as a share of the room (18, 19); and a yellow dot of the
+    // artboard's own, at (150, 90) (20 to 23).
+    let mut objects = vec![(23, vec![]), (1, vec![(7, F(200.0)), (8, F(100.0))])];
+    let mut style = vec![(parent, U(0)), (632, U(5))];
+    style.extend(points(498, 625, 5.0));
+    for (key, units) in [(512, 617), (513, 618), (514, 619), (515, 620)] {
+        style.extend(points(key, units, 10.0));
+    }
+    objects.push((420, style));
+    objects.extend([(409, vec![(parent, U(0)), (4, S("A")), (7, F(40.0)), (8, F(20.0)), (196, B(true))]), (420, vec![(parent, U(2)), (640, F(4.0))])]);
+    objects.extend(paint(2, 4, 0xffff_0000));
+    objects.extend([(409, vec![(parent, U(0)), (4, S("B")), (7, F(1.0)), (8, F(20.0)), (13, F(7.0))]), (420, vec![(parent, U(6)), (655, U(1))])]);
+    objects.extend(paint(6, 8, 0xff00_00ff));
+    objects.extend([(3, vec![(parent, U(6)), (13, F(3.0)), (14, F(4.0))]), (7, vec![(parent, U(10)), (20, F(2.0)), (21, F(2.0))])]);
+    objects.extend(paint(10, 12, 0xff00_ff00));
+    let mut absolute = vec![(parent, U(14)), (597, U(2))];
+    absolute.extend(points(516, 621, 5.0));
+    absolute.extend(points(518, 623, 6.0));
+    absolute.extend(points(508, 613, 3.0));
+    objects.extend([(409, vec![(parent, U(0)), (4, S("C")), (7, F(10.0)), (8, F(10.0)), (13, F(20.0))]), (420, absolute)]);
+    objects.extend(paint(14, 16, 0xffff_ffff));
+    objects.extend([(409, vec![(parent, U(0)), (7, F(50.0)), (8, F(10.0))]), (420, vec![(parent, U(18)), (597, U(2)), (607, U(2))])]);
+    objects.extend([(3, vec![(parent, U(0)), (13, F(150.0)), (14, F(90.0))]), (7, vec![(parent, U(20)), (20, F(2.0)), (21, F(2.0))])]);
+    objects.extend(paint(20, 22, 0xffff_ff00));
+    // (And B is clipped to its dot (24).)
+    objects.push((42, vec![(parent, U(6)), (92, U(10))]));
+    let read = |minor: u8| {
+        let mut bytes = riv_bytes(7, &[], &objects);
+        bytes[5] = minor;
+        import_bytes("laid.riv", &bytes).unwrap()
+    };
+    let (source, notes) = read(0);
+    zuri_import::build(&source, &assets()).unwrap();
+    assert_eq!(
+        notes,
+        [
+            "layouts placed absolutely with no left or top (Rive places them as their parent places what it lays out; here from its corner)",
+            "lengths of layouts that are shares of the room (percent)",
+            "margins of layouts"
+        ]
+    );
+    let b = &all(&source, "Layout")[4];
+    assert!(b["children"].as_array().unwrap().iter().any(|o| o["type"] == "Clip"), "{b}");
+    let root = &all(&source, "Layout")[0];
+    assert_eq!(
+        (&root["width"], &root["height"], &root["justify"], &root["alignItems"], &root["gap"], &root["paddingLeft"], &root["paddingBottom"]),
+        (&json!(200.0), &json!(100.0), &json!("end"), &json!("center"), &json!(5.0), &json!(10.0), &json!(10.0))
+    );
+    // Drawn as Rive draws them (the first on top), laid out in the order of the file.
+    let kids: Vec<_> = root["children"].as_array().unwrap().iter().map(|o| (o["name"].as_str().unwrap_or(""), o.get("absolute").is_some())).collect();
+    assert_eq!(kids, [("", true), ("", true), ("C", true), ("A", false), ("B", false)]);
+    let a = &all(&source, "Layout")[3];
+    assert_eq!((&a["radius"], a["children"].as_array().unwrap().last()), (&json!(4.0), Some(&json!({ "type": "Clip", "source": "A" }))));
+    // A at (10, 40), B growing from 55 to 190 at the same height; B's dot from its corner;
+    // C absolute at (5, 6) (its own place does not count in a file before 7.3); the dot.
+    let at = |source: &str, x: u32, y: u32| pixel(&render(source, 200, 100, 0.0), 200, x, y);
+    // (B's blue is clipped to its dot, which covers it.)
+    let (red, green, white, yellow) = ([255, 0, 0, 255], [0, 255, 0, 255], [255, 255, 255, 255], [255, 255, 0, 255]);
+    assert_eq!(
+        [at(&source, 30, 50), at(&source, 100, 50), at(&source, 188, 50), at(&source, 58, 44), at(&source, 10, 11), at(&source, 150, 90)],
+        [red, [0, 0, 0, 0], [0, 0, 0, 0], green, white, yellow]
+    );
+    assert_eq!((at(&source, 52, 50), at(&source, 30, 38)), ([0, 0, 0, 0], [0, 0, 0, 0]));
+    // In a file of 7.3, a layout's own place counts: C is 20 further across, B 7.
+    let (later, _) = read(3);
+    assert_eq!((at(&later, 30, 11), at(&later, 10, 11), at(&later, 58, 44), at(&later, 65, 44)), (white, [0, 0, 0, 0], [0, 0, 0, 0], green));
+    // An artboard of 100 by 100 laying out a column, its children at the top right (2): its
+    // one, 20 tall, fills it across. (At the start along, which is Zuri's own: not said.)
+    // Its style (3) is the artboard's to hold, and the layout's by its `styleId`: it fills
+    // the room across, its corners rounded 3. Beside it a layout placed absolutely (6, 7),
+    // which does not keep the other from stretching.
+    let column = [
+        (23, vec![]),
+        (1, vec![(7, F(100.0)), (8, F(100.0))]),
+        (420, vec![(parent, U(0)), (598, U(0)), (632, U(2))]),
+        (409, vec![(parent, U(0)), (7, F(20.0)), (8, F(20.0)), (494, U(3))]),
+        (420, vec![(parent, U(0)), (655, U(1)), (640, F(3.0))]),
+        (20, vec![(parent, U(2))]),
+        (18, vec![(parent, U(4)), (37, C(0xffff_0000))]),
+        (409, vec![(parent, U(0)), (7, F(10.0)), (8, F(10.0))]),
+        (420, vec![(parent, U(6)), (597, U(2)), (516, F(0.0)), (621, U(1)), (518, F(50.0)), (623, U(1))]),
+    ];
+    let (column, _) = import_bytes("column.riv", &riv_bytes(7, &[], &column)).unwrap();
+    let root = &all(&column, "Layout")[0];
+    assert_eq!((&root["flow"], &root["alignItems"], root.get("justify")), (&json!("column"), &json!("stretch"), None));
+    assert_eq!(all(&column, "Layout")[2]["radius"], json!(3.0));
+    assert_eq!((pixel(&render(&column, 100, 100, 0.0), 100, 90, 10), pixel(&render(&column, 100, 100, 0.0), 100, 10, 10)), (red, red));
 }

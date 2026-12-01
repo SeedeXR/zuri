@@ -240,6 +240,11 @@ struct Riv<'a> {
     /// (their names and kinds) by theirs; and their numbers by the names the file gives them.
     model: (Option<u64>, Properties, BTreeMap<String, u64>),
     manifest: Manifest,
+    /// The places of the artboard being made: an id is a place among them.
+    places: Vec<usize>,
+    /// Whether a layout's own place, turn and scale count (files of 7.3 on: before, Rive
+    /// wrote them and placed it where it is laid out alone, `layout_component.cpp`).
+    composes: bool,
     /// The file's converters (a converter is a number among them), and what is in each
     /// group of them: the numbers of its items' converters, in turn.
     converters: (Vec<usize>, BTreeMap<usize, Vec<u64>>),
@@ -484,7 +489,7 @@ impl Names {
     }
 }
 
-impl Riv<'_> {
+impl<'a> Riv<'a> {
     fn leave(&mut self, what: &str) {
         *self.left.entry(what.to_string()).or_default() += 1;
     }
@@ -1760,6 +1765,15 @@ impl Riv<'_> {
             // (An artboard's events are with its animations, whatever group they are in.)
             // (What a group is clipped to is with the group.)
             "Fill" | "Stroke" | "Event" | "OpenUrlEvent" | "AudioEvent" | "ClippingShape" => None,
+            // (A layout's style is said by the layout; one of an artboard that holds no
+            // layouts lays out nothing.)
+            "LayoutComponentStyle" => None,
+            // A layout that a layout does not hold (Rive lays it out through the groups it
+            // is in, as if they were not there: here it is where it is).
+            "LayoutComponent" => {
+                self.leave("layouts in a group (Rive lays them out as if the group were not there)");
+                self.layout(i).map(|(o, _)| o)
+            }
             ty if CONSTRAINTS.contains(&ty) => self.constraint(i),
             // (Type 9 was the PathComposer of older files: every Shape has one, and it draws nothing.)
             "" if from.ty == 9 => None,
@@ -1768,6 +1782,234 @@ impl Riv<'_> {
                 None
             }
         }
+    }
+
+    /// The style of the layout `i` (an artboard is one too): the LayoutComponentStyle its
+    /// `styleId` names, or else one it holds.
+    fn style(&self, i: usize) -> Option<&'a Obj> {
+        let objects = self.objects;
+        let named = place_of(&objects[i], "styleId", &self.places).map(|at| &objects[at]);
+        named
+            .filter(|o| o.name() == "LayoutComponentStyle")
+            .or_else(|| self.inside[i].iter().map(|at| &objects[*at]).find(|o| o.name() == "LayoutComponentStyle"))
+    }
+
+    /// A length of a layout's `style` in points (units 1); none (units 0) is 0, and one that
+    /// is a share of the room (percent, 2), which Zuri has not, is said.
+    fn points(&mut self, style: &Obj, what: &str) -> f64 {
+        match style.u(&format!("{what}UnitsValue"), 0) {
+            1 => style.f(what, 0.0),
+            2 => {
+                self.leave("lengths of layouts that are shares of the room (percent)");
+                0.0
+            }
+            // (Yoga's none (0) or auto (3).)
+            _ => 0.0,
+        }
+    }
+
+    /// What a layout's `style` says of how it lays out what it holds, as a Layout's `o`;
+    /// whether that is along a row. (With no style, Yoga's own: a column.)
+    fn container(&mut self, style: Option<&Obj>, o: &mut Map<String, J>) -> bool {
+        let Some(style) = style else {
+            o.insert("flow".into(), json!("column"));
+            return false;
+        };
+        // (Rive's directions are Yoga's: a column 0, a row 2, each reversed one more.)
+        let direction = style.u("flexDirectionValue", 2);
+        if direction % 2 == 1 {
+            self.leave("layouts in reverse (a row from its right, a column from its bottom)");
+        }
+        let row = direction >= 2;
+        if !row {
+            o.insert("flow".into(), json!("column"));
+        }
+        let wrap = style.u("flexWrapValue", 0);
+        if wrap == 2 {
+            self.leave("layouts that wrap in reverse");
+        }
+        if wrap != 0 {
+            o.insert("wrap".into(), json!(true));
+        }
+        // Where the children go: one of nine points of the box (top left first, by rows)
+        // or spread out along the flow (9 and on: across at the start, the middle, the
+        // end). Across the box is along a row, down it along a column.
+        let (ends, at) = (["start", "center", "end"], style.u("layoutAlignmentType", 0).min(11) as usize);
+        let (along, across) = match at {
+            9.. => ("spaceBetween", ends[at - 9]),
+            _ if row => (ends[at % 3], ends[at / 3]),
+            _ => (ends[at / 3], ends[at % 3]),
+        };
+        if along != "start" {
+            o.insert("justify".into(), json!(along));
+        }
+        if across != "start" {
+            o.insert("alignItems".into(), json!(across));
+            // (Rive's lines go across as its children do: Yoga's alignContent is its alignItems.)
+            if wrap != 0 {
+                o.insert("alignContent".into(), json!(across));
+            }
+        }
+        // (Its gap along the flow is Zuri's; the other is between the lines it wraps into.)
+        let (gap, other) = if row { ("gapHorizontal", "gapVertical") } else { ("gapVertical", "gapHorizontal") };
+        let (gap, other) = (self.points(style, gap), self.points(style, other));
+        put(o, "gap", num(gap), 0.0);
+        if wrap != 0 && other != gap {
+            self.leave("layouts that wrap with another gap between their lines than along them");
+        }
+        for side in ["Left", "Top", "Right", "Bottom"] {
+            let padding = self.points(style, &format!("padding{side}"));
+            put(o, &format!("padding{side}"), num(padding), 0.0);
+            if self.points(style, &format!("border{side}")) != 0.0 {
+                self.leave("borders of layouts (room inside their edges)");
+            }
+        }
+        if style.u("layoutTypeValue", 0) != 0 {
+            self.leave("layouts that are grids or stacks");
+        }
+        if style.u("directionValue", 0) == 2 {
+            self.leave("layouts from right to left");
+        }
+        row
+    }
+
+    /// The LayoutComponent `i` as a Layout, and of each of its sides (across, down) the
+    /// share of the room it takes where it fills it: along its parent's flow that is its
+    /// `grow`, and across it the parent's stretch. None where it is not shown.
+    fn layout(&mut self, i: usize) -> Option<(J, [Option<f64>; 2])> {
+        let (from, style) = (&self.objects[i], self.style(i));
+        if style.is_some_and(|style| style.u("displayValue", 0) == 1) {
+            return None;
+        }
+        let mut o = self.placed("Layout", i, true);
+        if !self.composes {
+            ["x", "y", "rotation", "scaleX", "scaleY"].iter().for_each(|key| drop(o.remove(*key)));
+        }
+        // (Rive turns and scales it about its corner, or the point its origin says.)
+        if ["rotation", "scaleX", "scaleY"].iter().any(|key| o.contains_key(*key)) {
+            self.leave("layouts that are turned or scaled");
+        }
+        let mut fill = [None, None];
+        for (n, side, scale, units, share) in [
+            (0, "width", "layoutWidthScaleType", "widthUnitsValue", "fractionalWidth"),
+            (1, "height", "layoutHeightScaleType", "heightUnitsValue", "fractionalHeight"),
+        ] {
+            // (Fixed (0), filling the room (1), or as large as what it holds (2): Zuri's 0.)
+            match style.map_or(0, |style| style.u(scale, 0)) {
+                1 => fill[n] = Some(from.f(share, 1.0)),
+                2 => {}
+                _ if style.is_some_and(|style| style.u(units, 1) == 2) => self.leave("lengths of layouts that are shares of the room (percent)"),
+                _ => put(&mut o, side, num(from.f(side, 0.0)), 0.0),
+            }
+        }
+        if let Some(style) = style {
+            for side in ["minWidth", "maxWidth", "minHeight", "maxHeight"] {
+                let length = self.points(style, side);
+                put(&mut o, side, num(length), 0.0);
+            }
+            if ["Left", "Top", "Right", "Bottom"].iter().any(|side| self.points(style, &format!("margin{side}")) != 0.0) {
+                self.leave("margins of layouts");
+            }
+            // (Absolute (2): placed from its parent's corner by its left and top.)
+            if style.u("positionTypeValue", 1) == 2 {
+                o.insert("absolute".into(), json!(true));
+                let (left, top) = (self.points(style, "positionLeft"), self.points(style, "positionTop"));
+                // (With no left or top, Yoga places it as its parent places its children.)
+                if style.u("positionLeftUnitsValue", 0) == 0 || style.u("positionTopUnitsValue", 0) == 0 {
+                    self.leave(
+                        "layouts placed absolutely with no left or top (Rive places them as their parent places what it lays out; here from its corner)",
+                    );
+                }
+                let (x, y) = if self.composes { (from.f("x", 0.0), from.f("y", 0.0)) } else { (0.0, 0.0) };
+                o.insert("x".into(), num(x + left));
+                o.insert("y".into(), num(y + top));
+                if self.points(style, "positionRight") != 0.0 || self.points(style, "positionBottom") != 0.0 {
+                    self.leave("layouts placed from their parent's right or bottom");
+                }
+            }
+            let corners = ["cornerRadiusTL", "cornerRadiusTR", "cornerRadiusBR", "cornerRadiusBL"].map(|corner| style.f(corner, 0.0));
+            if style.u("linkCornerRadius", 1) == 0 && corners.iter().any(|corner| *corner != corners[0]) {
+                self.leave("layouts with corners of different radii (they are as the top left)");
+            }
+            put(&mut o, "radius", num(corners[0]), 0.0);
+            if style.f("aspectRatio", 0.0) > 0.0 {
+                self.leave("layouts that keep a ratio of their sides");
+            }
+            if style.u("animationStyleType", 0) != 0 && style.u("interpolationType", 0) != 0 && style.f("interpolationTime", 0.0) > 0.0 {
+                self.leave("layouts that go to where they are laid out over time (they are there at once)");
+            }
+        }
+        let row = self.container(style, &mut o);
+        // Its fills and strokes paint its box; what it holds is laid out in it; and where
+        // it clips, it is clipped to its box.
+        let mut children: Vec<J> = self.inside[i].clone().into_iter().filter_map(|child| self.paint(child, (0.0, 0.0))).collect();
+        children.extend(self.flowed(i, row, &mut o));
+        children.extend(self.clips(i));
+        if let Some(name) = o.get("name").filter(|_| from.u("clip", 0) != 0).cloned() {
+            // (Its box is a whole outline to clip to, as a Shape's is.)
+            self.whole.extend(name.as_str().map(String::from));
+            children.push(json!({ "type": "Clip", "source": name }));
+        }
+        o.insert("children".into(), J::Array(children));
+        Some((J::Object(o), fill))
+    }
+
+    /// What the layout `i` (an artboard is one too) holds, as a Layout's children: the
+    /// layouts laid out along a `row` or a column, each taking the room it fills (where
+    /// all fill across, the Layout `o` stretches them); and the rest where it is
+    /// (`absolute`), which Rive does not lay out.
+    fn flowed(&mut self, i: usize, row: bool, o: &mut Map<String, J>) -> Vec<J> {
+        let (mut made, mut constraints, mut across) = (Vec::new(), Vec::new(), (0, 0));
+        for at in self.inside[i].clone().into_iter().rev() {
+            let (made_child, fill) = match self.objects[at].name() {
+                "LayoutComponent" => self.layout(at).map_or((None, None), |(o, fill)| (Some(o), Some(fill))),
+                _ => (self.drawable(at, i), None),
+            };
+            let Some(mut child) = made_child else { continue };
+            if child["type"] == "Constraint" {
+                constraints.push(child);
+                continue;
+            }
+            match fill {
+                // (One placed absolutely is out of the flow: it neither grows nor stretches.)
+                Some(_) if child.get("absolute").is_some() => {}
+                Some([wide, high]) => {
+                    let (along, other) = if row { (wide, high) } else { (high, wide) };
+                    if let Some(share) = along {
+                        child["grow"] = num(share);
+                    }
+                    across = (across.0 + 1, across.1 + usize::from(other.is_some()));
+                }
+                None => {
+                    child["absolute"] = json!(true);
+                    // (Rive fits a picture in a layout to its box, and sets a text's box by it.)
+                    match self.objects[at].name() {
+                        "Image" => self.leave("pictures in a layout (Rive fits them to its box: they are their own size)"),
+                        "Text" => self.leave("texts in a layout (Rive sets their box by it: they keep their own)"),
+                        _ => {}
+                    }
+                }
+            }
+            made.push(child);
+        }
+        // (What is not laid out is drawn as Rive draws it, the first on top. What is laid out
+        // goes in the order of the file, the first at the start, which also draws it under
+        // the others: Rive draws it over them.)
+        // ponytail: laid-out children that overlap (a negative gap, a place of their own)
+        // stack the other way; a Layout that flows in one order and draws in another would
+        // be it.
+        let slots: Vec<usize> = made.iter().enumerate().filter(|(_, child)| child.get("absolute").is_none()).map(|(at, _)| at).collect();
+        let laid: Vec<J> = slots.iter().rev().map(|at| made[*at].take()).collect();
+        for (at, child) in slots.into_iter().zip(laid) {
+            made[at] = child;
+        }
+        match across {
+            (all, filling) if filling > 0 && filling == all => drop(o.insert("alignItems".into(), json!("stretch"))),
+            (_, filling) if filling > 0 => self.leave("layouts that fill the room across beside others that do not"),
+            _ => {}
+        }
+        made.extend(constraints.into_iter().rev());
+        made
     }
 
     /// A Rectangle, Ellipse, Polygon, Star or Path of a Rive path.
@@ -2766,6 +3008,11 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         boxed: BTreeSet::new(),
         wrapped: BTreeSet::new(),
         model: (None, BTreeMap::new(), BTreeMap::new()),
+        places: Vec::new(),
+        composes: {
+            let mut at = 4;
+            (varuint(data, &mut at), varuint(data, &mut at)) >= (Some(7), Some(3))
+        },
         manifest: objects
             .windows(2)
             .find(|pair| pair[0].name() == "ManifestAsset" && pair[1].name() == "FileAssetContents")
@@ -2914,6 +3161,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
     }
     let (mut children, mut used) = (Vec::new(), BTreeSet::new());
     for (places, (name, anims, parts, machines, animated)) in boards.iter().zip(&titles) {
+        r.places = places.clone();
         let (i, from) = (places[0], &objects[places[0]]);
         // What an animation keys is found by its name, which no other object of the
         // artboard may have: the file's name where that is so, or that and a number.
@@ -3051,7 +3299,10 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         let listened = parts.iter().flat_map(|part| &part.parts).flat_map(|listener| std::iter::once(listener).chain(&listener.parts));
         let listened = listened.filter(|of| objects[of.at].name().contains("Listener")).filter_map(|of| place_of(&objects[of.at], "targetId", places));
         let bound = binds.iter().map(|bind| bind.0);
-        let found: Vec<usize> = keyed.chain(listened).chain(clipped).chain(jointed.iter().copied()).chain(r.aims.values().copied()).chain(bound).collect();
+        // (A layout that clips is clipped to itself, by name.)
+        let clipping = places.iter().copied().filter(|at| objects[*at].name() == "LayoutComponent" && objects[*at].u("clip", 0) != 0);
+        let found: Vec<usize> =
+            keyed.chain(listened).chain(clipped).chain(jointed.iter().copied()).chain(r.aims.values().copied()).chain(bound).chain(clipping).collect();
         // (A run of a text names its style by its place.)
         let style = |run: &usize| place_of(&objects[*run], "styleId", places).filter(|style| objects[*style].name() == "TextStylePaint");
         r.styled.extend(places.iter().filter(|at| objects[**at].name() == "TextValueRun").filter_map(|run| Some((*run, style(run)?))));
@@ -3099,7 +3350,21 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         // What is in an artboard, and its own paints, are placed from its origin, a point of its box.
         let origin = (from.f("originX", 0.0) * w, from.f("originY", 0.0) * h);
         let mut inside: Vec<J> = r.inside[i].clone().into_iter().filter_map(|child| r.paint(child, origin)).collect();
-        let mut drawn = r.drawn(i);
+        // An artboard that holds layouts lays them out: Rive's artboard is a layout too, of
+        // its own size and style. What it holds that is not a layout stays where it is.
+        let mut drawn = if r.inside[i].iter().any(|at| objects[*at].name() == "LayoutComponent") {
+            let mut root = Map::from_iter([("type".to_string(), json!("Layout")), ("width".to_string(), num(w)), ("height".to_string(), num(h))]);
+            let style = r.style(i);
+            let row = r.container(style, &mut root);
+            let children = r.flowed(i, row, &mut root);
+            root.insert("children".into(), J::Array(children));
+            if origin != (0.0, 0.0) {
+                r.leave("layouts in an artboard placed by another point than its corner");
+            }
+            vec![J::Object(root)]
+        } else {
+            r.drawn(i)
+        };
         // Rive draws the Shapes of an artboard in the order of the file, the first on top,
         // whichever groups they are in; Zuri draws a group at a time.
         if !std::mem::take(&mut r.stack).windows(2).all(|pair| pair[0] > pair[1]) {
