@@ -100,7 +100,7 @@ props! {
     INNER_RADIUS = 13, "innerRadius", Float, 0.5, "Star inner radius as a fraction of the outer radius, 0..1.";
     D = 14, "d", Str, 0.0, "SVG path data. Keyframe it to morph between paths with the same command structure.";
     COLOR = 15, "color", Color, 0.0, "Color as #rrggbb or #rrggbbaa.";
-    FILL_RULE = 16, "fillRule", Enum(names(&["nonzero", "evenodd"])), 0.0, "Which regions of a self-overlapping path are inside.";
+    FILL_RULE = 16, "fillRule", Enum(names(&["nonzero", "evenodd", "clockwise"])), 0.0, "Which regions of a self-overlapping path are inside: where the outline winds round them at all (`nonzero`), an odd number of times (`evenodd`), or clockwise more than the other way (`clockwise`, as Rive's: an outline wound the other way is a hole, or nothing; the way round is the path's own, so a mirror does not change it).";
     FEATHER = 17, "feather", Float, 0.0, "Soft-edge blur radius in artboard units. Use it for glows and shadows.";
     THICKNESS = 18, "thickness", Float, 1.0, "Stroke width in artboard units.";
     CAP = 19, "cap", Enum(names(&["butt", "round", "square"])), 0.0, "Shape of open stroke ends.";
@@ -291,7 +291,7 @@ types! {
     LINEAR_GRADIENT = 11, "LinearGradient", [NAMED, &[X0, Y0, X1, Y1]], [FILL, STROKE], "Gradient along a line. Needs GradientStop children.";
     RADIAL_GRADIENT = 12, "RadialGradient", [NAMED, &[X0, Y0, RADIUS]], [FILL, STROKE], "Gradient outward from a center. Needs GradientStop children.";
     GRADIENT_STOP = 13, "GradientStop", [NAMED, &[COLOR, POSITION]], [LINEAR_GRADIENT, RADIAL_GRADIENT], "One color along a gradient.";
-    CLIP_NODE = 14, "Clip", [&[SOURCE, FILL_RULE, INVERT]], [NODE, SHAPE, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, BONE, LAYOUT], "Clips its parent (and everything inside it) to the outline of `source`: a Shape, a Text, or the box of an Image or Model. With `fillRule` `evenodd`, to where an odd number of the outline's paths overlap: one path in another cuts a hole. With `invert`, to everything but the outline.";
+    CLIP_NODE = 14, "Clip", [&[SOURCE, FILL_RULE, INVERT]], [NODE, SHAPE, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, BONE, LAYOUT], "Clips its parent (and everything inside it) to the outline of `source`: a Shape, a Text, or the box of an Image or Model. With `fillRule` `evenodd`, to where an odd number of the outline's paths overlap: one path in another cuts a hole; `clockwise`, to what is wound clockwise (the path's own way round). With `invert`, to everything but the outline.";
     IMAGE = 15, "Image", [NAMED, XF, DRAWN, SIZED, &[ASSET, SLICE_LEFT, SLICE_TOP, SLICE_RIGHT, SLICE_BOTTOM]], [ARTBOARD, NODE, SHAPE, BONE, LAYOUT], "A bitmap from an ImageAsset, centered on its position. Width/height 0 = the image's own size.";
     TEXT_NODE = 16, "Text", [NAMED, XF, DRAWN, &[TEXT, ASSET, SIZE, WIDTH, HEIGHT, ALIGN, VERTICAL_ALIGN, OVERFLOW, NO_WRAP, LINE_HEIGHT, LETTER_SPACING, PARAGRAPH_SPACING, WEIGHT, FOLLOW, POSITION]], [ARTBOARD, NODE, SHAPE, BONE, LAYOUT], "Text set in a FontAsset, painted by its Fill/Stroke children. `width` > 0 wraps lines.";
     NESTED_ARTBOARD = 17, "NestedArtboard", [NAMED, XF, DRAWN, &[ARTBOARD_REF, PLAY, COUNT, FLOW, GAP, WRAP_AFTER, MAX_WIDTH, MAX_HEIGHT]], [ARTBOARD, NODE, SHAPE, BONE, LAYOUT], "A live instance of another artboard (a reusable component). Bind children with `into` pass it data. With a `count` it is a list: that many copies in a row or a column, or in a grid: with `wrapAfter` so many to a line, with `maxWidth` (`maxHeight` in a column) as many as fit.";

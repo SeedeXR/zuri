@@ -112,7 +112,10 @@ What is imported:
   each copy: from the third copy on, or with an offset, that is not quite the scale's
   power). Which copy is on top is as lottie-web has it
   (with composite 1 the first, otherwise the last). A part of a copy is one more.
-- Fills and strokes: color and opacity (as the color's alpha), fill rule, width, caps,
+- Fills and strokes: color and opacity (as the color's alpha), fill rule (Rive's
+  clockwise rule as Rive's own renderer draws it, measured on 2026-12-01 against its
+  WebGL2 renderer: a path wound the other way is a hole, or alone nothing; Rive's
+  Canvas2D renderer draws it as nonzero), width, caps,
   joins, a dash and a gap, linear and round gradients with their opacity stops. A style
   paints the shapes before it in its group, and the first style is on top. A trim path
   cuts the shapes before it (those of the groups before it too): the strokes that
@@ -443,7 +446,7 @@ What is not imported: the command says which of these a file has ("not imported:
   whole, and the command says so. So it is where what is named has no Shape that
   shows at all, which in Rive draws nothing of what is clipped: said as well.
 - A rectangle's corners of different radii (all are as its first), rounded corners on
-  polygons and stars, corners rounded inwards, the clockwise fill rule, the additive
+  polygons and stars, corners rounded inwards, the additive
   blend mode, and a path inside a group that is inside a Shape.
 - A stacking that goes across groups. Rive stacks every Shape of an artboard by where
   it is in the file, whichever group it is in; Zuri draws a group at a time. A file
@@ -464,7 +467,9 @@ tests (`tests/unit_tests/assets`) import, build and render; drawn half a second 
 their first state machine or animation, 336 are within a percent of pixels of Rive's
 renderer (2026-12-01, on a Mac with Apple silicon: `zuri import`, `build`, and `render
 --time 0.5 --width 500 --height 500` against `scripts/rive-reference` and its `diff.py`,
-every second pixel; Rive's own runtime could not load one of them), and of those further
+every second pixel; Rive's own runtime could not load one of them; this was before the
+clockwise fill rule came in, measured against Rive's Canvas2D renderer, which draws that
+rule as nonzero), and of those further
 off all but one say what they leave out (layouts, view models, scripting and the like):
 the one is a blend state, which Rive settles otherwise (below). Compared with Rive's own renderer,
 stepped to the same time (`scripts/rive-reference`: its web runtime in a browser, and

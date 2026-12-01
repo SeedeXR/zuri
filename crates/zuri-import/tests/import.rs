@@ -777,6 +777,13 @@ fn a_rive_file_comes_in_with_its_shapes() {
     let (px, source, notes) = scene(two);
     assert_eq!([at(&px, 45, 50), at(&px, 70, 50), at(&px, 95, 50), at(&px, 110, 50), at(&px, 60, 30)], [red, red, blue, none, none]);
     assert!(source.contains(r#""name": "Main""#) && source.contains(r#""clip": true"#), "{source}");
+    // (A fill by Rive's clockwise rule (40: 2) is Zuri's: what is wound the other way is a
+    // hole, or nothing, as Rive's own renderer draws it. Nothing is said.)
+    let mut clockwise = vec![(23, vec![]), artboard("Main")];
+    clockwise.extend(boxed(1, 60.0, 0xffff_0000));
+    clockwise[4].1.push((40, U(2)));
+    let (_, ruled, said) = scene(clockwise);
+    assert!(said.is_empty() && ruled.contains(r#""fillRule": "clockwise""#), "{said:?}");
     // (One that says not to (196) does not.)
     let mut open = artboard("Main");
     open.1.push((196, B(false)));
@@ -1092,6 +1099,13 @@ fn a_rive_file_comes_in_with_its_animations() {
     drift.extend(keyed(1, 13));
     drift.extend([key(0, 20.0, vec![(68, U(2)), (69, U(10))]), key(10, 20.000_02, vec![])]);
     assert_eq!(scene(drift).1, ["eases that are a CubicValueInterpolator (they go straight)"]);
+    // (But a turn that moves less than that in radians is written in degrees, where it
+    // moves: its curve stays.)
+    let mut turning = vec![(138, vec![(64, F(1.0002)), (66, F(1.0002))]), animation(vec![])];
+    turning.extend(keyed(1, 15));
+    turning.extend([key(0, 1.0001, vec![(68, U(2)), (69, U(10))]), key(10, 1.0003, vec![])]);
+    let (source, notes) = scene(turning);
+    assert!(notes.is_empty() && source.contains(r#""easeY1": 0.4"#) && source.contains(r#""easeY2": 0.4"#), "{notes:?} {source}");
     // (A color's key along an elastic swing: Zuri's color does not go past its key, said.)
     let mut swinging = vec![(174, vec![(405, U(1))]), animation(vec![])];
     swinging.extend(keyed(4, 37));
@@ -1541,7 +1555,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     // they are not found among the same names), a number. A state that draws lots: a
     // way with no lot is never taken; one with a condition of another kind than its
     // input is none. A blend, after one of whose animations an event is fired (the
-    // state's, which is said), left after a wait (Zuri waits on a state's own
+    // state's, which is said; its one animation that is there mixes as Zuri's does, unsaid; the other, of no animation, is said), left after a wait (Zuri waits on a state's own
     // animation: said). A listener of the newer kind, with an object for each thing
     // it listens for (a press, the pointer coming over, a press of the second button,
     // which Zuri has none for): it turns a trigger over (not done), brings a
@@ -1559,6 +1573,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
         (65, vec![(151, U(1)), (537, U(2))]),
         (76, vec![(167, U(2))]),
         (75, vec![(165, U(0))]),
+        (75, vec![(165, U(99))]),
         (169, vec![(392, U(9))]),
         (78, vec![(151, U(0)), (152, U(12)), (160, U(100))]),
         (63, vec![]),
@@ -1573,9 +1588,9 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     let (source, notes) = scene(None, fixes);
     zuri_import::build(&source, &assets()).unwrap();
     let said = [
+        "BlendAnimation1D",
         "ListenerAlignTarget",
         "ListenerBoolChange",
-        "blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix)",
         "events a state fires as it is come to or left",
         "inputs with a / in their name (it is a -)",
         "listeners for what is not a pointer on a group or a Shape",
@@ -1692,6 +1707,9 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
     // (One that is off clips nothing; the even-odd rule is said in Zuri's word.)
     assert_eq!(at(&scene(clipped(vec![(94, B(false))])).0, 150), red);
     assert!(scene(clipped(vec![(93, U(1))])).1.contains(r#""fillRule": "evenodd""#));
+    // (And by the clockwise rule (2), as a fill's.)
+    let (_, source, notes) = scene(clipped(vec![(93, U(2))]));
+    assert!(source.contains(r#""fillRule": "clockwise""#) && notes.is_empty(), "{notes:?}");
     // A square that is not hidden is drawn as well as clipped to: here under the bar.
     let mut seen = clipped(vec![]);
     seen[5].1.pop();
@@ -2525,9 +2543,12 @@ fn a_rive_file_comes_in_with_its_text() {
         (vec![placed.to_string()], vec![placed.to_string()])
     );
     // (A paint the file leaves something of says so once, however many Runs have it.)
-    let mut clockwise = styles.clone();
-    clockwise[1].1.push((40, U(2)));
-    assert_eq!(scene(2, vec![], clockwise).1, ["the clockwise fill rule (the usual one is used)"]);
+    // (A Feather (533) of the first style's fill, the last thing of the artboard before
+    // what is keyed.)
+    let mut feathered = styles.clone();
+    let keys_from = feathered.iter().position(|object| object.0 == 31).unwrap();
+    feathered.insert(keys_from, (533, vec![(parent, U(3))]));
+    assert_eq!(scene(2, vec![], feathered).1, ["Feather"]);
     let (text, notes, source) = scene(2, vec![], styles);
     let named = json!({ "type": "Fill", "name": "Fill", "color": "#ff0000" });
     let runs = json!([
@@ -2638,6 +2659,14 @@ fn a_rive_file_comes_in_with_its_text() {
         "{source}"
     );
     assert!(source.contains(r#""property": "end""#) && source.contains(r#""value": 0.50001"#), "{notes:?} {source}");
+    // (Its end along a curve of values (8), between two keys closer than three places: as
+    // the end is written unrounded, so is the curve, and it stays.)
+    let mut curved = plain(vec![]);
+    curved.extend([group(4, vec![]), (158, vec![(parent, U(6))]), (138, vec![(64, F(0.1002)), (66, F(0.1002))])]);
+    curved.extend([(31, vec![]), (25, vec![(51, U(7))]), (26, vec![(53, U(336))])]);
+    curved.extend([(30, vec![(70, F(0.1001)), (68, U(2)), (69, U(8))]), (30, vec![(67, U(10)), (70, F(0.1004))])]);
+    let (_, notes, source) = scene(1, vec![], curved);
+    assert!(notes.is_empty() && source.contains(r#""easeY1": 0.3"#), "{notes:?} {source}");
     // (A range whose end is keyed and whose falloff is where it is in the text: said, for
     // Zuri's goes with the range.)
     let mut falling = plain(vec![]);

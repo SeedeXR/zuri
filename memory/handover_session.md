@@ -5,6 +5,61 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 19:01:34 - Session 4 (continued): Rive's clockwise fill rule, as Rive's GPU renderer draws it
+
+**Found at the start of this unit.** e5fb8e5 (curves of values, with the elastic eases)
+went to `main`: CI `success` on the three systems, engines exit 0. 0116e20 (the sweep) on
+`ci` with its waiter.
+
+**Why.** Counting the notes the sweep's 535 files give, "the clockwise fill rule (the usual
+one is used)" came fifth, in 134 files.
+
+**A wrong belief, killed.** First measured with Rive's Canvas2D renderer (the reference
+page), which draws clockwise as nonzero, and the unit was going to import it as nonzero.
+The code review said Canvas2D cannot show the rule. Measured again with Rive's WebGL2
+renderer (`@rive-app/webgl2-advanced@2.52.0`, scratch page `gl.html`: `flush`, then the
+canvas copied to an image by `toDataURL`): it fills only where the winding is positive.
+A square wound the other way alone draws nothing; a clockwise and another overlapping
+leave the clockwise one's part.
+
+**Done.** `raster.rs`: the rasteriser takes a rule (0 nonzero, 1 evenodd, 2 clockwise:
+coverage `(-sum).clamp(0, 1)`, a path wound clockwise on screen giving a sum below 0);
+`draw.rs` passes it for fills and clips; the schema's `fillRule` has `clockwise`.
+`riv.rs`: Rive's rule 2 comes in as `clockwise` for a fill and a clip, unsaid. Zuri
+against Rive's WebGL2 renderer on the two scratch files (`make_fill.py`,
+`make_fill2.py`): mean 0.00 of 255 on both. The code review found a mirrored shape
+filled by the rule drawing nothing; measured (`make_fill3.py`: squares wound each way,
+mirrored by scaleX -1, and one not): Rive goes by the path's own way round, so a mirror
+changes nothing. `draw.rs` `rule` passes 3 (counter-clockwise on screen) under a
+transform whose determinant is below 0: mean 0.00 on that file too. (The Playwright
+browser came up at a device pixel ratio of 2 this time: `screenshot({ scale: 'css' })`
+gives the 500 pixels.) From the first review: a curve of values eases between the
+values as written (turned, then to three places), so a turn of less than a thousandth
+of a radian keeps its curve in degrees (a nudged range end, written unrounded, is
+compared unrounded); a 1D blend of one animation that is there is not said to settle
+elsewhere (it is wholly on in both). The pointer still hits by nonzero whatever the
+rule (`hits`, a `ponytail:` note; format.md says so). The sweep's paragraph in
+importing.md now says it was measured before the rule came in, against Rive's Canvas2D
+renderer. Ponytail review: the turn of a key's value is one closure; the Clip's rule
+goes through `name_of`.
+
+**Verified.** Tests: the shapes test (a clockwise fill), the clips test (a clockwise
+clip), the animations test (a curve of values on a turn), the state machines test (a
+blend of one animation, unsaid, and one of no animation), the text test (a range end
+along a curve of values), a runtime test in `features.rs` (nonzero against clockwise
+on two boxes wound each way, mirrored, and as a Clip). Mutation checks: 16, all failing
+a test (assertions added where the first runs missed the ease heights, the nudge and
+the blend's count).
+
+**Gates.** `bash scripts/verify.sh`: OK (exit 0; the lite wasm 90,917 bytes brotli, under 91,000); clippy with every feature: clean; the import tests: 25 passed; `features.rs`'s clockwise test passes. Code review (high) and ponytail review: every finding fixed (above).
+
+**Open.** The rest of the sweep's notes: view models (320 files), layouts (about 400),
+transitions with conditions not imported (101), listeners for what is not a pointer (82),
+keys of a SolidColor's color (41: a consequence of layouts), scripted drawables (47). The
+sweep could be measured again against the WebGL2 renderer.
+
+---
+
 ## 2026-12-01 18:36:32 - Session 4 (continued): all of Rive's test files against Rive's renderer
 
 **Found at the start of this unit.** e5fb8e5 (curves of values, with f3a565a, elastic eases,

@@ -579,12 +579,17 @@ impl Riv<'_> {
     /// None where it is no key of such a value. An id is a place among `places`.
     fn key(&mut self, k: usize, next: Option<usize>, turn: &Turn, start: f64, places: &[usize]) -> Option<J> {
         let from = &self.objects[k];
+        let turned = |v: f64| match turn {
+            Turn::Negated => -v,
+            Turn::Nudged => v + NUDGE,
+            Turn::Degrees => v.to_degrees(),
+            Turn::Moved(by) => v + by,
+            _ => v,
+        };
         let value = match (from.name(), turn, from.get("value")) {
-            ("KeyFrameDouble", Turn::Same, _) => num(from.f("value", 0.0)),
-            ("KeyFrameDouble", Turn::Negated, _) => num(-from.f("value", 0.0)),
-            ("KeyFrameDouble", Turn::Nudged, _) => json!(from.f("value", 0.0) + NUDGE),
-            ("KeyFrameDouble", Turn::Degrees, _) => num(from.f("value", 0.0).to_degrees()),
-            ("KeyFrameDouble", Turn::Moved(by), _) => num(from.f("value", 0.0) + by),
+            // (A nudge is not rounded away.)
+            ("KeyFrameDouble", Turn::Nudged, _) => json!(turned(from.f("value", 0.0))),
+            ("KeyFrameDouble", Turn::Same | Turn::Negated | Turn::Degrees | Turn::Moved(_), _) => num(turned(from.f("value", 0.0))),
             ("KeyFrameColor", Turn::Color(fade), color) => hex(if let Some(Val::Color(color)) = color { *color } else { 0 }, *fade),
             _ => return None,
         };
@@ -594,6 +599,22 @@ impl Riv<'_> {
         o.insert("value".into(), value);
         if let Some(note) = self.eased(&mut o, k, next, places, 0, true) {
             self.leave(&note);
+        }
+        // A curve of values eases between the two values as they are written, turned and to
+        // three places; between two written as one it bulges away and back, which no ease
+        // says: straight, and said.
+        let valued = place_of(from, "interpolatorId", places).filter(|curve| self.objects[*curve].name() == "CubicValueInterpolator");
+        if let (Some(curve), Some(next), true) = (valued, next, o.get("interp") == Some(&json!("cubic"))) {
+            // (A nudged value is written unrounded.)
+            let written = |v: f64| if matches!(turn, Turn::Nudged) { turned(v) } else { (turned(v) * 1000.0).round() / 1000.0 };
+            let (a, b, [_, y1, _, y2]) = (written(from.f("value", 0.0)), written(self.objects[next].f("value", 0.0)), handles(&self.objects[curve]));
+            if a == b {
+                ["interp", "easeX1", "easeY1", "easeX2", "easeY2"].iter().for_each(|of| drop(o.remove(*of)));
+                self.leave("eases that are a CubicValueInterpolator (they go straight)");
+            } else {
+                o.insert("easeY1".into(), num((turned(y1) - a) / (b - a)));
+                o.insert("easeY2".into(), num((turned(y2) - a) / (b - a)));
+            }
         }
         Some(J::Object(o))
     }
@@ -673,9 +694,9 @@ impl Riv<'_> {
             // transition, goes straight, as here with none.)
             "CubicValueInterpolator" => {
                 let next = next.filter(|_| from.name() == "KeyFrameDouble")?;
-                let (value, written) = (|at: usize| self.objects[at].f("value", 0.0), |v: f64| (v * 1000.0).round());
+                let value = |at: usize| self.objects[at].f("value", 0.0);
                 let ([x1, y1, x2, y2], from, to) = (handles(curve), value(k), value(next));
-                if written(to) != written(from) {
+                if to != from {
                     Curve::Cubic([x1, (y1 - from) / (to - from), x2, (y2 - from) / (to - from)])
                 } else {
                     Curve::Other("CubicValueInterpolator")
@@ -771,7 +792,11 @@ impl Riv<'_> {
                     // (`BLENDED`, importing.md): weights worked out to land where Rive settles,
                     // or Rive's kind of blend in the runtime, would be it.
                     "BlendState1DInput" => {
-                        self.leave(BLENDED);
+                        // (One animation alone is wholly on, in Rive's as in Zuri's.)
+                        if state.parts.iter().filter(|with| objects[with.at].name() == "BlendAnimation1D" && animation(&objects[with.at]).is_some()).count() > 1
+                        {
+                            self.leave(BLENDED);
+                        }
                         o.insert("kind".into(), json!("blend"));
                         o.extend(input(from).filter(|input| input.1 == "StateMachineNumber").map(|input| ("input".to_string(), json!(input.0))));
                     }
@@ -1550,13 +1575,10 @@ impl Riv<'_> {
                 // (No ClippingShape, or one that is off.)
                 None => continue,
             };
-            let mut o = json!({ "type": "Clip", "source": source });
-            match self.objects[clip].u("fillRule", 0) {
-                0 => {}
-                1 => o["fillRule"] = json!("evenodd"),
-                _ => self.leave("the clockwise fill rule (the usual one is used)"),
-            }
-            clips.push(o);
+            let mut o = Map::from_iter([("type".to_string(), json!("Clip")), ("source".to_string(), json!(source))]);
+            // (Its rule, as a fill's: see `paint`.)
+            Self::name_of(&mut o, "fillRule", self.objects[clip].u("fillRule", 0), &["nonzero", "evenodd", "clockwise"]);
+            clips.push(J::Object(o));
         }
         clips
     }
@@ -2042,11 +2064,9 @@ impl Riv<'_> {
         o.insert("type".into(), json!(ty));
         self.call(&mut o, i, false);
         if ty == "Fill" {
-            match from.u("fillRule", 0) {
-                0 => {}
-                1 => drop(o.insert("fillRule".into(), json!("evenodd"))),
-                _ => self.leave("the clockwise fill rule (the usual one is used)"),
-            }
+            // Rive's fill rules are Zuri's: nonzero (0), evenodd (1), clockwise (2, as Rive's
+            // own renderer draws it: what is wound the other way is a hole, or nothing).
+            Self::name_of(&mut o, "fillRule", from.u("fillRule", 0), &["nonzero", "evenodd", "clockwise"]);
         } else {
             o.insert("thickness".into(), num(from.f("thickness", 1.0)));
             Self::name_of(&mut o, "cap", from.u("cap", 0), &["butt", "round", "square"]);

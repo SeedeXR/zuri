@@ -137,7 +137,7 @@ Fills the parent's geometry with a color, or with a gradient / shader child. Liv
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `color` | color |  | Color as #rrggbb or #rrggbbaa. |
-| `fillRule` | `nonzero` `evenodd` | `nonzero` | Which regions of a self-overlapping path are inside. |
+| `fillRule` | `nonzero` `evenodd` `clockwise` | `nonzero` | Which regions of a self-overlapping path are inside: where the outline winds round them at all (`nonzero`), an odd number of times (`evenodd`), or clockwise more than the other way (`clockwise`, as Rive's: an outline wound the other way is a hole, or nothing; the way round is the path's own, so a mirror does not change it). |
 | `feather` | number | `0.0` | Soft-edge blur radius in artboard units. Use it for glows and shadows. |
 | `featherInner` | boolean | `false` | Feather inward from the edge instead of outward: the paint hugs the inside of the outline and fades toward the middle, like an inner shadow or a vignette. |
 | `featherX` | number | `0.0` | Shifts the feathered paint horizontally, in the shape's units: a drop shadow's offset, or which edge an inner shadow leans on. |
@@ -200,12 +200,12 @@ One color along a gradient. Lives inside LinearGradient, RadialGradient.
 
 ## Clip
 
-Clips its parent (and everything inside it) to the outline of `source`: a Shape, a Text, or the box of an Image or Model. With `fillRule` `evenodd`, to where an odd number of the outline's paths overlap: one path in another cuts a hole. With `invert`, to everything but the outline. Lives inside Node, Shape, Image, Text, NestedArtboard, Model, Bone, Layout.
+Clips its parent (and everything inside it) to the outline of `source`: a Shape, a Text, or the box of an Image or Model. With `fillRule` `evenodd`, to where an odd number of the outline's paths overlap: one path in another cuts a hole; `clockwise`, to what is wound clockwise (the path's own way round). With `invert`, to everything but the outline. Lives inside Node, Shape, Image, Text, NestedArtboard, Model, Bone, Layout.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `source` | reference |  | Clip: the Shape (or Text, Image, Model) whose outline clips. Bind: the view-model Property to read. |
-| `fillRule` | `nonzero` `evenodd` | `nonzero` | Which regions of a self-overlapping path are inside. |
+| `fillRule` | `nonzero` `evenodd` `clockwise` | `nonzero` | Which regions of a self-overlapping path are inside: where the outline winds round them at all (`nonzero`), an odd number of times (`evenodd`), or clockwise more than the other way (`clockwise`, as Rive's: an outline wound the other way is a hole, or nothing; the way round is the path's own, so a mirror does not change it). |
 | `invert` | boolean | `false` | `ik` Constraint: the chain bends the other way. Modifier: it changes what is outside its range and leaves what is inside. Clip: it cuts to all but the outline of its `source` (a hole in the shape of it). |
 
 ## Image

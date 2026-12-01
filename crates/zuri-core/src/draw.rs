@@ -53,7 +53,7 @@ impl Instance {
             } else {
                 let mut cs = self.contours(0, TOLERANCE);
                 geom::transform_contours(&mut cs, &view);
-                r.push_clip(&cs, false, false);
+                r.push_clip(&cs, 0, false);
                 clipped = true;
             }
         }
@@ -95,7 +95,7 @@ impl Instance {
                     let sm = view.mul(&self.world[src as usize]);
                     let mut cs = self.contours(src, TOLERANCE / sm.max_scale().max(1e-6));
                     geom::transform_contours(&mut cs, &sm);
-                    r.push_clip(&cs, self.u(c, p::FILL_RULE) == 1, self.u(c, p::INVERT) != 0);
+                    r.push_clip(&cs, self.rule(c, &sm), self.u(c, p::INVERT) != 0);
                     clips += 1;
                 }
             }
@@ -122,7 +122,7 @@ impl Instance {
                 if self.u(n, p::OVERFLOW) == 2 && h > 0.0 && flat {
                     let (x0, x1) = if w > 0.0 { (0.0, w) } else { (-far, far) };
                     let frame = [pt(x0, 0.0), pt(x1, 0.0), pt(x1, h), pt(x0, h)].map(|corner| m.apply(corner));
-                    r.push_clip(&[Contour { pts: frame.to_vec(), closed: true }], false, false);
+                    r.push_clip(&[Contour { pts: frame.to_vec(), closed: true }], 0, false);
                     clips += 1;
                 }
                 // Letters that a Modifier fades one by one are painted in stretches of one opacity.
@@ -170,7 +170,7 @@ impl Instance {
                     // Without slices the box is simply the whole image.
                     let (bw, bh) = if slice.is_some() { (w * fx, h * fy) } else { (img.w as f32, img.h as f32) };
                     let inv = box_to_pixels(w, h, bw, bh).mul(&inv);
-                    r.fill(px, &cs, false, &Paint::Image { px: &img.px, w: img.w, h: img.h, inv, slice }, opacity, 0, 0.0, None);
+                    r.fill(px, &cs, 0, &Paint::Image { px: &img.px, w: img.w, h: img.h, inv, slice }, opacity, 0, 0.0, None);
                 }
             }
             t::MODEL => {
@@ -181,7 +181,7 @@ impl Instance {
                         let (x0, y0, x1, y1) = (out.x as f32, out.y as f32, (out.x + out.w as i32) as f32, (out.y + out.h as i32) as f32);
                         let cs = [Contour { pts: vec![pt(x0, y0), pt(x1, y0), pt(x1, y1), pt(x0, y1)], closed: true }];
                         let inv = Mat { tx: -x0, ty: -y0, ..Mat::IDENTITY };
-                        r.fill(px, &cs, false, &Paint::Image { px: &out.px, w: out.w, h: out.h, inv, slice: None }, opacity, 0, 0.0, None);
+                        r.fill(px, &cs, 0, &Paint::Image { px: &out.px, w: out.w, h: out.h, inv, slice: None }, opacity, 0, 0.0, None);
                     }
                 }
             }
@@ -220,7 +220,7 @@ impl Instance {
         if node.ty == t::LAYOUT && self.u(n, p::SCROLL) != 0 {
             let mut cs = self.contours(n, TOLERANCE / m.max_scale().max(1e-6));
             geom::transform_contours(&mut cs, &m);
-            r.push_clip(&cs, false, false);
+            r.push_clip(&cs, 0, false);
             clips += 1;
         }
         for &c in self.drawn_children(ab, n).iter() {
@@ -252,6 +252,16 @@ impl Instance {
     /// paths, up to which, how opaque), in order: all of it as one, but for a Text whose
     /// letters are faded one by one. Each paint is laid over all of the pieces before the
     /// next, and a Stroke is trimmed along all of them as one.
+    /// The fill rule of `c` (a Fill or a Clip) for paths placed by `m`, as the rasteriser
+    /// takes it. Clockwise is a path's own way round, as Rive's renderer has it: under a
+    /// mirror it is the other way on screen (3).
+    fn rule(&self, c: u32, m: &Mat) -> u32 {
+        match self.u(c, p::FILL_RULE) {
+            2 if m.a * m.d - m.b * m.c < 0.0 => 3,
+            rule => rule,
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn paint(&mut self, ab: &Artboard, local: Vec<Contour>, pieces: &[(usize, usize, f32)], lb: [f32; 4], n: u32, r: &mut Raster, px: &mut [u8], m: &Mat) {
         let (scale, blend) = (m.max_scale().max(1e-6), self.u(n, p::BLEND_MODE));
@@ -286,16 +296,7 @@ impl Instance {
                     })
                 };
                 for &(from, to, opacity) in pieces {
-                    r.fill(
-                        px,
-                        dev.get(from..to).unwrap_or_default(),
-                        self.u(c, p::FILL_RULE) == 1,
-                        &source.paint(),
-                        opacity,
-                        blend,
-                        feather,
-                        inner.then_some(by),
-                    );
+                    r.fill(px, dev.get(from..to).unwrap_or_default(), self.rule(c, m), &source.paint(), opacity, blend, feather, inner.then_some(by));
                 }
                 continue;
             }
@@ -337,7 +338,7 @@ impl Instance {
                 // Stroke in the shape's own space so non-uniform scale stretches the pen too.
                 geom::stroke(path, self.f(c, p::THICKNESS), cap, join, tol, &mut outline);
                 geom::transform_contours(&mut outline, &pm);
-                r.fill(px, &outline, false, &source.paint(), opacity, blend, feather, None);
+                r.fill(px, &outline, 0, &source.paint(), opacity, blend, feather, None);
             }
         }
     }

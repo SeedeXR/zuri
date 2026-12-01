@@ -2737,6 +2737,8 @@ impl Instance {
     }
 
     /// Does artboard-space point `at` land on the outline of drawable node `n` itself?
+    // ponytail: by the nonzero rule, whatever a Fill's or a Clip's rule (format.md says
+    // so); each Fill's rule, as `draw` takes it, if a hole that takes presses matters.
     fn hits(&self, n: u32, at: P) -> bool {
         matches!(self.def().nodes[n as usize].ty, t::SHAPE | t::TEXT_NODE | t::IMAGE | t::MODEL | t::LAYOUT)
             && self.world[n as usize].invert().is_some_and(|inv| geom::contains(&self.contours(n, 0.25), inv.apply(at)))

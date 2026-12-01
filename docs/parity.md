@@ -19,7 +19,7 @@ Last updated 2026-11-30.
 | Pen paths (lines, cubics, quadratics, arcs) | Done | SVG path data; `geom.rs: svg_path_commands` |
 | Solid fills and strokes | Done | goldens |
 | Linear and radial gradients (animatable stops) | Done | `raster.rs`, goldens |
-| Fill rules (non-zero, even-odd) | Done | `features.rs`, `raster.rs` |
+| Fill rules (non-zero, even-odd, clockwise) | Done | `features.rs`, `raster.rs` |
 | Stroke caps (butt, round, square) and joins (miter, round, bevel) | Done | `geom.rs: trim_and_stroke`; miter limit fixed at 4 |
 | Trim path | Done | Sequential and synced modes, offset with wrap-around (`features.rs: synced_trim...`). |
 | Dashes (with animatable offset) | Done | `features.rs: dashed_strokes...`, `geom.rs: dash_cuts_by_arc_length` |

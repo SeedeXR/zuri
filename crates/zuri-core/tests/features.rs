@@ -393,6 +393,39 @@ fn geometry_kinds_and_stroke_options() {
 }
 
 #[test]
+fn the_clockwise_rule_fills_only_what_is_wound_clockwise() {
+    // A box wound clockwise (right, then down) and one wound the other way, overlapping:
+    // nonzero fills both but where they cancel; the clockwise rule only the first. A
+    // path's own way round, as Rive's renderer has it: mirrored, the same.
+    let at = |rule: &str, mirror: f32| {
+        let file = load(&format!(
+            r##"{{ "type": "Artboard", "width": 100, "height": 40, "children": [
+              {{ "type": "Shape", "x": 50, "scaleX": {mirror}, "children": [
+                {{ "type": "Path", "d": "M-50 0 L10 0 L10 40 L-50 40 Z" }}, {{ "type": "Path", "d": "M-10 0 L-10 40 L50 40 L50 0 Z" }},
+                {{ "type": "Fill", "color": "#ff0000", "fillRule": "{rule}" }} ] }} ] }}"##
+        ));
+        let at = pixels(&mut play(&file));
+        [at(20, 20), at(50, 20), at(80, 20)]
+    };
+    assert_eq!([at("nonzero", 1.0), at("clockwise", 1.0)], [[RED, CLEAR, RED], [RED, CLEAR, CLEAR]]);
+    assert_eq!(at("clockwise", -1.0), [CLEAR, CLEAR, RED]);
+    // (A Clip by the rule: to the first box only.)
+    let clipped = |rule: &str| {
+        let file = load(&format!(
+            r##"{{ "type": "Artboard", "width": 100, "height": 40, "children": [
+              {{ "type": "Shape", "name": "mask", "children": [
+                {{ "type": "Path", "d": "M0 0 L60 0 L60 40 L0 40 Z" }}, {{ "type": "Path", "d": "M40 0 L40 40 L100 40 L100 0 Z" }} ] }},
+              {{ "type": "Node", "children": [
+                {{ "type": "Clip", "source": "mask", "fillRule": "{rule}" }},
+                {{ "type": "Shape", "x": 50, "y": 20, "children": [ {{ "type": "Rectangle", "width": 100, "height": 40 }}, {{ "type": "Fill", "color": "#ff0000" }} ] }} ] }} ] }}"##
+        ));
+        let at = pixels(&mut play(&file));
+        [at(20, 20), at(50, 20), at(80, 20)]
+    };
+    assert_eq!([clipped("nonzero"), clipped("clockwise")], [[RED, CLEAR, RED], [RED, CLEAR, CLEAR]]);
+}
+
+#[test]
 fn dashed_strokes_follow_the_path_and_shift_with_the_offset() {
     let scene = |offset: f32| {
         load(&format!(

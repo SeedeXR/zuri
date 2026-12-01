@@ -69,10 +69,9 @@ impl Raster {
         self.scissor = [s[0].max(0), s[1].max(0), s[2].min(self.w as i32), s[3].min(self.h as i32)];
     }
 
-    /// Intersect the current clip with the interior of `cs`: by the non-zero rule, or with
-    /// `evenodd` where an odd number of the contours overlap. With `invert`, with all
-    /// but that interior.
-    pub fn push_clip(&mut self, cs: &[Contour], evenodd: bool, invert: bool) {
+    /// Intersect the current clip with the interior of `cs`, by the fill rule `rule` (see
+    /// `coverage`). With `invert`, with all but that interior.
+    pub fn push_clip(&mut self, cs: &[Contour], rule: u32, invert: bool) {
         let (w, h) = (self.w, self.h);
         let mut m = self.spare.pop().unwrap_or_default();
         // The scissor is narrowed to the clip's box while it lasts.
@@ -86,7 +85,7 @@ impl Raster {
         if x0 < x1 && y0 < y1 {
             m.resize(w * h, 0);
             let (rw, rh) = ((x1 - x0) as usize, (y1 - y0) as usize);
-            self.coverage(cs, x0 as f32, y0 as f32, rw, rh, evenodd);
+            self.coverage(cs, x0 as f32, y0 as f32, rw, rh, rule);
             let prev = self.clips.last().map(|clip| &clip.0);
             for y in 0..rh {
                 let row = (y + y0 as usize) * w + x0 as usize;
@@ -111,7 +110,12 @@ impl Raster {
     }
 
     /// Rasterize `cs` into `self.mask` (`rw` x `rh`, origin at device position `ox, oy`).
-    fn coverage(&mut self, cs: &[Contour], ox: f32, oy: f32, rw: usize, rh: usize, even_odd: bool) {
+    /// How much of each pixel the contours `cs` cover, by the fill rule `rule`: 0 where they
+    /// wind round it at all (nonzero), 1 where an odd number of them do (evenodd), 2 where
+    /// they wind round it clockwise on screen more than the other way (clockwise: what is
+    /// wound the other way is a hole, or nothing), 3 the same counter-clockwise (clockwise
+    /// under a mirror: see `Instance::rule`).
+    fn coverage(&mut self, cs: &[Contour], ox: f32, oy: f32, rw: usize, rh: usize, rule: u32) {
         let stride = rw + 2;
         self.acc.clear();
         self.acc.resize(stride * rh, 0.0);
@@ -129,15 +133,19 @@ impl Raster {
             let (row, out) = (&self.acc[y * stride..y * stride + rw], &mut self.mask[y * rw..(y + 1) * rw]);
             for (a, m) in row.iter().zip(out) {
                 sum += a;
-                let cov = if even_odd {
-                    let t = crate::geom::wrap(sum.abs(), 2.0);
-                    if t > 1.0 {
-                        2.0 - t
-                    } else {
-                        t
+                let cov = match rule {
+                    1 => {
+                        let t = crate::geom::wrap(sum.abs(), 2.0);
+                        if t > 1.0 {
+                            2.0 - t
+                        } else {
+                            t
+                        }
                     }
-                } else {
-                    sum.abs().min(1.0)
+                    // (Wound clockwise on the screen, down being down, the sum is below 0.)
+                    2 => (-sum).clamp(0.0, 1.0),
+                    3 => sum.clamp(0.0, 1.0),
+                    _ => sum.abs().min(1.0),
                 };
                 *m = (cov * 255.0 + 0.5) as u8;
             }
@@ -149,7 +157,7 @@ impl Raster {
     /// With `inner`, the paint is kept inside `cs` and fades inward from its edge: what is
     /// left of `cs` after taking away its feathered self, moved by that many pixels.
     #[allow(clippy::too_many_arguments)]
-    pub fn fill(&mut self, px: &mut [u8], cs: &[Contour], even_odd: bool, paint: &Paint, opacity: f32, blend: u32, feather: f32, inner: Option<P>) {
+    pub fn fill(&mut self, px: &mut [u8], cs: &[Contour], rule: u32, paint: &Paint, opacity: f32, blend: u32, feather: f32, inner: Option<P>) {
         let Some(b) = bounds(cs) else { return };
         if opacity <= 0.0 || px.len() < self.w * self.h * 4 {
             return;
@@ -173,7 +181,7 @@ impl Raster {
         let (rw, rh) = ((x1 - x0 + 2 * pad) as usize, (y1 - y0 + 2 * pad) as usize);
         // Moving the origin back is moving the outline forward.
         let by = inner.unwrap_or(P { x: 0.0, y: 0.0 });
-        self.coverage(cs, rx0 as f32 - by.x, ry0 as f32 - by.y, rw, rh, even_odd);
+        self.coverage(cs, rx0 as f32 - by.x, ry0 as f32 - by.y, rw, rh, rule);
         if r > 0 {
             self.tmp.clear();
             self.tmp.resize(rw * rh, 0);
@@ -187,7 +195,7 @@ impl Raster {
         }
         if inner.is_some() {
             std::mem::swap(&mut self.mask, &mut self.tmp);
-            self.coverage(cs, rx0 as f32, ry0 as f32, rw, rh, even_odd);
+            self.coverage(cs, rx0 as f32, ry0 as f32, rw, rh, rule);
             for (m, soft) in self.mask.iter_mut().zip(&self.tmp) {
                 *m = div255(*m as u32 * (255 - *soft as u32)) as u8;
             }
@@ -571,7 +579,7 @@ mod tests {
     fn coverage_is_exact_area() {
         let (mut r, mut px) = surface(8, 8);
         // Covers pixel (2,2) fully, half of column 3, a quarter of row 4.
-        r.fill(&mut px, &square(2.0, 2.0, 3.5, 4.25), false, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
+        r.fill(&mut px, &square(2.0, 2.0, 3.5, 4.25), 0, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
         assert_eq!(alpha(&px, 8, 2, 2), 255);
         assert_eq!(alpha(&px, 8, 3, 2), 128);
         assert_eq!(alpha(&px, 8, 2, 4), 64);
@@ -583,13 +591,13 @@ mod tests {
     #[test]
     fn shapes_crossing_the_surface_edges_are_clipped_not_dropped() {
         let (mut r, mut px) = surface(4, 4);
-        r.fill(&mut px, &square(-100.0, -100.0, 100.0, 100.0), false, &Paint::Solid(0xff0000ff), 1.0, 0, 0.0, None);
+        r.fill(&mut px, &square(-100.0, -100.0, 100.0, 100.0), 0, &Paint::Solid(0xff0000ff), 1.0, 0, 0.0, None);
         assert!(px.chunks(4).all(|p| p == [0, 0, 255, 255]));
         let (mut r, mut px) = surface(4, 4);
-        r.fill(&mut px, &square(-10.0, 1.0, 2.0, 3.0), false, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
+        r.fill(&mut px, &square(-10.0, 1.0, 2.0, 3.0), 0, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
         assert_eq!((alpha(&px, 4, 0, 1), alpha(&px, 4, 1, 2), alpha(&px, 4, 2, 1), alpha(&px, 4, 0, 0)), (255, 255, 0, 0));
         let (mut r, mut px) = surface(4, 4);
-        r.fill(&mut px, &square(2.0, -50.0, 90.0, 50.0), false, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
+        r.fill(&mut px, &square(2.0, -50.0, 90.0, 50.0), 0, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
         assert_eq!((alpha(&px, 4, 1, 0), alpha(&px, 4, 2, 0), alpha(&px, 4, 3, 3)), (0, 255, 255));
     }
 
@@ -598,10 +606,10 @@ mod tests {
         let mut cs = square(0.0, 0.0, 8.0, 8.0);
         cs.extend(square(2.0, 2.0, 6.0, 6.0));
         let (mut r, mut px) = surface(8, 8);
-        r.fill(&mut px, &cs, false, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
+        r.fill(&mut px, &cs, 0, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
         assert_eq!(alpha(&px, 8, 4, 4), 255);
         let (mut r, mut px) = surface(8, 8);
-        r.fill(&mut px, &cs, true, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
+        r.fill(&mut px, &cs, 1, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
         assert_eq!((alpha(&px, 8, 4, 4), alpha(&px, 8, 1, 1)), (0, 255));
     }
 
@@ -609,7 +617,7 @@ mod tests {
     fn source_over_and_opacity() {
         let (mut r, mut px) = surface(2, 1);
         clear(&mut px, 0xff000000);
-        r.fill(&mut px, &square(0.0, 0.0, 1.0, 1.0), false, &Paint::Solid(0xffffffff), 0.5, 0, 0.0, None);
+        r.fill(&mut px, &square(0.0, 0.0, 1.0, 1.0), 0, &Paint::Solid(0xffffffff), 0.5, 0, 0.0, None);
         assert_eq!(&px[..4], [128, 128, 128, 255]);
         assert_eq!(&px[4..], [0, 0, 0, 255]);
     }
@@ -619,32 +627,32 @@ mod tests {
         let stops = [(0.0, 0xff000000), (1.0, 0xffffffff)];
         let grad = Paint::Gradient { stops: &stops, inv: Mat::IDENTITY, p0: pt(0.0, 0.0), p1: pt(16.0, 0.0), radius: None };
         let (mut r, mut px) = surface(16, 4);
-        r.fill(&mut px, &square(0.0, 0.0, 16.0, 4.0), false, &grad, 1.0, 0, 0.0, None);
+        r.fill(&mut px, &square(0.0, 0.0, 16.0, 4.0), 0, &grad, 1.0, 0, 0.0, None);
         assert!(px[0] < 16 && px[15 * 4] > 239 && (px[8 * 4] as i32 - 136).abs() < 6);
 
         let (mut r, mut px) = surface(8, 8);
-        r.push_clip(&square(0.0, 0.0, 4.0, 8.0), false, false);
-        r.fill(&mut px, &square(0.0, 0.0, 8.0, 8.0), false, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
+        r.push_clip(&square(0.0, 0.0, 4.0, 8.0), 0, false);
+        r.fill(&mut px, &square(0.0, 0.0, 8.0, 8.0), 0, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
         assert_eq!((alpha(&px, 8, 3, 3), alpha(&px, 8, 4, 3)), (255, 0));
         // A clip narrows what is drawn to its own box, for as long as it lasts.
         assert_eq!(r.scissor(), [0, 0, 4, 8]);
         r.pop_clip();
         assert_eq!(r.scissor(), [0, 0, 8, 8]);
         r.set_scissor([0, 0, 8, 2]);
-        r.fill(&mut px, &square(0.0, 0.0, 8.0, 8.0), false, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
+        r.fill(&mut px, &square(0.0, 0.0, 8.0, 8.0), 0, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
         assert_eq!((alpha(&px, 8, 6, 1), alpha(&px, 8, 6, 2)), (255, 0));
 
         // multiply: white backdrop x mid grey = mid grey
         let (mut r, mut px) = surface(1, 1);
         clear(&mut px, 0xffffffff);
-        r.fill(&mut px, &square(0.0, 0.0, 1.0, 1.0), false, &Paint::Solid(0xff808080), 1.0, 1, 0.0, None);
+        r.fill(&mut px, &square(0.0, 0.0, 1.0, 1.0), 0, &Paint::Solid(0xff808080), 1.0, 1, 0.0, None);
         assert_eq!(&px[..], [128, 128, 128, 255]);
 
         // The non-separable modes, against values worked by hand from the W3C formulas.
         let over = |backdrop: u32, source: u32, mode: u32| {
             let (mut r, mut px) = surface(1, 1);
             clear(&mut px, backdrop);
-            r.fill(&mut px, &square(0.0, 0.0, 1.0, 1.0), false, &Paint::Solid(source), 1.0, mode, 0.0, None);
+            r.fill(&mut px, &square(0.0, 0.0, 1.0, 1.0), 0, &Paint::Solid(source), 1.0, mode, 0.0, None);
             px
         };
         assert_eq!(over(0xff336699, 0xffff0000, 12), [164, 62, 62, 255], "hue of red, saturation and luminosity of the backdrop");
@@ -655,16 +663,16 @@ mod tests {
         // An inner feather stays inside the outline: strongest at the edge, gone in the
         // middle; moved right, it leans on the left edge.
         let (mut r, mut px) = surface(32, 32);
-        r.fill(&mut px, &square(8.0, 8.0, 24.0, 24.0), false, &Paint::Solid(0xffffffff), 1.0, 0, 4.0, Some(pt(0.0, 0.0)));
+        r.fill(&mut px, &square(8.0, 8.0, 24.0, 24.0), 0, &Paint::Solid(0xffffffff), 1.0, 0, 4.0, Some(pt(0.0, 0.0)));
         let (outside, edge, centre) = (alpha(&px, 32, 7, 16), alpha(&px, 32, 8, 16), alpha(&px, 32, 16, 16));
         assert!(outside == 0 && edge > 90 && centre < 4, "{outside} {edge} {centre}");
         let (mut r, mut px) = surface(32, 32);
-        r.fill(&mut px, &square(8.0, 8.0, 24.0, 24.0), false, &Paint::Solid(0xffffffff), 1.0, 0, 4.0, Some(pt(3.0, 0.0)));
+        r.fill(&mut px, &square(8.0, 8.0, 24.0, 24.0), 0, &Paint::Solid(0xffffffff), 1.0, 0, 4.0, Some(pt(3.0, 0.0)));
         assert!(alpha(&px, 32, 8, 16) > 200 && alpha(&px, 32, 23, 16) < 40, "{} {}", alpha(&px, 32, 8, 16), alpha(&px, 32, 23, 16));
 
         // feather spreads coverage beyond the hard edge and softens the inside
         let (mut r, mut px) = surface(32, 32);
-        r.fill(&mut px, &square(8.0, 8.0, 24.0, 24.0), false, &Paint::Solid(0xffffffff), 1.0, 0, 6.0, None);
+        r.fill(&mut px, &square(8.0, 8.0, 24.0, 24.0), 0, &Paint::Solid(0xffffffff), 1.0, 0, 6.0, None);
         let (outside, edge, centre) = (alpha(&px, 32, 5, 16), alpha(&px, 32, 8, 16), alpha(&px, 32, 16, 16));
         assert!(outside > 0 && outside < edge && edge < centre, "{outside} {edge} {centre}");
     }
@@ -681,7 +689,7 @@ mod tests {
             let p1 = if vertical { pt(0.0, 256.0) } else { pt(256.0, 0.0) };
             let grad = Paint::Gradient { stops: &stops, inv: Mat::IDENTITY, p0: pt(0.0, 0.0), p1, radius: None };
             let (mut r, mut px) = surface(256, 256);
-            r.fill(&mut px, &square(0.0, 0.0, 256.0, 256.0), false, &grad, 1.0, 0, 0.0, None);
+            r.fill(&mut px, &square(0.0, 0.0, 256.0, 256.0), 0, &grad, 1.0, 0, 0.0, None);
             assert!(px.chunks(4).all(|p| p[3] == 255 && p[0] == p[1] && p[1] == p[2]));
             for i in 0..256 {
                 // Every line across the ramp averages to the ramp's value there: no line stands
@@ -700,7 +708,7 @@ mod tests {
         // A flat color has nothing to dither.
         let flat = Paint::Gradient { stops: &[(0.0, 0x80336699), (1.0, 0x80336699)], inv: Mat::IDENTITY, p0: pt(0.0, 0.0), p1: pt(8.0, 0.0), radius: None };
         let (mut r, mut px) = surface(8, 8);
-        r.fill(&mut px, &square(0.0, 0.0, 8.0, 8.0), false, &flat, 1.0, 0, 0.0, None);
+        r.fill(&mut px, &square(0.0, 0.0, 8.0, 8.0), 0, &flat, 1.0, 0, 0.0, None);
         assert!(px.chunks(4).all(|p| p == &px[..4]));
     }
 

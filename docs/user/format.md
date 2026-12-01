@@ -56,11 +56,14 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   `colorDodge`, `colorBurn`, `hardLight`, `softLight`, `difference`, `exclusion`, `hue`,
   `saturation`, `color`, `luminosity`.
 - A **Clip** child clips its parent to another shape: `{ "type": "Clip", "source": "mask" }`.
-  With `"fillRule": "evenodd"` a path of the shape that lies in another cuts a hole.
+  With `"fillRule": "evenodd"` a path of the shape that lies in another cuts a hole;
+  with `"clockwise"` only what is wound clockwise is in (a path wound the other way is
+  a hole, or alone nothing; the way round is the path's own, so a mirror does not
+  change it), as a Fill's `clockwise` fills.
   `"invert": true` clips to everything but the outline of `source`: a hole in its shape.
   What a Clip cuts away is not there to be touched either: a Listener's `target` is
   not hit there, and nothing is picked there. (The pointer goes by the outline as the
-  usual rule fills it, also where the Clip says `evenodd`.)
+  usual rule fills it, also where the Clip or a Fill says `evenodd` or `clockwise`.)
 - An **Artboard**'s own `Fill` children paint its background; `clip` (default true) clips to its bounds.
 - An **Image** can be nine-sliced: `"sliceLeft"`, `"sliceTop"`, `"sliceRight"` and
   `"sliceBottom"` say how many image pixels at each side keep their size. Corners then
