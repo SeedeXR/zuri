@@ -99,9 +99,17 @@ export function resolveRef(schema: Schema, roots: readonly Node[], ownerId: stri
  * then its animations, by name (the runtime looks among the state machines first).
  */
 export function playChoices(roots: readonly Node[], nest: Node): string[] {
+  if (typeof nest.props.artboard !== 'string') return [];
   const of = roots.find((n) => n.type === 'Artboard' && n.props.name === nest.props.artboard);
   const named = (type: string) => (of?.children ?? []).filter((n) => n.type === type).map((n) => n.props.name).filter((n): n is string => typeof n === 'string' && n !== '');
   return [...new Set([...named('StateMachine'), ...named('Animation')])];
+}
+
+/** What a NestedArtboard `nest`'s `play` plays: the state machine of that name, else the animation. */
+export function playTarget(roots: readonly Node[], nest: Node): Node | undefined {
+  const of = typeof nest.props.artboard === 'string' ? roots.find((n) => n.type === 'Artboard' && n.props.name === nest.props.artboard) : undefined;
+  const named = (type: string) => of?.children.find((n) => n.type === type && n.props.name === nest.props.play);
+  return named('StateMachine') ?? named('Animation');
 }
 
 /** Named objects a reference property of `ownerId` may sensibly point at, in document order. */

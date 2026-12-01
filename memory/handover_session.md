@@ -5,6 +5,64 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 23:28:07 - Session 4 (continued): which group a Rive file's Solo shows, keyed
+
+**Found at the start of this unit.** 17016b2 (the editor's `play`, with 3d44cf7 under
+it) on `ci` with its waiter; the run of 3d44cf7 alone was cancelled for it, and its
+waiter and engines gate stopped.
+
+**Why.** "keys of Solo activeComponentId" was in 24 of the 535 files.
+
+**Done** (`riv.rs`). A Solo whose shown group is keyed (a KeyedProperty of 296 under a
+KeyedObject of it, found before the artboard is made) holds all its groups, not only
+the one it shows; `switch` draws them as `drawn` does and gives the Node Zuri's `solo`,
+the number of the one shown among them (one past the last where it shows none of them);
+a key of `activeComponentId` (a KeyFrameId, a place) is a key of `solo` by that number.
+A Solo that is not keyed is as it was. Such a Solo is named, for its Track.
+
+**Measured.** The sweep: 535 import, build and render; against Rive's WebGL2 renderer,
+`solo_test` 23.8% to 0, `pointer_events_nested_artboards_in_solos` 14% to 0,
+`death_knight` 23.8% to 15.8%, `solos_collapse_tests` 7.1% to 1.1%, none further; 310
+within a percent (308 before). No file still has the note.
+
+**Verified.** `a_rive_file_comes_in_with_its_solos_switched`: a Solo of a red and a blue
+box keyed from the red to the blue: it holds both, `solo` 2, keys 2 then 1, drawn red
+at 0 and at 0.3 s, blue at 0.6 s. Mutation checks: 7, all failing a test (a look
+between the keys added where the first run missed the frame).
+
+**Reviews.**
+
+Ponytail:
+- The scan for keyed Solos goes through `animations()`.
+- `drawn` records each child's number, so `switch` went.
+- One `shown` serves the node and its keys.
+- An arm in `keyed` went: it let a bind of `activeComponentId` through with places for
+  values.
+
+Code review (high), which read 17016b2 and 3d44cf7 (on `ci`) too:
+- `play` follows a rename only where it played the renamed one, by `playTarget` (a state
+  machine of the name first, then an animation). After a removal, `play` is cleared only
+  where what it played is gone; a `play` that named nothing before is left, as other
+  broken references are.
+- Choosing another `artboard` in the inspector clears a `play` that artboard has not.
+  This was so before; it is untested, since the components example offers one artboard.
+- `playChoices` of a nest with no artboard is none.
+- Kerning stops at a weight or axes change only in a font that varies. A static font
+  kerns as before. It is untested: the repository's font varies.
+- `axes` is checked with the runtime's own parser (`14,` is refused).
+- Only a Solo is switched: a key of 296 on a Shape is said as a key.
+- `drawable`'s comment on Solos says so.
+
+Each tested fix has a case. Mutation checks: 10 more, all failing a test (the editor's
+by hand).
+
+**Gates.** `bash scripts/verify.sh`: OK (exit 0; the lite wasm 90,921 bytes brotli); clippy with every feature: clean; the import tests: 28, the importer's own 5; the editor's unit tests (22), type check and headless run: pass. (17016b2 and 3d44cf7 went to `main` meanwhile: CI `success`, engines exit 0.)
+
+**Open.** NestedArtboardLayout (a nested artboard sized by its layout: the runtime has
+no such size); view-model lists and component lists.
+
+---
+
 ## 2026-12-01 23:05:13 - Session 4 (continued): the editor chooses what a nested artboard plays
 
 **Found at the start of this unit.** 3d44cf7 (font axes) on `ci` with its waiter.

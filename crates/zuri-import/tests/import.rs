@@ -4303,3 +4303,47 @@ fn a_rive_file_comes_in_with_its_layouts() {
     assert_eq!(all(&column, "Layout")[2]["radius"], json!(3.0));
     assert_eq!((pixel(&render(&column, 100, 100, 0.0), 100, 90, 10), pixel(&render(&column, 100, 100, 0.0), 100, 10, 10)), (red, red));
 }
+
+#[test]
+fn a_rive_file_comes_in_with_its_solos_switched() {
+    use serde_json::json;
+    use Rv::{C, F, S, U};
+    let parent = 5;
+    // A Solo (1) of a red box at (25, 50) (2 to 5) and a blue one at (75, 50) (6 to 9),
+    // showing the red; an animation of ten frames a second keys which it shows: the red
+    // at 0, the blue at 5.
+    let boxed = |of: u64, x: f32, color: u32| {
+        [
+            (3, vec![(parent, U(1)), (13, F(x)), (14, F(50.0))]),
+            (7, vec![(parent, U(of)), (20, F(20.0)), (21, F(20.0))]),
+            (20, vec![(parent, U(of))]),
+            (18, vec![(parent, U(of + 2)), (37, C(color))]),
+        ]
+    };
+    let mut objects = vec![(23, vec![]), (1, vec![(7, F(100.0)), (8, F(100.0))]), (147, vec![(parent, U(0)), (296, U(2))])];
+    objects.extend(boxed(2, 25.0, 0xffff_0000));
+    objects.extend(boxed(6, 75.0, 0xff00_00ff));
+    objects.extend([(31, vec![(55, S("switch")), (56, U(10)), (57, U(10))]), (25, vec![(51, U(1))]), (26, vec![(53, U(296))])]);
+    objects.extend([(50, vec![(67, U(0)), (122, U(2))]), (50, vec![(67, U(5)), (122, U(6))])]);
+    let (source, notes) = import_bytes("solo.riv", &riv_bytes(7, &[], &objects)).unwrap();
+    zuri_import::build(&source, &assets()).unwrap();
+    assert!(notes.is_empty(), "{notes:?}");
+    // It holds both (the blue first, as Zuri draws the last on top), and shows the second,
+    // the red; its keys say the red (2), then the blue (1).
+    let solo = all(&source, "Node").into_iter().find(|o| o.get("solo").is_some()).unwrap();
+    assert_eq!((&solo["solo"], solo["children"].as_array().map(Vec::len)), (&json!(2), Some(2)));
+    let track = &all(&source, "Track")[0];
+    assert_eq!(
+        (&track["property"], track["children"].as_array().unwrap().iter().map(|key| key["value"].clone()).collect::<Vec<_>>()),
+        (&json!("solo"), vec![json!(2), json!(1)])
+    );
+    let at = |seconds: f32, x: u32| pixel(&render(&source, 100, 100, seconds), 100, x, 50);
+    assert_eq!((at(0.0, 25), at(0.0, 75), at(0.6, 25), at(0.6, 75)), ([255, 0, 0, 255], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 255, 255]));
+    // (Between the keys it holds the first.)
+    assert_eq!(at(0.3, 25), [255, 0, 0, 255]);
+    // (A key of 296 on what is no Solo, the red box, switches nothing: said as a key.)
+    objects.extend([(25, vec![(51, U(2))]), (26, vec![(53, U(296))]), (50, vec![(122, U(6))])]);
+    let (source, notes) = import_bytes("solo.riv", &riv_bytes(7, &[], &objects)).unwrap();
+    zuri_import::build(&source, &assets()).unwrap();
+    assert_eq!(notes, ["keys of Shape activeComponentId"]);
+}

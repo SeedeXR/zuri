@@ -3,7 +3,7 @@
 // while the user edits freely. Framework-free.
 
 import { type Node, find, remove, rootOf, setProps, walk } from './model.ts';
-import { type Schema, classOf, isGlobal, playChoices, propDef, resolveRef } from './schema.ts';
+import { type Schema, classOf, isGlobal, playTarget, propDef, resolveRef } from './schema.ts';
 
 /** Nodes whose names share a namespace with a node of `type` inside `root`: those of its class. */
 function namespace(schema: Schema, roots: readonly Node[], root: Node | undefined, type: string): Node[] {
@@ -40,13 +40,10 @@ export function rename(roots: readonly Node[], id: string, name: string, schema:
       if (value === old && resolveRef(schema, roots, n.id, prop, value)?.id === id) out = setProps(out, n.id, { [prop]: name });
     }
   }
-  // (What a nested artboard plays is a name too, of a state machine or animation of its artboard.)
-  const of = find(roots, id);
-  if (of?.type === 'StateMachine' || of?.type === 'Animation') {
-    const artboard = rootOf(roots, id)?.props.name;
-    for (const n of walk(roots)) {
-      if (n.type === 'NestedArtboard' && n.props.artboard === artboard && n.props.play === old) out = setProps(out, n.id, { play: name });
-    }
+  // (What a nested artboard plays is a name too: of the state machine, or else the
+  // animation, of that name in its artboard. It follows the one it played.)
+  for (const n of walk(roots)) {
+    if (n.type === 'NestedArtboard' && playTarget(roots, n)?.id === id) out = setProps(out, n.id, { play: name });
   }
   return out;
 }
@@ -105,6 +102,7 @@ function dangling(roots: readonly Node[], schema: Schema): Set<string> {
  */
 export function removeWithDependents(roots: readonly Node[], ids: ReadonlySet<string>, schema: Schema): Node[] {
   const before = dangling(roots, schema);
+  const played = new Map([...walk(roots)].filter((n) => n.type === 'NestedArtboard').map((n) => [n.id, playTarget(roots, n)?.id]));
   let out = remove(roots, ids);
   // Removing one object can orphan another (a State, then the Transitions to it): repeat until stable.
   for (let pass = 0; pass < 8; pass++) {
@@ -122,10 +120,11 @@ export function removeWithDependents(roots: readonly Node[], ids: ReadonlySet<st
     if (next === out) break;
     out = next;
   }
-  // (A nested artboard that played what is gone plays the first.)
+  // (A nested artboard that played what is gone plays the first; one whose `play` named
+  // nothing before is left, as other broken references are.)
   for (const n of walk(out)) {
-    const play = n.props.play;
-    if (n.type === 'NestedArtboard' && typeof play === 'string' && play !== '' && !playChoices(out, n).includes(play)) out = setProps(out, n.id, { play: undefined });
+    const was = played.get(n.id);
+    if (was !== undefined && !find(out, was)) out = setProps(out, n.id, { play: undefined });
   }
   return out;
 }

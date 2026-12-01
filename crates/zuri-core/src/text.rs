@@ -252,9 +252,12 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
         let advance = faces[i].as_ref().map_or(0.0, |(face, scale, _)| glyph.and_then(|g| face.glyph_hor_advance(g)).unwrap_or(0) as f32 * scale);
         let mut tuck = before.map_or(0.0, |before| spans[before.0].spacing);
         if let (Some(&(before, _, Some(left), ..)), Some(right), Some((_, scale, kern))) = (before, glyph, &faces[i]) {
-            // (Not across a change of weight or axes: the font is another there.)
+            // (In a font that varies, not across a change of weight or axes: it is another font there.)
             let (a, b) = (&spans[before], &spans[i]);
-            if std::ptr::eq(a.font, b.font) && a.size == b.size && a.weight == b.weight && a.axes == b.axes {
+            if std::ptr::eq(a.font, b.font)
+                && a.size == b.size
+                && (!faces[i].as_ref().is_some_and(|(face, ..)| face.is_variable()) || (a.weight == b.weight && a.axes == b.axes))
+            {
                 tuck += kern(left, right) as f32 * scale;
             }
         }

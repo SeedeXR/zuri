@@ -208,7 +208,8 @@ What is imported:
   a bone is carried by it. (A root bone on a bone is in a group of its own there:
   Zuri's bone on a bone begins at the far end, and a root bone says where it is from
   the near one.) A Solo shows the one of what it holds that it names (a group, a Shape, an Image), and
-  none of the others.
+  none of the others; one whose shown group is keyed holds all of them, and shows one
+  by Zuri's `solo`.
 - Paths bound to bones. A path's Skin, with the share of each of its points that
   each bone holds (a point's own, and each of its handles'), becomes a Skin for each
   bone, so the path bends as its bones are turned. Zuri shares a point among bones
@@ -450,7 +451,8 @@ What is not imported: the command says which of these a file has ("not imported:
   as one that writes every frame (said).
   A state machine's other binds (a blend or a listener by a view model's property).
 - In animations ("keys of ..." names the object and the property): keys that are not
-  numbers or colors (which of a Solo's groups shows, what is hidden, events), the
+  numbers or colors (what is hidden, events; which of a Solo's groups shows is in since
+  2026-12-01: such a Solo holds all of them, and Zuri's `solo` says which), the
   ends of a round gradient, a gradient's own opacity, every key of a
   rectangle, ellipse, polygon or star that is not placed by its middle (its place is
   worked out from its size and its turn), a triangle's size, the paints of a hidden

@@ -241,6 +241,10 @@ struct Riv<'a> {
     /// (their names and kinds) by theirs; and their numbers by the names the file gives them.
     model: (Option<u64>, Properties, BTreeMap<String, u64>),
     manifest: Manifest,
+    /// The Solos whose shown group is keyed, and of each the place of each group it shows
+    /// by its number among what it holds, as Zuri's `solo` counts them (from 1).
+    switched: BTreeSet<usize>,
+    solos: BTreeMap<usize, BTreeMap<usize, u64>>,
     /// The places of the artboard being made: an id is a place among them.
     places: Vec<usize>,
     /// Whether a layout's own place, turn and scale count (files of 7.3 on: before, Rive
@@ -1122,12 +1126,31 @@ impl<'a> Riv<'a> {
     /// What `i` holds that is drawn, as Zuri draws it: Rive draws the first of a file
     /// on top, Zuri the last.
     fn drawn(&mut self, i: usize) -> Vec<J> {
-        let inside = self.inside[i].clone();
         // (Constraints work in the order of the file, after one another.)
-        let (constraints, mut drawn): (Vec<J>, Vec<J>) =
-            inside.into_iter().rev().filter_map(|child| self.drawable(child, i)).partition(|o| o["type"] == "Constraint");
+        let (mut drawn, mut constraints, mut index) = (Vec::new(), Vec::new(), BTreeMap::new());
+        for child in self.inside[i].clone().into_iter().rev() {
+            match self.drawable(child, i) {
+                Some(o) if o["type"] == "Constraint" => constraints.push(o),
+                Some(o) => {
+                    drawn.push(o);
+                    index.insert(child, drawn.len() as u64);
+                }
+                None => {}
+            }
+        }
+        // (Of a Solo whose shown group is keyed: each it holds by its number, as `solo` counts.)
+        if self.switched.contains(&i) {
+            self.solos.insert(i, index);
+        }
         drawn.extend(constraints.into_iter().rev());
         drawn
+    }
+
+    /// Zuri's `solo` of the Solo `solo` (one whose shown group is keyed) where it shows what
+    /// is at the place `place`: its number among what it holds, or one past the last.
+    fn shown(&self, solo: usize, place: u64) -> u64 {
+        let index = &self.solos[&solo];
+        self.places.get(place as usize).and_then(|at| index.get(at)).copied().unwrap_or(index.len() as u64 + 1)
     }
 
     /// The constraint `i` as a Constraint of the document, its target its place (named
@@ -1705,7 +1728,8 @@ impl<'a> Riv<'a> {
     fn drawable(&mut self, i: usize, under: usize) -> Option<J> {
         let from = &self.objects[i];
         match from.name() {
-            // (Of what a Solo holds, only the one it shows is in `inside`.)
+            // (Of what a Solo holds, only the one it shows is in `inside`, but where its shown
+            // group is keyed: then all of it, and Zuri's `solo` says which.)
             kind @ ("Node" | "RootBone" | "Bone" | "Solo") => {
                 let bone = kind.ends_with("Bone");
                 let mut o = self.placed(if bone { "Bone" } else { "Node" }, i, true);
@@ -1713,6 +1737,9 @@ impl<'a> Riv<'a> {
                     put(&mut o, "length", num(from.f("length", 0.0)), 0.0);
                 }
                 let mut inside = self.drawn(i);
+                if self.switched.contains(&i) {
+                    o.insert("solo".into(), json!(self.shown(i, from.u("activeComponentId", 0))));
+                }
                 inside.extend(self.clips(i));
                 o.insert("children".into(), J::Array(inside));
                 // (A bone in a bone begins at that one's far end, in Zuri as in Rive. A
@@ -3041,8 +3068,9 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
     // What is inside what, asked once every place is known: a file may have what holds
     // an object after it. A Component that does not say is the artboard's own.
     let (mut inside, mut up) = (vec![Vec::new(); objects.len()], vec![None; objects.len()]);
+    let mut switched = BTreeSet::new();
     let mut lost = 0;
-    for places in &boards {
+    for (n, places) in boards.iter().enumerate() {
         let mut linked = 0;
         for &i in &places[1..] {
             let o = &objects[i];
@@ -3069,9 +3097,20 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             open.extend(inside[i].iter().map(|child| (*child, deep + more + usize::from(bone && objects[*child].name() == "RootBone"))));
         }
         lost += linked + 1 - reached;
+        // (A Solo whose shown group is keyed (296) shows each in turn: it holds all of them,
+        // and Zuri's `solo` says which.)
+        let end = boards.get(n + 1).map_or(objects.len(), |next| next[0]);
+        switched.extend(
+            animations(&objects, places, end)
+                .iter()
+                .flat_map(|anim| &anim.tracks)
+                .filter(|track| track.1 == 296)
+                .filter_map(|track| track.0)
+                .filter(|at| objects[*at].name() == "Solo"),
+        );
         for &i in places {
             // A Solo shows one of what it holds, and nothing where that is none of them.
-            if objects[i].name() == "Solo" {
+            if objects[i].name() == "Solo" && !switched.contains(&i) {
                 let shown = places.get(objects[i].u("activeComponentId", 0) as usize);
                 for child in std::mem::take(&mut inside[i]) {
                     // (What clips it and what constrains it are not among what it chooses from.)
@@ -3114,6 +3153,8 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         wrapped: BTreeSet::new(),
         model: (None, BTreeMap::new(), BTreeMap::new()),
         places: Vec::new(),
+        switched,
+        solos: BTreeMap::new(),
         composes: {
             let mut at = 4;
             (varuint(data, &mut at), varuint(data, &mut at)) >= (Some(7), Some(3))
@@ -3406,8 +3447,16 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
         let bound = binds.iter().map(|bind| bind.0);
         // (A layout that clips is clipped to itself, by name.)
         let clipping = places.iter().copied().filter(|at| objects[*at].name() == "LayoutComponent" && objects[*at].u("clip", 0) != 0);
-        let found: Vec<usize> =
-            keyed.chain(listened).chain(clipped).chain(jointed.iter().copied()).chain(r.aims.values().copied()).chain(bound).chain(clipping).collect();
+        let found: Vec<usize> = keyed
+            .chain(listened)
+            .chain(clipped)
+            .chain(jointed.iter().copied())
+            .chain(r.aims.values().copied())
+            .chain(bound)
+            .chain(clipping)
+            // (A Solo whose shown group is keyed is keyed by its name.)
+            .chain(r.switched.iter().copied().filter(|solo| places.contains(solo)))
+            .collect();
         // (A run of a text names its style by its place.)
         let style = |run: &usize| place_of(&objects[*run], "styleId", places).filter(|style| objects[*style].name() == "TextStylePaint");
         r.styled.extend(places.iter().filter(|at| objects[**at].name() == "TextValueRun").filter_map(|run| Some((*run, style(run)?))));
@@ -3556,6 +3605,18 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
                     continue;
                 }
                 let of = u16::try_from(*key).ok().and_then(property).map(|property| property.0);
+                // (Which group a Solo shows: by its place, Zuri's `solo` by its number.)
+                if let (Some(solo), Some("activeComponentId")) = (object, of) {
+                    if let (true, Some(target)) = (r.solos.contains_key(solo), r.target(*solo)) {
+                        let keys: Vec<J> = frames
+                            .iter()
+                            .filter(|k| objects[**k].name() == "KeyFrameId")
+                            .map(|k| json!({ "type": "Key", "frame": num(objects[*k].u("frame", 0) as f64 - start), "value": r.shown(*solo, objects[*k].u("value", 0)) }))
+                            .collect();
+                        tracks.push(json!({ "type": "Track", "target": target, "property": "solo", "children": keys }));
+                        continue;
+                    }
+                }
                 let to = object.zip(of).and_then(|(object, of)| r.keyed(object, of)).filter(|to| r.made.contains(&to.0) && r.kinds(frames, &to.2));
                 if let (Some((path, _, Turn::Outline)), Some(point), Some(of)) = (&to, object, of) {
                     // (A corner that comes to be round has more points than it had, and a

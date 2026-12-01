@@ -466,8 +466,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
     for i in (ab..objects.len() as u32).filter(|i| root[*i as usize] == ab) {
         if let Some(axes) = o(i).str(p::AXES) {
             let words: Vec<&str> = axes.split_whitespace().collect();
-            let tagged =
-                |pair: &[&str]| pair[0].len() == 4 && pair[0].bytes().all(|b| b.is_ascii_graphic()) && geom::numbers(pair[1]).is_some_and(|n| n.len() == 1);
+            let tagged = |pair: &[&str]| pair[0].len() == 4 && pair[0].bytes().all(|b| b.is_ascii_graphic()) && pair[1].parse::<f32>().is_ok();
             if !words.len().is_multiple_of(2) || !words.chunks(2).all(tagged) {
                 bail!("{}: `axes` takes tags of four letters, each with a number (`opsz 14 slnt -10`)", describe(objects, i as usize));
             }

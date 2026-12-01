@@ -313,7 +313,7 @@ fn text_keeps_to_its_box() {
     let inked = frame(&mut inst, 300, 200).chunks(4).filter(|px| px[3] > 0x80).count();
     assert!(inked < heavy, "{inked} against {heavy}");
     // (A tag that is no four letters, or one with no number, is refused when the file loads.)
-    for wrong in ["opsz slnt -10", "optical 14", "opsz 14 slnt"] {
+    for wrong in ["opsz slnt -10", "optical 14", "opsz 14 slnt", "opsz 14, slnt -10"] {
         let dir = root().join("examples");
         let objects = json::compile(&source(wrong), &|rel| std::fs::read(dir.join(rel)).map_err(|e| zuri_core::Error(e.to_string()))).unwrap();
         let refused = File::load(&format::write(&objects, 0).unwrap()).map(|_| ()).unwrap_err().0;

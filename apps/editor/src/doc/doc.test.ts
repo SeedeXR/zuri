@@ -457,4 +457,16 @@ test('a nested artboard plays one of its artboard\'s state machines or animation
   const gone = removeWithDependents(renamed, new Set([byName(renamed, 'main').id]), schema);
   assert.equal('play' in find(gone, meter)!.props, false);
   assert.ok(compiles(gone).length > 0);
+  // A state machine and an animation of one name: `play` is the state machine's. The
+  // animation renamed, it stays; the state machine removed, it plays the first (not the
+  // animation of that name).
+  const typed = (of: readonly Node[], type: string) => [...walk(of)].find((n) => n.type === type && n.props.name === 'logic')!;
+  const shared = setProps(playing, byName(playing, 'pop').id, { name: 'logic' });
+  assert.equal(find(rename(shared, typed(shared, 'Animation').id, 'spin', schema), meter)?.props.play, 'logic');
+  assert.equal('play' in find(removeWithDependents(shared, new Set([typed(shared, 'StateMachine').id]), schema), meter)!.props, false);
+  // (A `play` that named nothing before a removal is left for the inspector to show.)
+  const broken = setProps(roots, meter, { play: 'idle2' });
+  assert.equal(find(removeWithDependents(broken, new Set([byName(broken, 'blink').id]), schema), meter)?.props.play, 'idle2');
+  // (A nest of no artboard has nothing to play, an artboard of no name beside it or not.)
+  assert.deepEqual(playChoices([...roots, node('Artboard', {}, [node('StateMachine', { name: 'main' })])], node('NestedArtboard')), []);
 });

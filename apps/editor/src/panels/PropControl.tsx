@@ -79,7 +79,21 @@ export function PropControl({ node, prop, shown }: { node: Node; prop: string; s
     case 'color':
       return <ColorField label={def.name} value={text || '#000000'} onChange={(v) => set(v, `${node.id}:${def.name}`)} />;
     case 'reference':
-      return <SelectField label={def.name} value={text} options={refCandidates(schema, doc, node.id, def.name)} placeholder="None" onChange={(v) => set(v || undefined)} />;
+      return (
+        <SelectField
+          label={def.name}
+          value={text}
+          options={refCandidates(schema, doc, node.id, def.name)}
+          placeholder="None"
+          onChange={(v) => {
+            // (A nested artboard of another artboard plays the first, unless that has what it played.)
+            const play = node.props.play;
+            const kept = typeof play !== 'string' || play === '' || playChoices(doc, { ...node, props: { ...node.props, artboard: v } }).includes(play);
+            if (node.type === 'NestedArtboard' && def.name === 'artboard' && !kept) setPropsMany([[node.id, { artboard: v || undefined, play: undefined }]]);
+            else set(v || undefined);
+          }}
+        />
+      );
     case 'property-name':
       return <SelectField label={def.name} value={text} options={propertyNames(doc, node)} placeholder="Choose…" onChange={(v) => set(v || undefined)} />;
     case 'bytes':
