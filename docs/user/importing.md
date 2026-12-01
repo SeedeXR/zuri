@@ -345,7 +345,10 @@ What is imported:
   out. Conditions on a number (the six comparisons), a bool and a trigger; and on
   a property of the artboard's view model (2026-12-01): a number or an enum against a
   value (the six comparisons) or against another property of its kind (`with`), a
-  bool being so or not, a trigger having fired. The property is found by its number
+  bool being so or not, a trigger having fired; through a converter, a bool turned
+  over, and a number added to or multiplied (the value taken back the other way,
+  unrounded, the comparison turned round where it is multiplied by less than 0; not
+  for being the same or not, which a value taken back seldom is). The property is found by its number
   in the view model, or by its name through the file's manifest. A
   transition that is off is left out, and so is one with no lot where lots are drawn.
 - Listeners for the pointer on a group or a Shape (enter, exit, down, up, move,
@@ -363,6 +366,11 @@ What is imported:
   the file's manifest) to a property of what the artboard draws is a Bind of it: a number to a place, a turn (in degrees: the Bind multiplies), a size, a
   stroke's width and the like, a color to a fill's or a stroke's, a string to a run of
   text; to the object alone, back from it (`toSource`), or both ways (`twoWay`).
+  Through Rive's converters (2026-12-01) where a Bind can say what they do: adding,
+  subtracting, multiplying or dividing by a value, degrees to radians (all `mul` and
+  `add`), and a number made a string (`decimals`: rounded to so many places, or six,
+  as C++'s `to_string` writes one, up to Zuri's 9; `trimZeros`, `commas`; a string's
+  zeros trimmed, or its blanks at both ends: `trim`), alone or in a group, in turn.
   Measured against Rive's WebGL2 renderer with that instance bound
   (`scripts/rive-reference`, `bind=1`): a box placed and colored by its view model,
   the same to the pixel.
@@ -379,7 +387,8 @@ What is not imported: the command says which of these a file has ("not imported:
   fires as it is come to or left, and a second event of one transition or listener;
   a trigger of a view model that a transition fires; the wait before a blend is left
   (Rive waits on one of the blend's animations, Zuri on a state's own: it is left at
-  once); transitions with a condition on a view model's property through a converter,
+  once); transitions with a condition on a view model's property through a converter
+  of another kind,
   on a nested view model's, on a string, a color, a picture or an artboard, on two
   properties of different kinds, on what an object of the artboard holds, on anything
   else that is no input, or of another kind than its input (left out whole: they
@@ -390,7 +399,11 @@ What is not imported: the command says which of these a file has ("not imported:
   and in Rive only where it is allowed to leave early: that is not told apart.
 - Of view models: properties that are lists, view models, artboards and pictures (and
   so binds of a nested view model's), view models no artboard is of, instances other
-  than the first, enums of no values; binds through a converter, by a name that is
+  than the first, enums of no values; binds through a converter of another kind (a
+  formula, a range, an interpolator, a list, a trigger, a script), one whose own
+  values are bound, a trim of one end, a string of more than 9 places, or back through
+  one,
+  by a name that is
   not one of the artboard's view model (a nested or a host's), between
   kinds (a bool to a place, a color to a number), back from what Zuri turns (a turn,
   a dash's offset, a gradient's end), and of a property Zuri has no bind for (a

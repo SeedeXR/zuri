@@ -3797,6 +3797,46 @@ fn a_rive_file_comes_in_with_its_view_model() {
         (23, vec![]),
         (141, vec![(203, S("Outfit"))]),
         (106, vec![(212, D(font))]),
+        // The file's converters: a number to a string, rounded to 2 places, its zeros
+        // trimmed and its thousands set off (0); times 2 (1); a group, plus 1, times 2,
+        // then the string (2: its items come after the next converter, and are still
+        // its); a bool turned over (3); degrees to radians (4); a formula, which Zuri has
+        // not (5); times -1 (6); to a string as it is (7); plus 1 (8).
+        (490, vec![(764, U(7)), (765, U(2))]),
+        (500, vec![(682, U(2)), (681, F(2.0))]),
+        (499, vec![]),
+        (535, vec![]),
+        (498, vec![(679, U(8))]),
+        (498, vec![(679, U(1))]),
+        (498, vec![(679, U(0))]),
+        (514, vec![(682, U(2)), (681, F(0.017_453_3))]),
+        (536, vec![]),
+        (500, vec![(682, U(2)), (681, F(-1.0))]),
+        (490, vec![]),
+        (500, vec![(681, F(1.0))]),
+        // A trim of both ends (9) and of the start (10); groups of the string and each
+        // (11, 12); times 3, its value bound (13); times 3 (14); a group of times 2
+        // thrice (15); a group of one that is not in the file and times 2 (16); a
+        // string to 12 places (17).
+        (532, vec![(746, U(3))]),
+        (532, vec![]),
+        (499, vec![]),
+        (498, vec![(679, U(7))]),
+        (498, vec![(679, U(9))]),
+        (499, vec![]),
+        (498, vec![(679, U(7))]),
+        (498, vec![(679, U(10))]),
+        (500, vec![(682, U(2)), (681, F(3.0))]),
+        (447, vec![(586, U(681)), (588, D(vec![0, 0]))]),
+        (500, vec![(682, U(2)), (681, F(3.0))]),
+        (499, vec![]),
+        (498, vec![(679, U(1))]),
+        (498, vec![(679, U(1))]),
+        (498, vec![(679, U(1))]),
+        (499, vec![]),
+        (498, vec![(679, U(99))]),
+        (498, vec![(679, U(1))]),
+        (490, vec![(764, U(1)), (765, U(12))]),
         (438, vec![(572, S("mode"))]),
         (445, vec![(578, S("idle"))]),
         (445, vec![(578, S("busy"))]),
@@ -3850,7 +3890,7 @@ fn a_rive_file_comes_in_with_its_view_model() {
         bind(14, &[1, 0], vec![]),
         (7, vec![(parent, U(1)), (20, F(40.0)), (21, F(40.0))]),
         bind(20, &[0, 3], vec![]),
-        bind(21, &[0, 0], vec![(660, U(0))]),
+        bind(21, &[0, 0], vec![(660, U(5))]),
         bind(21, &[0, 0], vec![(587, U(16))]),
         bind(21, &[0, 4, 0], vec![]),
         (20, vec![(parent, U(1))]),
@@ -3913,7 +3953,7 @@ fn a_rive_file_comes_in_with_its_view_model() {
             "binds of what an animation keys (Rive's animation has it until the value changes; Zuri's bind, every frame)",
             "binds of what is not a property of the artboard's own view model (a nested view model's) (2)",
             "binds of what is not in the document",
-            "binds through a converter",
+            "binds through a converter that Zuri has no Bind for (a formula, a range, an interpolator and the like)",
             "objects that nothing of their artboard holds",
             "view models that no artboard is of",
             "view-model enums with no values (2)",
@@ -3957,13 +3997,86 @@ fn a_rive_file_comes_in_with_its_view_model() {
             "view-model properties with a / in their name (it is a -)",
         ]
     );
+    // Through converters: a run's text from the number by the group (plus 1, times 2,
+    // then a string as the first says); another's from the string, made a string as it
+    // is; a third's from the number so (to six places, as C++ writes a number); a
+    // group's turn from the number in degrees (made radians, which Zuri turns back:
+    // times one); the same turn bound back, and its place from the number turned over
+    // as a bool: said. A run's text from the string trimmed at both ends; the same
+    // trimmed at the start, the number to 12 places, the group's y through a converter
+    // whose value is bound, and a fill's color made a string: said. Its scale across
+    // through times 2 thrice, and up through a group whose first is not in the file.
+    let (converted, notes) = scene(vec![
+        (134, vec![(parent, U(0))]),
+        (137, vec![(parent, U(1)), (274, F(20.0)), (279, U(0))]),
+        (135, vec![(parent, U(1)), (272, U(2)), (268, S("III"))]),
+        bind(268, &[0, 0], vec![(660, U(2))]),
+        (135, vec![(parent, U(1)), (272, U(2)), (268, S("I"))]),
+        bind(268, &[0, 2], vec![(660, U(7))]),
+        (135, vec![(parent, U(1)), (272, U(2)), (268, S("I"))]),
+        bind(268, &[0, 0], vec![(660, U(7))]),
+        (135, vec![(parent, U(1)), (272, U(2)), (268, S("I"))]),
+        bind(268, &[0, 2], vec![(660, U(11))]),
+        (135, vec![(parent, U(1)), (272, U(2)), (268, S("I"))]),
+        bind(268, &[0, 2], vec![(660, U(12))]),
+        bind(268, &[0, 0], vec![(660, U(17))]),
+        (2, vec![(parent, U(0))]),
+        bind(15, &[0, 0], vec![(660, U(4))]),
+        bind(13, &[0, 0], vec![(660, U(3))]),
+        bind(14, &[0, 0], vec![(660, U(13))]),
+        bind(16, &[0, 0], vec![(660, U(15))]),
+        bind(17, &[0, 0], vec![(660, U(16))]),
+        bind(15, &[0, 0], vec![(660, U(4)), (587, U(1))]),
+        (3, vec![(parent, U(0))]),
+        (20, vec![(parent, U(9))]),
+        (18, vec![(parent, U(10))]),
+        bind(37, &[0, 1], vec![(660, U(7))]),
+    ]);
+    let turn = 180.0 / std::f64::consts::PI * f64::from(0.017_453_3_f32);
+    assert_eq!(
+        all(&converted, "Bind"),
+        [
+            json!({ "type": "Bind", "source": "x", "property": "rotation", "mul": turn }),
+            json!({ "type": "Bind", "source": "x", "property": "scaleX", "mul": 8.0 }),
+            json!({ "type": "Bind", "source": "x", "property": "scaleY", "mul": 2.0 }),
+            json!({ "type": "Bind", "source": "x", "property": "text", "mul": 2.0, "add": 2.0, "decimals": 2, "trimZeros": true, "commas": true }),
+            json!({ "type": "Bind", "source": "label", "property": "text" }),
+            json!({ "type": "Bind", "source": "x", "property": "text", "decimals": 6 }),
+            json!({ "type": "Bind", "source": "label", "property": "text", "trim": true }),
+        ]
+    );
+    assert!(notes.contains(&"binds back through a converter".to_string()), "{notes:?}");
+    assert!(
+        notes.contains(&"binds through a converter that Zuri has no Bind for (a formula, a range, an interpolator and the like) (3)".to_string()),
+        "{notes:?}"
+    );
+    assert!(notes.contains(&"binds of a view-model property to what is of another kind (2)".to_string()), "{notes:?}");
+    zuri_import::build(&converted, &assets()).unwrap();
+    // (A file of two converters, a group of the other three times over, and times 2: 8.)
+    let small = vec![
+        (23, vec![]),
+        (499, vec![]),
+        (498, vec![(679, U(1))]),
+        (498, vec![(679, U(1))]),
+        (498, vec![(679, U(1))]),
+        (500, vec![(682, U(2)), (681, F(2.0))]),
+        (435, vec![]),
+        (431, vec![(557, S("x"))]),
+        (1, vec![(7, F(10.0)), (8, F(10.0)), (583, U(0))]),
+        (2, vec![(parent, U(0))]),
+        bind(16, &[0, 0], vec![(660, U(0))]),
+    ];
+    let (small, _) = import_bytes("small.riv", &riv_bytes(7, &[], &small)).unwrap();
+    assert_eq!(all(&small, "Bind"), [json!({ "type": "Bind", "source": "x", "property": "scaleX", "mul": 8.0 })]);
     // A machine whose transition is taken where the number is over 5, the bool (found by
     // its name, through the file's manifest: path 7 is the name 1, "on"; after the paths a
     // section that is neither, a watermark) is not so, the trigger has fired (twice
     // over: as a value and as itself), the enum is its second, and the number is no more
-    // than itself; and others, on the string, which Zuri has no condition of, on the
+    // than itself, the bool turned over is so, the number times 2 is over 10, the number
+    // times -1 is under 3; and others, on the string, which Zuri has no condition of, on the
     // number against the bool, on the bool being less than true, on a value against a
-    // value, and on the manifest's path read as a path of numbers: left out, and said.
+    // value, on the manifest's path read as a path of numbers, and on the number times 3
+    // being 1: left out, and said. (The number times 3 over 1 is over a third, unrounded.)
     let names = [vec![0, 9, 2, 0, 2], b"zz".to_vec(), vec![1, 2], b"on".to_vec(), vec![1, 4, 1, 7, 1, 1], vec![2, 4, 1, 7, 1, 0]].concat();
     let side = |bindable: u64, key: u64, ids: &[u8], flags: u64| [(bindable, vec![]), bind(key, ids, vec![(587, U(flags))]), (479, vec![])];
     let mut machine = vec![(642, vec![]), (106, vec![(212, D(names))]), (1, vec![(7, F(100.0)), (8, F(100.0)), (583, U(0))])];
@@ -3981,7 +4094,17 @@ fn a_rive_file_comes_in_with_its_view_model() {
     machine.extend([(485, vec![(653, U(1))]), (482, vec![(650, U(2))])]);
     machine.extend(side(473, 636, &[0, 0], 0));
     machine.extend(side(473, 636, &[0, 0], 0));
-    machine.extend([(65, vec![(151, U(1))]), (482, vec![])]);
+    let through =
+        |bindable: u64, key: u64, property: u8, converter: u64| [(bindable, vec![]), bind(key, &[0, property], vec![(660, U(converter))]), (479, vec![])];
+    machine.push((482, vec![]));
+    machine.extend(through(472, 634, 3, 3));
+    machine.extend([(481, vec![(647, B(true))]), (482, vec![(650, U(5))])]);
+    machine.extend(through(473, 636, 0, 1));
+    machine.extend([(484, vec![(652, F(10.0))]), (482, vec![(650, U(4))])]);
+    machine.extend(through(473, 636, 0, 6));
+    machine.extend([(484, vec![(652, F(3.0))]), (482, vec![(650, U(5))])]);
+    machine.extend(through(473, 636, 0, 14));
+    machine.extend([(484, vec![(652, F(1.0))]), (65, vec![(151, U(1))]), (482, vec![])]);
     machine.extend(side(471, 635, &[0, 2], 0));
     machine.push((486, vec![(654, S("hi"))]));
     machine.extend([(65, vec![(151, U(1))]), (482, vec![])]);
@@ -3991,6 +4114,9 @@ fn a_rive_file_comes_in_with_its_view_model() {
     machine.extend(side(472, 634, &[0, 3], 0));
     machine.push((481, vec![(647, B(true))]));
     machine.extend([(65, vec![(151, U(1))]), (482, vec![]), (473, vec![]), bind(636, &[0, 0], vec![]), (484, vec![]), (484, vec![])]);
+    machine.extend([(65, vec![(151, U(1))]), (482, vec![])]);
+    machine.extend(through(473, 636, 0, 14));
+    machine.push((484, vec![(652, F(1.0))]));
     machine.extend([(65, vec![(151, U(1))]), (482, vec![])]);
     machine.extend(side(472, 634, &[7], 0));
     machine.push((481, vec![(647, B(true))]));
@@ -4008,9 +4134,13 @@ fn a_rive_file_comes_in_with_its_view_model() {
             { "type": "Condition", "input": "go" },
             { "type": "Condition", "input": "mode", "op": "eq", "value": 1 },
             { "type": "Condition", "input": "x", "op": "le", "with": "x" },
+            { "type": "Condition", "input": "on", "value": 0 },
+            { "type": "Condition", "input": "x", "op": "gt", "value": 5.0 },
+            { "type": "Condition", "input": "x", "op": "gt", "value": -3.0 },
+            { "type": "Condition", "input": "x", "op": "gt", "value": 1.0 / 3.0 },
         ])
     );
-    assert!(said.contains(&"transitions with a condition that is not imported (5)".to_string()), "{said:?}");
+    assert!(said.contains(&"transitions with a condition that is not imported (6)".to_string()), "{said:?}");
     zuri_import::build(&machined, &assets()).unwrap();
     // Drawn: the box where the number puts it (30, not 70), in the color (green).
     let pixel_at = |source: &str, x: u32, y: u32| pixel(&render(source, 100, 100, 0.0), 100, x, y);

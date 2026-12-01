@@ -5,6 +5,67 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-01 20:36:53 - Session 4 (continued): a Rive file's converters come in, where a Bind can say them
+
+**Found at the start of this unit.** 033e47b (conditions on a view model) on `ci` with
+its waiter.
+
+**Why.** "binds through a converter" was the most frequent bind note left; of the
+converted binds of what is drawn, 137 are a run's text through a to-string converter
+and some 60 more through a group that ends in one; 50 conditions on a bool go through a
+negation, 15 on a number through an operation.
+
+**Read** (rive-runtime aa5f224b). Converters are a list of the file's: every object
+that is a DataConverter (`data_converter.cpp:12`, `file.cpp:1062`), group items not
+among them; an item joins the latest group (`DataConverterGroupItem`, `converterId`
+679). An operation (`data_converter_operation.cpp`): input op value, ops add 0,
+subtract 1, multiply 2, divide 3 (`arithmetic_operation.hpp`), value 681 (default 1),
+type 682; degrees to radians is an operation with its own value
+(`data_converter_system_degs_to_rads.cpp`). To a string
+(`data_converter_to_string.cpp`): flags 764 (round 1, trailing zeros 2, commas 4),
+decimals 765; unrounded it is C++'s `std::to_string` (six places); a string passes as it
+is; zeros trimmed by `DataConverterStringRemoveZeros::removeZeros`.
+
+**Done** (`riv.rs`). `converters` lists them, with each group's items. `converted` folds
+a bind's chain into `Converted` (times, plus, a bool turned over, the text options) or
+none. A bind through one: a number onto a number with `mul`/`add` composed with the
+turn; a number or a string onto a text with `decimals`, `trimZeros`, `commas` (a
+string keeps only `trim`); none back. A condition through one: a bool turned over
+compares the other way; a number times and plus compares against the value taken back
+(the comparison turned round where times is below 0).
+
+**Measured.** Against Rive's WebGL2 renderer, the default instance bound:
+`format_number_with_commas` 4.7% to 0.2%, `bidirectional_stateful_property` 1.6% to
+0.3%, `viewmodel_access` 5.4% to 4.7%; `trigger_fires_single_change` 1.6% to 2.4%: its
+text now says what Rive's does ("0.000000", seen on both pictures), and is placed
+otherwise, by the measure already said for that file (text placed by a point that
+depends on how its lines are set). The sweep: 535 import, build and render.
+
+**Verified.** The view-model test: a run's text through a group (plus 1, times 2, then
+a string rounded to 2 with zeros trimmed and commas), a string through a to-string, a
+number through a plain to-string (six places), a turn through degrees to radians (times
+one in the end), a bind back through one and a number through a negation (said);
+conditions through a negation, times 2 and times -1. Mutation checks: 15, all failing a
+test (cases added where the first run missed five).
+
+**Reviews.** Ponytail: `SAME` for what no converter does, plainer loops. Code review
+(high): a trim is of both ends only (`trimType` 746, default 1 the start:
+`data_converter_string_trim_base.hpp:20`, `trim_type.hpp`); a converter with binds of
+its own (a bind binds the object before it, and one may be a converter:
+`data_bind.cpp:104`) is none; a condition's value taken back is unrounded, and not for
+being the same or not; a color made a string is none; the loop's budget counts group
+items (a group may repeat one); a converter number that is not in the file is passed
+over, as Rive does; more than 9 places is none. Each has a case (a file of two
+converters for the budget); mutation checks: 10 more, all failing a test.
+
+**Gates.** `bash scripts/verify.sh`: OK (exit 0; the lite wasm 90,917 bytes brotli, unchanged); clippy with every feature: clean; the import tests: 26 passed, the importer's own 5; the sweep after the reviews' fixes: 535 import, build and render. (033e47b went to `main` meanwhile: CI `success`, engines exit 0.)
+
+**Open.** Other converters (a formula, a range mapper, an interpolator, a number to a
+list, a trigger, a rounder, a pad, a string template); blends and listeners by a view
+model; nested view models.
+
+---
+
 ## 2026-12-01 20:10:35 - Session 4 (continued): conditions on a Rive file's view model come in
 
 **Found at the start of this unit.** 1673f28 (the view model) on `ci` with its waiter.

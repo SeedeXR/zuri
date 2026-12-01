@@ -160,6 +160,24 @@ fn hex(argb: u32, opacity: f64) -> J {
 /// Property's name and kind.
 type Properties = BTreeMap<u64, (String, &'static str)>;
 
+/// What a chain of a file's converters does, where Zuri can say it: a number times `mul`
+/// plus `add`, a bool turned over (`not`), and then, where it is made a string, written
+/// as `text` says (a Bind's text properties).
+struct Converted {
+    mul: f64,
+    add: f64,
+    not: bool,
+    text: Option<Map<String, J>>,
+}
+
+/// Whether the object at `at` has binds of its own: a bind binds the object before it.
+fn objects_bound(objects: &[Obj], at: usize) -> bool {
+    objects.get(at + 1).is_some_and(|next| next.name().starts_with("DataBind"))
+}
+
+/// What no converter does.
+const SAME: Converted = Converted { mul: 1.0, add: 0.0, not: false, text: None };
+
 /// A file's manifest: names by number, and paths (of names) by number.
 type Manifest = (BTreeMap<u64, String>, BTreeMap<u64, Vec<u64>>);
 
@@ -222,6 +240,9 @@ struct Riv<'a> {
     /// (their names and kinds) by theirs; and their numbers by the names the file gives them.
     model: (Option<u64>, Properties, BTreeMap<String, u64>),
     manifest: Manifest,
+    /// The file's converters (a converter is a number among them), and what is in each
+    /// group of them: the numbers of its items' converters, in turn.
+    converters: (Vec<usize>, BTreeMap<usize, Vec<u64>>),
     /// What each constraint that has a target follows.
     aims: BTreeMap<usize, usize>,
     /// For each Text that a Transform constraint puts something at a point of the box of,
@@ -2265,13 +2286,70 @@ impl Riv<'_> {
             _ => None,
         };
         match source {
-            _ if bind.get("converterId").is_some() => Err("binds through a converter"),
             None if bind.u("flags", 0) & 16 != 0 => {
                 Err("binds by a name that is not one of the artboard's view model (no manifest gives it, or it is of a nested or a host's view model)")
             }
             None => Err("binds of what is not a property of the artboard's own view model (a nested view model's)"),
             Some(source) => Ok(source.clone()),
         }
+    }
+
+    /// What the converter of the bind `bind` does, where Zuri can say it (a bind of none
+    /// does nothing); or none. A group does its converters' in turn.
+    fn converted(&self, bind: &Obj) -> Option<Converted> {
+        let mut done = SAME;
+        let mut open = bind.get("converterId").map(|_| bind.u("converterId", 0)).into_iter().collect::<Vec<_>>();
+        // (A group of itself, or of more than are in the file, goes on no longer than that.)
+        let mut room = self.converters.1.values().map(Vec::len).sum::<usize>() + 2;
+        while let Some(id) = open.pop() {
+            room = room.checked_sub(1)?;
+            // (One that is not in the file is none, and Rive goes on without it.)
+            let Some(&at) = self.converters.0.get(id as usize) else { continue };
+            let o = &self.objects[at];
+            // (Nor one whose values are bound: they would change.)
+            if objects_bound(self.objects, at) {
+                return None;
+            }
+            match (o.name(), done.text.as_mut()) {
+                ("DataConverterGroup", _) => open.extend(self.converters.1.get(&at).into_iter().flatten().rev()),
+                // (Rive turns degrees to radians as an operation of its own.)
+                ("DataConverterOperationValue" | "DataConverterSystemDegsToRads", None) => {
+                    let by = o.f("operationValue", 1.0);
+                    match o.u("operationType", 0) {
+                        0 => done.add += by,
+                        1 => done.add -= by,
+                        2 => (done.mul, done.add) = (done.mul * by, done.add * by),
+                        3 if by != 0.0 => (done.mul, done.add) = (done.mul / by, done.add / by),
+                        _ => return None,
+                    }
+                }
+                ("DataConverterBooleanNegate", None) => done.not = !done.not,
+                // (A number as Rive writes one: to `decimals` places if it is rounded (1),
+                // else as C++'s `to_string` does, to six; its zeros trimmed (2), its
+                // thousands set off (4).)
+                // (Zuri writes no more than 9 places.)
+                ("DataConverterToString", None) if o.u("flags", 0) & 1 == 0 || o.u("decimals", 0) <= 9 => {
+                    let flags = o.u("flags", 0);
+                    let mut text = Map::new();
+                    put(&mut text, "decimals", json!(if flags & 1 != 0 { o.u("decimals", 0) } else { 6 }), 0.0);
+                    for (flag, said) in [(2, "trimZeros"), (4, "commas")] {
+                        if flags & flag != 0 {
+                            text.insert(said.into(), json!(true));
+                        }
+                    }
+                    done.text = Some(text);
+                }
+                ("DataConverterStringRemoveZeros", Some(text)) => drop(text.insert("trimZeros".into(), json!(true))),
+                // (Of both ends (3), as Zuri's does; of none (0), nothing; of one, none.)
+                ("DataConverterStringTrim", Some(text)) => match o.u("trimType", 1) {
+                    0 => {}
+                    3 => drop(text.insert("trim".into(), json!(true))),
+                    _ => return None,
+                },
+                _ => return None,
+            }
+        }
+        Some(done)
     }
 
     /// The Condition that the condition on a view model `test` is, where its first side
@@ -2291,17 +2369,33 @@ impl Riv<'_> {
         let (input, kind) = self.source(bind).ok().filter(|_| left.name() == "TransitionPropertyViewModelComparator")?;
         let op = self.objects[test.at].u("opValue", 0) as usize;
         let mut o = json!({ "type": "Condition", "input": input });
+        // (What the bind's converter does: a number times and plus, a bool turned over.)
+        let Converted { mul, add, not, text: None } = self.converted(bind)? else { return None };
+        let plain = (mul, add, not) == (1.0, 0.0, false);
         match (right.name(), kind) {
-            ("TransitionValueNumberComparator", "number") | ("TransitionValueEnumComparator", "enum") if op < 6 => {
-                o["op"] = json!(OPS[op]);
-                o["value"] = if kind == "enum" { json!(right.u("value", 0)) } else { num(right.f("value", 0.0)) };
+            // (Times and plus is the property against the value taken back the other way:
+            // the comparison turned round where the times is below 0.)
+            // (Not to be the same, nor not: a value taken back is seldom just a value.)
+            ("TransitionValueNumberComparator", "number") if op < 6 && mul != 0.0 && !not && (op > 1 || (mul, add) == (1.0, 0.0)) => {
+                let turned = [0, 1, 3, 2, 5, 4];
+                o["op"] = json!(OPS[if mul < 0.0 { turned[op] } else { op }]);
+                // (Unrounded: a value taken back is no number of three places.)
+                let value = (right.f("value", 0.0) - add) / mul;
+                o["value"] = if (mul, add) == (1.0, 0.0) { num(value) } else { json!(value + 0.0) };
             }
-            // (A bool is tested for being so, or for not being so.)
-            ("TransitionValueBooleanComparator", "bool") if op < 2 => o["value"] = json!(u64::from((right.u("value", 0) != 0) == (op == 0))),
-            ("TransitionSelfComparator" | "TransitionValueTriggerComparator", "trigger") => {}
-            ("TransitionPropertyViewModelComparator", "number" | "enum" | "bool") if op < 6 && (kind != "bool" || op < 2) => {
-                let (with, of) = self.source(other?).ok()?;
-                if of != kind {
+            ("TransitionValueEnumComparator", "enum") if op < 6 && plain => {
+                o["op"] = json!(OPS[op]);
+                o["value"] = json!(right.u("value", 0));
+            }
+            // (A bool is tested for being so, or for not being so; turned over, the other.)
+            ("TransitionValueBooleanComparator", "bool") if op < 2 && (mul, add) == (1.0, 0.0) => {
+                o["value"] = json!(u64::from(((right.u("value", 0) != 0) == (op == 0)) != not));
+            }
+            ("TransitionSelfComparator" | "TransitionValueTriggerComparator", "trigger") if plain => {}
+            ("TransitionPropertyViewModelComparator", "number" | "enum" | "bool") if op < 6 && (kind != "bool" || op < 2) && plain => {
+                let other = other?;
+                let (with, of) = self.source(other).ok()?;
+                if of != kind || self.converted(other).is_none_or(|other| (other.mul, other.add, other.not, other.text.is_some()) != (1.0, 0.0, false, false)) {
                     return None;
                 }
                 o["op"] = json!(OPS[op]);
@@ -2335,19 +2429,25 @@ impl Riv<'_> {
             self.leave(&format!("binds of {class}'s {property}"));
             return None;
         };
-        let (flags, source) = (o.u("flags", 0), self.source(o));
+        let (flags, source, converted) = (o.u("flags", 0), self.source(o), self.converted(o));
         let why = match &source {
             _ if matches!(turn, Turn::Color(fade) if fade != 1.0) => "binds of a color to a stop of a gradient that is faded",
             Err(why) => why,
+            _ if converted.is_none() => "binds through a converter that Zuri has no Bind for (a formula, a range, an interpolator and the like)",
+            _ if o.get("converterId").is_some() && flags & 3 != 0 => "binds back through a converter",
             Ok(_) => "",
         };
+        let Converted { mul: by, add: plus, not, text } = converted.unwrap_or(SAME);
         let fits = |kind: &str| match kind {
+            _ if not => false,
+            // (A number made a string, onto a text.)
+            "number" if text.is_some() => zuri == "text",
             "number" => !matches!(turn, Turn::Color(_) | Turn::Outline) && zuri != "text",
-            "color" => matches!(turn, Turn::Color(1.0)),
-            "string" => zuri == "text",
+            "color" => matches!(turn, Turn::Color(1.0)) && (by, plus) == (1.0, 0.0) && text.is_none(),
+            "string" => zuri == "text" && (by, plus) == (1.0, 0.0) && text.as_ref().is_none_or(|text| !text.contains_key("trimZeros")),
             _ => false,
         };
-        let Some((name, _)) = source.ok().filter(|(_, kind)| why.is_empty() && fits(kind)) else {
+        let Some((name, kind)) = source.ok().filter(|(_, kind)| why.is_empty() && fits(kind)) else {
             self.leave(if why.is_empty() { "binds of a view-model property to what is of another kind" } else { why });
             return None;
         };
@@ -2361,6 +2461,14 @@ impl Riv<'_> {
             Turn::Nudged => (1.0, NUDGE),
             _ => (1.0, 0.0),
         };
+        // (After what the converter does: times, plus, and how a string is written. A
+        // string's own is only trimmed: Rive's makes a string of it as it is.)
+        let (mul, add) = (mul * by, mul * plus + add);
+        match text {
+            Some(text) if kind == "number" => bind.extend(text),
+            Some(text) if text.contains_key("trim") => drop(bind.insert("trim".into(), json!(true))),
+            _ => {}
+        }
         let direction = match flags & 3 {
             0 => None,
             1 => Some("toSource"),
@@ -2663,6 +2771,20 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
             .find(|pair| pair[0].name() == "ManifestAsset" && pair[1].name() == "FileAssetContents")
             .and_then(|pair| if let Some(Val::Bytes(bytes)) = pair[1].get("bytes") { Some(manifest(bytes)) } else { None })
             .unwrap_or_default(),
+        converters: {
+            let (mut list, mut items, mut group) = (Vec::new(), BTreeMap::<usize, Vec<u64>>::new(), None);
+            for (at, o) in objects.iter().enumerate() {
+                match o.name() {
+                    "DataConverterGroupItem" => items.entry(group.unwrap_or(usize::MAX)).or_default().push(o.u("converterId", u64::MAX)),
+                    name if name.starts_with("DataConverter") || name == "ScriptedDataConverter" => {
+                        list.push(at);
+                        group = (name == "DataConverterGroup").then_some(at).or(group);
+                    }
+                    _ => {}
+                }
+            }
+            (list, items)
+        },
     };
     let mut room = OUTLINES;
     if lost > 0 {
