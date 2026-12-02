@@ -276,6 +276,9 @@ pub struct Instance {
     /// first change; and by node, which of its slots are in here.
     wrote: Vec<(u32, u16, Option<PVal>)>,
     touched: Vec<u32>,
+    /// For each number a state stacked over the frame before sets: what it was the frame
+    /// before that (`apply_state`).
+    ago: Vec<(u32, u16, f32)>,
     hover: Vec<bool>,
     pressed: Vec<bool>,
     /// Per Listener: the press it saw begin ended for it when the pointer left, so the
@@ -393,6 +396,7 @@ impl Instance {
             moved: true,
             wrote: Vec::new(),
             touched: vec![0; ab.nodes.len()],
+            ago: Vec::new(),
             hover: Vec::new(),
             pressed: Vec::new(),
             let_go: Vec::new(),
@@ -1060,10 +1064,22 @@ impl Instance {
                 before.iter().map(|(n, key, old)| mixed(Some(old), self.get(*n, *key).cloned().unwrap_or_else(|| old.clone()), mix, *key)).collect();
             for ((n, key, old), v) in before.into_iter().zip(after) {
                 // Over the frame before, a value comes to rest only as near as floats allow,
-                // and may then go back and forth between two of them for ever: a step of no
-                // more than that is no step, so the scene settles.
-                // (A color's channels are whole numbers: it comes to rest.)
-                let still = st.stack == 1 && matches!((&old, &v), (PVal::F(a), PVal::F(b)) if (a - b).abs() <= 8.0 * f32::EPSILON * a.abs().max(1.0));
+                // and may then go back and forth between two of them for ever: one that comes
+                // back to where it was two frames ago, to two float steps, stays where it is,
+                // so the scene settles. (A slow one, at a small weight, never comes back. A
+                // color's channels are whole numbers: it comes to rest.)
+                let mut still = false;
+                if let (1, PVal::F(was), PVal::F(now)) = (st.stack, &old, &v) {
+                    let at = self.ago.iter().position(|a| (a.0, a.1) == (n, key)).unwrap_or_else(|| {
+                        self.ago.push((n, key, f32::NAN));
+                        self.ago.len() - 1
+                    });
+                    still = (now - self.ago[at].2).abs() <= 2.0 * f32::EPSILON * now.abs().max(1.0) && now != was;
+                    // (Held, it is still the other end of the back and forth.)
+                    if !still {
+                        self.ago[at].2 = *was;
+                    }
+                }
                 self.set(n, key, if still { old } else { v });
             }
             return moving;

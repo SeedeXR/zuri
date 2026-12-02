@@ -76,6 +76,10 @@ impl Vm {
             let _ = lua.globals().set("print", print);
             let _ = lua.globals().set("collectgarbage", count);
         }
+        // No reaching for the environments of the functions that called: Luau's own advice,
+        // and it keeps the sandbox's fast paths on (a script has its globals, and Luau's).
+        let _ = lua.globals().set("getfenv", mlua::Value::Nil);
+        let _ = lua.globals().set("setfenv", mlua::Value::Nil);
         let _ = lua.sandbox(true);
         let _ = lua.set_memory_limit(MEMORY_LIMIT);
         Vm { lua, deadline, start, selves: HashMap::new(), said }
@@ -88,6 +92,18 @@ impl Vm {
     /// The time limit, from now.
     fn timed(&self) {
         self.deadline.store((self.start.elapsed() + TIME_LIMIT).as_nanos() as u64, Ordering::Relaxed);
+    }
+
+    /// After a call that failed: `user`'s script, if that call ran past its time limit, is
+    /// turned off, so that a script that does not end costs one time limit, not one a call.
+    // ponytail: as for `init`, a machine that is only slow turns it off too; tried again
+    // after a while if that comes up.
+    fn timed_out(&mut self, user: usize) -> &'static str {
+        if self.start.elapsed().as_nanos() as u64 <= self.deadline.load(Ordering::Relaxed) {
+            return "";
+        }
+        self.selves.insert(user, None);
+        " (turned off)"
     }
 
     /// `value` as Luau has it.
@@ -150,7 +166,8 @@ impl Vm {
             })
         })();
         out.unwrap_or_else(|e: mlua::Error| {
-            self.said(format!("{name}: {method}: {e}"));
+            let off = self.timed_out(user);
+            self.said(format!("{name}: {method}: {e}{off}"));
             None
         })
     }
@@ -170,7 +187,8 @@ impl Vm {
             }
         })();
         if let Err(e) = fed {
-            self.said(format!("{name}: update: {e}"));
+            let off = self.timed_out(user);
+            self.said(format!("{name}: update: {e}{off}"));
         }
     }
 }

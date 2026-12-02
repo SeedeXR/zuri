@@ -137,9 +137,77 @@ pair, re-sign, and say so in the release notes; any bytecode signed with the lea
 is from then on refused by updated players. Signatures have no expiry date: a leak is
 handled by removing the key, not by waiting.
 
+## How safe a script is that Zuri runs (checked 2026-12-03)
+
+The owner asked how a script is made safe and trustworthy, against Rive's and better.
+What follows was observed: Zuri's bounds by running scripts that try to get out (a probe
+of `crates/zuri-core/src/script.rs`, kept as `features.rs: a_bind_goes_through_its_script`),
+Rive's by reading rive-runtime 016761e (`src/lua/rive_lua_libs.cpp`,
+`include/rive/lua/rive_lua_libs.hpp`, `src/lua/lua_scriptnet.cpp`).
+
+### What bounds a Zuri script today
+
+| A script tries | What happens (seen) |
+|---|---|
+| `io`, `os`, `debug`, `coroutine`, `require`, `loadstring`, `load`, `dofile`, `getfenv`, `setfenv` | not there (nil; the last two since 2026-12-03) |
+| changing `string.rep`, the string metatable, any of Luau's tables | "attempt to modify a readonly table" (Luau's sandbox) |
+| its own globals | its own: each user (a Bind) has an environment of its own over Luau's |
+| `while true do end`, also inside `pcall`, also one that swallows the error and loops | stopped at 200 ms, and since 2026-12-03 turned off for good: one time limit, not one each call |
+| a pattern that backtracks (`string.find(("a"):rep(20000), ".-.-.-.-b")`), `gsub` alike | stopped at 200 ms: Luau's matcher checks the interrupt |
+| `string.rep('x', 1e9)`, `buffer.create(1e9)`, ten 1 MB strings joined | "not enough memory": 16 MB an instance |
+| `table.create(1e9)` | "table overflow" |
+| endless recursion | "stack overflow", caught |
+| `collectgarbage("collect"/"stop")` | refused: only "count" |
+| `print` | to the host (`zuri_instance_poll_script_messages`), not the process |
+| bytecode | never from a file: only Zuri's compiler writes the bytecode it runs |
+| the network, files, the clock beyond the time limit | nothing in the API reaches them |
+
+### Rive's, read in its source
+
+- The same base: Luau, `luaL_sandbox`, a sandboxed thread for each module, `require` of
+  the file's own modules.
+- Libraries: base, table, math, **os** (Luau's: clock, date, difftime, time), string,
+  utf8, buffer, bit32, and Rive's own; and **`fetch`** (`lua_scriptnet.cpp`, behind
+  `WITH_RIVE_SCRIPTNET`): a script can make HTTP requests where a build has it.
+- Time: 200 ms a call, 1000 ms for a module's top level. Its own comment says that the
+  interrupt it installs for C++ hosts (`interruptCPP`) "does not stop a module that
+  swallows the raise with pcall or that spins inside a C function such as a table.sort
+  comparator or a string pattern match" (another binding has neither gap).
+- Memory: **no limit**: its allocator is plain `realloc` (`l_alloc`).
+- Trust: shipping builds run only bytecode Rive's service signed (above: "2.").
+
+So, for a script from source, Zuri is bounded more tightly than Rive: a memory limit,
+no network, no `os`, a time limit that `pcall` and C loops do not escape (seen), a script
+that ran out of time turned off. Rive's trust rests on its signature: it vouches that
+Rive compiled the bytecode, not that the script is harmless.
+
+### What is left, and what would be better than Rive's
+
+Risks that remain, in order:
+1. **A bug in the Luau VM** (C++), which a script crafted for it could use to escape. Luau
+   is built for untrusted source (Roblox runs strangers' scripts in it); its bugs are fixed
+   in its releases. Zuri vendors Luau 0.663 (`luau0-src` 0.12.3, mlua 0.10.5): **keep it
+   current** (a release a month; the todo has it). Fuzzing Zuri's few entry points
+   (`script::Vm::call`, `feed`) with scripts would find Zuri's own mistakes.
+2. **A file nobody chose** (a downloaded `.zur`) runs its scripts in every build with
+   scripting. Better than Rive: a host's policy, `zuri_instance_scripts` / the web
+   player's `scripts:` option: `off`, `source` (the default), `signed` (only Zuri-signed,
+   part 3 above). A game that plays only its own files can say `off` or `signed`.
+3. **Time, though bounded**: 200 ms is a dropped frame or ten. Better: a host's own limit
+   (Rive's has one), and a budget a frame for all of an instance's scripts.
+4. **Memory, though bounded**: 16 MB each instance, so a list of 1,000 copies with a script
+   could hold more. Better: one budget for the whole File's instances.
+5. **The strongest isolation**: Luau inside a WebAssembly sandbox (the WASI build already
+   tried for the web, `docs/dev/scripting.md`), natively too (a wasm runtime in the
+   plugins): a VM bug then reaches only the sandbox's memory. It costs a runtime and
+   speed; worth it only where files come from strangers (a marketplace, user content).
+6. **Who wrote it**: signing (part 3) says Zuri compiled it, as Rive's says Rive did. Zuri
+   can go further where it matters: a studio's own key (above), checked by its own games.
+
 ## Status (2026-12-02)
 
-- Built: 1 (Zuri source, a converter and `reverseConvert`).
+- Built: 1 (Zuri source, a converter and `reverseConvert`), bounded as "How safe a script
+  is" says.
 - Built too: the importer says a `.riv`'s scripts are left out.
 - Not built: 2 and 3. 2 waits on Zuri offering Rive's API under Rive's names (without
   it, Rive's bytecode fails at its first call); then libhydrogen's check, the import

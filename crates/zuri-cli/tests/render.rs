@@ -48,15 +48,16 @@ fn a_lottie_file_is_imported_beside_itself_and_what_is_left_out_is_said() {
     zip.extend(b"PK\x05\x06".iter().copied().chain(le(0, 4)).chain(le(2, 2)).chain(le(2, 2)).chain(le(zip.len() - at, 4)).chain(le(at, 4)).chain(le(0, 2)));
     std::fs::write(format!("{dir}/words.lottie"), zip).unwrap();
     std::fs::remove_file(format!("{dir}/words.zuri.json")).unwrap();
-    // (`--rive-blend` takes no value: before the file, it leaves the file the file. It
-    // changes only a .riv; `import.rs` tests what it does there.)
-    let flagged = Command::new(env!("CARGO_BIN_EXE_zuri")).args(["import", "--rive-blend", &format!("{dir}/words.lottie"), "--json"]).output().unwrap();
-    assert!(flagged.status.success(), "{}", String::from_utf8_lossy(&flagged.stderr));
     let out = Command::new(env!("CARGO_BIN_EXE_zuri")).args(["import", &format!("{dir}/words.lottie"), "--json"]).output().unwrap();
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!((report["ok"].as_bool(), report["notes"][0].as_str()), (Some(true), Some("text layers")), "{report}");
     assert!(report["output"].as_str().unwrap().ends_with("words.zuri.json") && std::path::Path::new(report["output"].as_str().unwrap()).exists(), "{report}");
     assert_eq!(std::fs::read_to_string(format!("{dir}/words.json")).unwrap(), lottie);
+    // `--rive-blend` takes no value: before the file, it leaves the file the file. (It
+    // changes only a .riv; `import.rs` tests what it does there.)
+    std::fs::remove_file(format!("{dir}/words.zuri.json")).unwrap();
+    let flagged = Command::new(env!("CARGO_BIN_EXE_zuri")).args(["import", "--rive-blend", &format!("{dir}/words.lottie"), "--json"]).output().unwrap();
+    assert!(flagged.status.success() && std::path::Path::new(&format!("{dir}/words.zuri.json")).exists(), "{}", String::from_utf8_lossy(&flagged.stderr));
 }
 
 #[test]

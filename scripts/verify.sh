@@ -64,6 +64,18 @@ node scripts/build-docs.mjs
 step "engines: the scenes they ship and test with are what their sources compile to"
 bash scripts/build-engine-scenes.sh --check
 
+step "ship: --scrub writes over a built object's path in place, and not a source's"
+# (MSVC's archives name Luau's objects by their whole path: see cargo-ship.sh.)
+root="$(cygpath -w "$PWD" 2>/dev/null || echo "$PWD")"
+built=target/scratch/scrub-built.bin source=target/scratch/scrub-source.bin
+printf 'obj\0%s/target/release/build/x/out/a.o\0end' "$root" > "$built"
+printf 'obj\0%s/target/release/build/x/out/a.o\0%s/crates/a.rs\0end' "$root" "$root" > "$source"
+size=$(wc -c < "$built")
+bash scripts/cargo-ship.sh --scrub "$built" "$source"
+[[ $(wc -c < "$built") == "$size" ]] && bash scripts/cargo-ship.sh --check "$built" \
+  || { echo "--scrub left $built unlike it was, or with a path"; exit 1; }
+! bash scripts/cargo-ship.sh --check "$source" 2>/dev/null || { echo "--scrub wrote over a source's path"; exit 1; }
+
 step "brand: the icons the engines ship are the logo"
 cmp brand/zuri-logo-128.png integrations/unity/Editor/Icons/Zuri.png
 cmp brand/zuri-logo-128.png integrations/unreal/Zuri/Resources/Icon128.png

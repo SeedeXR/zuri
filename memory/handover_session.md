@@ -5,6 +5,41 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 00:03:17 - Session 4 (continued): Windows' archive paths; how safe a script is
+
+**Found at the start of this unit.** 3058ba4's CI failed on Windows again, and the new
+context said where: `zuri.lib` holds `D:\a\zuri\zuri\target\x86_64-pc-windows-msvc\release\build\mlua-sys-...\out\luau-build\lib\...`,
+the names of Luau's objects, which MSVC's archives keep whole (Unix `ar` keeps the
+name alone, so macOS and Linux passed). The owner asked how scripts are made safe and
+trusted, against Rive's and better.
+
+**Done.**
+- `cargo-ship.sh --scrub` writes over the repository's and cargo's paths in place with
+  `zuri...` of the same length (an archive's offsets and sizes stay right);
+  `build-unreal-libs.sh` runs it before `--check`. Not on the Unity libraries: linked,
+  they have no archive members, and the macOS dylib is signed before (the ponytail review).
+- Probed what a script can reach and read Rive's: `memory/trust.md`, "How safe a script is".
+- Two hardenings: no `getfenv`/`setfenv`; a script that runs past its time limit is turned
+  off for that user, so it costs one limit, not one each change ("(turned off)").
+- The options better than Rive's, and the risks left, are in `memory/trust.md` and the todo.
+
+**Verified.** `features.rs: a_bind_goes_through_its_script` (turned off, then the next
+change passes the value on in under 100 ms with nothing said; `loadstring`, `require`,
+`getfenv`, `setfenv` nil); mutations killed (not turned off, `getfenv` kept). The scrub:
+a step of `verify.sh` (a built object's path written over at the same length; a source's
+path still caught by `--check`; mutations of both halves fail it); Windows itself: the
+next CI run. Reviews: ponytail (the doc rows merged, the header's list of builds cut);
+code review of 3058ba4's round and this (8 + 4, all taken but two): the scrub only of
+paths in `target` and with raw files (a CRLF perl would break an archive), the same
+length for a path under 4 characters, Unreal's Linux test skipped (no scripting there),
+the win64 build said to need MSVC, the CLI test's order, and the stacked blend's hold
+only where a value comes back to where it was two frames ago (a snap by the step alone
+froze a slow one at 999.05 of 1000; `features.rs` has it). Not taken: a test of the
+editor's Rive-blend question (it runs only in the desktop app, through Tauri; said in
+`files.ts`). `bash scripts/verify.sh` OK (252 tests; the lite 92,794 bytes brotli).
+
+---
+
 ## 2026-12-02 23:34:06 - Session 4 (continued): what the gate and the review found in 5947241
 
 **Found at the start of this unit.** 5947241 (scripting in the plugins, Rive's blend)

@@ -2,6 +2,7 @@
 # cargo, for binaries that ship (the npm wasm, the Unity and Unreal libraries).
 #
 #   bash scripts/cargo-ship.sh build -p zuri-ffi --release ...   cargo with path remapping
+#   bash scripts/cargo-ship.sh --scrub <binary>...               write over the paths C/C++ objects keep
 #   bash scripts/cargo-ship.sh --check <binary>...               fail if one embeds this build's paths
 #
 # Panic messages embed source paths, which would carry the builder's home directory into
@@ -17,6 +18,23 @@ native() { cygpath -w "$1" 2>/dev/null || echo "$1"; }
 ROOT="$(native "$(cd "$(dirname "$0")/.." && pwd)")"
 CARGO_DIR="$(native "${CARGO_HOME:-$HOME/.cargo}")"
 SYSROOT="$(cd "$(dirname "$0")/.." && rustc --print sysroot)"
+
+if [ "${1:-}" = "--scrub" ]; then
+    # A C or C++ object (Luau's, built by `cc`) is named by where it was built, and MSVC's
+    # archives keep that whole path, which rustc's remap cannot reach. The repository's
+    # path where it begins one in the target folder (only built things are there: a Rust
+    # panic's path is of a source, which `--check` still catches) is written over in place
+    # as `zuri...` of the same length, so an archive's offsets and sizes stay right. (Raw:
+    # a perl that writes CRLF would break the binary.)
+    shift
+    for binary in "$@"; do
+        P="$ROOT" perl -e 'local $/; open my $f, "<:raw", $ARGV[0] or die "$ARGV[0]: $!"; my $b = <$f>; close $f;
+            my $p = $ENV{P}; my $r = substr("zuri" . "." x length($p), 0, length($p));
+            $b =~ s/\Q$p\E(?=[\\\/]target[\\\/])/$r/g or exit 0;
+            open $f, ">:raw", $ARGV[0] or die "$ARGV[0]: $!"; print $f $b; close $f' "$binary"
+    done
+    exit 0
+fi
 
 if [ "${1:-}" = "--check" ]; then
     shift

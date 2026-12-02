@@ -9,9 +9,11 @@
 # win64  zuri.lib for x86_64-pc-windows-msvc.
 # linux  libzuri.a for x86_64-unknown-linux-gnu.
 #
-# A Rust staticlib is an archive, so no linker runs and any host with the Rust target
-# installed (rustup target add <triple>) can produce win64/linux. Only the Mac library has
-# been linked into Unreal and run; build and test the others on their own hosts in CI.
+# A Rust staticlib is an archive, so no linker runs; but the Mac and Win64 ones hold Luau
+# (scripting), whose C++ `cc` compiles for the target: Win64 needs MSVC (or clang-cl) on
+# the host, so build it on Windows. Linux's, without scripting, builds on any host with
+# the Rust target (rustup target add <triple>). Only the Mac library has been linked into
+# Unreal and run; build and test the others on their own hosts in CI.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -63,5 +65,6 @@ done
 # (with the Unity package's: one list, in one place).
 bash "$ROOT/scripts/build-engine-scenes.sh"
 
+find "$DEST/lib" -type f -exec bash "$ROOT/scripts/cargo-ship.sh" --scrub {} +
 find "$DEST/lib" -type f -exec bash "$ROOT/scripts/cargo-ship.sh" --check {} +
 find "$DEST/include" "$DEST/lib" -type f -exec ls -l {} +

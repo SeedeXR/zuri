@@ -68,16 +68,18 @@ changes; the objects a script reaches are Zuri's.
   a paint, the artboard's size, as the kinds that need them come in.
 - **Bounds.** Luau's sandbox; no `coroutine`, `debug`, `require` of anything but another
   ScriptAsset of the file, no network, no files. Every call has a time limit (Rive's
-  200 ms) and the VM has a memory limit; an error, or a call
+  200 ms) and the VM has a memory limit; no `getfenv` or `setfenv`; an error, or a call
   past either limit, gives the method's default (a converter passes its value on, a
-  condition is false, a node draws nothing), the instance records the message
+  condition is false, a node draws nothing), and a script that ran past its time limit
+  is turned off for that user; the instance records the message
   (`zuri_instance_poll_script_messages`, the web player's console), and the file goes on.
 - **Builds.** A `scripting` feature of `zuri-core` (and of `zuri-ffi`): in the `zuri`
   command and the engine plugins' desktop libraries (the owner's decision, 2026-12-02;
   `scripts/build-unity-plugins.sh`, `scripts/build-unreal-libs.sh`), never in the lite
   build. On the web, the default and editor builds become WASI builds (with a shim in the
-  browser) once that is tried there; the plugins' mobile and WebGL builds once their C++
-  toolchains are tried.
+  browser) once that is tried there; the plugins' mobile and WebGL builds, and Unreal's
+  Linux library (Luau against libstdc++ in a link with Unreal's libc++: untried), once
+  their C++ toolchains are tried.
 
 ## The first slice (built 2026-12-02)
 

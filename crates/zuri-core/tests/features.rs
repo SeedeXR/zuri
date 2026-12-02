@@ -5166,14 +5166,23 @@ fn a_bind_goes_through_its_script() {
     assert!(at.elapsed() < Duration::from_secs(2), "{:?}", at.elapsed());
     assert_eq!(endless.string("out"), Some("3"));
     let said = endless.script_errors();
-    assert!(said.len() == 2 && said.iter().all(|e| e.contains("time limit")), "{said:?}");
+    assert!(said.len() == 2 && said.iter().all(|e| e.contains("time limit") && e.ends_with("(turned off)")), "{said:?}");
+    // Turned off, it costs no time again: the next change passes the value on at once.
+    let at = Instant::now();
+    assert!(endless.set_number("n", 4.0));
+    endless.advance(0.0);
+    assert!(at.elapsed() < Duration::from_millis(100) && endless.script_errors().is_empty(), "{:?}", at.elapsed());
+    assert_eq!(endless.string("out"), Some("4"));
     let mut greedy =
         scene(&converter(r#"convert = function(self, n) local t = {} for i = 1, 1e9 do t[i] = string.rep("x", 1e6) .. i end return 0 end"#), three);
     assert_eq!(greedy.string("out"), Some("3"));
     assert!(greedy.script_errors().iter().any(|e| e.contains("memory")), "{:?}", greedy.script_errors());
-    // The sandbox: no files, no system, no coroutines, no debug library, and Luau's own
+    // The sandbox: no files, no system, no coroutines, no debug library, no other code
+    // (`loadstring`, `require`), no reaching for a caller's environment, and Luau's own
     // libraries cannot be changed.
     let reach = converter("convert = function(self, n) return tostring(io) .. tostring(os) .. tostring(coroutine) .. tostring(debug) end");
+    assert_eq!(scene(&reach, three).string("out"), Some("nilnilnilnil"));
+    let reach = converter("convert = function(self, n) return tostring(loadstring) .. tostring(require) .. tostring(getfenv) .. tostring(setfenv) end");
     assert_eq!(scene(&reach, three).string("out"), Some("nilnilnilnil"));
     let mut changed = scene(&converter(r#"convert = function(self, n) string.upper = nil return "changed" end"#), three);
     assert_eq!(changed.string("out"), Some("3"));
@@ -5832,6 +5841,22 @@ fn a_blend_stacked_as_rives_hangs_on_what_is_there() {
     let mut inst = play(&file);
     let busy = (0..100).filter(|_| inst.advance(1.0 / 60.0)).count();
     assert!(busy < 100 && !inst.advance(1.0 / 60.0) && (x_of(&inst, "s") + 30.764).abs() < 1e-3, "{busy} frames, x {}", x_of(&inst, "s"));
+    // At a small weight a value goes slowly, and goes as far as f32 goes (at 1000 a float
+    // step is 6e-5, and 0.001 of what is left rounds away below 0.1 short, in Rive's as in
+    // Zuri's): a small step is no back and forth (a snap by the step alone froze it at 999.05).
+    let slow = load(
+        r##"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "Node", "name": "s" },
+          { "type": "Animation", "name": "right", "duration": 1, "children": [ { "type": "Track", "target": "s", "property": "x", "children": [ { "type": "Key", "value": 1000 } ] } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+            { "type": "State", "name": "entry", "kind": "entry", "children": [ { "type": "Transition", "to": "d" } ] },
+            { "type": "State", "name": "d", "kind": "direct", "stack": "frame", "children": [ { "type": "BlendAnimation", "animation": "right", "value": 0.001 } ] } ] } ] } ] }"##,
+    );
+    let mut inst = play(&slow);
+    for _ in 0..20000 {
+        inst.advance(1.0 / 60.0);
+    }
+    assert!(x_of(&inst, "s") > 999.8, "{}", x_of(&inst, "s"));
     // A color comes to rest of itself: its channels are whole numbers.
     let file = load(
         r##"{ "type": "Artboard", "width": 10, "height": 10, "children": [
