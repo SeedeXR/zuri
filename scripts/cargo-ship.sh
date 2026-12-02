@@ -56,5 +56,11 @@ if [ "${1:-}" = "--check" ]; then
     exit 0
 fi
 
+# Luau checks its own asserts unless NDEBUG is defined, and each carries its source's path in
+# the cargo registry; luau0-src 0.24 no longer defines NDEBUG for a release build (0.12 did).
+# What ships is built without them (faster too); debug builds and tests keep them. (Luau's
+# own variable: it reaches only Luau, and a change of it builds Luau again.)
+export LUAU_CXXFLAGS="${LUAU_CXXFLAGS:-} -DNDEBUG"
+
 remap() { printf "'--remap-path-prefix=%s=%s'" "$1" "$2"; }
 exec cargo --config "build.rustflags=[$(remap "$ROOT" zuri), $(remap "$CARGO_DIR" cargo), $(remap "$SYSROOT" rust)]" "$@"

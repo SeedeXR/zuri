@@ -5,6 +5,30 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 01:05:53 - Session 4 (continued): Luau's asserts out of what ships
+
+**Found at the start of this unit.** 00ce325's gate failed: CI (Linux's `libzuri.so`,
+Windows' `zuri.lib`) and the engines (macOS's `libzuri.dylib`) all refused by
+`cargo-ship.sh --check` for the cargo registry's path, in Luau's assert messages
+(`Luau::assertCallHandler("(((t)->tt) == LUA_TTABLE)", ".../luau0-src-0.24.1+luau748/luau/VM/src/lapi.cpp"`).
+Luau's `Common.h` checks its asserts `#if !defined(NDEBUG) || defined(LUAU_ENABLE_ASSERT)`
+(0.663 and 0.748 alike); luau0-src 0.12 defined NDEBUG for a release build, 0.24 no longer
+does: since the upgrade every Luau build had them. A `[profile.release.build-override] debug-assertions = false`
+was tried first and did nothing for this (it is luau0-src's own switch, not this one):
+taken out again. Item 2 (b61af63) committed, item 3 set aside (`git stash`).
+
+**Done.** `cargo-ship.sh` (through which everything that ships is built) adds `-DNDEBUG`
+to `LUAU_CXXFLAGS`, which luau0-src passes to Luau's C++ alone and watches (a change of it
+builds Luau again; `CXXFLAGS` would not have, luau0-src printing no `rerun-if` for it: a
+review found it). MSVC takes `-D` too. Debug builds and tests keep Luau's asserts.
+
+**Verified.** The Unity macOS dylib and the Unreal macOS archive rebuilt with it: no
+`assertCallHandler` in them (0 of each), and `--check` passes. CI's Linux and Windows:
+the next run. Review (correctness and ponytail together): the variable and the cause's
+wording, both taken.
+
+---
+
 ## 2026-12-03 00:45:42 - Session 4 (continued): script safety 2 of 4: a host's policy, and signing
 
 **Found at the start of this unit.** 00ce325 (item 1, with 81ff652 under it) on `ci`, its
