@@ -15,7 +15,7 @@ cargo build -p zuri-cli --release      # target/release/zuri
 | `zuri new <out.json>` | Write a starter scene (the interactive button). |
 | `zuri build <src.json> [-o out.zur]` | Compile JSON source: resolve `@path` assets, convert referenced 3D files, translate shaders, validate, leave out the assets nothing refers to, write `.zur`. |
 | `zuri dump <file.zur> [-o out.json]` | Turn a `.zur` back into JSON source. `build` of the result reproduces the same bytes (less any assets nothing refers to, in a `.zur` not made by `zuri build`). |
-| `zuri import <file> [-o out.json]` | Convert `.svg`, a Lottie `.json` or `.lottie`, a Rive `.riv`, `.obj`, `.gltf`, `.glb` or `.fbx` into JSON source (a Lottie file, of either kind, goes to `<name>.zuri.json` unless `-o` says otherwise, and what it has that was not imported is named). See [importing](importing.md). |
+| `zuri import <file> [-o out.json]` | Convert `.svg`, a Lottie `.json` or `.lottie`, a Rive `.riv`, `.obj`, `.gltf`, `.glb` or `.fbx` into JSON source (a Lottie file, of either kind, goes to `<name>.zuri.json` unless `-o` says otherwise, and what it has that was not imported is named). `--rive-blend`: a `.riv`'s blend states blend as Rive's (over what is there), not Zuri's. See [importing](importing.md). |
 | `zuri validate <file>` | Load the file and instantiate every artboard. Exit 1 with the reason if anything is wrong. |
 | `zuri info <file>` | List artboards, animations, state machines and view-model properties. |
 | `zuri render <file> -o out.png` | Render one frame, or `--frames N` for a numbered sequence. |

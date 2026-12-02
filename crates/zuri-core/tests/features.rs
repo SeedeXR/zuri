@@ -5779,3 +5779,40 @@ fn conditions_on_strings_and_colors_compare_them() {
     }
     assert!(!goes(r#""op": "eq", "value": 0, "with": "other""#), "\"hello\" is not \"\"");
 }
+
+#[test]
+fn a_blend_stacked_as_rives_hangs_on_what_is_there() {
+    // `s` is designed at x 10; `left` keys x 0 and `right` x 100, at 0 and 1 of `mix` (0.5).
+    // Where `s` is after `frames` frames, for a State of `kind` stacked `stack`.
+    let at = |kind: &str, stack: &str, frames: usize| {
+        let file = load(&format!(
+            r##"{{ "type": "Artboard", "width": 100, "height": 10, "children": [
+              {{ "type": "Node", "name": "s", "x": 10 }},
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "mix", "valueType": "number", "value": 0.5 }} ] }},
+              {{ "type": "Animation", "name": "left", "duration": 1, "children": [ {{ "type": "Track", "target": "s", "property": "x", "children": [ {{ "type": "Key", "value": 0 }} ] }} ] }},
+              {{ "type": "Animation", "name": "right", "duration": 1, "children": [ {{ "type": "Track", "target": "s", "property": "x", "children": [ {{ "type": "Key", "value": 100 }} ] }} ] }},
+              {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [
+                {{ "type": "State", "name": "entry", "kind": "entry", "children": [ {{ "type": "Transition", "to": "mixer" }} ] }},
+                {{ "type": "State", "name": "mixer", "kind": "{kind}", "input": "mix", {stack} "children": [
+                  {{ "type": "BlendAnimation", "animation": "left", "value": 0 }},
+                  {{ "type": "BlendAnimation", "animation": "right", "input": "mix", "value": 1 }} ] }} ] }} ] }} ] }}"##
+        ));
+        let mut inst = play(&file);
+        for _ in 1..frames {
+            inst.advance(0.0);
+        }
+        x_of(&inst, "s")
+    };
+    let near = |x: f32, want: f32| (x - want).abs() < 1e-3;
+    // A blend: Zuri's mixes the two evenly; Rive's lays the lower at half over what is
+    // there, then the higher at half over that: over the design values 52.5, over the frame
+    // before 52.5, then 63.1, settling at two thirds of the way (66.7).
+    assert!(near(at("blend", "", 1), 50.0) && near(at("blend", r#""stack": "none","#, 1), 50.0));
+    assert!(near(at("blend", r#""stack": "design","#, 1), 52.5) && near(at("blend", r#""stack": "design","#, 9), 52.5));
+    assert!(near(at("blend", r#""stack": "frame","#, 1), 52.5) && near(at("blend", r#""stack": "frame","#, 2), 63.125));
+    assert!(near(at("blend", r#""stack": "frame","#, 60), 200.0 / 3.0), "{}", at("blend", r#""stack": "frame","#, 60));
+    // A direct state (`left` at 0, `right` at `mix`): over the design values (Zuri's, and
+    // Rive's with its Reset) 55; over the frame before it comes to 100 (no design under it).
+    assert!(near(at("direct", "", 1), 55.0) && near(at("direct", r#""stack": "design","#, 9), 55.0));
+    assert!(near(at("direct", r#""stack": "frame","#, 2), 77.5) && near(at("direct", r#""stack": "frame","#, 60), 100.0));
+}

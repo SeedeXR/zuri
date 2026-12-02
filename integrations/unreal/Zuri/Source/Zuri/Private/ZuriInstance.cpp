@@ -145,7 +145,7 @@ bool UZuriInstance::Advance(float DeltaSeconds)
 	const bool bChanged = zuri_instance_advance(Handle.Get(), DeltaSeconds);
 	bDirty |= bChanged;
 
-	// What the scripts said goes to the log (the plugin's library has no scripting yet: none).
+	// What the scripts said goes to the log.
 	const uint32 Said = zuri_instance_poll_script_messages(Handle.Get());
 	for (const FString& Message : Zuri::ReadNames(Handle.Get(), Said, zuri_instance_script_message))
 	{

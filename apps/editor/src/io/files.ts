@@ -43,6 +43,10 @@ function download(name: string, data: BlobPart, type: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** The question a Rive file's import asks. */
+const RIVE_BLEND =
+  "Blend this Rive file's blend states as Rive does?\n\nRive lays each animation over what the frame before left, so the result depends on their order and settles over a few frames. Cancel keeps Zuri's blend: an even mix of the two around the input.";
+
 const mayDiscard = (): boolean => store.get().doc === store.get().saved || confirm('Discard the unsaved changes to this document?');
 
 /** Run a file command, reporting any failure instead of throwing into the UI. */
@@ -69,9 +73,13 @@ export async function openBytes(name: string, bytes: Uint8Array, path: string | 
   const [binary, archive] = [['.zur'], ['.lottie', '.riv']].map((ends) => ends.some((end) => name.toLowerCase().endsWith(end)));
   const text = binary ? runtime.decompile(bytes) : archive ? '' : new TextDecoder().decode(bytes);
   if (archive || (!binary && isLottie(text))) {
-    const what = name.toLowerCase().endsWith('.riv') ? 'a Rive file' : 'a Lottie animation';
+    const rive = name.toLowerCase().endsWith('.riv');
+    const what = rive ? 'a Rive file' : 'a Lottie animation';
     if (!path) throw new Error(`this is ${what}: the desktop app imports it, and so does \`zuri import\``);
-    const [source, left] = await importFile(path);
+    // A Rive file's blend states blend as Zuri's do unless the person asks for Rive's: asked
+    // only where the file has some (the importer says so of what it imports otherwise).
+    let [source, left] = await importFile(path);
+    if (rive && left.some((note) => note.startsWith('blend states')) && confirm(RIVE_BLEND)) [source, left] = await importFile(path, true);
     // What is made of it has no file yet: saving asks where to put it.
     store.open(fromSource(source), name.replace(/\.(json|lottie|riv)$/i, '.zuri.json'), null);
     if (left.length) toast(`Not imported: ${left.join('; ')}`);

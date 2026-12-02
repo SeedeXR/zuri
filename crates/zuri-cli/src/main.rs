@@ -23,6 +23,7 @@ COMMANDS
   build <src.json> [-o out.zur]  Compile JSON source into a .zur file
   dump <file.zur> [-o out.json]  Turn a .zur file back into JSON source
   import <file> [-o out.json]    Convert SVG, Lottie (.json, .lottie), Rive (.riv), OBJ, glTF/GLB or FBX into JSON source
+                                 (--rive-blend: a .riv's blend states blend as Rive's, over what is there)
   validate <file>                Check a .zur or JSON file; exit 1 if it is broken
   info <file>                    List artboards, animations, state machines, properties
   render <file> -o out.png       Render a frame (or --frames N for a numbered sequence)
@@ -68,7 +69,7 @@ impl Args {
                     continue;
                 }
             };
-            let value = if matches!(name, "json" | "help" | "markdown") {
+            let value = if matches!(name, "json" | "help" | "markdown" | "rive-blend") {
                 String::new()
             } else {
                 it.next().cloned().ok_or_else(|| Error(format!("--{name} needs a value")))?
@@ -377,7 +378,8 @@ fn run(a: &Args) -> Result<String> {
         }
         Some("import") => {
             let file = Path::new(a.file()?);
-            let (text, notes) = zuri_import::import_with_notes(file)?;
+            let options = zuri_import::Options { rive_blend: a.opts.contains_key("rive-blend") };
+            let (text, notes) = zuri_import::import_with(file, options)?;
             // (The source is not written over what it was made of: a Lottie file is `.json`
             // itself, and a `.lottie` may have that `.json` beside it.)
             let lottie = file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("lottie"));

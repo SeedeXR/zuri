@@ -278,6 +278,16 @@ sound, out volume)` gives the id of the sound of an event from the last `PollEve
 `ZuriFile.SoundId(index)` lists the ids, `ZuriFile.GetEncodedSound(id)` gives a sound's bytes
 and `ZuriAsset.GetSound(id)` the decoded `AudioClip`.
 
+## Scripts
+
+The desktop libraries (macOS, Windows, Linux) are built with Luau scripting (`docs/dev/scripting.md`;
+run in Unity on macOS only, built in CI for Windows and Linux) and run a file's scripts:
+each call within a time limit and the instance's scripts within a memory limit. What a script
+says (an error, a call past its time limit, a `print`) goes to the Console as a warning when
+`ZuriPlayer` ticks, or `ZuriInstance.PollScriptMessages` reads it. Scripting adds about 0.9 MB
+to the library for each architecture and links the system C++ runtime (`libc++` on macOS). The
+Android, iOS and WebGL builds are without it for now.
+
 ## View-model binding
 
 An artboard's view model is a set of named, typed properties that its state machines and bound

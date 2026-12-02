@@ -107,6 +107,9 @@ pub struct State {
     /// sorted by `value` (the position on its input's axis); a `direct` state keeps
     /// document order, and `value` or the slot's number is the weight.
     pub blend: Vec<(usize, f32, Option<usize>)>,
+    /// How a blend's animations are laid together (`stack`: 0 Zuri's, 1 over the frame
+    /// before, 2 over the design values).
+    pub stack: u32,
     pub transitions: Vec<Transition>,
 }
 pub struct Layer {
@@ -820,7 +823,16 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                     sort_keyed(&mut order);
                     blend = order.iter().map(|(_, i)| blend[*i as usize]).collect();
                 }
-                states.push(State { obj: s, kind, anim: anim(s, p::ANIMATION_REF), speed: f(o(s), p::SPEED), input: slot(s, p::INPUT)?, blend, transitions });
+                states.push(State {
+                    obj: s,
+                    kind,
+                    anim: anim(s, p::ANIMATION_REF),
+                    speed: f(o(s), p::SPEED),
+                    input: slot(s, p::INPUT)?,
+                    blend,
+                    stack: u(o(s), p::STACK),
+                    transitions,
+                });
             }
             let entry = states.iter().position(|s| s.kind == 1).unwrap_or(0);
             let any = (0..states.len()).filter(|i| states[*i].kind == 2).collect();

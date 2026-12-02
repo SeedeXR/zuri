@@ -140,6 +140,16 @@ namespace Zuri.Tests
         }
 
         [Test]
+        public void Player_RunsScriptsAndLogsWhatTheySay()
+        {
+            // script.zur doubles `n` (3) through a Luau converter that prints what it got; `out` reads it back.
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("print: got\t3"));
+            ZuriPlayer player = Play("script.zur");
+            player.Tick(0f);
+            Assert.AreEqual(6f, player.GetNumber("out"));
+        }
+
+        [Test]
         public void Player_SaysWhichNestedArtboardReportedAnEvent()
         {
             // enum.zur nests a Row as "fed" and another as "also": each reports "went" when its trigger is fired.

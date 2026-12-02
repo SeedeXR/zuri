@@ -655,6 +655,23 @@ static void TestNearColor(FAutomationTestBase& Test, const TCHAR* What, FColor A
 static const FColor ButtonBlue(0x4f, 0x7c, 0xff);
 static const FColor ButtonPink(0xff, 0x33, 0x66);
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZuriScriptTest, "Zuri.Script", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/** script.zur doubles `n` (3) through a Luau converter that prints what it got: `out` reads 6, and the print is logged. */
+bool FZuriScriptTest::RunTest(const FString& Parameters)
+{
+	UZuriFile* File = ImportScene(*this, TEXT("script.zur"));
+	UZuriInstance* Instance = File ? UZuriInstance::Create(GetTransientPackage(), File, TEXT("S")) : nullptr;
+	if (!TestNotNull(TEXT("instance"), Instance))
+	{
+		return false;
+	}
+	AddExpectedErrorPlain(TEXT("print: got"), EAutomationExpectedErrorFlags::Contains, 1);
+	Instance->Advance(0.0f);
+	TestEqual(TEXT("the converter doubled it"), Instance->GetNumber(TEXT("out")), 6.0f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZuriTextureTest, "Zuri.Texture", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
 
 /** The GPU texture holds what Render drew, both when the texture is new and when it is updated in place. */

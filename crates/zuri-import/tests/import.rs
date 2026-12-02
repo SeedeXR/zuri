@@ -28,10 +28,14 @@ fn pixel(px: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {
 
 /// What `zuri import` makes of a file of these bytes, called `name`.
 fn import_bytes(name: &str, bytes: &[u8]) -> Result<(String, Vec<String>), String> {
+    import_bytes_with(name, bytes, zuri_import::Options::default())
+}
+
+fn import_bytes_with(name: &str, bytes: &[u8], options: zuri_import::Options) -> Result<(String, Vec<String>), String> {
     let path = std::env::temp_dir().join("zuri-import-test").join(name);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, bytes).unwrap();
-    zuri_import::import_with_notes(&path).map_err(|e| e.to_string())
+    zuri_import::import_with(&path, options).map_err(|e| e.to_string())
 }
 
 #[test]
@@ -1399,7 +1403,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     let lit = |called: &'static str, opacity: f32| {
         [(31, vec![(55, S(called)), (56, U(10)), (57, U(10))]), (25, vec![(51, U(5))]), (26, vec![(53, U(18))]), (30, vec![(70, F(opacity))])]
     };
-    let scene = |first: Option<u64>, more: Vec<(u64, Vec<(u64, Rv)>)>| {
+    let made = |first: Option<u64>, more: Vec<(u64, Vec<(u64, Rv)>)>, options: zuri_import::Options| {
         let mut objects = vec![(1, [vec![(7, F(200.0)), (8, F(100.0))], first.map(|first| (236, U(first))).into_iter().collect()].concat())];
         objects.extend(boxed(1, "pad", 50.0, 0xffff_0000));
         objects.extend(boxed(5, "lamp", 150.0, 0xff00_00ff));
@@ -1407,8 +1411,9 @@ fn a_rive_file_comes_in_with_its_state_machines() {
         objects.extend(lit("out", 0.0));
         objects.extend(lit("lit", 1.0));
         objects.extend(more);
-        import_bytes("machine.riv", &riv_bytes(7, &[], &objects)).unwrap()
+        import_bytes_with("machine.riv", &riv_bytes(7, &[], &objects), options).unwrap()
     };
+    let scene = |first: Option<u64>, more: Vec<(u64, Vec<(u64, Rv)>)>| made(first, more, zuri_import::Options::default());
     // What the objects of a kind in a document are, in its order.
 
     // A switch: a bool (not on), a number and a trigger; a layer that starts with the
@@ -1522,11 +1527,33 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     }));
     let (swung, said) = scene(None, swinging);
     assert!(!swung.contains(r#""interp": "elastic""#) && said.contains(&"eases that are a ElasticInterpolator (they go straight)".to_string()), "{said:?}");
+    // Imported with Rive's blend (asked for): each blend state stacks as Rive's, over what
+    // the frame before left, or over the design values where a 1D blend resets (Rive's flag
+    // 2; Rive's direct state does not read it); none is said.
+    let rive = zuri_import::Options { rive_blend: true };
+    let stacks = |ways: Vec<(u64, Vec<(u64, Rv)>)>| {
+        let (source, notes) = made(None, ways, rive);
+        zuri_import::build(&source, &assets()).unwrap();
+        assert!(!notes.iter().any(|note| note.starts_with("blend states")), "{notes:?}");
+        all(&source, "State")
+            .into_iter()
+            .filter(|state| state["kind"] == "blend" || state["kind"] == "direct")
+            .map(|state| state["stack"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(stacks(ways.clone()), [json!("frame"), json!("frame")]);
+    let resets = ways.iter().cloned().map(|(ty, mut props)| {
+        if matches!(ty, 76 | 73) {
+            props.push((536, U(2)));
+        }
+        (ty, props)
+    });
+    assert_eq!(stacks(resets.collect()), [json!("design"), json!("frame")]);
     let (source, notes) = scene(None, ways);
     zuri_import::build(&source, &assets()).unwrap();
     // (Each blend state is said: Rive mixes each animation into what the frame before left.)
     let said = [
-        "blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix) (2)",
+        "blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix: import with Rive's blend to have Rive's) (2)",
         "direct blends by an input: Rive's goes to 100, Zuri's to 1 (give it a hundredth)",
         "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model",
         "transitions with a condition that is not imported",

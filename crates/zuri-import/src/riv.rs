@@ -190,6 +190,8 @@ type Items = Vec<(u64, usize)>;
 
 struct Riv<'a> {
     objects: &'a [Obj],
+    /// Blend and direct states blend as Rive's (`stack`), as the person importing asked.
+    rive_blend: bool,
     /// For each object, the objects inside it, in the order of the file.
     inside: Vec<Vec<usize>>,
     /// What is left out: a kind of thing, and how many of it.
@@ -375,7 +377,7 @@ const KINDS: [(&str, &str, &str); 6] = [
 ];
 
 /// What is said of a blend state of Rive's (see where blend states come in).
-const BLENDED: &str = "blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix)";
+const BLENDED: &str = "blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix: import with Rive's blend to have Rive's)";
 
 /// Rive's constraints that come in, in the order of Zuri's `constrain`.
 const CONSTRAINTS: [&str; 7] =
@@ -885,21 +887,34 @@ impl<'a> Riv<'a> {
                         o.extend(animation(from).map(|animation| ("animation".to_string(), json!(animation.0))));
                         put(&mut o, "speed", num(from.f("speed", 1.0)), 1.0);
                     }
-                    // ponytail: Zuri's even mix, not Rive's mix stacked on the frame before
-                    // (`BLENDED`, importing.md): weights worked out to land where Rive settles,
-                    // or Rive's kind of blend in the runtime, would be it.
+                    // Zuri's blend unless Rive's is asked for (`BLENDED`, importing.md): Rive's
+                    // lays each animation over what the frame before left, or over the
+                    // design values where a 1D blend resets (its flag 2).
                     "BlendState1DInput" => {
-                        // (One animation alone is wholly on, in Rive's as in Zuri's.)
-                        if state.parts.iter().filter(|with| objects[with.at].name() == "BlendAnimation1D" && animation(&objects[with.at]).is_some()).count() > 1
+                        o.insert("kind".into(), json!("blend"));
+                        if self.rive_blend {
+                            o.insert("stack".into(), json!(if from.u("flags", 0) & 2 != 0 { "design" } else { "frame" }));
+                        } else if state
+                            .parts
+                            .iter()
+                            .filter(|with| objects[with.at].name() == "BlendAnimation1D" && animation(&objects[with.at]).is_some())
+                            .count()
+                            > 1
                         {
+                            // (One animation alone is wholly on, in Rive's as in Zuri's.)
                             self.leave(BLENDED);
                         }
-                        o.insert("kind".into(), json!("blend"));
                         o.extend(input(from).filter(|input| input.1 == "StateMachineNumber").map(|input| ("input".to_string(), json!(input.0))));
                     }
                     "BlendStateDirect" => {
-                        self.leave(BLENDED);
                         o.insert("kind".into(), json!("direct"));
+                        // (Rive's direct state lays its animations over what is there whatever its
+                        // flags say: only a 1D blend resets, `BlendState1DInstance`.)
+                        if self.rive_blend {
+                            o.insert("stack".into(), json!("frame"));
+                        } else {
+                            self.leave(BLENDED);
+                        }
                     }
                     // (It keeps its number among the states, and does nothing.)
                     _ => self.pass(state.at),
@@ -3176,8 +3191,9 @@ fn animations(objects: &[Obj], places: &[usize], end: usize) -> Vec<Anim> {
     anims
 }
 
-/// A Rive file as a Zuri document, and what of it was not imported.
-pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
+/// A Rive file as a Zuri document, and what of it was not imported; with `rive_blend`, its
+/// blend states blend as Rive's do.
+pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
     let objects = read(data)?;
     // An id is a place in the list of its artboard's objects: the artboard is 0, and
     // after it every Component, interpolator and user input takes the next place, in
@@ -3301,6 +3317,7 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
     }
     let mut r = Riv {
         objects: &objects,
+        rive_blend,
         inside,
         left: BTreeMap::new(),
         stack: Vec::new(),

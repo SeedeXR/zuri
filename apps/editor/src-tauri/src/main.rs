@@ -38,12 +38,14 @@ fn write_text(path: String, text: String) -> Result<(), String> {
     std::fs::write(&path, text).map_err(|e| format!("cannot write {path}: {e}"))
 }
 
-/// Import an SVG / OBJ / glTF / GLB / FBX file, or a Lottie animation, as a JSON source
-/// document; with it, what of a Lottie file was not imported.
+/// Import an SVG / OBJ / glTF / GLB / FBX file, or a Lottie animation or a Rive file, as a
+/// JSON source document; with it, what of a Lottie or a Rive file was not imported. With
+/// `rive_blend`, a Rive file's blend states blend as Rive's do.
 #[tauri::command]
-fn import_file(path: String) -> Result<(String, Vec<String>), String> {
+fn import_file(path: String, rive_blend: bool) -> Result<(String, Vec<String>), String> {
     allow(&path, &["svg", "obj", "gltf", "glb", "fbx", "json", "lottie", "riv"])?;
-    zuri_import::import_with_notes(Path::new(&path)).map_err(|e| e.to_string())
+    let options = zuri_import::Options { rive_blend };
+    zuri_import::import_with(Path::new(&path), options).map_err(|e| e.to_string())
 }
 
 /// Translate a shader's WGSL into the languages the runtimes use: `(glsl, hlsl)`.

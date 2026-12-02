@@ -1,0 +1,20 @@
+{
+  "zuri": 1,
+  "children": [
+    { "type": "ScriptAsset", "name": "double",
+      "code": "return function(context) return { convert = function(self, n) print('got', n) return n * 2 end } end" },
+    {
+      "type": "Artboard", "name": "S", "width": 10, "height": 10,
+      "children": [
+        { "type": "ViewModel", "children": [
+          { "type": "Property", "name": "n", "valueType": "number", "value": 3 },
+          { "type": "Property", "name": "out", "valueType": "number" }
+        ] },
+        { "type": "Node", "name": "dot", "children": [
+          { "type": "Bind", "source": "n", "property": "x", "script": "double" },
+          { "type": "Bind", "source": "out", "property": "x", "direction": "toSource" }
+        ] }
+      ]
+    }
+  ]
+}

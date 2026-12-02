@@ -416,7 +416,10 @@ What is not imported: the command says which of these a file has ("not imported:
   its animations with its weight on top of what the frame before left, one after
   another, so two animations at half and half settle at a third and two thirds, and a
   value keyed by one alone comes to all of it; Zuri's blend is the even mix: said for
-  each blend state of more than one animation. A direct blend by an input goes by a number up to 1, where
+  each blend state of more than one animation. Rive's is an option (2026-12-02): `zuri
+  import --rive-blend`, or Blend as Rive does when the editor asks, imports each blend
+  state stacked as Rive's (a State's `stack`: over the frame before, or over the design
+  values where Rive's 1D blend resets; its direct state never does), and nothing is said. A direct blend by an input goes by a number up to 1, where
   Rive's goes to 100 (it comes in, and is said: give it a hundredth); events a state
   fires as it is come to or left, and a second event of one transition or listener;
   a trigger of a view model that a transition fires; the wait before a blend is left

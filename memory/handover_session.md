@@ -5,6 +5,56 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 21:35:16 - Session 4 (continued): the owner's three decisions
+
+**Found at the start of this unit.** f547f78 on `main` (its waiter could not find the CI
+run, which `gh run list --branch` listed only late: pushed by hand after CI run
+46924232348 and the engines gate passed; `waiter.sh` now finds a run in the API's newest
+runs by its commit and branch). The owner decided (2026-12-02): Rive's blend order an
+opt-in when a `.riv` is imported; scripting in the engine plugins; no talc.
+
+**Done.**
+- talc: not taken (the todo says so).
+- Scripting in the plugins: `scripts/build-unity-plugins.sh` and `scripts/build-unreal-libs.sh`
+  build the desktop libraries with `--features scripting` (mobile and WebGL without, until
+  their C++ toolchains are tried). Sizes (macOS): the Unity universal dylib 1.62 to 3.42 MB
+  (it links `/usr/lib/libc++.1.dylib`), Unreal's archive 13.0 to 17.3 MB before linking.
+  Unity's `ZuriPlayer.Tick` logs what scripts said as warnings (as Unreal's `Advance`
+  does); a fixture `integrations/unreal/fixtures/script.json` (a converter that prints and
+  doubles) is a test scene of both: `Player_RunsScriptsAndLogsWhatTheySay`, `Zuri.Script`.
+  READMEs of both plugins have a Scripts section.
+- Rive's blend: a State's `stack` (187: `none`, `frame`, `design`). Read in rive-runtime
+  016761e: a blend state applies each animation, in order, at its weight, over what is
+  there (the frame before's values, or the reset values where a 1D blend's flag 2 is on:
+  the direct state never reads it, `blend_state_direct_instance.cpp`); its new
+  `BlendAccumulator` only gathers the writes, the arithmetic is the same. `frame` and
+  `design` do that (a 1D blend: the lower of the two around the input at 1 - w, then the
+  higher at w); `none` is Zuri's. `zuri_import::Options { rive_blend }` and
+  `import_with`; `zuri import --rive-blend`; the editor asks when it imports a `.riv`.
+  Rive's 455 test files with it: 13 files, 24 `frame` and 10 `design`, all build.
+
+**Verified.** Engines, locally: Unity EditMode 22/22, PlayMode 6/6 twice, Unreal's
+automation tests with `Zuri.Script`. `features.rs: a_blend_stacked_as_rives_hangs_on_what_is_there`
+(Zuri's 50; Rive's over the design 52.5, over the frame before 52.5, 63.125, then 66.67;
+a direct state 55, or over the frame before 77.5 then 100); `import.rs:
+a_rive_file_comes_in_with_its_state_machines` (`frame` for both; `design` for the 1D
+blend that resets, `frame` still for the direct; nothing said). Mutations killed: the design always set, the stacked blend
+not taken, the lower at full weight; the importer's reset flag, the direct's reset, the
+note. The editor's question is not unit-tested (it runs in the desktop app only).
+Reviews: ponytail (six trims taken, the stacked blend without a Vec: the lite 88 bytes
+back; the `Options` struct kept, for a field named at the call); code review (1
+important, 5 nits, all taken): Unreal's link rules name the C++ runtime (macOS
+`-liconv -lc++`, which Unreal links; Linux `stdc++`, untried: Unreal's Linux toolchain has
+a libc++ of its own; Windows by Luau's /MD objects); the MCP `import` tool has
+`rive-blend`; the editor asks only of a file whose blend states would change (the
+importer's note); Rive's direct state reads no Reset (`blend_state_direct_instance.cpp`),
+so it is `frame` whatever its flags, and said as before without the option (I had taken
+it for Zuri's direct); the Unity README says where scripting was run; a CLI test of
+`--rive-blend` taking no value (its mutation fails it). `bash scripts/verify.sh` OK (252 tests; the lite 92,681 bytes
+brotli); the sweep again with the option: 13 files, 24 `frame`, 10 `design`, all build.
+
+---
+
 ## 2026-12-02 19:08:27 - Session 4 (continued): scripts' messages through the C ABI
 
 **Found at the start of this unit.** c37f21d (with b93b097 and 022e893) on `ci`, its

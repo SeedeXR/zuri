@@ -60,6 +60,7 @@ Last updated 2026-12-02.
 | States: animation, entry, any, exit | Done | `features.rs: any_state_exit_time_and_triggers` |
 | 1D blend states | Done | `features.rs: blend_states_mix_animations...` |
 | Additive / direct blend states | Done | `kind: direct`: each animation over the design pose at its own weight (`features.rs: direct_states...`). |
+| Rive's blend order (each animation over what is there) | Done, opt-in | A State's `stack` (`frame`, `design`); the `.riv` importer writes it when asked (`--rive-blend`; `features.rs: a_blend_stacked_as_rives_hangs_on_what_is_there`) |
 | Transitions with conditions, cross-fade duration, exit time | Done | `features.rs`, `runtime.rs` |
 | Transition easing curves, random transitions | Done | `interp` / ease on a Transition, `pause`, and `chance` (`features.rs: transitions_ease...`, `chance_picks...`). |
 | Transition actions; conditions between two properties | Done | `Action` children; `with` on a Condition (`features.rs: transitions_ease...`). |

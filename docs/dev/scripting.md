@@ -72,9 +72,12 @@ changes; the objects a script reaches are Zuri's.
   past either limit, gives the method's default (a converter passes its value on, a
   condition is false, a node draws nothing), the instance records the message
   (`zuri_instance_poll_script_messages`, the web player's console), and the file goes on.
-- **Builds.** A `scripting` feature of `zuri-core`: in the default and editor builds and
-  the native libraries, never in the lite build. On the web, the default and editor
-  builds become WASI builds (with a shim in the browser) once that is tried there.
+- **Builds.** A `scripting` feature of `zuri-core` (and of `zuri-ffi`): in the `zuri`
+  command and the engine plugins' desktop libraries (the owner's decision, 2026-12-02;
+  `scripts/build-unity-plugins.sh`, `scripts/build-unreal-libs.sh`), never in the lite
+  build. On the web, the default and editor builds become WASI builds (with a shim in the
+  browser) once that is tried there; the plugins' mobile and WebGL builds once their C++
+  toolchains are tried.
 
 ## The first slice (built 2026-12-02)
 

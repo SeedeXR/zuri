@@ -32,9 +32,22 @@ pub fn import_file(path: &Path) -> Result<String> {
     import_with_notes(path).map(|(source, _)| source)
 }
 
+/// How a file is imported. The default is Zuri's way; each option asks for the source's own.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Options {
+    /// A `.riv`'s blend states blend as Rive's do (a State's `stack`): each animation in
+    /// turn over what is there, so the result hangs on their order and settles over frames.
+    pub rive_blend: bool,
+}
+
 /// `import_file`, and what of the file was not imported (a Lottie or a Rive file's: the
 /// other importers' limits are those in `docs/user/importing.md`).
 pub fn import_with_notes(path: &Path) -> Result<(String, Vec<String>)> {
+    import_with(path, Options::default())
+}
+
+/// `import_with_notes`, with `options`.
+pub fn import_with(path: &Path, options: Options) -> Result<(String, Vec<String>)> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("imported").to_string();
     let bytes = std::fs::read(path).map_err(|e| Error(format!("cannot read {}: {e}", path.display())))?;
@@ -55,7 +68,7 @@ pub fn import_with_notes(path: &Path) -> Result<(String, Vec<String>)> {
             return Ok((serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n", notes));
         }
         "riv" => {
-            let (doc, notes) = riv::riv(&bytes)?;
+            let (doc, notes) = riv::riv(&bytes, options.rive_blend)?;
             return Ok((serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n", notes));
         }
         "obj" => mesh::obj(&String::from_utf8_lossy(&bytes), dir)?,

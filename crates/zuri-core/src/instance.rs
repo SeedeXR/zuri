@@ -1033,20 +1033,28 @@ impl Instance {
             this.apply(a, frame, mix);
             !finished
         };
-        if st.kind == 5 {
+        if st.kind == 5 || st.kind == 4 && st.stack != 0 {
             // A `direct` state is a pose like any other: the design values, then each
-            // animation over them at its own weight, in document order. It is worked out
-            // in place (`tally` counts the frame as changed only if the result differs).
+            // animation over them at its own weight, in document order. So is a `blend`
+            // stacked as Rive's: the two around its input, the lower then the higher, each
+            // at its share. Stacked over the frame before (`frame`), it starts from what is
+            // there. It is worked out in place (`tally` counts the frame as changed only if
+            // the result differs).
             let before = self.pose(ab, st);
-            for (n, key, _) in &before {
-                let raw = self.file.objects[ab.nodes[*n as usize].obj as usize].get(*key);
-                let design = raw.and_then(|raw| pval(*key, raw)).or_else(|| unset(*key)).unwrap_or(PVal::F(schema::default(*key)));
-                self.set(*n, *key, design);
+            if st.stack != 1 {
+                for (n, key, _) in &before {
+                    let raw = self.file.objects[ab.nodes[*n as usize].obj as usize].get(*key);
+                    let design = raw.and_then(|raw| pval(*key, raw)).or_else(|| unset(*key)).unwrap_or(PVal::F(schema::default(*key)));
+                    self.set(*n, *key, design);
+                }
             }
             let mut moving = false;
-            for d in &st.blend {
-                let w = weight(&self.vm, d);
-                moving |= play(self, d.0, w);
+            if let (Some(a), Some((b, w))) = self.playing(st) {
+                moving = play(self, a, 1.0 - w) | play(self, b, w);
+            } else {
+                for d in &st.blend {
+                    moving |= play(self, d.0, weight(&self.vm, d));
+                }
             }
             let after: Vec<PVal> =
                 before.iter().map(|(n, key, old)| mixed(Some(old), self.get(*n, *key).cloned().unwrap_or_else(|| old.clone()), mix, *key)).collect();

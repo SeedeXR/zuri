@@ -20,7 +20,7 @@ DEST="$PLUGIN/Source/ThirdParty/ZuriLibrary"
 
 # build <rust-triple>: prints the directory holding the built archive.
 build() {
-    bash "$ROOT/scripts/cargo-ship.sh" rustc --manifest-path "$ROOT/Cargo.toml" -p zuri-ffi --release --target "$1" --crate-type staticlib >&2
+    bash "$ROOT/scripts/cargo-ship.sh" rustc --manifest-path "$ROOT/Cargo.toml" -p zuri-ffi --release --features scripting --target "$1" --crate-type staticlib >&2
     echo "$ROOT/target/$1/release"
 }
 

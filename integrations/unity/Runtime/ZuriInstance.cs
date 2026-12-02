@@ -500,7 +500,7 @@ namespace Zuri
         /// <summary>
         /// Replaces the contents of <paramref name="messages"/> with what the instance's scripts said
         /// since the last call (an error, a call past its time limit, what one printed), oldest
-        /// first, and returns how many. The plugin's native library has no scripting yet: none.
+        /// first, and returns how many.
         /// </summary>
         public int PollScriptMessages(List<string> messages)
         {

@@ -180,6 +180,15 @@ surface in the world, say, or through a Sound Class), set `bMuted` and play them
 `OnZuriSound`. WAV is tested; other formats are handed to Unreal's importer as they are, and
 a sound it cannot read is left out with an error in the import log.
 
+## Scripts
+
+The static libraries run a file's Luau scripts (`docs/dev/scripting.md`): each call within a
+time limit and the instance's scripts within a memory limit. What a script says (an error, a
+call past its time limit, a `print`) is logged as a warning (`LogZuri`) when the instance
+advances. Scripting adds about 4 MB to the static archive before linking and needs the system
+C++ runtime: on macOS, where it has been linked and run, Unreal links `libc++` already; the
+Windows and Linux libraries are built in CI but have not been linked into Unreal.
+
 ## View-model binding
 
 An artboard's view model is a list of typed properties that its animations and state machine

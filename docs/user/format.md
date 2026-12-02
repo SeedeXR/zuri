@@ -405,6 +405,13 @@ A state machine decides which animations play, in response to data.
   animation over them in order, at its own weight: `value`, or a number Property named
   by `input` (0..1). Like any state it replaces what earlier layers set on the
   properties it animates, so put a base animation first, at weight 1, if there is one.
+- A blend or direct State's **`stack`** says how its animations are laid together.
+  `none` (the default) is the above. `frame` is Rive's: each animation in turn, at its
+  weight, over what is there, which the frame before left (a blend lays the lower of the
+  two around its input, then the higher): the result hangs on their order and settles
+  over frames (two at half and half come to a third and two thirds). `design` is Rive's
+  1D blend with its Reset: the same, over the design values. The `.riv` importer writes it when
+  asked to (`zuri import --rive-blend`, or the editor's question).
 - A **Listener** turns a pointer event on a `target` (`enter`, `exit`, `down`, `up`,
   `click`, `move`) into a change of a view-model property (`set`, `toggle`, `fire`, `add`).
   Omit `target` to listen on the whole artboard. An `up` Listener also fires when the

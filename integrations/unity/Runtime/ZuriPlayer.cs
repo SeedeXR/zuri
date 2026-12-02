@@ -84,6 +84,7 @@ namespace Zuri
         AudioSource audioSource;
 
         readonly List<string> _events = new List<string>();
+        readonly List<string> _said = new List<string>();
         ZuriInstance _instance;
         Texture2D _texture;
 
@@ -218,6 +219,12 @@ namespace Zuri
             if (changed)
             {
                 Render();
+            }
+            // What the scripts said goes to the console, as the web player's does.
+            _instance.PollScriptMessages(_said);
+            foreach (string message in _said)
+            {
+                Debug.LogWarning("Zuri: '" + asset.name + "': " + message, this);
             }
             _instance.PollEvents(_events);
             // Sounds and addresses first: a handler below may stop the player. (Of addresses

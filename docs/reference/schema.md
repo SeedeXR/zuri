@@ -564,6 +564,7 @@ A node of the state graph. Lives inside Layer.
 | `animation` | reference |  | The Animation a State or BlendAnimation plays. |
 | `speed` | number | `1.0` | Playback speed multiplier (an Animation's, or a State's on its animation). Below 0 it plays backwards: a one-shot from its end to its start, where it ends; a State's exit time counts what has been played either way. |
 | `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
+| `stack` | `none` `frame` `design` | `none` | A blend or direct State: how its animations are laid together. `none` (Zuri's): a blend mixes the two around its input, a direct lays each over the design values. `frame` (Rive's): each in turn, at its weight, over what is there, which the frame before left: the result hangs on their order and settles over frames. `design` (Rive's 1D blend with its Reset): the same, over the design values. |
 
 ## BlendAnimation
 

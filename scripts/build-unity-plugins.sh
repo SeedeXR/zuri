@@ -31,7 +31,7 @@ host_plugin() {
     local out="$PACKAGE/Plugins/$1/x86_64/$2"
     # The explicit target keeps this build apart from target/release, which other steps build
     # without cargo-ship.sh's flags.
-    bash scripts/cargo-ship.sh build -p zuri-ffi --release --target "$3"
+    bash scripts/cargo-ship.sh build -p zuri-ffi --release --features scripting --target "$3"
     cp -R "$PACKAGE/PluginMeta~/$1" "$PACKAGE/PluginMeta~/$1.meta" "$PACKAGE/Plugins/"
     cp "target/$3/release/$2" "$out"
     bash scripts/cargo-ship.sh --check "$out"
@@ -43,7 +43,7 @@ mac_plugin() {
     local target slices=()
     for target in aarch64-apple-darwin x86_64-apple-darwin; do
         # cargo-ship.sh keeps this machine's paths out of the binary (checked below).
-        if bash scripts/cargo-ship.sh build -p zuri-ffi --release --target "$target"; then
+        if bash scripts/cargo-ship.sh build -p zuri-ffi --release --features scripting --target "$target"; then
             slices+=("target/$target/release/libzuri.dylib")
         else
             echo "warning: the $target slice did not build (try: rustup target add $target)" >&2
@@ -77,6 +77,10 @@ esac
 bash scripts/build-engine-scenes.sh
 
 # ---- other platforms: commands, not run anywhere yet ----------------------------------
+#
+# The desktop libraries have Luau scripting (`--features scripting`, the owner's decision of
+# 2026-12-02: about 940 KB a library, and the system C++ runtime). The mobile and WebGL
+# builds below are without it until their C++ toolchains are tried: add the feature there.
 #
 # Android (any host, with the NDK and `cargo install cargo-ndk`):
 #   rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
