@@ -377,7 +377,8 @@ const KINDS: [(&str, &str, &str); 6] = [
 ];
 
 /// What is said of a blend state of Rive's (see where blend states come in).
-const BLENDED: &str = "blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix: import with Rive's blend to have Rive's)";
+const BLENDED: &str = "blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix: `zuri import --rive-blend` has Rive's, and the editor asks)";
+// (The editor asks only where a note begins "blend states": `apps/editor/src/io/files.ts`.)
 
 /// Rive's constraints that come in, in the order of Zuri's `constrain`.
 const CONSTRAINTS: [&str; 7] =

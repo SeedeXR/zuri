@@ -1058,8 +1058,13 @@ impl Instance {
             }
             let after: Vec<PVal> =
                 before.iter().map(|(n, key, old)| mixed(Some(old), self.get(*n, *key).cloned().unwrap_or_else(|| old.clone()), mix, *key)).collect();
-            for ((n, key, _), v) in before.into_iter().zip(after) {
-                self.set(n, key, v);
+            for ((n, key, old), v) in before.into_iter().zip(after) {
+                // Over the frame before, a value comes to rest only as near as floats allow,
+                // and may then go back and forth between two of them for ever: a step of no
+                // more than that is no step, so the scene settles.
+                // (A color's channels are whole numbers: it comes to rest.)
+                let still = st.stack == 1 && matches!((&old, &v), (PVal::F(a), PVal::F(b)) if (a - b).abs() <= 8.0 * f32::EPSILON * a.abs().max(1.0));
+                self.set(n, key, if still { old } else { v });
             }
             return moving;
         }

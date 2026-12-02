@@ -5,6 +5,36 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 23:34:06 - Session 4 (continued): what the gate and the review found in 5947241
+
+**Found at the start of this unit.** 5947241 (scripting in the plugins, Rive's blend)
+failed CI on Windows: every test passed, but `cargo-ship.sh --check` refused the Unreal
+library, `zuri.lib`, which now embeds `D:\a\zuri\zuri` (Luau's C++, built by `cc`, which
+rustc's remap does not reach; where in the archive it is was not said). macOS was
+cancelled after; Linux passed. The code review of it: 2 important, 3 nits.
+
+**Done.**
+- `cargo-ship.sh --check` prints the text around the first five matches (perl, which Git
+  for Windows has), to see what carries a path; the Windows run of this commit will say.
+- A blend stacked over the frame before went back and forth between two floats for ever
+  (the review's case: x by -30.764065 and -30.764057; reproduced in Rust, busy all of 500
+  frames): a step of no more than 8 float steps of the value is no step there; it settles
+  in 8 frames. A color comes to rest of itself (its channels are whole numbers: tried,
+  and a snap for it was taken out again).
+- The Linux Unreal library is built without scripting (`build-unreal-libs.sh`), its link
+  rules as before: Luau against libstdc++ in a link with Unreal's libc++ was never tried.
+- The note on blend states names `zuri import --rive-blend` and the editor's question.
+- MCP refuses a switch that is not true or false ("false" turned it on).
+- The editor's question: a comment that it is not unit-tested (desktop only) and that it
+  reads the note's beginning, and in `riv.rs` that the editor does.
+
+**Verified.** `features.rs: a_blend_stacked_as_rives_hangs_on_what_is_there` (the
+review's case settles; a color settles); `mcp.rs: calls_that_cannot_work_say_why...`
+(`"markdown": "false"` refused); mutations killed (no snap, no switch check). The
+Windows library: not yet (the next CI run). `bash scripts/verify.sh` OK (252 tests; the lite 92,632 bytes brotli).
+
+---
+
 ## 2026-12-02 21:35:16 - Session 4 (continued): the owner's three decisions
 
 **Found at the start of this unit.** f547f78 on `main` (its waiter could not find the CI

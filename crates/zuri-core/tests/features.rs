@@ -5815,4 +5815,35 @@ fn a_blend_stacked_as_rives_hangs_on_what_is_there() {
     // Rive's with its Reset) 55; over the frame before it comes to 100 (no design under it).
     assert!(near(at("direct", "", 1), 55.0) && near(at("direct", r#""stack": "design","#, 9), 55.0));
     assert!(near(at("direct", r#""stack": "frame","#, 2), 77.5) && near(at("direct", r#""stack": "frame","#, 60), 100.0));
+    // Over the frame before, a value nears where it goes only as far as floats allow, and
+    // these (found by the code review) went back and forth between two of them for ever:
+    // the scene settles all the same.
+    let file = load(
+        r##"{ "type": "Artboard", "width": 100, "height": 10, "children": [
+          { "type": "Node", "name": "s" },
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "mix", "valueType": "number", "value": 0.32124582 } ] },
+          { "type": "Animation", "name": "left", "duration": 1, "children": [ { "type": "Track", "target": "s", "property": "x", "children": [ { "type": "Key", "value": -105.10199 } ] } ] },
+          { "type": "Animation", "name": "right", "duration": 1, "children": [ { "type": "Track", "target": "s", "property": "x", "children": [ { "type": "Key", "value": 75.845963 } ] } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+            { "type": "State", "name": "entry", "kind": "entry", "children": [ { "type": "Transition", "to": "m" } ] },
+            { "type": "State", "name": "m", "kind": "blend", "input": "mix", "stack": "frame", "children": [
+              { "type": "BlendAnimation", "animation": "left", "value": 0 }, { "type": "BlendAnimation", "animation": "right", "value": 1 } ] } ] } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    let busy = (0..100).filter(|_| inst.advance(1.0 / 60.0)).count();
+    assert!(busy < 100 && !inst.advance(1.0 / 60.0) && (x_of(&inst, "s") + 30.764).abs() < 1e-3, "{busy} frames, x {}", x_of(&inst, "s"));
+    // A color comes to rest of itself: its channels are whole numbers.
+    let file = load(
+        r##"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "Shape", "name": "s", "children": [ { "type": "Rectangle", "width": 4, "height": 4 }, { "type": "Fill", "name": "paint", "color": "#000000" } ] },
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "mix", "valueType": "number", "value": 0.37 } ] },
+          { "type": "Animation", "name": "left", "duration": 1, "children": [ { "type": "Track", "target": "paint", "property": "color", "children": [ { "type": "Key", "value": "#13579b" } ] } ] },
+          { "type": "Animation", "name": "right", "duration": 1, "children": [ { "type": "Track", "target": "paint", "property": "color", "children": [ { "type": "Key", "value": "#fdb975" } ] } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+            { "type": "State", "name": "entry", "kind": "entry", "children": [ { "type": "Transition", "to": "m" } ] },
+            { "type": "State", "name": "m", "kind": "blend", "input": "mix", "stack": "frame", "children": [
+              { "type": "BlendAnimation", "animation": "left", "value": 0 }, { "type": "BlendAnimation", "animation": "right", "value": 1 } ] } ] } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    assert!((0..200).filter(|_| inst.advance(1.0 / 60.0)).count() < 200 && !inst.advance(1.0 / 60.0), "the color settles");
 }

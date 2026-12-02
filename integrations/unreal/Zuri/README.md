@@ -187,7 +187,9 @@ time limit and the instance's scripts within a memory limit. What a script says 
 call past its time limit, a `print`) is logged as a warning (`LogZuri`) when the instance
 advances. Scripting adds about 4 MB to the static archive before linking and needs the system
 C++ runtime: on macOS, where it has been linked and run, Unreal links `libc++` already; the
-Windows and Linux libraries are built in CI but have not been linked into Unreal.
+Windows library is built in CI but has not been linked into Unreal. The Linux library is
+built without scripting for now: `cc` builds Luau against libstdc++, and Unreal's Linux
+toolchain links a libc++ of its own.
 
 ## View-model binding
 

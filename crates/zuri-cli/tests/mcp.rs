@@ -107,6 +107,7 @@ fn calls_that_cannot_work_say_why_and_leave_nothing_behind() {
         b"42".to_vec(),
         b"".to_vec(),
         call(9, "info", json!({ "source": SCENE })),
+        call(10, "schema", json!({ "markdown": "false" })), // a switch is true or false
     ]);
     let said = |i: usize| (replies[i]["result"]["isError"].as_bool(), replies[i]["result"]["content"][0]["text"].as_str().unwrap_or(""));
     // A misspelt argument is named, with the ones the tool takes; nothing is quietly ignored.
@@ -120,7 +121,8 @@ fn calls_that_cannot_work_say_why_and_leave_nothing_behind() {
     // Lines it cannot read are refused, without an id, and the server goes on.
     assert_eq!((replies[7]["error"]["code"].as_i64(), replies[7].get("id")), (Some(-32700), None));
     assert_eq!((replies[8]["error"]["code"].as_i64(), replies[8].get("id")), (Some(-32600), None));
-    assert_eq!((replies.len(), replies[9]["id"].as_u64(), said(9).0), (10, Some(9), Some(false)), "the empty line got no reply; the call after it did");
+    assert_eq!((replies.len(), replies[9]["id"].as_u64(), said(9).0), (11, Some(9), Some(false)), "the empty line got no reply; the call after it did");
+    assert!(said(10).0 == Some(true) && said(10).1.contains("`markdown` is true or false"), "{:?}", said(10));
 }
 
 #[test]

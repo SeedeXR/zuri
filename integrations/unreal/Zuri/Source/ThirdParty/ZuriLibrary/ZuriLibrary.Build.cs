@@ -32,11 +32,11 @@ public class ZuriLibrary : ModuleRules
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Linux)
 		{
-			// Untested. rustc: -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc, and libstdc++ for Luau,
-			// which `cc` compiles against it: Unreal's Linux toolchain links a libc++ of its own,
-			// so this has to be tried there (or Luau built with clang and that libc++).
+			// Untested. rustc: -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc. Built without Luau
+			// scripting (scripts/build-unreal-libs.sh): `cc` builds Luau against libstdc++, and
+			// Unreal's Linux toolchain links a libc++ of its own.
 			Library = Path.Combine("Linux", "libzuri.a");
-			PublicSystemLibraries.AddRange(new string[] { "stdc++", "gcc_s", "util", "rt", "pthread", "m", "dl", "c" });
+			PublicSystemLibraries.AddRange(new string[] { "gcc_s", "util", "rt", "pthread", "m", "dl", "c" });
 		}
 		else
 		{

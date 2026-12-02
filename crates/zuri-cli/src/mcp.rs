@@ -130,6 +130,10 @@ fn call(params: &Value) -> Result<Value, Value> {
             let takes: Vec<&str> = known.keys().map(String::as_str).collect();
             return Ok(result(&format!("`{name}` has no argument \"{key}\". It takes: {}", takes.join(", ")), true));
         }
+        // (A switch is true or false: "false" would turn it on.)
+        if known[key]["type"] == "boolean" && !matches!(value, Value::Bool(_) | Value::Null) {
+            return Ok(result(&format!("`{key}` is true or false"), true));
+        }
         match (key.as_str(), value) {
             (_, Value::Null | Value::Bool(false)) => {}
             ("file", path) => args.pos.push(text(path)),

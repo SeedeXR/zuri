@@ -29,6 +29,8 @@ if [ "${1:-}" = "--check" ]; then
         for prefix in "$ROOT" "$CARGO_DIR" "$SYSROOT" "$home"; do
             if LC_ALL=C grep -qaF "$prefix" "$binary"; then
                 echo "error: $binary embeds $prefix. Is RUSTFLAGS set, or target.<triple>.rustflags in a cargo config? They override the remap in $0." >&2
+                # The text around the first five, so a C/C++ path (the remap can't reach it) is told from a Rust one.
+                P="$prefix" perl -0777 -ne 'my $p = quotemeta $ENV{P}; my %seen; while (/([\x20-\x7e]{0,60}$p[\x20-\x7e]{0,100})/g) { print "  $1\n" unless $seen{$1}++; last if keys %seen >= 5 }' "$binary" >&2
                 exit 1
             fi
         done

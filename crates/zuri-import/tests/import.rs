@@ -1553,7 +1553,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     zuri_import::build(&source, &assets()).unwrap();
     // (Each blend state is said: Rive mixes each animation into what the frame before left.)
     let said = [
-        "blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix: import with Rive's blend to have Rive's) (2)",
+        "blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix: `zuri import --rive-blend` has Rive's, and the editor asks) (2)",
         "direct blends by an input: Rive's goes to 100, Zuri's to 1 (give it a hundredth)",
         "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model",
         "transitions with a condition that is not imported",
