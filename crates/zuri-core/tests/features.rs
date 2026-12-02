@@ -5167,6 +5167,15 @@ fn a_bind_goes_through_its_script() {
     assert_eq!(endless.string("out"), Some("3"));
     let said = endless.script_errors();
     assert!(said.len() == 2 && said.iter().all(|e| e.contains("time limit") && e.ends_with("(turned off)")), "{said:?}");
+    // So is one that catches its time limit with `pcall` and goes on: Luau's interrupt comes
+    // back while time is past, and the call fails all the same.
+    let mut swallowing = scene(&converter("convert = function(self, n) pcall(function() while true do end end) return n end"), three);
+    let said = swallowing.script_errors();
+    assert!(said.len() == 2 && said.iter().all(|e| e.contains("time limit") && e.ends_with("(turned off)")), "{said:?}");
+    let at = Instant::now();
+    assert!(swallowing.set_number("n", 4.0));
+    swallowing.advance(0.0);
+    assert!(at.elapsed() < Duration::from_millis(100), "{:?}", at.elapsed());
     // Turned off, it costs no time again: the next change passes the value on at once.
     let at = Instant::now();
     assert!(endless.set_number("n", 4.0));
@@ -5857,6 +5866,51 @@ fn a_blend_stacked_as_rives_hangs_on_what_is_there() {
         inst.advance(1.0 / 60.0);
     }
     assert!(x_of(&inst, "s") > 999.8, "{}", x_of(&inst, "s"));
+    // Two animations that key the same property go all the way too (each is listed once).
+    let twice = load(
+        r##"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "Node", "name": "s" },
+          { "type": "Animation", "name": "a", "duration": 1, "children": [ { "type": "Track", "target": "s", "property": "x", "children": [ { "type": "Key", "value": 1000 } ] } ] },
+          { "type": "Animation", "name": "b", "duration": 1, "children": [ { "type": "Track", "target": "s", "property": "x", "children": [ { "type": "Key", "value": 1000 } ] } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+            { "type": "State", "name": "entry", "kind": "entry", "children": [ { "type": "Transition", "to": "d" } ] },
+            { "type": "State", "name": "d", "kind": "direct", "stack": "frame", "children": [
+              { "type": "BlendAnimation", "animation": "a", "value": 0.0005 }, { "type": "BlendAnimation", "animation": "b", "value": 0.0005 } ] } ] } ] } ] }"##,
+    );
+    let mut inst = play(&twice);
+    for _ in 0..20000 {
+        inst.advance(1.0 / 60.0);
+    }
+    assert!(x_of(&inst, "s") > 999.8, "{}", x_of(&inst, "s"));
+    // A state left and come back to starts afresh: x goes to 100 again, not held where the
+    // other state put it (the code review: what was kept from the first visit held it at 0).
+    let back = load(
+        r##"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "Node", "name": "s" },
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "go", "valueType": "trigger" } ] },
+          { "type": "Animation", "name": "far", "duration": 1, "children": [ { "type": "Track", "target": "s", "property": "x", "children": [ { "type": "Key", "value": 100 } ] } ] },
+          { "type": "Animation", "name": "home", "duration": 1, "children": [ { "type": "Track", "target": "s", "property": "x", "children": [ { "type": "Key", "value": 0 } ] } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+            { "type": "State", "name": "entry", "kind": "entry", "children": [ { "type": "Transition", "to": "d" } ] },
+            { "type": "State", "name": "d", "kind": "direct", "stack": "frame", "children": [
+              { "type": "BlendAnimation", "animation": "far", "value": 1 },
+              { "type": "Transition", "to": "h", "children": [ { "type": "Condition", "input": "go" } ] } ] },
+            { "type": "State", "name": "h", "animation": "home", "children": [
+              { "type": "Transition", "to": "d", "children": [ { "type": "Condition", "input": "go" } ] } ] } ] } ] } ] }"##,
+    );
+    let mut inst = play(&back);
+    for _ in 0..3 {
+        inst.advance(1.0 / 60.0);
+    }
+    assert_eq!(x_of(&inst, "s"), 100.0);
+    inst.fire("go");
+    inst.advance(1.0 / 60.0);
+    assert_eq!(x_of(&inst, "s"), 0.0, "home");
+    inst.fire("go");
+    for _ in 0..3 {
+        inst.advance(1.0 / 60.0);
+    }
+    assert_eq!(x_of(&inst, "s"), 100.0, "back again");
     // A color comes to rest of itself: its channels are whole numbers.
     let file = load(
         r##"{ "type": "Artboard", "width": 10, "height": 10, "children": [

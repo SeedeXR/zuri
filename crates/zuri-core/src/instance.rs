@@ -277,8 +277,10 @@ pub struct Instance {
     wrote: Vec<(u32, u16, Option<PVal>)>,
     touched: Vec<u32>,
     /// For each number a state stacked over the frame before sets: what it was the frame
-    /// before that (`apply_state`).
-    ago: Vec<(u32, u16, f32)>,
+    /// before that, and in which step that was said (`apply_state`).
+    ago: Vec<(u32, u16, f32, u32)>,
+    /// Steps so far.
+    steps: u32,
     hover: Vec<bool>,
     pressed: Vec<bool>,
     /// Per Listener: the press it saw begin ended for it when the pointer left, so the
@@ -397,6 +399,7 @@ impl Instance {
             wrote: Vec::new(),
             touched: vec![0; ab.nodes.len()],
             ago: Vec::new(),
+            steps: 0,
             hover: Vec::new(),
             pressed: Vec::new(),
             let_go: Vec::new(),
@@ -747,6 +750,7 @@ impl Instance {
     fn step(&mut self, dt: f32, room: &mut u32) -> bool {
         let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
         self.time += dt as f64;
+        self.steps = self.steps.wrapping_add(1);
         let image_gen = self.file.image_gen.load(std::sync::atomic::Ordering::Relaxed);
         // (An Image of no size of its own is as large as its pixels, which a Layout measures.)
         let pictured = std::mem::replace(&mut self.image_gen, image_gen) != image_gen;
@@ -1025,7 +1029,16 @@ impl Instance {
     fn pose(&self, ab: &Artboard, st: &State) -> Vec<(u32, u16, PVal)> {
         let tracks = st.anim.into_iter().chain(st.blend.iter().map(|b| b.0)).flat_map(|a| &ab.anims[a].tracks);
         let value = |tr: &Track| self.get(tr.node, tr.prop).cloned().or_else(|| unset(tr.prop));
-        tracks.filter_map(|tr| Some((tr.node, tr.prop, value(tr)?))).collect()
+        // Each property once, however many of the animations key it.
+        // ponytail: a scan of what is listed so far, O(n²) in the properties a state keys;
+        // a set of them if rigs of hundreds come.
+        let mut out: Vec<(u32, u16, PVal)> = Vec::new();
+        for tr in tracks {
+            if !out.iter().any(|o| (o.0, o.1) == (tr.node, tr.prop)) {
+                out.extend(value(tr).map(|v| (tr.node, tr.prop, v)));
+            }
+        }
+        out
     }
 
     /// Apply a state's animation(s) at `time` seconds. Returns whether it is still moving.
@@ -1068,17 +1081,20 @@ impl Instance {
                 // back to where it was two frames ago, to two float steps, stays where it is,
                 // so the scene settles. (A slow one, at a small weight, never comes back. A
                 // color's channels are whole numbers: it comes to rest.)
+                // (What was said in the step before this one only: a state left and come
+                // back to starts afresh.)
+                // ponytail: a scan of `ago`, O(n²) in the properties stacked; a map if rigs
+                // of hundreds come.
                 let mut still = false;
                 if let (1, PVal::F(was), PVal::F(now)) = (st.stack, &old, &v) {
                     let at = self.ago.iter().position(|a| (a.0, a.1) == (n, key)).unwrap_or_else(|| {
-                        self.ago.push((n, key, f32::NAN));
+                        self.ago.push((n, key, f32::NAN, 0));
                         self.ago.len() - 1
                     });
-                    still = (now - self.ago[at].2).abs() <= 2.0 * f32::EPSILON * now.abs().max(1.0) && now != was;
+                    let (ago, said) = (self.ago[at].2, self.ago[at].3);
+                    still = said.wrapping_add(1) == self.steps && (now - ago).abs() <= 2.0 * f32::EPSILON * now.abs().max(1.0) && now != was;
                     // (Held, it is still the other end of the back and forth.)
-                    if !still {
-                        self.ago[at].2 = *was;
-                    }
+                    self.ago[at] = (n, key, if still { ago } else { *was }, self.steps);
                 }
                 self.set(n, key, if still { old } else { v });
             }

@@ -6,6 +6,7 @@ import { fromSource, toSource } from '../doc/model.ts';
 import { defaultDocument } from '../doc/ops.ts';
 import { runtime } from '../runtime.ts';
 import { store } from '../store.ts';
+import { asksRiveBlend } from './rive.ts';
 import { baseName, dirName, exportZur, importFile, isTauri, pickOpenPath, pickSavePath, readFile, writeText } from './tauri.ts';
 
 /** Example documents from the repository, bundled for the File menu and the `?example=` dev hook. */
@@ -77,10 +78,10 @@ export async function openBytes(name: string, bytes: Uint8Array, path: string | 
     const what = rive ? 'a Rive file' : 'a Lottie animation';
     if (!path) throw new Error(`this is ${what}: the desktop app imports it, and so does \`zuri import\``);
     // A Rive file's blend states blend as Zuri's do unless the person asks for Rive's: asked
-    // only where the file has some (the importer's note, BLENDED in riv.rs, begins so).
-    // Not unit-tested: it runs only in the desktop app, through Tauri.
+    // only where they would blend otherwise (`asksRiveBlend`, tested; the rest runs only in
+    // the desktop app, through Tauri).
     let [source, left] = await importFile(path);
-    if (rive && left.some((note) => note.startsWith('blend states')) && confirm(RIVE_BLEND)) [source, left] = await importFile(path, true);
+    if (asksRiveBlend(name, left) && confirm(RIVE_BLEND)) [source, left] = await importFile(path, true);
     // What is made of it has no file yet: saving asks where to put it.
     store.open(fromSource(source), name.replace(/\.(json|lottie|riv)$/i, '.zuri.json'), null);
     if (left.length) toast(`Not imported: ${left.join('; ')}`);

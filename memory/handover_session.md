@@ -5,6 +5,36 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 00:20:05 - Session 4 (continued): script safety 1 of 4: Luau current, and fuzzed
+
+**Found at the start of this unit.** 81ff652 on `ci`, its waiter running. The owner asked
+for all four of trust.md's options (2026-12-03), each documented in the docs: this is the
+first. Luau 0.663 was vendored (mlua 0.10.5); mlua 0.12.3 brings Luau 0.748.
+
+**Done.** mlua 0.12 (`chunk::Compiler`, `chunk::ChunkMode`; `set_metatable` gives a
+`Result` now). mlua since 0.11 opens `loadstring` and `require` of its own: the sandbox
+test caught them, and `script.rs` takes them away with `getfenv` and `setfenv`; the globals
+a script sees are then the same as before (listed by a probe). `tests/script_fuzz.rs`: 40
+random scripts in the gate (about 3 s), `ZURI_FUZZ` for more. Documented:
+`docs/dev/scripting.md` "Safety" ("Luau, kept current", with how and how often; "Fuzzing");
+trust.md's first risk.
+
+**Verified.** The core's tests and the C ABI's with scripting; 2,000 random scripts (two
+seeds, 1,000 each: 64 s and 72 s), none past its bounds. Reviews: ponytail (the version
+table, the fuzz seed variable and a doubled comment cut); code review of this and of
+81ff652 (still on `ci`: its waiter stopped, so that these land with it): what a stacked
+state kept to tell a back and forth now counts only from the step before (a state left
+and come back to went on holding the other state's value: `features.rs`, "back again");
+a property two of a state's animations key is listed once (`pose`; held short of where
+it goes before); `require` said to be gone in the doc; the fuzz test's check of the kept
+messages (which could not fail) taken out; the editor's question decided by
+`io/rive.ts: asksRiveBlend`, tested; `ponytail:` notes on the two scans. Not taken: a
+script that catches its time limit with `pcall` is turned off already (Luau's interrupt
+comes back as it goes on and the call fails: seen, and tested). Mutations killed: no
+stamp, no listing once. GATES_PLACEHOLDER
+
+---
+
 ## 2026-12-03 00:03:17 - Session 4 (continued): Windows' archive paths; how safe a script is
 
 **Found at the start of this unit.** 3058ba4's CI failed on Windows again, and the new

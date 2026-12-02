@@ -186,9 +186,9 @@ Rive compiled the bytecode, not that the script is harmless.
 Risks that remain, in order:
 1. **A bug in the Luau VM** (C++), which a script crafted for it could use to escape. Luau
    is built for untrusted source (Roblox runs strangers' scripts in it); its bugs are fixed
-   in its releases. Zuri vendors Luau 0.663 (`luau0-src` 0.12.3, mlua 0.10.5): **keep it
-   current** (a release a month; the todo has it). Fuzzing Zuri's few entry points
-   (`script::Vm::call`, `feed`) with scripts would find Zuri's own mistakes.
+   in its releases. **Kept current** since 2026-12-03 (Luau 0.748, mlua 0.12.3; how, and how
+   often: `docs/dev/scripting.md`, "Luau, kept current"), and Zuri's side **fuzzed**
+   (`tests/script_fuzz.rs`, "Fuzzing" there).
 2. **A file nobody chose** (a downloaded `.zur`) runs its scripts in every build with
    scripting. Better than Rive: a host's policy, `zuri_instance_scripts` / the web
    player's `scripts:` option: `off`, `source` (the default), `signed` (only Zuri-signed,

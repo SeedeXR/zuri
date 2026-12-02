@@ -23,7 +23,7 @@ pub type Inputs = Vec<(Arc<str>, Value)>;
 
 /// Bytecode of `source`, or Luau's word on why it does not compile.
 pub fn compile(source: &str) -> Result<Vec<u8>, String> {
-    mlua::Compiler::new().compile(source).map_err(|e| e.to_string())
+    mlua::chunk::Compiler::new().compile(source).map_err(|e| e.to_string())
 }
 
 /// How long one call may run (Rive's default).
@@ -78,8 +78,10 @@ impl Vm {
         }
         // No reaching for the environments of the functions that called: Luau's own advice,
         // and it keeps the sandbox's fast paths on (a script has its globals, and Luau's).
-        let _ = lua.globals().set("getfenv", mlua::Value::Nil);
-        let _ = lua.globals().set("setfenv", mlua::Value::Nil);
+        // Nor for other code: mlua (since 0.11) opens `loadstring` and `require` of its own.
+        for reach in ["getfenv", "setfenv", "loadstring", "require"] {
+            let _ = lua.globals().set(reach, mlua::Value::Nil);
+        }
         let _ = lua.sandbox(true);
         let _ = lua.set_memory_limit(MEMORY_LIMIT);
         Vm { lua, deadline, start, selves: HashMap::new(), said }
@@ -129,8 +131,8 @@ impl Vm {
             let env = self.lua.create_table()?;
             let globals = self.lua.create_table()?;
             globals.set("__index", self.lua.globals())?;
-            env.set_metatable(Some(globals));
-            let make: Function = self.lua.load(bytecode).set_name(name).set_mode(mlua::ChunkMode::Binary).set_environment(env).eval()?;
+            env.set_metatable(Some(globals))?;
+            let make: Function = self.lua.load(bytecode).set_name(name).set_mode(mlua::chunk::ChunkMode::Binary).set_environment(env).eval()?;
             let context = self.lua.create_table()?;
             let this: Table = make.call(context.clone())?;
             for (field, value) in inputs {
@@ -165,6 +167,8 @@ impl Vm {
                 _ => None,
             })
         })();
+        // (One that catches its time limit with `pcall` gets it again as it goes on: Luau's
+        // interrupt comes back while time is past, so the call fails all the same.)
         out.unwrap_or_else(|e: mlua::Error| {
             let off = self.timed_out(user);
             self.said(format!("{name}: {method}: {e}{off}"));

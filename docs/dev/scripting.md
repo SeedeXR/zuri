@@ -66,9 +66,9 @@ changes; the objects a script reaches are Zuri's.
 - **What a script is given** goes through Zuri's own values (`script::Value`), not the
   VM's: reading and writing a Property by path, a node's transform, drawing a path with
   a paint, the artboard's size, as the kinds that need them come in.
-- **Bounds.** Luau's sandbox; no `coroutine`, `debug`, `require` of anything but another
-  ScriptAsset of the file, no network, no files. Every call has a time limit (Rive's
-  200 ms) and the VM has a memory limit; no `getfenv` or `setfenv`; an error, or a call
+- **Bounds.** Luau's sandbox; no `coroutine`, `debug`, `loadstring`, `getfenv`, `setfenv`,
+  no network, no files; no `require` yet (to come: of another ScriptAsset of the file only). Every call has a time limit (Rive's
+  200 ms) and the VM has a memory limit; an error, or a call
   past either limit, gives the method's default (a converter passes its value on, a
   condition is false, a node draws nothing), and a script that ran past its time limit
   is turned off for that user; the instance records the message
@@ -80,6 +80,45 @@ changes; the objects a script reaches are Zuri's.
   browser) once that is tried there; the plugins' mobile and WebGL builds, and Unreal's
   Linux library (Luau against libstdc++ in a link with Unreal's libc++: untried), once
   their C++ toolchains are tried.
+
+## Safety
+
+What bounds a script, as tested, and how it compares with Rive's: `memory/trust.md`,
+"How safe a script is that Zuri runs". The owner asked for all four of its options
+(2026-12-03); each is below as it is built.
+
+### Luau, kept current
+
+Luau's VM is C++, and a bug in it is the one way a script could get out that Zuri's own
+bounds do not cover; its releases fix such bugs. Zuri takes Luau through `mlua` (the
+`luau` and `vendored` features), which vendors it as `luau0-src`. Now mlua 0.12.3 (Luau
+0.748, since 2026-12-03; before, 0.10.5 and 0.663); `Cargo.lock` is the record.
+
+To move to a newer one (once a month, and at once for a security fix): raise `mlua` in
+`crates/zuri-core/Cargo.toml`, `cargo update -p mlua`, and run `bash scripts/verify.sh`.
+Two tests stand between a new mlua and a script that reaches further:
+`features.rs: a_bind_goes_through_its_script` asks that `io`, `os`, `coroutine`, `debug`,
+`loadstring`, `require`, `getfenv` and `setfenv` are not there (mlua 0.11 began opening
+`loadstring` and `require` of its own: that test caught it, and `script.rs` takes them
+away again), and the fuzz test below.
+
+### Fuzzing
+
+`crates/zuri-core/tests/script_fuzz.rs` makes scripts at random from what most often
+breaks a sandbox (huge strings, tables and buffers, metatables that recurse or throw,
+errors in loops, patterns that backtrack, deep recursion, values a property cannot hold,
+endless loops) and runs each as a converter for three frames: none may panic or run a frame
+past a second (the time limit is 200 ms), and each leaves its property a value. The
+gate runs 40 (about 3 s); a longer run:
+
+```sh
+ZURI_FUZZ=5000 cargo test -p zuri-core --features json,text,scripting --test script_fuzz
+```
+
+It is a property test with a fixed seed, so a failure is repeatable (and names its script). It
+tries Zuri's side (the bounds, the values that cross); Luau's own VM is fuzzed by Luau's
+project. A coverage-guided fuzzer (`cargo fuzz`, nightly) over the same entry points
+would go deeper; not set up.
 
 ## The first slice (built 2026-12-02)
 
