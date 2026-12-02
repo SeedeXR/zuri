@@ -21,6 +21,14 @@ pub enum Value {
 /// A script's inputs, each a field of its `self` by name.
 pub type Inputs = Vec<(Arc<str>, Value)>;
 
+/// What a script's signature signs: `ZuriScript/1`, a zero byte, the length of its name
+/// (4 bytes, little-endian), its name, its source. (The length, so that no name and source
+/// sign as another split of the same bytes.)
+pub fn signed(name: &str, code: &str) -> Vec<u8> {
+    let length = (name.len() as u32).to_le_bytes();
+    [b"ZuriScript/1".as_slice(), &[0], &length, name.as_bytes(), code.as_bytes()].concat()
+}
+
 /// Bytecode of `source`, or Luau's word on why it does not compile.
 pub fn compile(source: &str) -> Result<Vec<u8>, String> {
     mlua::chunk::Compiler::new().compile(source).map_err(|e| e.to_string())
@@ -121,9 +129,22 @@ impl Vm {
     /// gives back a function, which is called with a context and gives back `self`; its
     /// `inputs` are set on it as fields; then `init`, which turns the script off for this
     /// user by giving back false.
-    fn this(&mut self, user: usize, name: &str, bytecode: &[u8], inputs: &[(Arc<str>, Value)]) -> Option<Table> {
+    fn this(
+        &mut self,
+        user: usize,
+        name: &str,
+        bytecode: &[u8],
+        inputs: &[(Arc<str>, Value)],
+        allowed: &dyn Fn() -> std::result::Result<(), &'static str>,
+    ) -> Option<Table> {
         if let Some(made) = self.selves.get(&user) {
             return made.clone();
+        }
+        // (What the host lets run: said once, and the script is off for this user.)
+        if let Err(why) = allowed() {
+            self.said(format!("{name}: {why}"));
+            self.selves.insert(user, None);
+            return None;
         }
         self.timed();
         let made = (|| {
@@ -154,8 +175,18 @@ impl Vm {
 
     /// What `user`'s script gives back from its `method` for `value`: none where it has no
     /// such method, fails, runs past its time limit, or gives back what is not a Value.
-    pub(crate) fn call(&mut self, user: usize, name: &str, bytecode: &[u8], inputs: &[(Arc<str>, Value)], method: &str, value: Value) -> Option<Value> {
-        let this = self.this(user, name, bytecode, inputs)?;
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn call(
+        &mut self,
+        user: usize,
+        name: &str,
+        bytecode: &[u8],
+        inputs: &[(Arc<str>, Value)],
+        method: &str,
+        value: Value,
+        allowed: &dyn Fn() -> std::result::Result<(), &'static str>,
+    ) -> Option<Value> {
+        let this = self.this(user, name, bytecode, inputs, allowed)?;
         self.timed();
         let out = (|| {
             let Some(method) = this.get::<Option<Function>>(method)? else { return Ok(None) };

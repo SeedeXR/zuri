@@ -5,6 +5,17 @@ using System.Threading;
 
 namespace Zuri
 {
+    /// <summary>Which of a file's scripts may run (<see cref="ZuriFile.SetScripts"/>).</summary>
+    public enum ZuriScripts
+    {
+        /// <summary>None: a value a script would convert goes on as it is.</summary>
+        Off = 0,
+        /// <summary>Those from source, as the file has them (the default).</summary>
+        Source = 1,
+        /// <summary>Only those signed by a key given to <see cref="ZuriFile.TrustScriptKey"/>.</summary>
+        Signed = 2,
+    }
+
     /// <summary>How an artboard is placed in a render target of a different size.</summary>
     public enum ZuriFit
     {

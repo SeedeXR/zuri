@@ -83,6 +83,17 @@ uint32_t zuri_file_image_id(const ZuriFile *file, uint32_t index);
 const uint8_t *zuri_file_image_bytes(const ZuriFile *file, uint32_t id, size_t *out_len);
 bool zuri_file_set_image(const ZuriFile *file, uint32_t id, uint32_t width, uint32_t height, const uint8_t *rgba);
 
+/* Which of a file's scripts may run (docs/dev/scripting.md, "Safety"): none, those from
+ * source (the default), or only those signed (`zuri sign`) by a key the host trusts, given
+ * as the 32 bytes of its public key (`zuri keygen` prints it as hex). For the instances made
+ * after, and the scripts not yet run in those made before; a build without scripting runs
+ * none whatever. set_scripts is false for another number, trust_script_key for NULL. */
+#define ZURI_SCRIPTS_OFF 0u
+#define ZURI_SCRIPTS_SOURCE 1u
+#define ZURI_SCRIPTS_SIGNED 2u
+bool zuri_file_set_scripts(const ZuriFile *file, uint32_t scripts);
+bool zuri_file_trust_script_key(const ZuriFile *file, const uint8_t *key);
+
 /* Sounds: the host plays them, the runtime makes none. Encoded bytes, as for images. */
 uint32_t zuri_file_sound_count(const ZuriFile *file);
 uint32_t zuri_file_sound_id(const ZuriFile *file, uint32_t index);

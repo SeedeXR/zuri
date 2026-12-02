@@ -16,6 +16,9 @@ type Ptr = number;
 // The wasm module's C ABI (see crates/zuri-ffi/include/zuri.h).
 type Exports = { memory: WebAssembly.Memory } & Record<string, (...args: number[]) => number>;
 
+/** What `File.setScripts` takes, by its number in the C ABI (`ZURI_SCRIPTS_*`). */
+const SCRIPTS = ['off', 'source', 'signed'] as const;
+
 /** Raw bytes in any of the forms browsers and Node hand them out. */
 export type Bytes = ArrayBufferLike | ArrayBufferView;
 export type WasmSource = string | URL | Response | Promise<Response> | Bytes | WebAssembly.Module;
@@ -253,6 +256,26 @@ export class ZuriFile {
     });
     x.zuri_free(outLen, 4);
     return list;
+  }
+
+  /**
+   * Which of this file's scripts may run: none, those from source (the default), or only
+   * those signed (`zuri sign`) by a key trusted with `trustScriptKey`. The web builds have
+   * no scripting yet, so none runs whatever this says; it is here so that a page says the
+   * same as a native host.
+   */
+  setScripts(scripts: 'off' | 'source' | 'signed'): void {
+    if (!SCRIPTS.includes(scripts)) throw new Error(`no such choice of scripts: ${scripts}`);
+    // (A build of the runtime from before 2026-12-03 has no such function.)
+    this.runtime.x.zuri_file_set_scripts?.(this.handle, SCRIPTS.indexOf(scripts));
+  }
+
+  /** A public key (the 64 hex digits `zuri keygen` prints) whose signed scripts may run. */
+  trustScriptKey(hex: string): void {
+    if (!/^[0-9a-f]{64}$/i.test(hex)) throw new Error('a script key is 64 hex digits');
+    const bytes = Uint8Array.from(hex.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16));
+    const x = this.runtime.x;
+    if (x.zuri_file_trust_script_key) this.runtime.with(bytes, (ptr) => x.zuri_file_trust_script_key(this.handle, ptr));
   }
 
   /** Supply decoded pixels (straight-alpha RGBA) for an image asset. */

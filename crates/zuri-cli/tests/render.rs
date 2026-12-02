@@ -89,3 +89,61 @@ fn build_leaves_out_unused_assets_and_validate_and_dump_keep_them() {
     let dumped = dumped.to_string();
     assert!(dumped.contains("spare") && dumped.contains("pic"), "{dumped}");
 }
+
+#[test]
+fn a_key_signs_scripts_that_a_host_then_runs_alone() {
+    // `keygen` makes a key; `sign` signs a source's scripts with it; a file that runs only
+    // signed scripts, trusting that key's public half, runs them, and not after a change.
+    let dir = concat!(env!("CARGO_TARGET_TMPDIR"), "/sign");
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).unwrap();
+    let zuri = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_zuri")).args(args).arg("--json").output().unwrap();
+        (out.status.success(), serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap_or_default(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let key = format!("{dir}/studio.key");
+    let (made, report, _) = zuri(&["keygen", &key]);
+    let public = report["public"].as_str().unwrap_or("").to_string();
+    assert!(made && public.len() == 64, "{report}");
+    #[cfg(unix)]
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&key).unwrap().permissions()) & 0o777, 0o600);
+    assert!(!zuri(&["keygen", &key]).0, "a key is not written over");
+    let source = format!("{dir}/scene.json");
+    std::fs::write(
+        &source,
+        r#"{ "zuri": 1, "children": [
+      { "type": "ScriptAsset", "name": "double", "code": "return function(context) return { convert = function(self, n) return n * 2 end } end" },
+      { "type": "ScriptAsset", "code": "return function(context) return {} end" },
+      { "type": "Artboard", "width": 10, "height": 10, "children": [
+        { "type": "ViewModel", "children": [ { "type": "Property", "name": "n", "valueType": "number", "value": 3 } ] },
+        { "type": "Node", "name": "dot", "children": [ { "type": "Bind", "source": "n", "property": "x", "script": "double" } ] } ] } ] }"#,
+    )
+    .unwrap();
+    // A key file that is not 64 hex digits signs nothing; one saved with a byte-order mark
+    // and a line end is that key.
+    let digits = std::fs::read_to_string(&key).unwrap();
+    for (name, text) in [("short", &digits[..63]), ("stray", &format!("{}zz", digits.trim()))] {
+        let bad = format!("{dir}/{name}.key");
+        std::fs::write(&bad, text).unwrap();
+        assert!(!zuri(&["sign", &source, "--key", &bad]).0, "{name}");
+    }
+    let marked = format!("{dir}/marked.key");
+    std::fs::write(&marked, format!("\u{feff}{}", digits)).unwrap();
+    let (signed, report, said) = zuri(&["sign", &source, "--key", &marked]);
+    assert!(signed && report["signed"] == 2 && report["public"] == public.as_str(), "{report} {said}");
+    let x = |text: &str| {
+        let objects = zuri_core::json::compile(text, &|_| unreachable!()).unwrap();
+        let file = zuri_core::File::load(&zuri_core::format::write(&objects, 0).unwrap()).unwrap();
+        assert!(file.set_scripts(zuri_core::file::SCRIPTS_SIGNED));
+        let key: Vec<u8> = (0..64).step_by(2).map(|i| u8::from_str_radix(&public[i..i + 2], 16).unwrap()).collect();
+        file.trust_script_key(key.try_into().unwrap());
+        let mut inst = zuri_core::Instance::new(&file, 0).unwrap();
+        inst.autoplay();
+        inst.advance(0.0);
+        let dot = file.objects.iter().position(|o| o.str(zuri_core::schema::p::NAME) == Some("dot")).unwrap() as u32;
+        inst.world_matrix(dot).unwrap().tx
+    };
+    let text = std::fs::read_to_string(&source).unwrap();
+    assert_eq!(x(&text), 6.0, "signed, it runs");
+    assert_eq!(x(&text.replace("n * 2", "n * 3")), 3.0, "changed after, it does not");
+}

@@ -120,6 +120,50 @@ tries Zuri's side (the bounds, the values that cross); Luau's own VM is fuzzed b
 project. A coverage-guided fuzzer (`cargo fuzz`, nightly) over the same entry points
 would go deeper; not set up.
 
+### A host's policy
+
+Built 2026-12-03. A host says, for each file, which of its scripts may run:
+
+| | What runs | For |
+|---|---|---|
+| `off` (`ZURI_SCRIPTS_OFF`) | none: a value a script would convert goes on as it is | a host that plays files it did not make and wants no code run |
+| `source` (the default) | every script, compiled from its source when the file loads | files from people the host trusts, as before |
+| `signed` | only a script whose `signature` holds for a key the host trusts | a game or an app that plays only its own studio's files |
+
+A **signature** is Ed25519 over `ZuriScript/1`, a zero byte, the length of the script's
+name (4 bytes, little-endian), its name, and its `code` (`script::signed`; the length so
+that no other split of the same bytes into a name and a source signs the same): what is signed is the source Zuri compiles, so a
+signature says who wrote the script, and a change to it after signing breaks it. It is
+checked when a script is first made for a user (each Bind), not on each call. A script the
+host does not let run is said once (`... scripts are off (the host's choice)`, `... not
+signed, and the host runs only signed scripts`, `... not signed by a key the host
+trusts`), and its Bind's value goes on unconverted.
+
+The keys:
+- `zuri keygen studio.key` makes one: 32 random bytes from the system, as 64 hex digits,
+  in a file only its owner may read (0600 on Unix), never written over. It prints the
+  **public key** (64 hex digits), which is no secret: it goes into the host.
+- `zuri sign scene.json --key studio.key` signs every ScriptAsset of a source (before
+  `zuri build`). Signing is done where the key is: a person's machine, or a release
+  pipeline with the key in its secrets (see `memory/trust.md`, part 3).
+- The **key file is the secret**: whoever has it can sign scripts the host will run. Keep
+  it out of the repository, back it up offline (a password manager), and if it leaks,
+  make a new one, sign again, and give the hosts the new public key in place of the old.
+
+Where a host says it:
+
+| Host | Policy | Trusted keys |
+|---|---|---|
+| C ABI | `zuri_file_set_scripts(file, ZURI_SCRIPTS_*)` | `zuri_file_trust_script_key(file, key32)` |
+| Rust | `File::set_scripts(SCRIPTS_*)` | `File::trust_script_key([u8; 32])` |
+| Unity | the `ZuriAsset`'s Scripts field, or `ZuriFile.SetScripts(ZuriScripts)` | its Trusted Script Keys, or `ZuriFile.TrustScriptKey(hex)` |
+| Unreal | the `UZuriFile`'s Scripts property, or `SetScripts(EZuriScripts)` | its Trusted Script Keys, or `TrustScriptKey(hex)` |
+| Web | `file.setScripts('off' \| 'source' \| 'signed')` | `file.trustScriptKey(hex)` (the web builds have no scripting yet: none runs) |
+
+Tests: `features.rs: a_host_says_which_scripts_run` (each choice; another key; a change
+after signing), `render.rs: a_key_signs_scripts_that_a_host_then_runs_alone` (`keygen`,
+`sign`, then the runtime), `smoke.c`, and each engine's.
+
 ## The first slice (built 2026-12-02)
 
 A converter, as `docs/user/format.md` (Data binding) has it: `script.rs`, the `scripting`

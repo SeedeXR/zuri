@@ -2,6 +2,7 @@
 
 #include "ImageCore.h"
 #include "ImageUtils.h"
+#include "Misc/Parse.h"
 #include "Sound/SoundWave.h"
 #include "ZuriRuntime.h"
 
@@ -63,9 +64,90 @@ bool UZuriFile::SetData(TArray<uint8> InData)
 
 	Data = MoveTemp(InData);
 	Handle = MoveTemp(NewHandle);
+	ApplyScripts();
 	ArtboardNames = Zuri::ReadNames(Handle.Get(), zuri_file_artboard_count(Handle.Get()), zuri_file_artboard_name);
 	// They were the old file's.
 	Sounds.Reset();
+	return true;
+}
+
+/** The 32 bytes of a key given as 64 hex digits; false for anything else. */
+static bool ParseScriptKey(const FString& Untrimmed, uint8 (&OutKey)[32])
+{
+	// (A key pasted with a space round it is that key.)
+	const FString Hex = Untrimmed.TrimStartAndEnd();
+	if (Hex.Len() != 64)
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < 32; ++Index)
+	{
+		const TCHAR High = Hex[Index * 2], Low = Hex[Index * 2 + 1];
+		if (!FChar::IsHexDigit(High) || !FChar::IsHexDigit(Low))
+		{
+			return false;
+		}
+		OutKey[Index] = static_cast<uint8>(FParse::HexDigit(High) * 16 + FParse::HexDigit(Low));
+	}
+	return true;
+}
+
+void UZuriFile::ApplyScripts()
+{
+	if (!Handle)
+	{
+		return;
+	}
+	zuri_file_set_scripts(Handle.Get(), static_cast<uint32>(Scripts));
+	for (const FString& Hex : TrustedScriptKeys)
+	{
+		uint8 Key[32];
+		if (ParseScriptKey(Hex, Key))
+		{
+			zuri_file_trust_script_key(Handle.Get(), Key);
+		}
+		else
+		{
+			UE_LOG(LogZuri, Warning, TEXT("%s: a trusted script key is 64 hex digits, not '%s'."), *GetName(), *Hex);
+		}
+	}
+}
+
+#if WITH_EDITOR
+void UZuriFile::PostEditChangeProperty(FPropertyChangedEvent& Event)
+{
+	Super::PostEditChangeProperty(Event);
+	// What scripts may run was changed in the editor: the file is loaded again with it, as a
+	// key cannot be taken back from a loaded one (an instance already made keeps its own).
+	const FName Changed = Event.GetMemberPropertyName();
+	if (Changed == GET_MEMBER_NAME_CHECKED(UZuriFile, Scripts) || Changed == GET_MEMBER_NAME_CHECKED(UZuriFile, TrustedScriptKeys))
+	{
+		Handle.Reset();
+	}
+}
+#endif
+
+void UZuriFile::SetScripts(EZuriScripts InScripts)
+{
+	Scripts = InScripts;
+	if (Handle)
+	{
+		zuri_file_set_scripts(Handle.Get(), static_cast<uint32>(Scripts));
+	}
+}
+
+bool UZuriFile::TrustScriptKey(const FString& Hex)
+{
+	uint8 Key[32];
+	if (!ParseScriptKey(Hex, Key))
+	{
+		return false;
+	}
+	TrustedScriptKeys.AddUnique(Hex.TrimStartAndEnd());
+	if (Handle)
+	{
+		zuri_file_trust_script_key(Handle.Get(), Key);
+	}
 	return true;
 }
 
@@ -88,6 +170,7 @@ ZuriFile* UZuriFile::GetHandle()
 	if (!Handle && !Data.IsEmpty())
 	{
 		Handle = LoadFile(Data, GetName());
+		ApplyScripts();
 	}
 	return Handle.Get();
 }

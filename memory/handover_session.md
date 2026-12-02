@@ -5,6 +5,47 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 00:45:42 - Session 4 (continued): script safety 2 of 4: a host's policy, and signing
+
+**Found at the start of this unit.** 00ce325 (item 1, with 81ff652 under it) on `ci`, its
+waiter running. Item 2 of the owner's four: a host says which scripts run (off, from
+source, signed only).
+
+**Done.** `File::set_scripts(SCRIPTS_OFF/SOURCE/SIGNED)` and `File::trust_script_key`
+(on the File, so nested artboards share it); the Vm asks `File::may_run` when it first
+makes a script's `self` for a user, says why once where it may not, and passes the value
+on. A ScriptAsset's `signature` (188): Ed25519 (`ed25519-compact` 2.6, MIT, no
+dependencies; a new dependency of zuri-core's scripting) over `ZuriScript/1`, its name and
+its `code` (`script::signed`): what is signed is the source, so it says who wrote it, and
+any key a host trusts will do (a studio's): trust.md part 3 says how that differs from its
+design. `zuri keygen` (a seed from `getrandom`, 0600, never written over; prints the public
+key) and `zuri sign`. C ABI `zuri_file_set_scripts`, `zuri_file_trust_script_key`,
+`ZURI_SCRIPTS_*`; web `File.setScripts`/`trustScriptKey`; Unity `ZuriFile.SetScripts`/
+`TrustScriptKey` and the `ZuriAsset`'s Scripts and Trusted Script Keys fields (an enum
+`ZuriScripts`); Unreal `UZuriFile` `Scripts`/`TrustedScriptKeys` and `SetScripts`/
+`TrustScriptKey` (`EZuriScripts`). Documented: docs/dev/scripting.md "A host's policy"
+(with the keys, and what to do if one leaks), cli.md, format.md (which still said the
+plugins refuse scripts), web.md, abi.md, both plugins' READMEs, trust.md.
+
+**Verified.** `features.rs: a_host_says_which_scripts_run` (each choice; another key; a
+change after signing; a fourth choice refused), `render.rs: a_key_signs_scripts_that_a_host_then_runs_alone`
+(keygen's 0600 and no overwrite, sign, the runtime), `smoke.c`, the web's
+`runtime.test.mjs`, Unity's `File_SaysWhichScriptsRun`, Unreal's `Zuri.Script`;
+mutations killed (off ignored, a signature not checked). Reviews: ponytail (a walk of
+`children` that ScriptAssets never need, two hex encoders, a dev-dependency, the key as
+bytes in Unity and the web, a doubled paragraph: all cut); code review (4 important, 6
+nits, all taken): verify's scrub step makes `target/scratch` itself; `zuri sign` reads a
+ScriptAsset without a name or code (it panicked); a Unity asset's trusted keys skip an
+empty row, trim a key, and say (not throw) for one that is no key, Unreal's trim too and
+list a key once; a change of what may run in the inspector or the Details panel loads the
+file again (`OnValidate`, `PostEditChangeProperty`); a key file must be 64 hex digits (a
+byte-order mark and line end aside), or nothing is signed; the signed bytes carry the
+name's length, so no other split of name and code signs the same; `sign` writes beside,
+then over; the web checks its choice whatever its runtime. `bash scripts/verify.sh` OK (255 tests; the
+lite 92,454 bytes brotli).
+
+---
+
 ## 2026-12-03 00:20:05 - Session 4 (continued): script safety 1 of 4: Luau current, and fuzzed
 
 **Found at the start of this unit.** 81ff652 on `ci`, its waiter running. The owner asked
@@ -31,7 +72,8 @@ messages (which could not fail) taken out; the editor's question decided by
 `io/rive.ts: asksRiveBlend`, tested; `ponytail:` notes on the two scans. Not taken: a
 script that catches its time limit with `pcall` is turned off already (Luau's interrupt
 comes back as it goes on and the call fails: seen, and tested). Mutations killed: no
-stamp, no listing once. GATES_PLACEHOLDER
+stamp, no listing once. `bash scripts/verify.sh` OK (253 tests; the lite 92,452 bytes
+brotli).
 
 ---
 

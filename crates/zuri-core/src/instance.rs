@@ -1183,7 +1183,7 @@ impl Instance {
         let (name, bytecode) = (file.objects[script as usize].str(p::NAME).unwrap_or("script"), file.scripts.get(&script)?);
         let (held, mut out, inputs) = (src.value(), src.clone(), self.script_inputs(b));
         let vm = self.scripts.get_or_insert_with(Vm::new);
-        let mut back = vm.call(i, name, bytecode, &inputs, "convert", value);
+        let mut back = vm.call(i, name, bytecode, &inputs, "convert", value, &|| file.may_run(script));
         // What it gives back must be what the property holds: a text takes anything (a
         // number as a number is written), a color a number, the rest a number or a bool.
         if matches!(
@@ -1260,7 +1260,7 @@ impl Instance {
                 let (num, color, text) = slot.value();
                 // What comes back must be what the Property holds: a number or a bool, a
                 // color as a number, a string, an enum's Option by name or position.
-                let out = match bytecode.and_then(|bytecode| vm.call(i, name, bytecode, &inputs, "reverseConvert", value)) {
+                let out = match bytecode.and_then(|bytecode| vm.call(i, name, bytecode, &inputs, "reverseConvert", value, &|| file.may_run(script))) {
                     // (A number as the Bind shapes one on its way back; an enum's a position it has.)
                     Some(Value::Number(n)) if n.is_finite() && from.ty == 3 => Some((num, n as i64 as u32, text)),
                     Some(Value::Number(n)) if n.is_finite() && from.ty <= 1 => Some((shaped(b, n as f32), color, text)),

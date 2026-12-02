@@ -5926,3 +5926,53 @@ fn a_blend_stacked_as_rives_hangs_on_what_is_there() {
     let mut inst = play(&file);
     assert!((0..200).filter(|_| inst.advance(1.0 / 60.0)).count() < 200 && !inst.advance(1.0 / 60.0), "the color settles");
 }
+
+#[cfg(feature = "scripting")]
+#[test]
+fn a_host_says_which_scripts_run() {
+    use ed25519_compact::{KeyPair, Seed};
+    use zuri_core::file::{SCRIPTS_OFF, SCRIPTS_SIGNED, SCRIPTS_SOURCE};
+    // A converter that doubles `n` (3) into `dot`'s x, signed (or not) with a key.
+    let code = "return function(context) return { convert = function(self, n) return n * 2 end } end";
+    let (ours, theirs) = (KeyPair::from_seed(Seed::new([7; 32])), KeyPair::from_seed(Seed::new([9; 32])));
+    let scene = |signature: Option<Vec<u8>>, code: &str| {
+        let signature = signature.map_or(String::new(), |s| format!(r#", "signature": "{}""#, json::base64_encode(&s)));
+        load(&format!(
+            r#"{{ "type": "ScriptAsset", "name": "double", "code": {}{signature} }},
+            {{ "type": "Artboard", "width": 10, "height": 10, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", "valueType": "number", "value": 3 }} ] }},
+              {{ "type": "Node", "name": "dot", "children": [ {{ "type": "Bind", "source": "n", "property": "x", "script": "double" }} ] }} ] }}"#,
+            serde_json::to_string(code).unwrap()
+        ))
+    };
+    let sign = |key: &KeyPair, code: &str| Some(key.sk.sign(zuri_core::script::signed("double", code), None).to_vec());
+    // Where it runs: x, and what was said.
+    let run = |file: &Arc<File>, scripts: u32, trusted: &[&KeyPair]| {
+        assert!(file.set_scripts(scripts));
+        for key in trusted {
+            file.trust_script_key(*key.pk);
+        }
+        let mut inst = play(file);
+        (x_of(&inst, "dot"), inst.script_errors())
+    };
+    // From source (the default): it runs, signed or not.
+    assert_eq!(run(&scene(None, code), SCRIPTS_SOURCE, &[]), (6.0, vec![]));
+    // Off: none runs, the value goes on, and that is said once.
+    let (x, said) = run(&scene(sign(&ours, code), code), SCRIPTS_OFF, &[&ours]);
+    assert!(x == 3.0 && said == ["double: scripts are off (the host's choice)"], "{x} {said:?}");
+    // Signed only: one signed by a key the host trusts runs; one not signed, one signed by
+    // another key, and one whose code was changed after it was signed do not.
+    assert_eq!(run(&scene(sign(&ours, code), code), SCRIPTS_SIGNED, &[&ours]), (6.0, vec![]));
+    let refused = |file: &Arc<File>, why: &str| {
+        let (x, said) = run(file, SCRIPTS_SIGNED, &[&ours]);
+        assert!(x == 3.0 && said == [format!("double: {why}")], "{x} {said:?}");
+    };
+    refused(&scene(None, code), "not signed, and the host runs only signed scripts");
+    refused(&scene(sign(&theirs, code), code), "not signed by a key the host trusts");
+    let changed = code.replace("n * 2", "n * 3");
+    refused(&scene(sign(&ours, code), &changed), "not signed by a key the host trusts");
+    // A choice the runtime does not have is refused.
+    assert!(!scene(None, code).set_scripts(3));
+    // No other split of the same bytes into a name and a source is signed with it.
+    assert_ne!(zuri_core::script::signed("x", "y\0z"), zuri_core::script::signed("x\0y", "z"));
+}

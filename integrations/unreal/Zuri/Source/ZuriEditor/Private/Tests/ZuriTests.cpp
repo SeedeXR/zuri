@@ -673,6 +673,23 @@ bool FZuriScriptTest::RunTest(const FString& Parameters)
 	AddExpectedErrorPlain(TEXT("print: got"), EAutomationExpectedErrorFlags::Contains, 1);
 	Instance->Advance(0.0f);
 	TestEqual(TEXT("the converter doubled it"), Instance->GetNumber(TEXT("out")), 6.0f);
+
+	// What the file lets run: off, the value goes on as it is; signed only, this one is not.
+	TestFalse(TEXT("a key is 64 hex digits"), File->TrustScriptKey(TEXT("nope")));
+	TestTrue(TEXT("a key of 64 hex digits is trusted"), File->TrustScriptKey(FString::ChrN(64, TEXT('a'))));
+	TestTrue(TEXT("with a space round it, it is that key"), File->TrustScriptKey(TEXT(" ") + FString::ChrN(64, TEXT('a')) + TEXT("\n")));
+	TestEqual(TEXT("and it is listed once"), File->TrustedScriptKeys.Num(), 1);
+	const auto Out = [this, File](EZuriScripts Scripts, const TCHAR* Said)
+	{
+		File->SetScripts(Scripts);
+		AddExpectedErrorPlain(Said, EAutomationExpectedErrorFlags::Contains, 1);
+		UZuriInstance* Other = UZuriInstance::Create(GetTransientPackage(), File, TEXT("S"));
+		Other->Advance(0.0f);
+		return Other->GetNumber(TEXT("out"));
+	};
+	TestEqual(TEXT("scripts off"), Out(EZuriScripts::Off, TEXT("scripts are off")), 3.0f);
+	TestEqual(TEXT("signed only"), Out(EZuriScripts::Signed, TEXT("not signed")), 3.0f);
+	File->SetScripts(EZuriScripts::Source);
 	return true;
 }
 

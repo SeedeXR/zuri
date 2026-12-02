@@ -761,6 +761,7 @@ A Luau script (see docs/dev/scripting.md): its top level gives back a function t
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `code` | string |  | ScriptAsset: its Luau source, compiled when the file is loaded. |
+| `signature` | bytes |  | ScriptAsset: an Ed25519 signature (64 bytes) of `ZuriScript/1`, a zero byte, the length of its name (4 bytes, little-endian), its name and its `code`, which a host that runs only signed scripts checks against the keys it trusts (`zuri sign` writes it; docs/dev/scripting.md). |
 
 ## ScriptInput
 

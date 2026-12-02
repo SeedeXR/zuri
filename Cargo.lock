@@ -124,6 +124,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
+name = "ed25519-compact"
+version = "2.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9547879431a90e352a35863a54416d92898a787b9af09e6ae2e09a96bd78be80"
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -838,6 +844,8 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 name = "zuri-cli"
 version = "0.1.0"
 dependencies = [
+ "ed25519-compact",
+ "getrandom",
  "png",
  "serde_json",
  "zuri-core",
@@ -848,6 +856,7 @@ dependencies = [
 name = "zuri-core"
 version = "0.1.0"
 dependencies = [
+ "ed25519-compact",
  "mlua",
  "png",
  "serde_json",

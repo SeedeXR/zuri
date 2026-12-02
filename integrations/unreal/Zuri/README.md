@@ -191,6 +191,12 @@ Windows library is built in CI but has not been linked into Unreal. The Linux li
 built without scripting for now: `cc` builds Luau against libstdc++, and Unreal's Linux
 toolchain links a libc++ of its own.
 
+Which of a file's scripts run is the `UZuriFile`'s to say: its **Scripts** property (Off,
+Source, the default, or Signed) and **Trusted Script Keys** (the public keys `zuri keygen`
+prints), or from Blueprint or C++ `SetScripts` and `TrustScriptKey`. A game that plays only
+its own files can sign their scripts (`zuri sign`) and set Signed: a file from anywhere else
+then runs no code. See `docs/dev/scripting.md`, "A host's policy".
+
 ## View-model binding
 
 An artboard's view model is a list of typed properties that its animations and state machine

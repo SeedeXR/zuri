@@ -67,6 +67,7 @@ bash scripts/build-engine-scenes.sh --check
 step "ship: --scrub writes over a built object's path in place, and not a source's"
 # (MSVC's archives name Luau's objects by their whole path: see cargo-ship.sh.)
 root="$(cygpath -w "$PWD" 2>/dev/null || echo "$PWD")"
+mkdir -p target/scratch
 built=target/scratch/scrub-built.bin source=target/scratch/scrub-source.bin
 printf 'obj\0%s/target/release/build/x/out/a.o\0end' "$root" > "$built"
 printf 'obj\0%s/target/release/build/x/out/a.o\0%s/crates/a.rs\0end' "$root" "$root" > "$source"

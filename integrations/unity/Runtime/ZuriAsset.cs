@@ -43,6 +43,12 @@ namespace Zuri
         [SerializeField, HideInInspector] byte[] bytes = Array.Empty<byte>();
         [SerializeField] ZuriArtboardInfo[] artboards = Array.Empty<ZuriArtboardInfo>();
 
+        [SerializeField, Tooltip("Which of the file's scripts run: none, those from source, or only those signed by a trusted key.")]
+        ZuriScripts scripts = ZuriScripts.Source;
+
+        [SerializeField, Tooltip("Public keys (64 hex digits each, as zuri keygen prints them) whose signed scripts run.")]
+        string[] trustedScriptKeys = Array.Empty<string>();
+
         ZuriFile _file;
         byte[] _fileBytes;
         // The file's sounds as clips, by audio asset id: null for one that cannot be decoded.
@@ -67,6 +73,25 @@ namespace Zuri
                     ZuriFile file = ZuriFile.Load(bytes);
                     try
                     {
+                        file.SetScripts(scripts);
+                        foreach (string key in trustedScriptKeys)
+                        {
+                            // (A key pasted with a space round it is that key; an empty row is
+                            // none; one that is no key is said, and the file plays on.)
+                            string hex = key?.Trim() ?? "";
+                            if (hex.Length == 0)
+                            {
+                                continue;
+                            }
+                            try
+                            {
+                                file.TrustScriptKey(hex);
+                            }
+                            catch (ArgumentException)
+                            {
+                                Debug.LogWarning("Zuri: '" + name + "': a trusted script key is 64 hex digits, not '" + hex + "'.", this);
+                            }
+                        }
                         DecodeImages(file);
                     }
                     catch
@@ -159,6 +184,13 @@ namespace Zuri
         }
 
         void OnDisable()
+        {
+            ReleaseFile();
+        }
+
+        // What scripts may run was changed in the inspector: the next player loads the file
+        // again with it (one already playing keeps what it was made with).
+        void OnValidate()
         {
             ReleaseFile();
         }

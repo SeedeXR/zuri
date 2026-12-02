@@ -25,6 +25,8 @@ COMMANDS
   import <file> [-o out.json]    Convert SVG, Lottie (.json, .lottie), Rive (.riv), OBJ, glTF/GLB or FBX into JSON source
                                  (--rive-blend: a .riv's blend states blend as Rive's, over what is there)
   validate <file>                Check a .zur or JSON file; exit 1 if it is broken
+  keygen <out.key>               Make a key to sign scripts with; prints the public key a host trusts
+  sign <src.json> --key <file>   Sign each ScriptAsset of a JSON source (in place, or -o out.json)
   info <file>                    List artboards, animations, state machines, properties
   render <file> -o out.png       Render a frame (or --frames N for a numbered sequence)
   bench <file>                   Time advance + render over many frames
@@ -93,6 +95,11 @@ impl Args {
     fn file(&self) -> Result<&str> {
         self.pos.get(1).map(String::as_str).ok_or_else(|| Error("missing file argument (see `zuri help`)".into()))
     }
+}
+
+/// `bytes` as lowercase hex.
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn read(path: &str) -> Result<Vec<u8>> {
@@ -387,6 +394,66 @@ fn run(a: &Args) -> Result<String> {
             write(&out, text.as_bytes())?;
             let left = if notes.is_empty() { String::new() } else { format!("\nnot imported: {}", notes.join("; ")) };
             Ok(done(format!("wrote {} - build it with: zuri build {0}{left}", out.display()), serde_json::json!({ "output": out, "notes": notes })))
+        }
+        Some("keygen") => {
+            // A seed of 32 bytes from the system, as hex, which only its owner may read; the
+            // public key is what a host trusts (`zuri_file_trust_script_key`).
+            let out = Path::new(a.file()?);
+            if out.exists() {
+                return Err(Error(format!("{} is there already: a key is not written over", out.display())));
+            }
+            let mut seed = [0u8; 32];
+            getrandom::fill(&mut seed).map_err(|e| Error(format!("no randomness from the system: {e}")))?;
+            let mut file = std::fs::OpenOptions::new();
+            file.write(true).create_new(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut file, 0o600);
+            let written = file.open(out).and_then(|mut f| std::io::Write::write_all(&mut f, format!("{}\n", hex(&seed)).as_bytes()));
+            written.map_err(|e| Error(format!("cannot write {}: {e}", out.display())))?;
+            let public = hex(&ed25519_compact::KeyPair::from_seed(ed25519_compact::Seed::new(seed)).pk[..]);
+            Ok(done(
+                format!("wrote {} (keep it secret; it signs). Its public key, which a host trusts:\n{public}", out.display()),
+                serde_json::json!({ "output": out, "public": public }),
+            ))
+        }
+        Some("sign") => {
+            let source = a.file()?;
+            let key = a.get("key").ok_or_else(|| Error("sign needs --key <file> (made by `zuri keygen`)".into()))?;
+            let seed = std::fs::read_to_string(key).map_err(|e| Error(format!("cannot read {key}: {e}")))?;
+            // (64 hex digits and nothing else, but what is round them: a key read otherwise
+            // would sign with another key.)
+            let digits = seed.trim().trim_start_matches('\u{feff}');
+            let wrong = || Error(format!("{key} is not a key of `zuri keygen` (64 hex digits)"));
+            if digits.len() != 64 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(wrong());
+            }
+            let mut seed = [0u8; 32];
+            for (i, byte) in seed.iter_mut().enumerate() {
+                *byte = u8::from_str_radix(&digits[i * 2..i * 2 + 2], 16).map_err(|_| wrong())?;
+            }
+            let pair = ed25519_compact::KeyPair::from_seed(ed25519_compact::Seed::new(seed));
+            let text = std::fs::read_to_string(source).map_err(|e| Error(format!("cannot read {source}: {e}")))?;
+            let mut doc: serde_json::Value = serde_json::from_str(&text).map_err(|e| Error(format!("{source}: {e}")))?;
+            // Each ScriptAsset (they are at the top of a document), signed over its name and
+            // its code as they are.
+            let mut signed = 0;
+            for script in doc["children"].as_array_mut().into_iter().flatten().filter(|o| o["type"] == "ScriptAsset") {
+                let (name, code) = (script.get("name").and_then(|v| v.as_str()).unwrap_or(""), script.get("code").and_then(|v| v.as_str()).unwrap_or(""));
+                let signature = pair.sk.sign(zuri_core::script::signed(name, code), None);
+                script["signature"] = json::base64_encode(&signature[..]).into();
+                signed += 1;
+            }
+            // (Written beside it, then over it: a write that stops halfway leaves the source.
+            // It comes back formatted, each object's keys in order of their names.)
+            let out = a.get("output").unwrap_or(source);
+            let beside = format!("{out}.signing");
+            write(Path::new(&beside), (serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n").as_bytes())?;
+            std::fs::rename(&beside, out).map_err(|e| Error(format!("cannot write {out}: {e}")))?;
+            let public = hex(&pair.pk[..]);
+            Ok(done(
+                format!("signed {signed} scripts in {out} with the key whose public key is\n{public}"),
+                serde_json::json!({ "output": out, "signed": signed, "public": public }),
+            ))
         }
         Some("dump") => {
             let text = json::decompile(&load(a.file()?)?)?;

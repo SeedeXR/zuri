@@ -214,6 +214,22 @@ unsafe fn asset_bytes(file: *const ZuriFile, id: u32, ty: u16, out_len: *mut usi
     }
 }
 
+/// Which of the file's scripts may run (`ZURI_SCRIPTS_*`): none, those from source (the
+/// default), or only those signed by a key the host trusts. False for another number.
+#[no_mangle]
+pub unsafe extern "C" fn zuri_file_set_scripts(file: *const ZuriFile, scripts: u32) -> bool {
+    file.as_ref().is_some_and(|f| f.0.set_scripts(scripts))
+}
+
+/// A public key (Ed25519, 32 bytes at `key`) whose signatures the host trusts. False where
+/// `file` or `key` is NULL.
+#[no_mangle]
+pub unsafe extern "C" fn zuri_file_trust_script_key(file: *const ZuriFile, key: *const u8) -> bool {
+    let Some(f) = file.as_ref().filter(|_| !key.is_null()) else { return false };
+    f.0.trust_script_key(key.cast::<[u8; 32]>().read_unaligned());
+    true
+}
+
 /// Supply decoded pixels (straight-alpha RGBA8, `width * height * 4` bytes) for an image asset.
 #[no_mangle]
 pub unsafe extern "C" fn zuri_file_set_image(file: *const ZuriFile, id: u32, width: u32, height: u32, rgba: *const u8) -> bool {

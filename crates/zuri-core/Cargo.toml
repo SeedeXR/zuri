@@ -13,13 +13,15 @@ json = ["dep:serde_json"]
 # Text nodes (glyph outlines from embedded TTF/OTF fonts).
 text = ["dep:ttf-parser"]
 # Luau scripts (docs/dev/scripting.md): C++, so never in the lite build.
-scripting = ["dep:mlua"]
+scripting = ["dep:mlua", "dep:ed25519-compact"]
 
 [dependencies]
 serde_json = { version = "1", optional = true }
 ttf-parser = { workspace = true, optional = true }
 # (`send`: an Instance with scripts can still go to another thread.)
 mlua = { version = "0.12", features = ["luau", "vendored", "send"], optional = true }
+# A script's signature, checked where a host runs only signed ones (MIT, no dependencies).
+ed25519-compact = { version = "2.6", default-features = false, features = ["std"], optional = true }
 
 [dev-dependencies]
 png = "0.18"

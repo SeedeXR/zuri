@@ -286,9 +286,61 @@ pub struct File {
     /// no scripts).
     #[cfg(any(feature = "scripting", feature = "json"))]
     pub scripts: HashMap<u32, Vec<u8>>,
+    /// Which scripts a host lets run (`set_scripts`), and the keys it trusts to sign them.
+    #[cfg(feature = "scripting")]
+    trust: Mutex<(u32, Vec<[u8; 32]>)>,
 }
 
+/// What a host lets a file's scripts do (`File::set_scripts`): none run, ...
+pub const SCRIPTS_OFF: u32 = 0;
+/// ... those from source run (the default), ...
+pub const SCRIPTS_SOURCE: u32 = 1;
+/// ... or only those signed by a key the host trusts (`File::trust_script_key`).
+pub const SCRIPTS_SIGNED: u32 = 2;
+
 impl File {
+    /// Which of the file's scripts may run: `SCRIPTS_OFF`, `SCRIPTS_SOURCE` or
+    /// `SCRIPTS_SIGNED`; false for another number. For the instances made after, and for
+    /// the scripts that have not yet run in those made before. A build without scripting
+    /// runs none whatever this says.
+    pub fn set_scripts(&self, scripts: u32) -> bool {
+        #[cfg(feature = "scripting")]
+        if scripts <= SCRIPTS_SIGNED {
+            self.trust.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0 = scripts;
+        }
+        scripts <= SCRIPTS_SIGNED
+    }
+
+    /// A key (Ed25519, 32 bytes) whose signatures the host trusts, where it runs only
+    /// signed scripts.
+    pub fn trust_script_key(&self, key: [u8; 32]) {
+        #[cfg(feature = "scripting")]
+        self.trust.lock().unwrap_or_else(std::sync::PoisonError::into_inner).1.push(key);
+        #[cfg(not(feature = "scripting"))]
+        let _ = key;
+    }
+
+    /// Whether the ScriptAsset at `script` may run, as the host said, or why not.
+    #[cfg(feature = "scripting")]
+    pub(crate) fn may_run(&self, script: u32) -> std::result::Result<(), &'static str> {
+        let trust = self.trust.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        match trust.0 {
+            SCRIPTS_OFF => Err("scripts are off (the host's choice)"),
+            SCRIPTS_SIGNED => {
+                let o = &self.objects[script as usize];
+                let said = crate::script::signed(o.str(p::NAME).unwrap_or(""), o.str(p::CODE).unwrap_or(""));
+                let signature = o.bytes(p::SIGNATURE).and_then(|s| ed25519_compact::Signature::from_slice(s).ok());
+                let holds = |key: &[u8; 32]| signature.is_some_and(|s| ed25519_compact::PublicKey::new(*key).verify(&said, &s).is_ok());
+                match (signature, trust.1.iter().any(holds)) {
+                    (None, _) => Err("not signed, and the host runs only signed scripts"),
+                    (_, false) => Err("not signed by a key the host trusts"),
+                    _ => Ok(()),
+                }
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub fn load(bytes: &[u8]) -> Result<Arc<File>> {
         File::from_objects(format::read(bytes)?)
     }
@@ -349,6 +401,8 @@ impl File {
             veils,
             #[cfg(any(feature = "scripting", feature = "json"))]
             scripts,
+            #[cfg(feature = "scripting")]
+            trust: Mutex::new((SCRIPTS_SOURCE, Vec::new())),
         }))
     }
 

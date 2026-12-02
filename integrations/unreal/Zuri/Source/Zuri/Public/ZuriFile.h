@@ -17,6 +17,18 @@ struct FZuriFileDeleter
 	ZURI_API void operator()(ZuriFile* Handle) const;
 };
 
+/** Which of a file's scripts may run (docs/dev/scripting.md, "Safety"). */
+UENUM(BlueprintType)
+enum class EZuriScripts : uint8
+{
+	/** None: a value a script would convert goes on as it is. */
+	Off = 0,
+	/** Those from source, as the file has them (the default). */
+	Source = 1,
+	/** Only those signed (zuri sign) by a key in TrustedScriptKeys. */
+	Signed = 2,
+};
+
 /** A compiled Zuri scene (.zur): artboards with their animations, state machines and view models. */
 UCLASS(BlueprintType)
 class ZURI_API UZuriFile : public UObject
@@ -44,11 +56,33 @@ public:
 
 	//~ Begin UObject
 	virtual void BeginDestroy() override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+#endif
 #if WITH_EDITORONLY_DATA
 	virtual void PostInitProperties() override;
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #endif
 	//~ End UObject
+
+	/** Which of the file's scripts may run; for the instances made after. */
+	UFUNCTION(BlueprintCallable, Category = "Zuri|Scripts")
+	void SetScripts(EZuriScripts InScripts);
+
+	/**
+	 * Trusts a public key (the 64 hex digits zuri keygen prints) whose signed scripts may run.
+	 * @return false, trusting nothing, for anything but 64 hex digits.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Zuri|Scripts")
+	bool TrustScriptKey(const FString& Hex);
+
+	/** Which of the file's scripts may run. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zuri|Scripts")
+	EZuriScripts Scripts = EZuriScripts::Source;
+
+	/** Public keys (64 hex digits each, as zuri keygen prints them) whose signed scripts may run. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zuri|Scripts")
+	TArray<FString> TrustedScriptKeys;
 
 	/** Names of the artboards in the file, in file order. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Zuri")
@@ -68,6 +102,9 @@ public:
 #endif
 
 private:
+	/** Gives the loaded file what Scripts and TrustedScriptKeys say. */
+	void ApplyScripts();
+
 	/** The .zur bytes. */
 	UPROPERTY()
 	TArray<uint8> Data;

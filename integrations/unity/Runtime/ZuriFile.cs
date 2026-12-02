@@ -161,6 +161,42 @@ namespace Zuri
             }
         }
 
+        /// <summary>
+        /// Which of this file's scripts may run: none, those from source (the default), or only
+        /// those signed (<c>zuri sign</c>) by a key given to <see cref="TrustScriptKey"/>. For the
+        /// instances made after, and the scripts not yet run in those made before.
+        /// </summary>
+        public void SetScripts(ZuriScripts scripts)
+        {
+            ZuriNative.zuri_file_set_scripts(Ptr, (uint)scripts);
+            GC.KeepAlive(this);
+        }
+
+        /// <summary>
+        /// A public key whose signed scripts may run: the 64 hex digits <c>zuri keygen</c> prints.
+        /// </summary>
+        /// <exception cref="ArgumentException">The key is not 64 hex digits.</exception>
+        public void TrustScriptKey(string hex)
+        {
+            if (hex == null || hex.Length != 64)
+            {
+                throw new ArgumentException("A script key is 64 hex digits.", nameof(hex));
+            }
+            var key = new byte[32];
+            for (int i = 0; i < 32; i++)
+            {
+                if (!byte.TryParse(hex.AsSpan(i * 2, 2), System.Globalization.NumberStyles.HexNumber, null, out key[i]))
+                {
+                    throw new ArgumentException("A script key is 64 hex digits.", nameof(hex));
+                }
+            }
+            fixed (byte* bytes = key)
+            {
+                ZuriNative.zuri_file_trust_script_key(Ptr, bytes);
+            }
+            GC.KeepAlive(this);
+        }
+
         /// <summary>Creates a playable instance of the artboard at <paramref name="artboard"/>.</summary>
         /// <exception cref="ZuriException">There is no such artboard.</exception>
         public ZuriInstance CreateInstance(int artboard = 0)

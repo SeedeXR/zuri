@@ -195,6 +195,13 @@ is for `zuri build`, which reads them, subsets fonts, converts 3D models and lea
 assets nothing refers to; or give the
 bytes as base64.
 
+## Scripts
+
+The web builds have no scripting yet: a file with a script is refused by the players and
+loaded, without running it, by the editor build. A page can still say what it would let
+run, as a native host does: `file.setScripts('off' | 'source' | 'signed')` and
+`file.trustScriptKey(publicKeyHex)` (see [the design](../dev/scripting.md#a-hosts-policy)).
+
 ## How it renders
 The runtime rasterizes on the CPU inside WebAssembly and the player puts the pixels on a
 2D canvas. Measured on an Apple M4 in Node (the lite build, 2026-12-02): 2.7 ms per

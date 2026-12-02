@@ -288,6 +288,12 @@ says (an error, a call past its time limit, a `print`) goes to the Console as a 
 to the library for each architecture and links the system C++ runtime (`libc++` on macOS). The
 Android, iOS and WebGL builds are without it for now.
 
+Which of a file's scripts run is the asset's to say: its **Scripts** field (Off, Source, the
+default, or Signed) and **Trusted Script Keys** (the public keys `zuri keygen` prints), or from
+code `ZuriFile.SetScripts` and `ZuriFile.TrustScriptKey`. A game that plays only its own files
+can sign their scripts (`zuri sign`) and set Signed: a file from anywhere else then runs no
+code. See `docs/dev/scripting.md`, "A host's policy".
+
 ## View-model binding
 
 An artboard's view model is a set of named, typed properties that its state machines and bound

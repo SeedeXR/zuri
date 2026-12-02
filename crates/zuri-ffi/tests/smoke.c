@@ -32,6 +32,11 @@ int main(int argc, char **argv) {
     ZuriFile *file = zuri_file_load(bytes, (size_t)len);
     CHECK(file);
     free(bytes);
+    /* Which scripts run (this file has none): the three choices, and no other; a key, and no NULL. */
+    static const uint8_t key[32] = {7};
+    CHECK(zuri_file_set_scripts(file, ZURI_SCRIPTS_SIGNED) && zuri_file_set_scripts(file, ZURI_SCRIPTS_OFF) && !zuri_file_set_scripts(file, 3));
+    CHECK(zuri_file_set_scripts(file, ZURI_SCRIPTS_SOURCE) && zuri_file_trust_script_key(file, key) && !zuri_file_trust_script_key(file, NULL));
+    CHECK(!zuri_file_set_scripts(NULL, ZURI_SCRIPTS_OFF) && !zuri_file_trust_script_key(NULL, key));
     CHECK(zuri_file_artboard_count(file) == 1);
     char name[64] = {0};
     CHECK(zuri_file_artboard_name(file, 0, name, sizeof name) == 6 && !strcmp(name, "Button"));

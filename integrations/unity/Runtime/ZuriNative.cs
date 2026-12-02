@@ -92,6 +92,14 @@ namespace Zuri
         public static extern bool zuri_file_set_image(IntPtr file, uint id, uint width, uint height, byte* rgba);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        public static extern bool zuri_file_set_scripts(IntPtr file, uint scripts);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        public static extern bool zuri_file_trust_script_key(IntPtr file, byte* key);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern nuint zuri_file_shader_source(IntPtr file, uint asset, uint language, byte* buf, nuint cap);
 
         // ---- instances ----

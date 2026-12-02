@@ -525,9 +525,9 @@ The **view model** is the contract between a scene and the app that hosts it.
   Actions and `emit` an Event. That is how a scene tells the host that its data changed.
   It runs once a frame, before the layers; a trigger it fires is heard on the next frame.
 - A Bind's value can go through a **script**, a converter written in Luau (a build of
-  Zuri with scripting: the `zuri` command and the desktop editor's build; not the lite
-  build, the web packages' players or the engine plugins yet, which refuse a file with a
-  script; the web package's editor build (`zuri-editor.wasm`) and the editor's preview
+  Zuri with scripting: the `zuri` command, the desktop editor's build and the engine
+  plugins' desktop libraries; not the lite build or the web packages' players yet, which
+  refuse a file with a script; the web package's editor build (`zuri-editor.wasm`) and the editor's preview
   load it and run none, showing the value unconverted;
   [the design](../dev/scripting.md)):
   ```json
@@ -569,7 +569,9 @@ The **view model** is the contract between a scene and the app that hosts it.
   for the host to read, with what its scripts `print` (`zuri render` shows both).
   Scripts run in Luau's sandbox, with its table, string, utf8, bit32, math and buffer
   libraries: no files, no system, no network, no coroutines; `collectgarbage` answers
-  `"count"` only.
+  `"count"` only. A script that runs past its time limit is turned off.
+  A host decides which scripts run (none, those from source, or only those signed with
+  `zuri sign` by a key it trusts): [a host's policy](../dev/scripting.md#a-hosts-policy).
 
 ## Assets
 

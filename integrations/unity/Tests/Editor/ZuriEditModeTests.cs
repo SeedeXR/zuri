@@ -150,6 +150,48 @@ namespace Zuri.Tests
         }
 
         [Test]
+        public void File_SaysWhichScriptsRun()
+        {
+            // An asset's trusted keys may have an empty row or a key with a space round it: the
+            // file loads all the same, and a row that is no key is said.
+            ZuriAsset asset = Load("script.zur");
+            var settings = new SerializedObject(asset);
+            SerializedProperty keys = settings.FindProperty("trustedScriptKeys");
+            keys.arraySize = 3;
+            keys.GetArrayElementAtIndex(0).stringValue = "";
+            keys.GetArrayElementAtIndex(1).stringValue = " " + new string('b', 64) + "\n";
+            keys.GetArrayElementAtIndex(2).stringValue = "nope";
+            settings.ApplyModifiedPropertiesWithoutUndo();
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("trusted script key is 64 hex digits, not 'nope'"));
+            ZuriFile file = asset.File;
+            // Off, the value goes on as it is; signed only, this unsigned one does not run.
+            Assert.Throws<System.ArgumentException>(() => file.TrustScriptKey("nope"));
+            file.TrustScriptKey(new string('a', 64));
+            try
+            {
+                foreach (var (scripts, said) in new[] { (ZuriScripts.Off, "scripts are off"), (ZuriScripts.Signed, "not signed") })
+                {
+                    file.SetScripts(scripts);
+                    using (ZuriInstance instance = file.CreateInstance())
+                    {
+                        instance.Advance(0f);
+                        Assert.AreEqual(3f, instance.GetNumber("out"), scripts.ToString());
+                        var messages = new List<string>();
+                        instance.PollScriptMessages(messages);
+                        Assert.IsTrue(messages.Exists(m => m.Contains(said)), string.Join("; ", messages));
+                    }
+                }
+            }
+            finally
+            {
+                // The asset's file is shared by the other tests.
+                file.SetScripts(ZuriScripts.Source);
+                keys.arraySize = 0;
+                settings.ApplyModifiedPropertiesWithoutUndo();
+            }
+        }
+
+        [Test]
         public void Player_SaysWhichNestedArtboardReportedAnEvent()
         {
             // enum.zur nests a Row as "fed" and another as "also": each reports "went" when its trigger is fired.

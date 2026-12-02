@@ -88,7 +88,16 @@ with that work.
 5. **Two locks, on purpose:** the person who imported the file accepted it, and the
    program that plays it allows it. Neither alone is enough.
 
-### 3. Zuri's own trust: our key pair (to build)
+### 3. Zuri's own trust: our key pair (signing source built 2026-12-03)
+
+**Built (2026-12-03), and how it differs from the design below.** What is signed is a
+script's **source** (`ZuriScript/1`, its name, its `code`), not bytecode, and the keys are
+**any a host trusts**, not one of Zuri's built in: a studio signs its own files with its own
+key (`zuri keygen`, `zuri sign`) and its games trust that key and run only signed scripts
+(`docs/dev/scripting.md`, "A host's policy"). That covers what this part was for (knowing
+who wrote a script, and running nothing else) without a key of Zuri's that every player
+would have to trust. Bytecode signed and shipped without its source, below, is still a
+design, for a player without the Luau compiler, if that is ever wanted.
 
 Why bytecode of our own at all: a player that loads bytecode needs no Luau compiler (a
 player without it is smaller: by how much is to be measured), loading is faster, and a script package can be shipped without its source. Bytecode is only safe to
@@ -190,9 +199,9 @@ Risks that remain, in order:
    often: `docs/dev/scripting.md`, "Luau, kept current"), and Zuri's side **fuzzed**
    (`tests/script_fuzz.rs`, "Fuzzing" there).
 2. **A file nobody chose** (a downloaded `.zur`) runs its scripts in every build with
-   scripting. Better than Rive: a host's policy, `zuri_instance_scripts` / the web
-   player's `scripts:` option: `off`, `source` (the default), `signed` (only Zuri-signed,
-   part 3 above). A game that plays only its own files can say `off` or `signed`.
+   scripting, unless the host says otherwise: **a host's policy, built 2026-12-03**: `off`,
+   `source` (the default), `signed` (only those signed by a key the host trusts). A game that
+   plays only its own files can say `off` or `signed`.
 3. **Time, though bounded**: 200 ms is a dropped frame or ten. Better: a host's own limit
    (Rive's has one), and a budget a frame for all of an instance's scripts.
 4. **Memory, though bounded**: 16 MB each instance, so a list of 1,000 copies with a script
@@ -209,8 +218,7 @@ Risks that remain, in order:
 - Built: 1 (Zuri source, a converter and `reverseConvert`), bounded as "How safe a script
   is" says.
 - Built too: the importer says a `.riv`'s scripts are left out.
-- Not built: 2 and 3. 2 waits on Zuri offering Rive's API under Rive's names (without
-  it, Rive's bytecode fails at its first call); then libhydrogen's check, the import
-  option and dialog, the host's setting. 3 waits on a use for signed bytecode: players
-  that ship without the Luau compiler (by how much smaller, to measure), or scripts
-  shipped without their source; the owner's call. Until then 3 is this design.
+- Built too: signed source and a host's policy (3, as its first paragraph says).
+- Not built: 2, and 3's bytecode. 2 waits on Zuri offering Rive's API under Rive's names
+  (without it, Rive's bytecode fails at its first call); then libhydrogen's check, the
+  import option and dialog, the host's setting. Signed bytecode waits on a use for it.

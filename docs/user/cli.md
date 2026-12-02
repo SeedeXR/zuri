@@ -17,6 +17,8 @@ cargo build -p zuri-cli --release      # target/release/zuri
 | `zuri dump <file.zur> [-o out.json]` | Turn a `.zur` back into JSON source. `build` of the result reproduces the same bytes (less any assets nothing refers to, in a `.zur` not made by `zuri build`). |
 | `zuri import <file> [-o out.json]` | Convert `.svg`, a Lottie `.json` or `.lottie`, a Rive `.riv`, `.obj`, `.gltf`, `.glb` or `.fbx` into JSON source (a Lottie file, of either kind, goes to `<name>.zuri.json` unless `-o` says otherwise, and what it has that was not imported is named). `--rive-blend`: a `.riv`'s blend states blend as Rive's (over what is there), not Zuri's. See [importing](importing.md). |
 | `zuri validate <file>` | Load the file and instantiate every artboard. Exit 1 with the reason if anything is wrong. |
+| `zuri keygen <out.key>` | Make a key to sign scripts with: 32 random bytes as hex, in a file only its owner may read (never written over). Prints the public key a host trusts. Keep the key file secret; see [scripting's safety](../dev/scripting.md#a-hosts-policy). |
+| `zuri sign <src.json> --key <file.key> [-o out.json]` | Sign each ScriptAsset of a JSON source (its name and `code`), in place or into `-o`. Prints the public key, which a host trusts to run them where it runs only signed scripts. |
 | `zuri info <file>` | List artboards, animations, state machines and view-model properties. |
 | `zuri render <file> -o out.png` | Render one frame, or `--frames N` for a numbered sequence. |
 | `zuri bench <file>` | Time `advance` + `render` over many frames. |

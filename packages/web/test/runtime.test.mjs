@@ -115,6 +115,16 @@ test('enum properties, binds that write back, change listeners', () => {
   inst.free();
 });
 
+test('a file says which scripts may run, as a native host does', () => {
+  const file = editor.load(editor.compile(read('examples/hello.json').toString()));
+  for (const choice of ['off', 'signed', 'source']) file.setScripts(choice);
+  assert.throws(() => file.setScripts('some'), /no such choice of scripts/);
+  file.trustScriptKey('ab'.repeat(32));
+  assert.throws(() => file.trustScriptKey('abc'), /64 hex digits/);
+  assert.throws(() => file.trustScriptKey('zz'.repeat(32)), /64 hex digits/);
+  file.free();
+});
+
 test('errors carry the JSON path and the fix', () => {
   assert.throws(() => editor.compile('{"children":[{"type":"Artboard","colour":"red"}]}'), /children\[0\]\.colour.*no property/);
   assert.throws(() => editor.load(new Uint8Array([1, 2, 3])), /not a \.zur file/);
