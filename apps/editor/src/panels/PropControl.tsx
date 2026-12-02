@@ -4,7 +4,7 @@
 import { setProp, setPropsMany } from '../actions.ts';
 import { valueOf, valuePatch } from '../doc/autokey.ts';
 import { type Node, parentOf, walk } from '../doc/model.ts';
-import { bindable } from '../doc/ops.ts';
+import { bindable, conditionInput, inputKind } from '../doc/ops.ts';
 import { type PropDef, defaultOf, isAnimatable, playChoices, propDef, refCandidates, resolveRef } from '../doc/schema.ts';
 import { schema } from '../runtime.ts';
 import { useStore } from '../store.ts';
@@ -23,6 +23,14 @@ function propertyNames(doc: readonly Node[], node: Node): string[] {
 }
 
 /** The Property a Start starts: the nested artboard's, by the Start's `into`. A Property is its own. */
+/** What a reference may name: for a Condition's `with`, only a Property of its input's kind (the runtime refuses the rest). */
+function withOptions(doc: readonly Node[], node: Node, prop: string): string[] {
+  const names = refCandidates(schema, doc, node.id, prop);
+  if (node.type !== 'Condition' || prop !== 'with') return names;
+  const kind = inputKind(schema, doc, node.id, node.props.input);
+  return names.filter((name) => kind !== 'none' && inputKind(schema, doc, node.id, name) === kind);
+}
+
 function startedProperty(doc: readonly Node[], node: Node): Node | undefined {
   if (node.type !== 'Start') return node;
   const artboard = doc.find((n) => n.type === 'Artboard' && n.props.name === parentOf(doc, node.id)?.props.artboard);
@@ -39,11 +47,7 @@ export function valueKind(doc: readonly Node[], node: Node): 'number' | 'color' 
     const started = startedProperty(doc, node);
     return started ? valueKind(doc, started) : 'number';
   }
-  if (node.type === 'Condition') {
-    // A string or a color is compared with a value of its kind; the rest with a number.
-    const type = resolveRef(schema, doc, node.id, 'input', node.props.input)?.props.valueType;
-    return type === 'string' || type === 'color' ? type : 'number';
-  }
+  if (node.type === 'Condition') return inputKind(schema, doc, node.id, node.props.input);
   if (node.type === 'Property') {
     const type = node.props.valueType ?? 'number';
     return type === 'bool' ? 'boolean' : type === 'trigger' ? 'none' : (type as 'number' | 'color' | 'string' | 'enum');
@@ -110,13 +114,14 @@ export function PropControl({ node, prop, shown }: { node: Node; prop: string; s
         <SelectField
           label={def.name}
           value={text}
-          options={refCandidates(schema, doc, node.id, def.name)}
+          options={withOptions(doc, node, def.name)}
           placeholder="None"
           onChange={(v) => {
             // (A nested artboard of another artboard plays the first, unless that has what it played.)
             const play = node.props.play;
             const kept = typeof play !== 'string' || play === '' || playChoices(doc, { ...node, props: { ...node.props, artboard: v } }).includes(play);
             if (node.type === 'NestedArtboard' && def.name === 'artboard' && !kept) setPropsMany([[node.id, { artboard: v || undefined, play: undefined }]]);
+            else if (node.type === 'Condition' && def.name === 'input') setPropsMany([[node.id, conditionInput(schema, doc, node, v)]]);
             else set(v || undefined);
           }}
         />

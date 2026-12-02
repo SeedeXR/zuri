@@ -5752,10 +5752,22 @@ fn conditions_on_strings_and_colors_compare_them() {
         File::load(&format::write(&objects, 0).unwrap()).err().map(|e| e.to_string()).unwrap_or_default()
     };
     assert!(refused(r#""input": "mode", "with": "n""#).contains("of its input's kind"));
-    for test in
-        [r#""input": "n", "value": "5""#, r#""input": "tint", "value": "red""#, r#""input": "mode", "value": 3"#, r##""input": "mode", "value": "#fff""##]
-    {
+    for test in [r#""input": "n", "value": "5""#, r#""input": "tint", "value": "red""#, r##""input": "mode", "value": "#fff""##] {
         assert!(refused(test).contains("value must be of its input's kind"), "{test}");
     }
     assert_eq!(refused(r##""input": "mode", "textValue": "#fff""##), "");
+    // One with a number `value`, as files made before 2026-12-02 have (the editor made
+    // them so), loads, and compares the string's number (0) with it, as it did: "hello"
+    // is 0, so the layer goes to `b`.
+    let old = load(
+        r#"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "mode", "valueType": "string", "value": "hello" } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+            { "type": "State", "name": "a", "children": [
+              { "type": "Transition", "to": "b", "children": [ { "type": "Condition", "input": "mode", "op": "eq", "value": 0 } ] } ] },
+            { "type": "State", "name": "b" } ] } ] } ] }"#,
+    );
+    let mut inst = play(&old);
+    inst.advance(0.0);
+    assert_eq!(inst.states()[0], object(&old, "b"));
 }

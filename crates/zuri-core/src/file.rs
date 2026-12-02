@@ -67,6 +67,8 @@ pub struct Anim {
 }
 
 pub struct Cond {
+    /// What it compares: a color (3), a string (4), or numbers (0).
+    pub kind: u32,
     pub slot: usize,
     pub op: u32,
     pub value: f32,
@@ -777,13 +779,17 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                         // (Its value, where it has one, is of its input's kind.)
                         let ty = out.vm[input].ty;
                         let has = |key| o(c).get(key).is_some();
-                        if has(p::COLOR_VALUE) && ty != 3 || has(p::TEXT_VALUE) && ty != 4 || has(p::VALUE) && matches!(ty, 3 | 4) {
+                        if has(p::COLOR_VALUE) && ty != 3 || has(p::TEXT_VALUE) && ty != 4 {
                             bail!(
                                 "{}: a Condition's value must be of its input's kind (a #color for a color, a string for a string: one that begins with # is spelled textValue)",
                                 describe(objects, s as usize)
                             );
                         }
+                        // (One on a string or a color with a number `value`, as files made before
+                        // 2026-12-02 have, compares its number, as it did.)
+                        let kind = if matches!(ty, 3 | 4) && !has(p::VALUE) { ty } else { 0 };
                         conds.push(Cond {
+                            kind,
                             slot: input,
                             op: u(o(c), p::OP),
                             value: f(o(c), p::VALUE),

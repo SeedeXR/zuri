@@ -394,6 +394,8 @@ A state machine decides which animations play, in response to data.
   or a color is `eq` or `ne` a string or a `#color` value, or a Property of its kind
   (`{ "type": "Condition", "input": "mode", "value": "go" }`; a string that begins with `#`
   is spelled `textValue`, as a Key's is); `lt` and the rest of them are false, as in Rive.
+  One with a number `value` (as files made before 2026-12-02 have) compares the string's
+  or the color's number, as it did.
 - `chance` makes a choice random: when the first Transition that could fire has a
   `chance`, one is drawn from those that could fire and have one, in proportion (1 and 3
   = one time in four, three in four). The draw is repeatable: the same file and the same

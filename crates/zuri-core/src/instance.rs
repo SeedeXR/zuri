@@ -918,7 +918,7 @@ impl Instance {
                                 return v.fired && !spent.contains(&c.slot);
                             }
                             // A string or a color is the same or not; no more (Rive's).
-                            match ab.vm[c.slot].ty {
+                            match c.kind {
                                 3 => return c.op < 2 && (v.color == c.with.map_or(c.color, |s| self.vm[s].color)) == (c.op == 0),
                                 4 => return c.op < 2 && (v.text == *c.with.map_or(&c.text, |s| &self.vm[s].text)) == (c.op == 0),
                                 _ => {}

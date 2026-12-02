@@ -8,7 +8,7 @@ import { findTrack, isKeyed, keyAt, liveValue, mapFrame, playable, setKey, value
 import { formatHex, parseHex } from './color.ts';
 import { locatePath } from './jsonpath.ts';
 import { type Node, append, atIndex, clone, find, fromSource, indexOf, insert, move, node, parentOf, remove, setProps, toSource, walk } from './model.ts';
-import { addTarget, defaultDocument, duplicate, group, makeChild, makePenShape, makeShape, makeState, mergeImport, penPath } from './ops.ts';
+import { addTarget, conditionInput, defaultDocument, duplicate, group, inputKind, makeChild, makePenShape, makeShape, makeState, mergeImport, penPath } from './ops.ts';
 import { ensureName, removeWithDependents, rename, uniqueName } from './refs.ts';
 import { GEOMETRY_TYPES, canParent, classOf, isAsset, isGlobal, makeSchema, playChoices, propDef, refCandidates, resolveRef } from './schema.ts';
 
@@ -310,6 +310,35 @@ test('a Condition is made with a value of the kind of its input', () => {
     assert.deepEqual([condition.props.input, condition.props.value], ['p', value]);
     compiles(append(roots, transition.id, condition));
   }
+  // An input of another kind brings a value of its kind; one of the same kind, none.
+  const roots = fromSource(
+    JSON.stringify({
+      zuri: 1,
+      children: [
+        { type: 'Artboard', name: 'a', width: 10, height: 10, children: [
+          { type: 'ViewModel', children: [
+            { type: 'Property', name: 'n', valueType: 'number' },
+            { type: 'Property', name: 'm', valueType: 'number' },
+            { type: 'Property', name: 's', valueType: 'string' },
+          ] },
+          { type: 'StateMachine', children: [{ type: 'Layer', children: [{ type: 'State', name: 'x', children: [
+            { type: 'Transition', to: 'x', children: [{ type: 'Condition', input: 'n', op: 'gt', with: 'm' }] },
+          ] }] }] },
+        ] },
+      ],
+    }),
+  );
+  const condition = [...walk(roots)].find((n) => n.type === 'Condition')!;
+  assert.deepEqual(conditionInput(schema, roots, condition, 'm'), { input: 'm' });
+  const patch = conditionInput(schema, roots, condition, 's');
+  assert.deepEqual([patch.input, patch.value, patch.with, patch.op], ['s', '', undefined, 'eq']);
+  assert.ok('with' in patch, 'a `with` of the old kind goes');
+  compiles(setProps(roots, condition.id, patch));
+  assert.deepEqual(
+    ['n', 's', 'go'].map((name) => inputKind(schema, roots, condition.id, name)),
+    ['number', 'string', 'number'],
+    'a name that is no Property compares as a number',
+  );
 });
 
 test('the objects no tool draws are made with names and sensible values', () => {

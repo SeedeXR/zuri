@@ -5,6 +5,34 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 18:59:11 - Session 4 (continued): a Condition's value follows its input's kind
+
+**Found at the start of this unit.** 022e893 (the editor's Conditions, the easing) on
+`ci`, its waiter running; the open end of that unit: a Condition whose input was changed
+from a number to a string kept its number.
+
+**Done.** `ops.ts: conditionInput`: setting a Condition's input to one of another kind
+writes a value of that kind ('' , #000000, 1) and clears the other spellings; the
+Inspector's input field writes it. `makeChild` makes a Condition's value with the same
+helper.
+
+**Verified.** `doc.test.ts: a Condition is made with a value of the kind of its input`
+(an input of the same kind writes only the input; a string one brings '', and the result
+compiles); the mutation (the input alone) fails it. Reviews: ponytail (`valuePatch`
+reused, a doc comment put back); code review (2 important, 1 there before, 3 nits; all
+fixed): a Condition on a string or a color with a number `value`, which files made before
+have (the editor made them so), loads again and compares its number as it did (refusing
+it would have refused files that loaded the day before, `.zur` ones too:
+`features.rs: conditions_on_strings_and_colors_compare_them`); an input of another kind
+also clears `with` and turns `lt` and the rest to `eq` for a string or a color; the
+input's kind is found as the compiler finds it (`ops.ts: inputKind`, which the Inspector
+uses too); the `with` field offers only a Property of the input's kind (`withOptions`,
+not unit-tested: React). Mutations killed: the number `value` compared as a string, the
+`with` kept, the `op` kept. `bash scripts/verify.sh` OK (250 Rust tests, the editor's 29; the
+lite 92,415 bytes brotli).
+
+---
+
 ## 2026-12-02 18:55:38 - Session 4 (continued): the editor makes and shows string and color Conditions
 
 **Found at the start of this unit.** The code review of the easing unit found that b93b097

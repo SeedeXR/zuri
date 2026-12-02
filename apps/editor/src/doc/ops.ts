@@ -2,9 +2,10 @@
 // sensible defaults, grouping, duplicating and merging an imported document.
 // Framework-free; every function returns a new tree.
 
-import { type Node, append, clone, find, insert, node, parentOf, pathTo, remove, rootOf, walk } from './model.ts';
+import { valuePatch } from './autokey.ts';
+import { type Node, append, clone, find, insert, node, parentOf, pathTo, remove, rootOf } from './model.ts';
 import { uniqueName, uniquifyNames } from './refs.ts';
-import { type Schema, canParent, isAsset, refCandidates } from './schema.ts';
+import { type Schema, canParent, isAsset, refCandidates, resolveRef } from './schema.ts';
 
 export type Geometry = 'Rectangle' | 'Ellipse' | 'Polygon' | 'Star';
 
@@ -68,6 +69,30 @@ export function addTarget(roots: Node[], selection: string[], type: string, artb
 export const bindable = (schema: Schema, type: string): string[] =>
   (schema.types.get(type)?.properties ?? []).filter((p) => !['name', 'bytes'].includes(p.name) && p.kind !== 'reference' && p.kind !== 'property-name').map((p) => p.name);
 
+/**
+ * What a Condition (`id`, in `roots`) on the Property named `name` compares: a string or a
+ * color with one of its kind, the rest (a number, a bool, an enum) as numbers; none for a
+ * trigger. The Property is found as the compiler finds it.
+ */
+export function inputKind(schema: Schema, roots: readonly Node[], id: string, name: unknown): 'string' | 'color' | 'number' | 'none' {
+  const type = resolveRef(schema, roots, id, 'input', name)?.props.valueType;
+  if (type === 'string' || type === 'color') return type;
+  return type === undefined || type === 'number' || type === 'bool' || type === 'enum' ? 'number' : 'none';
+}
+const FIRST_VALUE = { string: '', color: '#000000', number: 1, none: undefined };
+
+/**
+ * What a Condition's input set to `input` writes: that; and, where its kind is another, a
+ * value of that kind, no `with` (one of the old kind is refused) and, for a string or a
+ * color, `eq` for a test they do not have (`lt` and the rest are false for them).
+ */
+export function conditionInput(schema: Schema, roots: readonly Node[], condition: Node, input: string): Record<string, unknown> {
+  const kind = inputKind(schema, roots, condition.id, input);
+  if (kind === inputKind(schema, roots, condition.id, condition.props.input)) return { input: input || undefined };
+  const ordered = !['eq', 'ne', undefined].includes(condition.props.op as string | undefined);
+  return { input: input || undefined, ...valuePatch(FIRST_VALUE[kind]), with: undefined, ...((kind === 'string' || kind === 'color') && ordered ? { op: 'eq' } : {}) };
+}
+
 /** A new child of `parent`, filled in so that it does something visible and compiles. */
 export function makeChild(type: string, roots: readonly Node[], parent: Node, schema: Schema): Node {
   // A reference to the first object that fits, so the new child compiles straight away.
@@ -102,10 +127,8 @@ export function makeChild(type: string, roots: readonly Node[], parent: Node, sc
       return node(type, { name: named('property'), valueType: 'number', value: 0 });
     case 'Condition': {
       // A string or a color is compared with a value of its kind.
-      const made = withRef({ op: 'eq', value: 1 }, 'input');
-      const input = [...walk(artboard ? [artboard] : [])].find((n) => n.type === 'Property' && n.props.name === made.props.input);
-      const type = input?.props.valueType;
-      return type === 'string' || type === 'color' ? { ...made, props: { ...made.props, value: type === 'color' ? '#000000' : '' } } : made;
+      const made = withRef({ op: 'eq' }, 'input');
+      return { ...made, props: { ...made.props, value: FIRST_VALUE[inputKind(schema, append(roots, parent.id, made), made.id, made.props.input)] } };
     }
     case 'Bind': {
       // What a Bind writes is a property of its parent: the likeliest of those it has.
