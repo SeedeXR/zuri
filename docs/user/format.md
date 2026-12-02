@@ -605,6 +605,9 @@ list what it may need. Variable fonts stay variable. Fonts with CFF outlines (mo
 embeds the whole font. The built file no longer says `glyphs`: a `.zur` that is dumped
 and rebuilt keeps the font it has.
 
+`zuri build` leaves out an asset that nothing refers to (an image no Image shows, a font
+no text is set in, a sound no Event plays): it would only weigh on the file.
+
 `"@path"` embeds a file at build time, relative to the JSON file. A 3D file (`.obj`,
 `.gltf`, `.glb`, `.fbx`) referenced this way is converted to Zuri's mesh format by the
 build. Without `@`, `bytes` is base64. Assets live at the top level and are shared by

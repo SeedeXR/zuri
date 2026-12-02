@@ -54,3 +54,33 @@ fn a_lottie_file_is_imported_beside_itself_and_what_is_left_out_is_said() {
     assert!(report["output"].as_str().unwrap().ends_with("words.zuri.json") && std::path::Path::new(report["output"].as_str().unwrap()).exists(), "{report}");
     assert_eq!(std::fs::read_to_string(format!("{dir}/words.json")).unwrap(), lottie);
 }
+
+#[test]
+fn build_leaves_out_unused_assets_and_validate_and_dump_keep_them() {
+    // A script nothing uses (that does not compile, then that does) and an image nothing
+    // shows: `validate` and `build` check them all, `build` leaves them out, `dump` of the
+    // source keeps them.
+    let dir = concat!(env!("CARGO_TARGET_TMPDIR"), "/unused");
+    std::fs::create_dir_all(dir).unwrap();
+    let source = |code: &str| {
+        format!(
+            r#"{{ "zuri": 1, "children": [ {{ "type": "ScriptAsset", "name": "spare", "code": "{code}" }},
+            {{ "type": "ImageAsset", "name": "pic", "bytes": "AAAA", "width": 1, "height": 1 }},
+            {{ "type": "Artboard", "width": 10, "height": 10, "children": [] }} ] }}"#
+        )
+    };
+    let zuri = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_zuri")).args(args).arg("--json").output().unwrap();
+    let path = format!("{dir}/scene.json");
+    std::fs::write(&path, source("return function(")).unwrap();
+    for command in ["validate", "build"] {
+        let out = zuri(&[command, &path]);
+        assert!(!out.status.success() && String::from_utf8_lossy(&out.stdout).contains("ScriptAsset 'spare' (object 0)"), "{command}");
+    }
+    std::fs::write(&path, source("return function() return {} end")).unwrap();
+    let built: serde_json::Value = serde_json::from_slice(&zuri(&["build", &path, "-o", &format!("{dir}/scene.zur")]).stdout).unwrap();
+    assert_eq!(built["objects"], 1, "{built}");
+    let dumped = zuri(&["dump", &path]);
+    let dumped: serde_json::Value = serde_json::from_slice(&dumped.stdout).unwrap();
+    let dumped = dumped.to_string();
+    assert!(dumped.contains("spare") && dumped.contains("pic"), "{dumped}");
+}

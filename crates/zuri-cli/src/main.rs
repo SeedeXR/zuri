@@ -362,8 +362,11 @@ fn run(a: &Args) -> Result<String> {
             Ok(done(format!("wrote {} - edit it, then: zuri build {0}", path.display()), serde_json::json!({ "output": path })))
         }
         Some("build") => {
-            let objects = load(a.file()?)?;
+            let mut objects = load(a.file()?)?;
             File::from_objects(objects.clone())?; // catch broken references before shipping
+                                                  // (Checked whole first: an asset left out must be right too, and what is said of
+                                                  // an object is where the source has it.)
+            zuri_import::leave_out_unused_assets(&mut objects);
             let bytes = format::write(&objects, 0)?;
             let out = out_path("zur")?;
             write(&out, &bytes)?;

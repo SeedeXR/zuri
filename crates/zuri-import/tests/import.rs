@@ -4502,3 +4502,20 @@ fn a_rive_file_says_its_scripts_are_left_out() {
     let (_, notes) = import_bytes("scripted.riv", &riv_bytes(7, &[], &objects)).unwrap();
     assert_eq!(notes, ["scripts (Luau bytecode that Rive signs: Zuri runs scripts written for it, as source) (2)"]);
 }
+
+#[test]
+fn a_build_leaves_out_the_assets_nothing_refers_to() {
+    // Two images and a font: only the image the Image names is kept, and what refers to
+    // what still finds it, though what came before it was left out.
+    let source = r#"{ "zuri": 1, "children": [
+        { "type": "ImageAsset", "name": "spare", "bytes": "AAAA", "width": 1, "height": 1 },
+        { "type": "FontAsset", "name": "Outfit", "bytes": "@Outfit.ttf" },
+        { "type": "ImageAsset", "name": "used", "bytes": "AAAA", "width": 1, "height": 1 },
+        { "type": "Artboard", "width": 10, "height": 10, "children": [ { "type": "Image", "name": "pic", "asset": "used" } ] } ] }"#;
+    let file = zuri_core::File::load(&zuri_import::build(source, &assets()).unwrap()).unwrap();
+    let images = file.roots_of(zuri_core::schema::t::IMAGE_ASSET);
+    assert_eq!(images.iter().map(|i| file.objects[*i as usize].str(zuri_core::schema::p::NAME)).collect::<Vec<_>>(), [Some("used")]);
+    assert!(file.roots_of(zuri_core::schema::t::FONT_ASSET).is_empty());
+    let pic = file.objects.iter().find(|o| o.str(zuri_core::schema::p::NAME) == Some("pic")).unwrap();
+    assert_eq!(pic.uint(zuri_core::schema::p::ASSET), Some(images[0] as u64));
+}

@@ -182,8 +182,8 @@ never committed) and from measurements of the lite wasm (2026-12-02, `zuri-lite.
   under the sampler's floor). A fully covered pixel of an opaque color over is that
   color, with no blend (2026-12-02, timed on a quiet machine: `hello` at 1000 px 3.4 to
   2.9 ms natively, 7.4 to 6.3 ms in the lite wasm; `badge` 3.7 to 3.4)
-- [ ] `zuri build` drops assets nothing uses; `.zur` served with HTTP compression
-  (examples: 238 KB raw, 110 KB brotli), said in the docs
+- [x] `zuri build` leaves out assets nothing refers to; `.zur` served with HTTP compression
+  (examples: 238 KB raw, 110 KB brotli), said in the web docs (2026-12-02)
 
 ## Milestone 2 - GPU rendering (see `docs/dev/rendering.md`)
 - [ ] Lift the three raster calls in `draw.rs` into a renderer trait (or a draw list: a cleared, reused list of those commands, which a worker can record and the main thread replay; the GPU is what lifts a 2000 px frame, 28 ms on the CPU, measured 2026-12-02)

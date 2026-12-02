@@ -147,6 +147,43 @@ pub fn compile(json: &str, base_dir: &Path) -> Result<Vec<zuri_core::format::Raw
     Ok(objects)
 }
 
+/// Leave out the assets nothing refers to (an image, a font, a sound... no object names):
+/// they would only weigh on the file. What came after one moves back, the parents and
+/// references to it too.
+// ponytail: a reference is a Ref property or a parent; a script that `require`s another
+// by name (to come: docs/dev/scripting.md) must count here when it does.
+pub fn leave_out_unused_assets(objects: &mut Vec<zuri_core::format::RawObject>) {
+    use zuri_core::schema::{self, Kind};
+    let is_ref = |key: u16| key == zuri_core::format::PARENT || schema::prop(key).is_some_and(|d| d.kind == Kind::Ref);
+    let mut used = vec![false; objects.len()];
+    for o in objects.iter() {
+        for (key, value) in &o.props {
+            if let (true, Value::Uint(at)) = (is_ref(*key), value) {
+                if let Some(used) = used.get_mut(*at as usize) {
+                    *used = true;
+                }
+            }
+        }
+    }
+    let kept: Vec<bool> = (0..objects.len()).map(|i| used[i] || schema::ref_class(objects[i].type_key) != 5).collect();
+    // (Where each kept one comes to: how many kept come before it.)
+    let to: Vec<u64> = kept.iter().scan(0u64, |n, keep| Some(std::mem::replace(n, *n + u64::from(*keep)))).collect();
+    let mut at = 0;
+    objects.retain(|_| {
+        at += 1;
+        kept[at - 1]
+    });
+    for o in objects.iter_mut() {
+        for (key, value) in o.props.iter_mut() {
+            if let (true, Value::Uint(r)) = (is_ref(*key), value) {
+                if let Some(moved) = to.get(*r as usize) {
+                    *r = *moved;
+                }
+            }
+        }
+    }
+}
+
 /// Cut every FontAsset that has `glyphs` down to the characters the document can show in
 /// it: the texts set in that font, every string a bind could put into a text (string
 /// values, Option names, formats, what a Bind pads with; digits, a number's signs, the
@@ -186,7 +223,10 @@ fn subset_fonts(objects: &mut [zuri_core::format::RawObject]) {
 
 /// Compile JSON source into validated `.zur` bytes (see [`compile`]).
 pub fn build(json: &str, base_dir: &Path) -> Result<Vec<u8>> {
-    let objects = compile(json, base_dir)?;
+    let mut objects = compile(json, base_dir)?;
+    // (Checked whole first: an asset left out is still one that must be right, and what is
+    // said of an object is where the source has it.)
     zuri_core::File::from_objects(objects.clone())?;
+    leave_out_unused_assets(&mut objects);
     zuri_core::format::write(&objects, 0)
 }

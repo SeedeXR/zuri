@@ -171,9 +171,12 @@ Finer control:
 
 | File | Contains | Size (brotli) |
 |---|---|---|
-| `zuri-lite.wasm` | shapes, animation, state machines, data binding, 3D models | 81 KB |
-| `zuri.wasm` (default) | + text | 134 KB |
-| `zuri-editor.wasm` | + JSON compile / decompile / schema | 185 KB |
+| `zuri-lite.wasm` | shapes, animation, state machines, data binding, 3D models | 90 KB |
+| `zuri.wasm` (default) | + text | 147 KB |
+| `zuri-editor.wasm` | + JSON compile / decompile / schema | 208 KB |
+
+(Measured 2026-12-02. A `.zur` is not compressed itself: serve it with HTTP compression,
+as the wasm is. The examples come to 238 KB as they are, 110 KB with brotli.)
 
 The lite build has no text: a Text draws nothing there, and so does anything clipped by a
 Text (an empty outline clips everything away; a Clip with `invert` cuts no hole there, and
@@ -188,13 +191,16 @@ const zur = editor.compile(jsonSource);              // Uint8Array; errors name 
 ```
 
 `compile` takes the source alone: a scene that names files (`"bytes": "@assets/font.ttf"`)
-is for `zuri build`, which reads them, subsets fonts and converts 3D models; or give the
+is for `zuri build`, which reads them, subsets fonts, converts 3D models and leaves out the
+assets nothing refers to; or give the
 bytes as base64.
 
 ## How it renders
 The runtime rasterizes on the CPU inside WebAssembly and the player puts the pixels on a
-2D canvas. Measured on an Apple M4 in Node: 3.8 ms per 800x600 frame of `hello`, 3 MB of
-wasm memory. That is right for UI-sized content; a GPU renderer for large canvases is on
+2D canvas. Measured on an Apple M4 in Node (the lite build, 2026-12-02): 2.7 ms per
+500x500 frame of `hello`; memory starts at 0.33 MB and comes to about 4 bytes for each
+pixel rendered, with a band of the paint's coverage and each clip's mask (1.6 MB at 500 by
+500, 17 MB at 2000 by 2000). That is right for UI-sized content; a GPU renderer for large canvases is on
 the [roadmap](../dev/rendering.md). Shader paints are drawn with WebGL2 (see [shaders](shaders.md)).
 
 ## Limits today

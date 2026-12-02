@@ -5,6 +5,36 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 16:20:03 - Session 4 (continued): assets nothing refers to left out of a build
+
+**Found at the start of this unit.** 81fe583 (the opaque copy) on `main`; 33f9531 (the
+refusal's words once) on `ci`, its waiter running. Every example that does not settle
+plays a loop or a pingpong (checked: none is busy for nothing).
+
+**Done.** `zuri build` (`zuri_import::compile`) leaves out the assets nothing refers to: a
+root object of the asset class that no reference or parent names; what came after it moves
+back by one, its parents and references too (`unused_assets_left_out`). The web docs: the
+builds' sizes of today (90, 147, 208 KB), `.zur` served with HTTP compression (the
+examples 238 KB, 110 with brotli), the lite's memory and time of today.
+
+**Reviews.** The code review: the leaving out ran in `compile`, which every command loads
+JSON through, so `zuri validate` passed an unused script or shader that did not compile,
+and `zuri dump` of a source lost its unused assets for good: it runs in `build` only now
+(`zuri_import::build`, the editor's export; the CLI's `build`, which the MCP server's runs
+too, calls `leave_out_unused_assets`), after the whole file is checked, which also keeps
+what an error says of an object where the source has it; one pass over the references
+with a table of where each goes (it was a pass for each asset left out); the CLI docs
+(`build`, and `dump`'s same bytes) and the web docs; a blank line in the format doc; a
+`ponytail:` note: a script's `require` of another, when it comes, must count as a
+reference. The ponytail review: the root check was the asset class's own (dropped).
+
+**Verified.** `bash scripts/verify.sh` exit 0 (OK); the lite wasm 91,845 bytes brotli (no
+change: a build-time pass); `build_leaves_out_unused_assets_and_validate_and_dump_keep_them`
+through the built command; mutation checks of the CLI's call, its order after the check,
+and the table of references: each caught.
+
+---
+
 ## 2026-12-02 16:01:32 - Session 4 (continued): a refusal's words once; an allocator measured
 
 **Done.** A player's refusal keeps only where it was refused at each place
