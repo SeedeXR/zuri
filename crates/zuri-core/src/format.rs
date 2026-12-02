@@ -116,7 +116,8 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Parse a `.zur` file. Never panics on malformed input.
+/// Parse a `.zur` file. Never panics on malformed input. A build without `text` or `json`
+/// (a player) reads a font without its bytes: what it would write back has none.
 pub fn read(bytes: &[u8]) -> Result<Vec<RawObject>> {
     let mut r = Reader { b: bytes, pos: 0 };
     if r.take(4).ok() != Some(MAGIC) {
@@ -160,7 +161,13 @@ pub fn read(bytes: &[u8]) -> Result<Vec<RawObject>> {
                 Some(1) => {
                     let n = r.varuint()?;
                     let n = usize::try_from(n).map_err(|_| Error("truncated file".into()))?;
-                    Value::Bytes(r.take(n)?.to_vec())
+                    let b = r.take(n)?;
+                    // A player without text never reads a font, which is often most of a
+                    // file: it is not copied (the memory of the file once, not twice).
+                    if cfg!(not(any(feature = "text", feature = "json"))) && type_key == crate::schema::t::FONT_ASSET && k == crate::schema::p::BYTES {
+                        continue;
+                    }
+                    Value::Bytes(b.to_vec())
                 }
                 Some(2) => Value::Float(f32::from_le_bytes(r.take(4)?.try_into().unwrap())),
                 Some(3) => Value::Color(u32::from_le_bytes(r.take(4)?.try_into().unwrap())),
@@ -279,6 +286,16 @@ mod tests {
         let bytes = write(&sample(), 7).unwrap();
         assert_eq!(read(&bytes).unwrap(), sample());
         assert_eq!(write(&read(&bytes).unwrap(), 7).unwrap(), bytes);
+    }
+
+    #[test]
+    fn a_player_without_text_leaves_a_font_unread() {
+        use crate::schema::{p, t};
+        let name = (p::NAME, Value::Bytes(b"Sans".to_vec()));
+        let font = vec![RawObject { type_key: t::FONT_ASSET, props: vec![name.clone(), (p::BYTES, Value::Bytes(b"glyf".to_vec()))] }];
+        let read = read(&write(&font, 0).unwrap()).unwrap();
+        let kept = cfg!(any(feature = "text", feature = "json"));
+        assert_eq!(read[0].props, if kept { font[0].props.clone() } else { vec![name] });
     }
 
     #[test]

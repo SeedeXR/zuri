@@ -168,15 +168,25 @@ never committed) and from measurements of the lite wasm (2026-12-02, `zuri-lite.
   at 0; the docs say it plays backwards): fixed 2026-12-02, a state's speed too, and its exit time
 - [x] A change of a color or an opacity leaves transforms and layout as they are (2026-12-02,
   `moved`): 300 Layouts and an animated fill, `advance` 0.145 ms to 0.0008 ms a frame
-- [ ] Direct states parse path data (`d`) again each frame (`pval`): once
-- [ ] Idle work: a Bind whose Property has not changed, a state whose animation has
-  ended, are skipped (measure on `rows` with many copies first)
+- [x] Measured, not worth it (2026-12-02): direct states parse path data (`d`) again each
+  frame (`pval`): a settled direct state keying a path of 300 commands advances in
+  0.023 ms a frame in the lite wasm (`target/scratch/direct/`). Idle work (a Bind whose
+  Property has not changed, a state whose animation has ended, skipped): the 0.067 ms
+  for 1000 copies above
 - [ ] Writes of a frame gathered and flushed once (a property keyed and bound, or
   blended, settles; blends no longer hang on document order)
-- [ ] Measure first: an instance holding only what it changed (the design values once,
-  in the File), and a player dropping the raw objects it has compiled (tracks, keys)
-- [ ] A Layout arranged again only when what it lays out changed (now: whenever anything
-  in the artboard moved)
+- [x] Measured, not worth it (2026-12-02): an instance holding only what it changed (the
+  design values once, in the File): a copy of `idle.json`'s row is 1,720 bytes, of which
+  its property values are about 380 (20 entries of 16 bytes and 5 lists, wasm32), and the
+  4 it binds would be its own anyway: about 12% of a copy. A Layout arranged again only
+  when what it lays out changed: 300 Layouts and one other node moving, `advance` is
+  0.34 ms a frame in the lite wasm, of which laying out is 0.08; the rest is placing all
+  1,200 nodes again (a node placed again only when it or a parent moved is the lever
+  there, if a scene needs it)
+- [ ] A player dropping the raw objects it has compiled (tracks, keys): measure first.
+  Measured 2026-12-02: a loaded file is its assets, mostly; a player without text leaves
+  a font's bytes unread since then (the lite loads a 10.5 MB file whose font is 10 MB in
+  10.5 MB of memory, not 21). Images and sounds are kept for the host to read and decode
 - [x] Measured, not worth it (2026-12-02): keeping flattened outlines (a native frame of
   `hello` at 500 px, sampled: compositing pixels 65%, coverage 20%, blur 13%, flattening
   under the sampler's floor). A fully covered pixel of an opaque color over is that

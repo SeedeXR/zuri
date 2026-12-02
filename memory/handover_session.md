@@ -5,6 +5,34 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 17:18:45 - Session 4 (continued): a font left unread by a player without text; four items measured
+
+**Found at the start of this unit.** 3397e9f's waiter was cut off with both gates
+passed (CI run 46893071534 success, engines exit 0): pushed to `main` by hand, `ci`
+deleted. bfd1b1a (quantize) on `ci`, its waiter running.
+
+**Done.** `format::read` in a build without `text` or `json` does not copy a FontAsset's
+`bytes` (the lite draws no text; a font is often most of a file): the lite loads
+`text_vertical_trim_test` (10.5 MB, a 10 MB font) in 10.5 MB of memory, not 21;
+`echo_show_demo` 7.8 to 6.0 MB. The quantize allowance is relative to the frame
+(review: past 8192 frames an f32 step is about 1e-3). Measured and recorded in the todo
+as not worth it: direct states parsing `d` each frame (0.023 ms), idle work (0.067 ms
+for 1000 copies, measured before), the design values held once in the File (about 12%
+of a row's 1,720 bytes), a Layout arranged only when its content changed (0.08 of
+0.34 ms for 300 Layouts; placing all 1,200 nodes is the rest).
+
+**Verified.** `format.rs: a_player_without_text_leaves_a_font_unread` in the player,
+`text` and `json` builds; mutations killed (the skip off, the skip of every bytes
+property, the json exception off). `bash scripts/verify.sh` OK (247 tests; the lite 92,011 bytes brotli).
+
+**Open.** About 17:20 the whole `target/` went missing (not by anything this session ran,
+nor any script of the repo; the disk was 94% full): with it the scratch tools
+(`target/scratch/litebench`, `mutate.py`, `stackgen`, the `.riv` sweep) and the running
+waiter's engines worktree. `waiter.sh` was written again from its text and run again
+for bfd1b1a.
+
+---
+
 ## 2026-12-02 16:40:15 - Session 4 (continued): quantize
 
 **Found at the start of this unit.** 33f9531 on `main`; 3397e9f (unused assets) on `ci`,

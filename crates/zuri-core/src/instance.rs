@@ -839,8 +839,9 @@ impl Instance {
 
     fn apply(&mut self, a: &Anim, frame: f32, mix: f32) {
         // Quantized, as Rive's `apply` has it: the frame it is in, whole (less a rounding
-        // error short of a whole frame), but the end of a duration that is not whole.
-        let frame = if a.quantize && frame < a.duration { (frame + 1e-3).floor() } else { frame };
+        // error short of a whole frame, a few f32 steps at any length), but the end of a
+        // duration that is not whole.
+        let frame = if a.quantize && frame < a.duration { (frame + frame.abs().max(1.0) * 1e-6).floor() } else { frame };
         for tr in &a.tracks {
             let Some(mut v) = sample(tr, frame) else { continue };
             if mix < 1.0 {

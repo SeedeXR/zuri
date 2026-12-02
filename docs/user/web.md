@@ -200,7 +200,8 @@ The runtime rasterizes on the CPU inside WebAssembly and the player puts the pix
 2D canvas. Measured on an Apple M4 in Node (the lite build, 2026-12-02): 2.7 ms per
 500x500 frame of `hello`; memory starts at 0.33 MB and comes to about 4 bytes for each
 pixel rendered, with a band of the paint's coverage and each clip's mask (1.6 MB at 500 by
-500, 17 MB at 2000 by 2000). That is right for UI-sized content; a GPU renderer for large canvases is on
+500, 17 MB at 2000 by 2000). A loaded file holds about its own size (the lite build leaves
+a font's bytes unread, since it draws no text). That is right for UI-sized content; a GPU renderer for large canvases is on
 the [roadmap](../dev/rendering.md). Shader paints are drawn with WebGL2 (see [shaders](shaders.md)).
 
 ## Limits today
