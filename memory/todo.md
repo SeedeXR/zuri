@@ -179,7 +179,7 @@ never committed) and from measurements of the lite wasm (2026-12-02, `zuri-lite.
 
 ## Milestone 2 - GPU rendering (see `docs/dev/rendering.md`)
 - [ ] Lift the three raster calls in `draw.rs` into a renderer trait (or a draw list: a cleared, reused list of those commands, which a worker can record and the main thread replay; the GPU is what lifts a 2000 px frame, 28 ms on the CPU, measured 2026-12-02)
-- [ ] Sparse-strip coverage on the CPU path (only tiles near edges: bandwidth). Memory: a paint's coverage is held 64 rows at a time since 2026-12-02 (`badge` at 2000 px: 37 MB to 17 MB, the pixels the same); clips are covered in bands too (`list` at 2000 px: 37 MB to 21 MB); still whole: a feathered paint's box, and each clip's mask (a surface's size: 4 MB at 2000 px), a mask of the clip's box next
+- [ ] Sparse-strip coverage on the CPU path (only tiles near edges: bandwidth). Memory: a paint's coverage is held 64 rows at a time since 2026-12-02 (`badge` at 2000 px: 37 MB to 17 MB, the pixels the same); clips are covered in bands too (`list` at 2000 px: 37 MB to 21 MB); still whole: a feathered paint's box, and a clip's mask, of its box since 2026-12-02 (`list` 21 to 19 MB)
 - [ ] WebGL2 / WebGPU compositor in `packages/web`; shader paints run in place
 - [ ] Unity backend (command buffer + HLSL) and Unreal backend (RDG + .usf)
 - [ ] Evaluate `vello_hybrid` once it is API-stable

@@ -71,10 +71,13 @@ and the upload. Measured: 0 of 600 idle frames rendered.
 - Coverage is computed over the whole bounding box of a paint, not just near its edges;
   it is held 64 rows at a time, a fill's and a clip's (a feathered paint's whole box: its
   blur crosses rows). Memory is about the 4 bytes of each pixel of the target, and a byte
-  for each of each clip's mask (the lite wasm, measured 2026-12-02 at 2000 by 2000: `badge`
-  17 MB, 37 before the bands; `list`, one clip, 21 MB, 37 before; a frame takes 27 ms). The memory the web player starts with is 0.33 MB (a 256 KB
+  for each pixel of each clip's box (the lite wasm, measured 2026-12-02 at 2000 by 2000:
+  `badge` 17 MB, 37 before the bands; `list`, one clip, 19 MB, 37 before; a frame takes
+  27 ms). The buffers keep the largest size they were given: a feathered paint over the
+  whole surface keeps its box's coverage for the frames after it. The memory the web player starts with is 0.33 MB (a 256 KB
   stack: `crates/zuri-ffi/build.rs`).
-- Clip masks are full-surface byte masks.
+- Clip masks are byte masks of the clip's box (a clip that covers the surface, a mask
+  the surface's size).
 - Flattened contours are rebuilt every frame (geometry outlines are cached, flattening is not).
 - Feather blurs the bounding box plus its reach.
 - 3D is software rasterized.

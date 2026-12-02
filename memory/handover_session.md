@@ -5,6 +5,30 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 15:12:00 - Session 4 (continued): a clip's mask of its box
+
+**Found at the start of this unit.** The bands' commit on `ci`, its waiter running.
+
+**Done.** A clip's mask is a byte for each pixel of its box (`Mask`: its pixels, where its
+box starts, how wide), not of the surface: the scissor is narrowed to the box while the
+clip lasts, so what is drawn, and the mask of a clip within it, fall inside it; each reads
+the mask by where it is (`Mask::at`). `list` at 2000 px: 21.2 MB to 19.3 MB; the lite 59
+bytes more. `clips_hold_their_boxes_and_meet`: two triangles cut across each other, the
+fill over both as much as both cover (each measured alone), the masks their boxes' size.
+
+**Reviews.** The ponytail review: a row of the mask for each reader (`Mask::row`), one
+pair of matches gone, the needless clear gone, the stale comment. The code review: the
+public `set_scissor` could widen the scissor past the box of a clip that lasts, and a
+fill then read past the mask (a panic where a stale byte was read before): it keeps
+within the clip's box now (`a_scissor_stays_within_the_clip`); the bands test added f32s
+to bytes (bytes now); the doc said what is held, not that the buffers keep their peak.
+
+**Verified.** `bash scripts/verify.sh` exit 0 (OK); the lite wasm 92,113 bytes brotli (the
+mask's box and the scissor kept within it: 271 more); mutation checks of the two readers
+of a mask by its box and of the scissor kept within the clip: each caught.
+
+---
+
 ## 2026-12-02 15:00:48 - Session 4 (continued): a paint covered in bands of rows
 
 **Found at the start of this unit.** 88f3025 (`moved`, short refusals) on `main`: CI

@@ -33,11 +33,32 @@ pub struct Raster {
     acc: Vec<f32>,
     mask: Vec<u8>,
     tmp: Vec<u8>,
-    /// Each clip's mask, and the scissor as it was before the clip narrowed it.
-    clips: Vec<(Vec<u8>, [i32; 4])>,
+    /// Each clip's mask (of its box), and the scissor as it was before the clip narrowed it.
+    clips: Vec<(Mask, [i32; 4])>,
     spare: Vec<Vec<u8>>,
     /// Gradient ramp, premultiplied, 8.8 fixed point (see `build_lut`).
     lut: Vec<[u16; 4]>,
+}
+
+/// A clip's mask: a byte for each pixel of its box, from `x0, y0`, `w` wide.
+struct Mask {
+    px: Vec<u8>,
+    x0: i32,
+    y0: i32,
+    w: usize,
+}
+
+impl Mask {
+    /// The box the mask is of.
+    fn box_(&self) -> [i32; 4] {
+        let h = self.px.len().checked_div(self.w).unwrap_or(0);
+        [self.x0, self.y0, self.x0 + self.w as i32, self.y0 + h as i32]
+    }
+
+    /// The mask from the pixel `x, y` (in the box) on, along its row.
+    fn row(&self, x: i32, y: i32) -> &[u8] {
+        &self.px[(y - self.y0) as usize * self.w + (x - self.x0) as usize..]
+    }
 }
 
 /// How many rows a fill covers at a time (see `fill`).
@@ -61,21 +82,22 @@ impl Raster {
         self.w = w as usize;
         self.h = h as usize;
         self.scissor = [0, 0, w as i32, h as i32];
-        self.spare.extend(self.clips.drain(..).map(|clip| clip.0));
+        self.spare.extend(self.clips.drain(..).map(|clip| clip.0.px));
     }
 
     pub fn scissor(&self) -> [i32; 4] {
         self.scissor
     }
-    /// Restrict drawing to a pixel rectangle (intersected with the surface).
+    /// Restrict drawing to a pixel rectangle (intersected with the surface, and with the box
+    /// of the clip that lasts: its mask holds no more).
     pub fn set_scissor(&mut self, s: [i32; 4]) {
-        self.scissor = [s[0].max(0), s[1].max(0), s[2].min(self.w as i32), s[3].min(self.h as i32)];
+        let b = self.clips.last().map_or([0, 0, self.w as i32, self.h as i32], |clip| clip.0.box_());
+        self.scissor = [s[0].max(0).max(b[0]), s[1].max(0).max(b[1]), s[2].min(self.w as i32).min(b[2]), s[3].min(self.h as i32).min(b[3])];
     }
 
     /// Intersect the current clip with the interior of `cs`, by the fill rule `rule` (see
     /// `coverage`). With `invert`, with all but that interior.
     pub fn push_clip(&mut self, cs: &[Contour], rule: u32, invert: bool) {
-        let (w, h) = (self.w, self.h);
         let mut m = self.spare.pop().unwrap_or_default();
         // The scissor is narrowed to the clip's box while it lasts.
         let o = self.scissor;
@@ -83,35 +105,36 @@ impl Raster {
             self.scissor = [o[0].max(b[0].floor() as i32), o[1].max(b[1].floor() as i32), o[2].min(b[2].ceil() as i32), o[3].min(b[3].ceil() as i32)];
         }
         let [x0, y0, x1, y1] = self.scissor;
-        // The mask is written inside the scissor and read there only (while a clip lasts
-        // the scissor is narrowed, never widened): what it held elsewhere is left.
+        // The mask is of the clip's box (the scissor, narrowed): what is drawn under it, and
+        // the mask of a clip within it, fall inside it.
         if x0 < x1 && y0 < y1 {
-            m.resize(w * h, 0);
             let rw = (x1 - x0) as usize;
+            m.resize(rw * (y1 - y0) as usize, 0);
             // (Covered a band of rows at a time, as a fill is: see `fill`.)
             for band in (y0..y1).step_by(BAND) {
                 let end = (band + BAND as i32).min(y1);
                 self.coverage(cs, x0 as f32, band as f32, rw, (end - band) as usize, rule);
                 let prev = self.clips.last().map(|clip| &clip.0);
                 for y in band..end {
-                    let row = y as usize * w + x0 as usize;
+                    let row = (y - y0) as usize * rw;
+                    let under = prev.map(|p| p.row(x0, y));
                     for x in 0..rw {
                         let c = self.mask[(y - band) as usize * rw + x] as u32;
                         let c = if invert { 255 - c } else { c };
-                        m[row + x] = match prev {
-                            Some(p) => div255(c * p[row + x] as u32) as u8,
+                        m[row + x] = match under {
+                            Some(u) => div255(c * u[x] as u32) as u8,
                             None => c as u8,
                         };
                     }
                 }
             }
         }
-        self.clips.push((m, o));
+        self.clips.push((Mask { px: m, x0, y0, w: (x1 - x0).max(0) as usize }, o));
     }
 
     pub fn pop_clip(&mut self) {
         if let Some((m, outer)) = self.clips.pop() {
-            self.spare.push(m);
+            self.spare.push(m.px);
             self.scissor = outer;
         }
     }
@@ -230,6 +253,7 @@ impl Raster {
             for y in band..end {
                 let mrow = &self.mask[(y - ry0) as usize * rw + (x0 - rx0) as usize..][..(x1 - x0) as usize];
                 let drow = y as usize * w + x0 as usize;
+                let under = clip.map(|c| c.row(x0, y));
                 // Device pixel centre of the first pixel of this row, mapped into paint space.
                 let (fx, fy) = (x0 as f32 + 0.5, y as f32 + 0.5);
                 let (mut lx, mut ly, dx, dy) = match paint {
@@ -241,8 +265,8 @@ impl Raster {
                 };
                 for (i, m) in mrow.iter().enumerate() {
                     let mut m = *m as u32;
-                    if let Some(c) = clip {
-                        m = div255(m * c[drow + i] as u32);
+                    if let Some(u) = under {
+                        m = div255(m * u[i] as u32);
                     }
                     if m != 0 {
                         let src = match (solid, paint) {
@@ -580,6 +604,49 @@ mod tests {
     use super::*;
     use crate::geom::pt;
 
+    // A clip's mask is of its box; one within another reads the outer's where they meet: a
+    // fill over both is as much as both cover each pixel (here two triangles, cut across
+    // each other), and the masks hold their boxes, not the surface.
+    #[test]
+    fn clips_hold_their_boxes_and_meet() {
+        let (w, h) = (40usize, 30usize);
+        let tri = |x0: f32, y0: f32, x1: f32, y1: f32| vec![Contour { pts: vec![pt(x0, y0), pt(x1, y0), pt(x0, y1)], closed: true }];
+        let (outer, inner, box_) = (tri(0.0, 0.0, 40.0, 60.0), tri(10.0, 8.0, 35.0, 27.0), square(15.0, 8.0, 38.0, 25.0));
+        // (What each covers alone: a fill of it.)
+        let alone = |cs: &[Contour]| {
+            let mut r = Raster::default();
+            r.begin(w as u32, h as u32);
+            let mut px = vec![0u8; w * h * 4];
+            r.fill(&mut px, cs, 0, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
+            px
+        };
+        let (a, b, inside) = (alone(&outer), alone(&inner), alone(&box_));
+        let mut r = Raster::default();
+        r.begin(w as u32, h as u32);
+        let mut px = vec![0u8; w * h * 4];
+        r.push_clip(&outer, 0, false);
+        r.push_clip(&inner, 0, false);
+        assert_eq!(r.clips.iter().map(|clip| clip.0.px.len()).collect::<Vec<_>>(), [40 * 30, 25 * 19]);
+        r.fill(&mut px, &box_, 0, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
+        for i in (0..w * h).filter(|i| inside[i * 4 + 3] == 255) {
+            let want = div255(a[i * 4 + 3] as u32 * b[i * 4 + 3] as u32) as u8;
+            assert!(px[i * 4 + 3].abs_diff(want) <= 1, "pixel {i}: {} for {want}", px[i * 4 + 3]);
+        }
+    }
+
+    // A scissor set while a clip lasts stays within the clip's box (its mask holds no more).
+    #[test]
+    fn a_scissor_stays_within_the_clip() {
+        let mut r = Raster::default();
+        r.begin(8, 8);
+        let mut px = vec![0u8; 8 * 8 * 4];
+        r.push_clip(&square(0.0, 0.0, 4.0, 8.0), 0, false);
+        r.set_scissor([0, 0, 8, 8]);
+        assert_eq!(r.scissor(), [0, 0, 4, 8]);
+        r.fill(&mut px, &square(0.0, 0.0, 8.0, 8.0), 0, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
+        assert!((0..64).all(|i| px[i * 4 + 3] == if i % 8 < 4 { 255 } else { 0 }));
+    }
+
     // A fill is covered a band of rows at a time: at every pixel, across the bands' edges,
     // it covers as the whole box covered at once does.
     #[test]
@@ -592,7 +659,7 @@ mod tests {
         // (A clip over it all first: it is covered in bands too.)
         r.push_clip(&square(0.0, 0.0, w as f32, h as f32), 0, false);
         r.fill(&mut px, &tri, 0, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
-        let held = r.acc.capacity() + r.mask.capacity();
+        let held = r.acc.capacity() * 4 + r.mask.capacity();
         assert!(held <= (w + 2) * BAND * 5, "{held} bytes held for {} pixels", w * h);
         r.pop_clip();
         r.coverage(&tri, 0.0, 0.0, w, h, 0);
