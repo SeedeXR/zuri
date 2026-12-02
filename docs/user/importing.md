@@ -314,7 +314,8 @@ What is imported:
   the even-odd rule where the file says so. An artboard that has one has what is in
   it clipped, and not its own paints. A clipping that is off is left out.
 
-- Animations, each with its frames a second, its length, how it loops and its speed.
+- Animations, each with its frames a second, its length, how it loops, its speed and
+  whether it goes a whole frame at a time (quantize).
   One with a work area is that stretch of itself. Keyed in them: the place, turn,
   scale and opacity of groups, Shapes and bones; the place, turn, scale and size of
   rectangles, ellipses, polygons and stars that are placed by their middle, a

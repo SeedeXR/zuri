@@ -59,6 +59,8 @@ pub struct Anim {
     pub duration: f32,
     pub looping: u32,
     pub speed: f32,
+    /// A whole frame at a time (`quantize`).
+    pub quantize: bool,
     pub tracks: Vec<Track>,
     /// (frame, Event file index): reported when playback passes the frame.
     pub cues: Vec<(f32, u32)>,
@@ -685,6 +687,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             duration: f(o(a), p::DURATION).max(0.0),
             looping: u(o(a), p::LOOP),
             speed: f(o(a), p::SPEED),
+            quantize: u(o(a), p::QUANTIZE) != 0,
             tracks,
             cues: kids(a, t::CUE).filter_map(|c| Some((f(o(c), p::FRAME), o(c).uint(p::EMIT)? as u32))).collect(),
         });

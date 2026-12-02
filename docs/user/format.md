@@ -298,6 +298,8 @@ and can paint its own box:
     { "type": "Key", "frame": 60, "value": 210 } ] } ] }
 ```
 
+- An Animation with **`"quantize": true`** goes a whole frame (of its `fps`) at a time, as
+  a flipbook does, not smoothly between them (Rive's quantize).
 - An Animation's **`speed`** multiplies its time (a State's `speed` multiplies it again).
   Below 0 it plays backwards: a one-shot starts at its end and ends at its start (the
   scene then settles), a loop and a pingpong run the other way; a seek goes to that

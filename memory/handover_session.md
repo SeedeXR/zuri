@@ -5,6 +5,28 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 16:40:15 - Session 4 (continued): quantize
+
+**Found at the start of this unit.** 33f9531 on `main`; 3397e9f (unused assets) on `ci`,
+its waiter running. The easing solver measured first: the slowest `advance` in the 535
+files is 0.12 ms a frame (`zombie_skins`), so its cost is no matter; it stays a fidelity
+item.
+
+**Done.** `quantize` (186, Animation, bool): a whole frame of its `fps` at a time, the frame
+it is in floored in `apply`, which the player, the state machine and a joystick all go
+through (as Rive's `LinearAnimation::apply`: `floor(time * fps) / fps`, read in
+rive-runtime's `linear_animation.cpp`), less a rounding error short of a whole frame
+(a joystick's handle in f32 can land at 1.9999999), and not at the end of a duration
+that is not whole (its last key is reached). The `.riv` importer brings Rive's `quantize` (it
+said it was left out). The lite is 92,020 bytes (brotli).
+
+**Verified.** `features.rs: a_quantized_animation_goes_a_whole_frame_at_a_time` (played,
+the end of 10.5 frames, a joystick at frame 5.775 and at 13/21's 1.9999999); mutations
+killed: the floor off, the end kept off, the rounding allowance off.
+`bash scripts/verify.sh` OK.
+
+---
+
 ## 2026-12-02 16:20:03 - Session 4 (continued): assets nothing refers to left out of a build
 
 **Found at the start of this unit.** 81fe583 (the opaque copy) on `main`; 33f9531 (the

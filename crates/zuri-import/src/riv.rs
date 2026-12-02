@@ -3910,11 +3910,11 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
                     _ => {}
                 }
             }
-            if from.u("quantize", 0) != 0 {
-                r.leave("animations that go a whole frame at a time (they go smoothly)");
-            }
             let mut o = Map::new();
             o.insert("type".into(), json!("Animation"));
+            if from.u("quantize", 0) != 0 {
+                o.insert("quantize".into(), json!(true));
+            }
             let fps = from.u("fps", 60).max(1) as f64;
             played.push((name.clone(), (end - start) / fps));
             o.insert("name".into(), json!(name));

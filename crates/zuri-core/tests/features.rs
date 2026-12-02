@@ -5603,3 +5603,39 @@ fn a_layout_follows_a_picture_that_comes_late() {
     inst.advance(0.0);
     assert_eq!(pixels(&mut inst)(17, 17), [0, 255, 0, 255]);
 }
+
+#[test]
+fn a_quantized_animation_goes_a_whole_frame_at_a_time() {
+    // `dot` from 0 to 10.5 over 10.5 frames at 10 a second, played, or scrubbed by a
+    // joystick's handleX bound to `h`.
+    let scene = |quantize: bool, stick: bool| {
+        let stick =
+            if stick { r#"{ "type": "Joystick", "xAnimation": "go", "children": [ { "type": "Bind", "source": "h", "property": "handleX" } ] },"# } else { "" };
+        play(&load(&format!(
+            r#"{{ "type": "Artboard", "width": 10, "height": 10, "children": [
+              {{ "type": "ViewModel", "name": "vm", "children": [ {{ "type": "Property", "name": "h", "valueType": "number" }} ] }},
+              {{ "type": "Node", "name": "dot" }}, {stick}
+              {{ "type": "Animation", "name": "go", "fps": 10, "duration": 10.5, "quantize": {quantize}, "children": [
+                {{ "type": "Track", "target": "dot", "property": "x", "children": [
+                  {{ "type": "Key", "frame": 0, "value": 0 }}, {{ "type": "Key", "frame": 10.5, "value": 10.5 }} ] }} ] }} ] }}"#
+        )))
+    };
+    // Smoothly, at 0.55 s it is at 5.5; quantized, at 5 (the frame it is in), as Rive's.
+    // Its end, 10.5, is reached.
+    for (dt, smooth, whole) in [(0.55, 5.5, 5.0), (2.0, 10.5, 10.5)] {
+        let x_at = |quantize| {
+            let mut inst = scene(quantize, false);
+            inst.advance(dt);
+            x_of(&inst, "dot")
+        };
+        assert!((x_at(false) - smooth).abs() < 1e-3 && x_at(true) == whole, "{dt} s: {} {}", x_at(false), x_at(true));
+    }
+    // A joystick scrubs it whole too: handleX 0.1 is frame 5.775; -13/21 is frame 2,
+    // which in f32 comes to 1.9999999.
+    let mut inst = scene(true, true);
+    for (h, whole) in [(0.1, 5.0), (-13.0 / 21.0, 2.0)] {
+        inst.set_number("h", h);
+        inst.advance(0.0);
+        assert_eq!(x_of(&inst, "dot"), whole, "handleX {h}");
+    }
+}

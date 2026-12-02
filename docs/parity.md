@@ -46,6 +46,7 @@ Last updated 2026-12-02.
 | Interpolation: linear, hold, cubic bezier | Done | `features.rs: keys_interpolate_hold...`, `instance.rs: easing_endpoints_and_shape` |
 | Loop modes: one-shot, loop, ping-pong | Done | `runtime.rs` |
 | Animation speed | Done | property `speed` |
+| Quantize (a whole frame at a time) | Done | property `quantize`; `features.rs: a_quantized_animation_goes_a_whole_frame_at_a_time` |
 | Path morphing | Done | Key a Path's `d`; `features.rs` |
 | String, enum and boolean keys (stepped) | Done | hold semantics |
 | Work area, elastic and custom easing | Partial | Elastic keys: `interp` `elastic`, `elasticIn`, `elasticInOut` with `amplitude` and `period` (Rive: an Easing of in / out / in-out, Amplitude, Period) (`features.rs: elastic_keys...`). Rive's page (rive.app/docs/editor/animate-mode/interpolation-easing, read 2026-11-16) gives no formula or defaults: the curve here is a sine that dies away as (1 - t)^6, period 0.5 and amplitude 1 by default, so a file made to match Rive by eye may differ. Custom easing is `cubic` with four numbers, as CSS has them. The editor has a work area (Shift-drag on the timeline's ruler: the frames Play goes round while editing; `apps/editor/test/browser.mjs`), without handles on its ends and not kept with the document. |

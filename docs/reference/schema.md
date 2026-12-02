@@ -338,6 +338,7 @@ A timeline of Tracks. Lives inside Artboard.
 | `duration` | number | `60.0` | Animation length in frames. |
 | `loop` | `oneshot` `loop` `pingpong` | `oneshot` | What happens when the animation reaches its end. |
 | `speed` | number | `1.0` | Playback speed multiplier (an Animation's, or a State's on its animation). Below 0 it plays backwards: a one-shot from its end to its start, where it ends; a State's exit time counts what has been played either way. |
+| `quantize` | boolean | `false` | Animation: plays a whole frame at a time (of its `fps`), as a flipbook does, not smoothly between them. |
 
 ## Track
 

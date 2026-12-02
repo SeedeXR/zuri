@@ -1195,7 +1195,7 @@ fn a_rive_file_comes_in_with_its_animations() {
     let (source, _) = scene(vec![animation(vec![]); 10_000]);
     assert!(source.contains(r#""name": "move 10000""#));
 
-    // How an animation loops and how fast; a turn in degrees; a second animation of one
+    // How an animation loops and how fast, a whole frame at a time; a turn in degrees; a second animation of one
     // name. And what is not keyed is said: a property Zuri has not, an object the file
     // has not, a key that is no number, the color of a paint that is hidden (place 10,
     // its color 11), and where a path is that is not placed by its middle (place 12):
@@ -1219,12 +1219,19 @@ fn a_rive_file_comes_in_with_its_animations() {
     rest.extend(keyed(5, 14));
     rest.extend([animation(vec![]), (31, vec![(55, S("move 2"))])]);
     let (source, notes) = scene(rest);
-    let wanted = [r#""loop": "pingpong""#, r#""speed": 2.0"#, r#""property": "rotation""#, r#""value": 90.0"#, r#""name": "move 2""#, r#""name": "move 2 2""#];
+    let wanted = [
+        r#""loop": "pingpong""#,
+        r#""speed": 2.0"#,
+        r#""quantize": true"#,
+        r#""property": "rotation""#,
+        r#""value": 90.0"#,
+        r#""name": "move 2""#,
+        r#""name": "move 2 2""#,
+    ];
     for wanted in wanted.into_iter().chain([r#""property": "width""#]) {
         assert!(source.contains(wanted), "{wanted} in {source}");
     }
     let said = [
-        "animations that go a whole frame at a time (they go smoothly)",
         "keys of Rectangle originX",
         "keys of Rectangle x",
         "keys of Shape x",
