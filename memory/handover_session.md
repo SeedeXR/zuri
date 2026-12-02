@@ -5,6 +5,44 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 13:24:54 - Session 4 (continued): the owner's study, efficiency, and negative speed
+
+**The owner's ask (2026-12-02).** Use `research/software_user_research` (the owner's own
+study of a shipping vector-animation editor and runtime; `research/` is never committed)
+to improve Zuri, and find how the lite wasm can be lean in RAM, size, CPU and GPU.
+
+**Done.** Two read-only agents compared the study's 17 documents with Zuri's code;
+the lite wasm was measured (`target/scratch/litebench`: `bench.mjs`, `mem.mjs`). What came
+of both is the new "Efficiency of the player" section of `memory/todo.md`, with the
+numbers. The study's scripting chapter describes both a Luau and a WASM backend behind
+one VM interface in the studied editor: Zuri's VM-independent API fits; the Luau
+decision stands. First item: negative `speed` (a one-shot sat on frame 0 and never
+ended, so the scene never settled): `map_frame` is told the direction and counts a
+backwards one-shot from its end; a state's negative speed does the same; a transition's
+exit time counts what was played, either way.
+
+**Reviews.** The code review: a seek of a backwards one-shot showed its end at any time
+(the playhead of one counts from its end: `seek` puts it there); a scene with an
+input-fed script made and compared its inputs each frame (the Properties' values are
+compared where they are now, and the inputs made only when one changed); one message
+for four refusals of an input (an input of a Bind with no script says so); an input of
+two values of its own took one silently (refused); negative `speed` undocumented
+(`speed`'s schema text and the format doc). The ponytail review: the todo's efficiency
+section lost what Milestone 2 already holds (the draw list, banded coverage: folded
+into its items with the numbers), the unmeasured items are "measure first", the
+fidelity items moved to Milestone 1, a `zuri mcp` patch tool dropped (nothing asks for
+it). Kept: `frames.min(0.0)` in `map_frame` (a seek can put a backwards one-shot's
+playhead past 0).
+
+**Verified.** `bash scripts/verify.sh` exit 0 (OK); the lite wasm 92,202 bytes brotli;
+mutation checks of the backwards one-shot, the exit time's magnitude, the state's and the
+animation's direction, the seek, the inputs compared in place, the no-script refusal and
+the count of an input's values: each caught.
+
+**Open.** The rest of the efficiency section, in its order.
+
+---
+
 ## 2026-12-02 12:59:45 - Session 4 (continued): a script's inputs
 
 **Found at the start of this unit.** 403692d on `main`: CI `success` on all three (the

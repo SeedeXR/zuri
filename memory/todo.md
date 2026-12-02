@@ -129,9 +129,46 @@ Last updated: 2026-11-30 (audited against the tree on 2026-11-16).
 - [~] Audio: `AudioAsset`; an Event with an `asset` and `volume` plays it (`features.rs: an_event_names_the_sound_the_host_plays`); C ABI `zuri_file_sound_*`, `zuri_instance_event_sound` (`smoke.c`); the web player decodes and plays (`test/browser.mjs`, `examples/sound.json`); `zuri info` lists events with their sounds; the editor imports a sound and sets it on an Event; Unity plays it on an `AudioSource` (uncompressed WAV, decoded by `ZuriWav`; PlayMode test `Player_PlaysTheSoundOfAnEvent`); Unreal makes a Sound Wave on import (`USoundFactory`) and `Advance` plays it 2D in a game world (`Zuri.Sound`, which sees the audio device start it); the editor's state machine preview plays them (`Sounds`, exported by the web package, `test/browser.mjs`; the preview itself in `apps/editor/test/browser.mjs`). The editor's toolbar has a mute for the preview where the file has a sound (2026-11-17, `apps/editor/test/browser.mjs`): no sound is started while it is on. Missing: compressed formats in Unity, sounds in a cooked Unreal game (not tried), looping / stopping / pitch
 - [ ] Scripting: the design is `docs/dev/scripting.md`; a converter is in since 2026-12-02 (a Bind's `script`, a ScriptAsset's `convert`, the sandbox, a time limit on every call, a memory limit; the `scripting` feature, on in the `zuri` command); `reverseConvert` and a script's inputs in since 2026-12-02 too; next then the C ABI and the hosts, the WASI web build, the other kinds, and the trust of `memory/trust.md`. Luau (the owner's decision, 2026-12-02), behind a scripting API Zuri owns (protocols like Rive's: Converter, Node, Layout, Test, PathEffect; scripts hold handles and paths, never Rust references), source in files compiled on load, a time limit on every call, never in the lite build, formulas a converter of their own. Checked 2026-12-02 (a scratch crate, `mlua` 0.10 with `luau` and `vendored`): it builds and runs natively; for `wasm32-unknown-unknown` it does not (no C++ standard library); for `wasm32-wasip1` with wasi-sdk 34 it builds and runs under Node's WASI (1.0 MB release; with `-fwasm-exceptions`, the new exception instructions throughout (`-mllvm -wasm-use-legacy-eh=false`, `-C llvm-args=-wasm-use-legacy-eh=false`), libc++ and libc++abi and libunwind from the `eh` sysroot, `-include stdlib.h`, and the emulated process clocks). So the web build with scripting is a WASI build with a shim in the browser; not yet seen in a browser. Checked 2026-12-02 too: a .riv holds a script as Luau bytecode (a ScriptAsset's FileAssetContents: a byte of Rive's, then the bytecode, version 6, types 3), signed (libhydrogen `hydro_sign`, context "RiveCode"; rive-runtime checks it against Rive's public key, `src/importers/text_asset_importer.cpp`, and `File::acceptsScript` drops an unsigned one where signed scripts are required): Zuri can run a .riv's scripts only as bytecode Rive signed, or not at all (its own are source). The cost to a native library (a scratch cdylib, macOS arm64, opt-level s, LTO, stripped): 16.7 KB to 956 KB with Luau, and it links the system libc++ (`/usr/lib/libc++.1.dylib`); the static library (Unreal's) 5.6 MB to 7.7 MB before linking. Not measured: Windows (the MSVC C++ runtime), Linux (libstdc++), Android, iOS.
 
+- [ ] Fidelity seen in the owner's study (2026-12-02): quantize (stepped animation; the
+  `.riv` importer drops it), conditions on strings and colors (they compare a number
+  now), the cubic easing solved by Newton steps (24 bisections a sample now)
+
+## Efficiency of the player (the owner's ask, 2026-12-02: the lite wasm in RAM, size, CPU, GPU)
+
+From the owner's study of a shipping editor and runtime (`research/software_user_research`,
+never committed) and from measurements of the lite wasm (2026-12-02, `zuri-lite.wasm`
+92,119 bytes brotli, Node, examples/dist at 500 px unless said):
+
+- Measured: memory is about 9 bytes per pixel rendered (a coverage buffer of 4 per
+  pixel of a paint's box, two byte masks, the 4-byte target): `badge` 3.5 MB at 500 px,
+  10.4 MB at 1000, 37.4 MB at 2000 (28 ms a frame there, past 60 fps); a player starts
+  at 1.11 MB, most of it Rust's default 1 MB stack. Not worth it (measured):
+  `opt-level = "z"` (-6.6% brotli, 6 to 34% slower a frame), `wasm-opt` (raw -12%,
+  brotli +0.8%), SIMD by the compiler alone (no change). Not measured: a nightly
+  `build-std` with `panic_immediate_abort`, another allocator than dlmalloc.
+- [ ] The stack: 1 MB to 256 KB (128 KB played every example), after a worst-case scene
+  (nested artboards 8 deep, deep groups) runs in wasm: about -0.75 MB per player
+- [ ] Upright square clips (a Layout's, the artboard's) narrow the scissor with no mask;
+  an upright rectangle filled without a coverage pass
+- [x] Negative `speed`: a one-shot sat on frame 0 and never finished (`map_frame` clamped
+  at 0; the docs say it plays backwards): fixed 2026-12-02, a state's speed too, and its exit time
+- [ ] A change of paint (a color, opacity) leaves transforms and layout as they are
+  (`dirty` is one flag: `update_world` and every Layout run again for any change)
+- [ ] Direct states parse path data (`d`) again each frame (`pval`): once
+- [ ] Idle work: a Bind whose Property has not changed, a state whose animation has
+  ended, are skipped (measure on `rows` with many copies first)
+- [ ] Writes of a frame gathered and flushed once (a property keyed and bound, or
+  blended, settles; blends no longer hang on document order)
+- [ ] Measure first: an instance holding only what it changed (the design values once,
+  in the File), and a player dropping the raw objects it has compiled (tracks, keys)
+- [ ] Flattened outlines kept per node until their geometry or scale changes; a
+  Layout arranged again only when what it lays out changed
+- [ ] `zuri build` drops assets nothing uses; `.zur` served with HTTP compression
+  (examples: 238 KB raw, 110 KB brotli), said in the docs
+
 ## Milestone 2 - GPU rendering (see `docs/dev/rendering.md`)
-- [ ] Lift the three raster calls in `draw.rs` into a renderer trait
-- [ ] Sparse-strip coverage on the CPU path
+- [ ] Lift the three raster calls in `draw.rs` into a renderer trait (or a draw list: a cleared, reused list of those commands, which a worker can record and the main thread replay; the GPU is what lifts a 2000 px frame, 28 ms on the CPU, measured 2026-12-02)
+- [ ] Sparse-strip coverage on the CPU path (also memory: the coverage buffer and masks of a strip or band, not of a paint's whole box: about 9 to 5 bytes a pixel, 37 MB to ~17 MB at 2000 px, measured 2026-12-02)
 - [ ] WebGL2 / WebGPU compositor in `packages/web`; shader paints run in place
 - [ ] Unity backend (command buffer + HLSL) and Unreal backend (RDG + .usf)
 - [ ] Evaluate `vello_hybrid` once it is API-stable

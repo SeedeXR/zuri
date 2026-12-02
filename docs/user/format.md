@@ -298,6 +298,11 @@ and can paint its own box:
     { "type": "Key", "frame": 60, "value": 210 } ] } ] }
 ```
 
+- An Animation's **`speed`** multiplies its time (a State's `speed` multiplies it again).
+  Below 0 it plays backwards: a one-shot starts at its end and ends at its start (the
+  scene then settles), a loop and a pingpong run the other way; a seek goes to that
+  time of the timeline, and it plays on backwards from there; a State's `exitTime`
+  counts what has been played, either way.
 - A **Track** animates one property of one object. Any number or color property can be
   animated, including gradient stops, trim values, 3D rotation, shader parameters and font weight.
   The property has to be one the `target` has, and one that holds a value: a Stroke

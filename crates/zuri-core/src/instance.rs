@@ -296,9 +296,10 @@ pub struct Instance {
     /// turned it round, and what that gave the Property (none: nothing it can hold).
     #[cfg(feature = "scripting")]
     reversed: Vec<Option<(PVal, Option<Held>)>>,
-    /// Per Bind with a script: its inputs as they were last set on its `self`.
+    /// Per Bind with a script: what the Properties its inputs read held when they were last
+    /// set on its `self`.
     #[cfg(feature = "scripting")]
-    fed: Vec<Option<crate::script::Inputs>>,
+    fed: Vec<Option<Vec<Held>>>,
     pub(crate) time: f64,
     /// `File::image_gen` as last seen: a late `set_image` must redraw a settled scene.
     image_gen: u32,
@@ -593,13 +594,18 @@ impl Instance {
     /// is playing (a state machine has no one timeline).
     pub fn seek(&mut self, seconds: f32) -> bool {
         let seconds = if seconds.is_finite() { seconds.max(0.0) } else { 0.0 };
-        let Player::Anim { time, .. } = &mut self.player else { return false };
-        *time = seconds as f64;
+        let file = self.file.clone();
+        let Player::Anim { idx, time } = &mut self.player else { return false };
+        // (A one-shot played backwards counts its time from its end, below 0: `map_frame`.)
+        let a = &file.artboards[self.ab].anims[*idx];
+        *time = match a.looping == 0 && a.speed < 0.0 && a.fps > 0.0 {
+            true => f64::from(seconds) - f64::from(a.duration / a.fps),
+            false => f64::from(seconds),
+        };
         // Nested artboards run on their own clocks: restart them and run them to the same
         // time, so a scrubbed or exported frame does not depend on what was shown before.
         // ponytail: one step of `seconds`. A nested state machine that needs several frames
         // to settle (chained transitions, exit times) can differ from real playback.
-        let file = self.file.clone();
         // ponytail: a `count` that the animation keys is followed at the next advance, and
         // the copies made then start from their beginning.
         let mut room = self.room;
@@ -694,7 +700,7 @@ impl Instance {
                 let a = &file.artboards[self.ab].anims[idx];
                 let before = time;
                 let time = time + (dt * a.speed) as f64;
-                let (frame, finished) = map_frame(a, time * a.fps as f64);
+                let (frame, finished) = map_frame(a, time * a.fps as f64, a.speed < 0.0);
                 self.apply(a, frame, 1.0);
                 cues(a, before * a.fps as f64, time * a.fps as f64, &mut self.events);
                 self.player = Player::Anim { idx, time };
@@ -839,7 +845,7 @@ impl Instance {
                     let waited = tr.exit_time <= 0.0
                         || layer.states[rt.cur].anim.is_none_or(|a| {
                             let a = &ab.anims[a];
-                            a.duration <= 0.0 || rt.time * (a.fps * a.speed / a.duration) as f64 >= tr.exit_time as f64
+                            a.duration <= 0.0 || (rt.time * (a.fps * a.speed / a.duration) as f64).abs() >= tr.exit_time as f64
                         });
                     waited
                         && tr.conds.iter().all(|c| {
@@ -958,7 +964,7 @@ impl Instance {
         let st = &layer.states[state];
         let play = |this: &mut Instance, anim: usize, mix: f32| {
             let a = &ab.anims[anim];
-            let (frame, finished) = map_frame(a, time * (a.fps * a.speed) as f64);
+            let (frame, finished) = map_frame(a, time * (a.fps * a.speed) as f64, a.speed * st.speed < 0.0);
             this.apply(a, frame, mix);
             !finished
         };
@@ -1208,12 +1214,13 @@ impl Instance {
     #[cfg(feature = "scripting")]
     fn feed(&mut self, i: usize, b: &crate::file::BindDef) {
         let Some(script) = b.script.filter(|_| b.inputs.iter().any(|input| input.slot.is_some())) else { return };
-        let now = self.script_inputs(b);
-        if self.fed[i].as_ref() == Some(&now) {
-            return;
-        }
-        if self.fed[i].is_some() {
-            let file = self.file.clone();
+        // (Compared where they are: nothing is made of them in a frame they have not changed.)
+        let mut slots = b.inputs.iter().filter_map(|input| input.slot);
+        if let Some(seen) = &self.fed[i] {
+            if slots.clone().zip(seen).all(|(at, held)| self.vm[at].value() == *held) {
+                return;
+            }
+            let (file, now) = (self.file.clone(), self.script_inputs(b));
             let name = file.objects[script as usize].str(p::NAME).unwrap_or("script");
             if let Some(vm) = self.scripts.as_mut() {
                 vm.feed(i, name, &now);
@@ -1223,7 +1230,7 @@ impl Instance {
             self.converted[i] = None;
             self.reversed[i] = self.synced[i].clone().filter(|_| b.dir == 2).map(|v| (v, None));
         }
-        self.fed[i] = Some(now);
+        self.fed[i] = Some(slots.by_ref().map(|at| self.vm[at].value()).collect());
     }
 
     /// What the instance's scripts, and its nested artboards', said went wrong since this
@@ -3230,13 +3237,15 @@ fn weight(vm: &[VmVal], &(_, value, slot): &(usize, f32, Option<usize>)) -> f32 
 }
 
 /// Timeline position for an elapsed frame count, and whether playback has ended.
-fn map_frame(a: &Anim, frames: f64) -> (f32, bool) {
+fn map_frame(a: &Anim, frames: f64, back: bool) -> (f32, bool) {
     let d = a.duration as f64;
     if d <= 0.0 {
         return (0.0, true);
     }
-    let frames = frames.max(0.0);
+    // (Played `back`wards, by a negative speed, the elapsed frames go below 0: a one-shot
+    // counts them from its end. A loop and a pingpong wrap them as they wrap the rest.)
     let (frame, finished) = match a.looping {
+        0 if back => ((d + frames.min(0.0)).max(0.0), frames <= -d),
         0 => (frames.min(d), frames >= d),
         // The remainder by hand, as `geom::wrap` has it: `%` on floats is the math
         // library's exact one, with a 128-bit division behind it (2 KB of the wasm).

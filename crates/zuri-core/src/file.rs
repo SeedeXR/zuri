@@ -835,18 +835,18 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                 let name = o(input).str(p::NAME).unwrap_or("");
                 // (Not one of the methods the runtime calls, which a field of that name would hide.)
                 let methods = ["init", "convert", "reverseConvert", "update"];
-                if script.is_none() || name.is_empty() || methods.contains(&name) || inputs.iter().any(|seen| &*seen.name == name) {
-                    bail!(
-                        "{}: a ScriptInput has a name of its own, not a method's (init, convert, reverseConvert, update), in a Bind with a script",
-                        describe(objects, input as usize)
-                    );
+                if script.is_none() {
+                    bail!("{}: a ScriptInput is for a Bind with a script", describe(objects, input as usize));
+                }
+                if name.is_empty() || methods.contains(&name) || inputs.iter().any(|seen| &*seen.name == name) {
+                    bail!("{}: a ScriptInput has a name of its own, not a method's (init, convert, reverseConvert, update)", describe(objects, input as usize));
                 }
                 let (color, text, source) = (o(input).color(p::COLOR_VALUE), o(input).str(p::TEXT_VALUE).map(Arc::from), slot(input, p::SOURCE)?);
                 // ponytail: a trigger's input, which would call the script's method of its name,
                 // when one is needed.
-                if source.is_some_and(|at| out.vm[at].ty == 2) || (source.is_some() && (color.is_some() || text.is_some() || o(input).get(p::VALUE).is_some()))
-                {
-                    bail!("{}: a ScriptInput is a value of its own or a Property's (`source`, not a trigger), not both", describe(objects, input as usize));
+                let given = [o(input).get(p::VALUE).is_some(), color.is_some(), text.is_some(), source.is_some()];
+                if source.is_some_and(|at| out.vm[at].ty == 2) || given.into_iter().filter(|given| *given).count() > 1 {
+                    bail!("{}: a ScriptInput is one value of its own or a Property's (`source`, not a trigger)", describe(objects, input as usize));
                 }
                 inputs.push(ScriptInput { name: name.into(), slot: source, num: f(o(input), p::VALUE), color, text });
             }

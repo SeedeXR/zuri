@@ -337,7 +337,7 @@ A timeline of Tracks. Lives inside Artboard.
 | `fps` | number | `60.0` | Frames per second the animation's key frames are expressed in. |
 | `duration` | number | `60.0` | Animation length in frames. |
 | `loop` | `oneshot` `loop` `pingpong` | `oneshot` | What happens when the animation reaches its end. |
-| `speed` | number | `1.0` | Playback speed multiplier. |
+| `speed` | number | `1.0` | Playback speed multiplier (an Animation's, or a State's on its animation). Below 0 it plays backwards: a one-shot from its end to its start, where it ends; a State's exit time counts what has been played either way. |
 
 ## Track
 
@@ -561,7 +561,7 @@ A node of the state graph. Lives inside Layer.
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `kind` | `animation` `entry` `any` `exit` `blend` `direct` | `animation` | What a state does. `blend` mixes its BlendAnimation children along `input`; `direct` lays each of them over the design values, at its own weight. |
 | `animation` | reference |  | The Animation a State or BlendAnimation plays. |
-| `speed` | number | `1.0` | Playback speed multiplier. |
+| `speed` | number | `1.0` | Playback speed multiplier (an Animation's, or a State's on its animation). Below 0 it plays backwards: a one-shot from its end to its start, where it ends; a State's exit time counts what has been played either way. |
 | `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
 
 ## BlendAnimation

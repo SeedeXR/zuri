@@ -5395,8 +5395,8 @@ fn a_script_has_inputs() {
         File::load(&format::write(&objects, 0).unwrap()).map(|_| ()).unwrap_err().0
     };
     let unscripted = source("return function() return {} end", r#"{ "type": "ScriptInput", "name": "a", "value": 1 }"#).replace(r#", "script": "scale""#, "");
+    assert!(refused(&unscripted).contains("a ScriptInput is for a Bind with a script"));
     for doc in [
-        unscripted,
         source("return function() return {} end", r#"{ "type": "ScriptInput", "value": 1 }"#),
         source("return function() return {} end", r#"{ "type": "ScriptInput", "name": "a", "value": 1 }, { "type": "ScriptInput", "name": "a", "value": 2 }"#),
         source("return function() return {} end", r#"{ "type": "ScriptInput", "name": "convert", "value": 1 }"#),
@@ -5407,8 +5407,9 @@ fn a_script_has_inputs() {
         r#"{ "type": "Property", "name": "out", "valueType": "string" }"#,
         r#"{ "type": "Property", "name": "out", "valueType": "string" }, { "type": "Property", "name": "go", "valueType": "trigger" }"#,
     );
-    for doc in [source("return function() return {} end", r#"{ "type": "ScriptInput", "name": "k", "source": "k", "value": 10 }"#), trigger] {
-        assert!(refused(&doc).contains("a ScriptInput is a value of its own or a Property's"), "{doc}");
+    let twice = source("return function() return {} end", r##"{ "type": "ScriptInput", "name": "k", "value": 2, "colorValue": "#ff0000" }"##);
+    for doc in [source("return function() return {} end", r#"{ "type": "ScriptInput", "name": "k", "source": "k", "value": 10 }"#), trigger, twice] {
+        assert!(refused(&doc).contains("a ScriptInput is one value of its own or a Property's"), "{doc}");
     }
     // An input's name is no other object's: a drawable object an animation names may have it too.
     let shared = source("return function() return { convert = function(self, n) return n end } end", r#"{ "type": "ScriptInput", "name": "dot", "value": 1 }"#).replace(
@@ -5432,4 +5433,54 @@ fn a_script_has_inputs() {
     capped.advance(0.1);
     capped.advance(0.1);
     assert_eq!((x_of(&capped, "dot"), capped.number("n")), (10.0, Some(3.0)));
+}
+
+#[test]
+fn an_animation_with_a_negative_speed_plays_backwards_and_ends() {
+    // A one-shot of a second moving `dot` from 0 to 10, at `speed` -1: it starts at its end,
+    // goes back, and ends (the scene settles) at its start.
+    let file = load(
+        r#"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "Node", "name": "dot" },
+          { "type": "Animation", "name": "back", "fps": 10, "duration": 10, "speed": -1, "children": [
+            { "type": "Track", "target": "dot", "property": "x", "children": [
+              { "type": "Key", "frame": 0, "value": 0 }, { "type": "Key", "frame": 10, "value": 10 } ] } ] } ] }"#,
+    );
+    let mut inst = play(&file);
+    assert_eq!(x_of(&inst, "dot"), 10.0);
+    inst.advance(0.5);
+    assert!((x_of(&inst, "dot") - 5.0).abs() < 1e-3, "{}", x_of(&inst, "dot"));
+    inst.advance(0.6);
+    assert_eq!(x_of(&inst, "dot"), 0.0);
+    assert!(!inst.advance(0.1), "a one-shot played back to its start has ended");
+    // A seek goes to that time of its timeline (3 of 10 frames at 0.3 s), and it plays on
+    // backwards from there.
+    let mut sought = play(&file);
+    assert!(sought.seek(0.3));
+    sought.advance(0.0);
+    assert!((x_of(&sought, "dot") - 3.0).abs() < 1e-3, "{}", x_of(&sought, "dot"));
+    sought.advance(0.1);
+    assert!((x_of(&sought, "dot") - 2.0).abs() < 1e-3, "{}", x_of(&sought, "dot"));
+    // A state's own negative speed does it too, and its exit time counts what it has
+    // played: the whole of it, backwards, then on to `rest` (which puts `dot` at 99).
+    let file = load(
+        r#"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "Node", "name": "dot" },
+          { "type": "Animation", "name": "a", "fps": 10, "duration": 10, "children": [
+            { "type": "Track", "target": "dot", "property": "x", "children": [
+              { "type": "Key", "frame": 0, "value": 0 }, { "type": "Key", "frame": 10, "value": 10 } ] } ] },
+          { "type": "Animation", "name": "still", "fps": 10, "duration": 1, "children": [
+            { "type": "Track", "target": "dot", "property": "x", "children": [ { "type": "Key", "frame": 0, "value": 99 } ] } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+            { "type": "State", "name": "entry", "kind": "entry", "children": [ { "type": "Transition", "to": "back" } ] },
+            { "type": "State", "name": "back", "animation": "a", "speed": -1, "children": [ { "type": "Transition", "to": "rest", "exitTime": 1 } ] },
+            { "type": "State", "name": "rest", "animation": "still" } ] } ] } ] }"#,
+    );
+    let mut machine = play(&file);
+    assert_eq!(x_of(&machine, "dot"), 10.0);
+    machine.advance(0.5);
+    assert!((x_of(&machine, "dot") - 5.0).abs() < 1e-3, "{}", x_of(&machine, "dot"));
+    machine.advance(0.6);
+    machine.advance(0.1);
+    assert_eq!(x_of(&machine, "dot"), 99.0);
 }
