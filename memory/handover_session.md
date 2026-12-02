@@ -5,6 +5,32 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 15:52:41 - Session 4 (continued): an opaque pixel copied, not blended
+
+**Found at the start of this unit.** ad7d55c (a clip's mask of its box) on `main`: CI
+`success`, engines exit 0.
+
+**Measured first.** A native frame of `hello` at 500 px, sampled with macOS `sample`:
+compositing pixels (`fill`) 65%, coverage 20%, blur 13%, `seg` 3%, flattening under the
+sampler's floor (a cache of flattened outlines: not worth it, the todo says so).
+
+**Done.** Where a pixel is covered wholly by an opaque color and the blend is over, it is
+that color: copied, not blended (the same bytes: `div255(c * 255) == c` for every c, every
+golden the same). Timed on a quiet machine, the two builds alternating, five runs each:
+`hello` at 1000 px 3.39-3.50 to 2.86-2.91 ms natively, `badge` 3.67-3.78 to 3.32-3.47; in
+the lite wasm `hello` 7.42 to 6.30 ms. The lite 51 bytes more. (Timed first while the
+engines gate ran: lost in its noise.)
+
+**Reviews.** The ponytail review: the shortcut an `if` / `else`, one step of the paint's
+place for both. The code review: the todo lost the Layout half of an item (back as its
+own); the copy rests on `div255(c * 255) == c`, which a test now keeps
+(`a_whole_opaque_pixel_is_what_the_blend_gives`).
+
+**Verified.** `bash scripts/verify.sh` exit 0 (OK); the lite wasm 92,100 bytes brotli; every
+golden the same; the timings above, alternating the two builds on a quiet machine.
+
+---
+
 ## 2026-12-02 15:12:00 - Session 4 (continued): a clip's mask of its box
 
 **Found at the start of this unit.** The bands' commit on `ci`, its waiter running.

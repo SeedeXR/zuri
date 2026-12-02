@@ -303,14 +303,19 @@ impl Raster {
                             (None, Paint::Solid(_)) => unreachable!(),
                         };
                         let d = &mut px[(drow + i) * 4..(drow + i) * 4 + 4];
-                        let s = [div255(src[0] as u32 * m), div255(src[1] as u32 * m), div255(src[2] as u32 * m), div255(src[3] as u32 * m)];
-                        if blend == 0 {
-                            let inv = 255 - s[3];
-                            for ch in 0..4 {
-                                d[ch] = (s[ch] + div255(d[ch] as u32 * inv)) as u8;
-                            }
+                        // (Covered wholly by what is opaque, over: it is what is there.)
+                        if m == 255 && src[3] == 255 && blend == 0 {
+                            d.copy_from_slice(&src);
                         } else {
-                            blend_px(d, s, blend);
+                            let s = [div255(src[0] as u32 * m), div255(src[1] as u32 * m), div255(src[2] as u32 * m), div255(src[3] as u32 * m)];
+                            if blend == 0 {
+                                let inv = 255 - s[3];
+                                for ch in 0..4 {
+                                    d[ch] = (s[ch] + div255(d[ch] as u32 * inv)) as u8;
+                                }
+                            } else {
+                                blend_px(d, s, blend);
+                            }
                         }
                     }
                     lx += dx;
@@ -603,6 +608,18 @@ pub fn unpremultiply(px: &mut [u8]) {
 mod tests {
     use super::*;
     use crate::geom::pt;
+
+    // A pixel covered wholly by an opaque color, over, is copied (`fill`): the same bytes as
+    // the blend, which this keeps true.
+    #[test]
+    fn a_whole_opaque_pixel_is_what_the_blend_gives() {
+        assert!((0..=255u32).all(|c| div255(c * 255) == c));
+        let mut r = Raster::default();
+        r.begin(4, 4);
+        let mut px = [40u8, 80, 120, 255].repeat(16);
+        r.fill(&mut px, &square(0.0, 0.0, 4.0, 4.0), 0, &Paint::Solid(0xff336699), 1.0, 0, 0.0, None);
+        assert!(px.chunks(4).all(|p| p == [0x33, 0x66, 0x99, 255]));
+    }
 
     // A clip's mask is of its box; one within another reads the outer's where they meet: a
     // fill over both is as much as both cover each pixel (here two triangles, cut across

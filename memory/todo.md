@@ -172,8 +172,13 @@ never committed) and from measurements of the lite wasm (2026-12-02, `zuri-lite.
   blended, settles; blends no longer hang on document order)
 - [ ] Measure first: an instance holding only what it changed (the design values once,
   in the File), and a player dropping the raw objects it has compiled (tracks, keys)
-- [ ] Flattened outlines kept per node until their geometry or scale changes; a
-  Layout arranged again only when what it lays out changed
+- [ ] A Layout arranged again only when what it lays out changed (now: whenever anything
+  in the artboard moved)
+- [x] Measured, not worth it (2026-12-02): keeping flattened outlines (a native frame of
+  `hello` at 500 px, sampled: compositing pixels 65%, coverage 20%, blur 13%, flattening
+  under the sampler's floor). A fully covered pixel of an opaque color over is that
+  color, with no blend (2026-12-02, timed on a quiet machine: `hello` at 1000 px 3.4 to
+  2.9 ms natively, 7.4 to 6.3 ms in the lite wasm; `badge` 3.7 to 3.4)
 - [ ] `zuri build` drops assets nothing uses; `.zur` served with HTTP compression
   (examples: 238 KB raw, 110 KB brotli), said in the docs
 
