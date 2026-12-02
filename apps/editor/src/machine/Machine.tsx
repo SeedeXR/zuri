@@ -5,6 +5,7 @@
 import { Play, Plus, Square, X, Zap } from 'lucide-react';
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useRef, useState, useSyncExternalStore } from 'react';
 import { addChild, addState, addTransition, deleteNodes, select, togglePlay } from '../actions.ts';
+import { valueOf } from '../doc/autokey.ts';
 import { type Node, append } from '../doc/model.ts';
 import { labelOf, makeChild } from '../doc/ops.ts';
 import { propDef } from '../doc/schema.ts';
@@ -20,11 +21,11 @@ import { type Placed, STATE_H, STATE_W, layoutLayer } from './graph.ts';
 const KIND_COLORS: Record<string, string> = { entry: 'fill-success', any: 'fill-warning', exit: 'fill-danger', blend: 'fill-accent' };
 const OPS: Record<string, string> = { eq: '=', ne: '≠', lt: '<', le: '≤', gt: '>', ge: '≥' };
 
-/** "hover = 1 & pulse": what has to hold for a transition to fire. Triggers have no comparison. */
+/** "hover = 1 & pulse": what has to hold for a transition to fire. Triggers have no comparison; one with `with` compares with that Property. */
 function conditionText(transition: Node, triggers: ReadonlySet<unknown>): string {
   return transition.children
     .filter((c) => c.type === 'Condition')
-    .map((c) => (triggers.has(c.props.input) ? String(c.props.input) : `${String(c.props.input ?? '?')} ${OPS[String(c.props.op ?? 'eq')]} ${c.props.value ?? 0}`))
+    .map((c) => (triggers.has(c.props.input) ? String(c.props.input) : `${String(c.props.input ?? '?')} ${OPS[String(c.props.op ?? 'eq')]} ${String(c.props.with ?? valueOf(c) ?? 0)}`))
     .join(' & ');
 }
 

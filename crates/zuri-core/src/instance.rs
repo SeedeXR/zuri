@@ -3378,23 +3378,50 @@ fn elastic_ease([reach, turn, shift, _]: [f32; 4], way: u32, t: f32) -> f32 {
     from + by * (1.0 + reach * (1.0 - t).powi(6) * geom::sin_cos((t - shift) * turn).0)
 }
 
-/// CSS-style cubic-bezier easing: find the curve parameter where x == `t`, return y.
-pub fn cubic_ease([x1, y1, x2, y2]: [f32; 4], t: f32) -> f32 {
-    let bez = |a: f32, b: f32, s: f32| {
-        let u = 1.0 - s;
-        3.0 * u * u * s * a + 3.0 * u * s * s * b + s * s * s
-    };
-    let (x1, x2) = (x1.clamp(0.0, 1.0), x2.clamp(0.0, 1.0));
-    let (mut lo, mut hi) = (0.0f32, 1.0f32);
-    for _ in 0..24 {
-        let mid = (lo + hi) * 0.5;
-        if bez(x1, x2, mid) < t {
-            lo = mid;
-        } else {
-            hi = mid;
+/// Cubic-bezier easing (CSS's): y where the curve's x is `x`, found as Rive's
+/// `CubicInterpolatorSolver` finds it (rive-runtime 016761e), in its order of operations:
+/// a guess from 11 samples of the curve, then 4 Newton steps, or halving where it is
+/// nearly flat.
+pub fn cubic_ease([x1, y1, x2, y2]: [f32; 4], x: f32) -> f32 {
+    // The curve's coefficients on an axis, as Rive works them out, x(t) or y(t), and x's slope.
+    let k = |a1: f32, a2: f32| [1.0 - 3.0 * a2 + 3.0 * a1, 3.0 * a2 - 6.0 * a1, 3.0 * a1];
+    let at = |t: f32, [a, b, c]: [f32; 3]| ((a * t + b) * t + c) * t;
+    let xs = k(x1.clamp(0.0, 1.0), x2.clamp(0.0, 1.0));
+    let slope = |t: f32| 3.0 * xs[0] * t * t + 2.0 * xs[1] * t + xs[2];
+    const STEP: f32 = 0.1;
+    let (mut start, mut i) = (0.0f32, 1);
+    while i != 10 && at(i as f32 * STEP, xs) <= x {
+        start += STEP;
+        i += 1;
+    }
+    let (v0, v1) = (at((i - 1) as f32 * STEP, xs), at(i as f32 * STEP, xs));
+    // (Where the samples are the same, Rive divides by nothing: its start.)
+    let mut t = start + if v1 > v0 { (x - v0) / (v1 - v0) * STEP } else { 0.0 };
+    let first = slope(t);
+    if first >= 0.001 {
+        for _ in 0..4 {
+            let s = slope(t);
+            if s == 0.0 {
+                break;
+            }
+            t -= (at(t, xs) - x) / s;
+        }
+    } else if first != 0.0 {
+        let mut end = start + STEP;
+        for _ in 0..10 {
+            t = start + (end - start) / 2.0;
+            let off = at(t, xs) - x;
+            if off > 0.0 {
+                end = t;
+            } else {
+                start = t;
+            }
+            if off.abs() <= 1e-7 {
+                break;
+            }
         }
     }
-    bez(y1, y2, (lo + hi) * 0.5)
+    at(t, k(y1, y2))
 }
 
 /// Value of a track at `frame`.
@@ -3434,8 +3461,16 @@ mod tests {
         assert!(cubic_ease(ease, 0.0).abs() < 1e-3);
         assert!((cubic_ease(ease, 1.0) - 1.0).abs() < 1e-3);
         assert!((cubic_ease(ease, 0.5) - 0.5).abs() < 1e-3);
-        assert!(cubic_ease(ease, 0.25) < 0.25); // ease-in-out starts slow
-        assert!((cubic_ease([0.0, 0.0, 1.0, 1.0], 0.3) - 0.3).abs() < 1e-3); // linear
+        // Linear.
+        assert!((cubic_ease([0.0, 0.0, 1.0, 1.0], 0.3) - 0.3).abs() < 1e-3);
+        // Rive's values, to the bit (its solver, ported to float32 in Python): where the
+        // curve is flat in the middle, and two others (ease-in-out starts slow).
+        assert_eq!(cubic_ease([1.0, -0.5, 0.0, 1.5], 0.5), 0.5);
+        assert_eq!(cubic_ease([0.42, 0.0, 0.58, 1.0], 0.25), 0.129_161_94);
+        assert_eq!(cubic_ease([0.25, 0.1, 0.25, 1.0], 0.3), 0.513_315_26);
+        // (Where it is nearly flat at the guess, by halving.)
+        assert_eq!(cubic_ease([0.9995, 1.5, 0.0, -0.5], 0.5), 0.474_007_67);
+        assert_eq!(cubic_ease([0.9999, 1.5, 0.0, -0.5], 0.49995), 0.510_673_1); // (halving stopped early)
     }
 
     #[test]

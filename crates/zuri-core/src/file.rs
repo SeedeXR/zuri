@@ -779,7 +779,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                         let has = |key| o(c).get(key).is_some();
                         if has(p::COLOR_VALUE) && ty != 3 || has(p::TEXT_VALUE) && ty != 4 || has(p::VALUE) && matches!(ty, 3 | 4) {
                             bail!(
-                                "{}: a Condition's value must be of its input's kind (a #color for a color, a string for a string)",
+                                "{}: a Condition's value must be of its input's kind (a #color for a color, a string for a string: one that begins with # is spelled textValue)",
                                 describe(objects, s as usize)
                             );
                         }

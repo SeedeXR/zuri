@@ -5,6 +5,51 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 18:55:38 - Session 4 (continued): the editor makes and shows string and color Conditions
+
+**Found at the start of this unit.** The code review of the easing unit found that b93b097
+(conditions, on `ci`, its waiter stopped before it could reach `main`) broke the editor:
+it made every Condition with `value: 1`, which a Condition on a string or a color input
+is now refused for; its Inspector showed `value` as a number beside `colorValue` and
+`textValue`; the machine's graph showed `value` alone.
+
+**Done.** A Condition is made with a value of its input's kind ('' or #000000); the
+Inspector edits its value as one row of its input's kind (as a Key's and a Start's);
+the graph shows `with`, or the value however it is spelled; the refusal says that a
+string beginning with `#` is spelled `textValue` (format.md too).
+
+**Verified.** `doc.test.ts: a Condition is made with a value of the kind of its input`
+(compiled by the runtime); the mutation (made as before) fails it. Open: a Condition
+whose input is changed from a number to a string keeps its number until its value is
+edited (the todo). `bash scripts/verify.sh` OK (250 Rust tests, the editor's 29).
+
+---
+
+## 2026-12-02 18:46:25 - Session 4 (continued): the cubic easing solved as Rive's
+
+**Found at the start of this unit.** b93b097 (conditions) committed; 0517b6f's waiter
+still on CI. The last of the owner's study's fidelity items: Zuri bisected 24 times for
+the cubic easing's t; Rive (`cubic_interpolator_solver.cpp`, rive-runtime 016761e) guesses
+from 11 samples, then takes 4 Newton steps, or halves where the curve is nearly flat, or
+keeps the guess where it is flat. Measured (`target/scratch/tools/ease.py`, both in
+float32 over a grid of curves, inside a key): up to 0.0038 apart, where x(t) is flat
+in the middle; there Rive's is the true value (a symmetric curve's middle: 0.5, not
+0.496), the bisection found the first t that rounds to it.
+
+**Done.** `cubic_ease` is Rive's solver, in its order of operations (and fewer curve
+evaluations: 11 and up to 8, not 24); where two samples are the same, Rive divides by
+nothing, Zuri keeps the sample's start.
+
+**Verified.** `instance.rs: easing_endpoints_and_shape`: Rive's values to the bit for the
+flat middle, two ordinary curves, a nearly flat one (halving), and one where halving
+stops early. Mutations killed: no Newton, no halving, no early stop, no guess from the
+samples. Reviews: ponytail (a history note, a looser assert and a comment's place cut;
+the coefficients worked out once an axis: the same raw wasm, kept); code review (nothing
+in the solver; its findings were of b93b097, in the entry above). `bash scripts/verify.sh`
+OK (250 tests; the lite 92,456 bytes brotli).
+
+---
+
 ## 2026-12-02 18:32:10 - Session 4 (continued): conditions on strings and colors
 
 **Found at the start of this unit.** 0517b6f (settle) on `ci`, its waiter running. A

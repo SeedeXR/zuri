@@ -30,13 +30,19 @@ function startedProperty(doc: readonly Node[], node: Node): Node | undefined {
 }
 
 /**
- * What kind of value a Key, Property or Start holds: decided by the track's property, the
- * valueType, or (a Start's) the nested artboard's Property it starts.
+ * What kind of value a Key, Property, Start or Condition holds: decided by the track's
+ * property, the valueType, (a Start's) the nested artboard's Property it starts, or (a
+ * Condition's) its input's.
  */
 export function valueKind(doc: readonly Node[], node: Node): 'number' | 'color' | 'string' | 'boolean' | 'enum' | 'none' {
   if (node.type === 'Start') {
     const started = startedProperty(doc, node);
     return started ? valueKind(doc, started) : 'number';
+  }
+  if (node.type === 'Condition') {
+    // A string or a color is compared with a value of its kind; the rest with a number.
+    const type = resolveRef(schema, doc, node.id, 'input', node.props.input)?.props.valueType;
+    return type === 'string' || type === 'color' ? type : 'number';
   }
   if (node.type === 'Property') {
     const type = node.props.valueType ?? 'number';

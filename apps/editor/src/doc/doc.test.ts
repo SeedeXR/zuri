@@ -287,6 +287,31 @@ test('new objects compile', () => {
   compiles(roots);
 });
 
+test('a Condition is made with a value of the kind of its input', () => {
+  const kinds: [string, unknown][] = [
+    ['string', ''],
+    ['color', '#000000'],
+    ['number', 1],
+  ];
+  for (const [valueType, value] of kinds) {
+    const roots = fromSource(
+      JSON.stringify({
+        zuri: 1,
+        children: [
+          { type: 'Artboard', name: 'a', width: 10, height: 10, children: [
+            { type: 'ViewModel', children: [{ type: 'Property', name: 'p', valueType }] },
+            { type: 'StateMachine', children: [{ type: 'Layer', children: [{ type: 'State', name: 's', children: [{ type: 'Transition', to: 's' }] }] }] },
+          ] },
+        ],
+      }),
+    );
+    const transition = [...walk(roots)].find((n) => n.type === 'Transition')!;
+    const condition = makeChild('Condition', roots, transition, schema);
+    assert.deepEqual([condition.props.input, condition.props.value], ['p', value]);
+    compiles(append(roots, transition.id, condition));
+  }
+});
+
 test('the objects no tool draws are made with names and sensible values', () => {
   let roots = example('hello');
   const artboard = roots.find((r) => r.type === 'Artboard')!;

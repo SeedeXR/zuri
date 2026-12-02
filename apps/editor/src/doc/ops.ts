@@ -2,7 +2,7 @@
 // sensible defaults, grouping, duplicating and merging an imported document.
 // Framework-free; every function returns a new tree.
 
-import { type Node, append, clone, find, insert, node, parentOf, pathTo, remove, rootOf } from './model.ts';
+import { type Node, append, clone, find, insert, node, parentOf, pathTo, remove, rootOf, walk } from './model.ts';
 import { uniqueName, uniquifyNames } from './refs.ts';
 import { type Schema, canParent, isAsset, refCandidates } from './schema.ts';
 
@@ -100,8 +100,13 @@ export function makeChild(type: string, roots: readonly Node[], parent: Node, sc
       return node(type, { position: 1, color: '#ffffff' });
     case 'Property':
       return node(type, { name: named('property'), valueType: 'number', value: 0 });
-    case 'Condition':
-      return withRef({ op: 'eq', value: 1 }, 'input');
+    case 'Condition': {
+      // A string or a color is compared with a value of its kind.
+      const made = withRef({ op: 'eq', value: 1 }, 'input');
+      const input = [...walk(artboard ? [artboard] : [])].find((n) => n.type === 'Property' && n.props.name === made.props.input);
+      const type = input?.props.valueType;
+      return type === 'string' || type === 'color' ? { ...made, props: { ...made.props, value: type === 'color' ? '#000000' : '' } } : made;
+    }
     case 'Bind': {
       // What a Bind writes is a property of its parent: the likeliest of those it has.
       const has = bindable(schema, parent.type);

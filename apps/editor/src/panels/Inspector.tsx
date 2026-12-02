@@ -48,7 +48,7 @@ function PropertyRows({ node }: { node: Node }) {
   const live = isKeyed(schema, state, node);
   useSyncExternalStore(live ? preview.subscribe : NEVER, () => (live ? preview.pose : 0));
   const { doc } = state;
-  const sugar = node.type === 'Key' || node.type === 'Property' || node.type === 'Start';
+  const sugar = node.type === 'Key' || node.type === 'Property' || node.type === 'Start' || node.type === 'Condition';
   return (
     <div className="flex flex-col gap-[3px] py-0.5 pr-2.5 pl-3">
       {schema.types.get(node.type)?.properties.map((def) => {
