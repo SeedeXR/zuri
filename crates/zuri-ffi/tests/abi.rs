@@ -65,7 +65,28 @@ fn a_c_program_can_drive_the_runtime() {
         // (The C runtime as a DLL, as Rust's and Luau's objects have it: clang's own is the static one.)
         (
             "clang",
-            &["-D_CRT_SECURE_NO_WARNINGS", "-fms-runtime-lib=dll", "-lkernel32", "-lntdll", "-luserenv", "-lws2_32", "-ladvapi32", "-lbcrypt", "-ldbghelp"],
+            // (And not the static one, which something else in the link names: found 2026-12-02,
+            // `__imp_` symbols left unresolved beside libucrt.)
+            &[
+                "-D_CRT_SECURE_NO_WARNINGS",
+                "-fms-runtime-lib=dll",
+                "-Xlinker",
+                "/NODEFAULTLIB:libcmt.lib",
+                "-Xlinker",
+                "/NODEFAULTLIB:libucrt.lib",
+                "-Xlinker",
+                "/NODEFAULTLIB:libvcruntime.lib",
+                "-lmsvcrt",
+                "-lucrt",
+                "-lvcruntime",
+                "-lkernel32",
+                "-lntdll",
+                "-luserenv",
+                "-lws2_32",
+                "-ladvapi32",
+                "-lbcrypt",
+                "-ldbghelp",
+            ],
         )
     } else if cfg!(target_os = "macos") {
         ("cc", &["-lSystem", "-lc++"])

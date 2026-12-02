@@ -21,12 +21,8 @@ Checked (2026-12-02, recorded in `memory/todo.md`):
 - A native library grows by about 940 KB (macOS arm64, size-optimized, LTO, stripped) and
   links the system C++ runtime (`libc++` on macOS). Windows, Linux, Android and iOS are
   not measured.
-- A `.riv` holds its scripts as Luau **bytecode**, signed by Rive (libhydrogen
-  `hydro_sign`, context `RiveCode`, Rive's public key in rive-runtime's
-  `src/importers/text_asset_importer.cpp`; the bytes are a flags byte, a 64-byte
-  signature when bit 7 is set, then the bytecode: `include/rive/signed_content_header.hpp`).
-  Not yet decided: whether Zuri runs that bytecode where Rive's signature holds, or leaves a
-  `.riv`'s scripts out (said) and runs only source.
+- A `.riv` holds its scripts as Luau bytecode that Rive signs; what Zuri does with
+  that, and its own trust: `memory/trust.md`.
 
 ## Rive's shape, which Zuri keeps
 

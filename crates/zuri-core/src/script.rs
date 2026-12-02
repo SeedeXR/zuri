@@ -3,7 +3,9 @@
 //! and the VM within a memory limit. What crosses between Zuri and a script is a `Value`,
 //! copied in and out: a script never holds a reference into the scene.
 
-use std::{cell::Cell, collections::HashMap, rc::Rc, sync::Arc, time::Duration, time::Instant};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::{collections::HashMap, time::Duration, time::Instant};
 
 use mlua::{Function, Lua, LuaOptions, StdLib, Table, VmState};
 
@@ -32,11 +34,13 @@ const KEPT: usize = 32;
 /// The VM of one instance: each user of a script (a Bind) has a `self` of its own.
 pub(crate) struct Vm {
     lua: Lua,
-    deadline: Rc<Cell<Instant>>,
+    /// When the call that runs ends, in nanoseconds from `start`.
+    deadline: Arc<AtomicU64>,
+    start: Instant,
     /// By user: its `self`, or none where it could not be made (said once).
     selves: HashMap<usize, Option<Table>>,
-    /// What went wrong, oldest first, for the host.
-    pub(crate) errors: Vec<String>,
+    /// What went wrong, and what the scripts printed, oldest first, for the host.
+    pub(crate) said: Arc<Mutex<Vec<String>>>,
 }
 
 impl Vm {
@@ -44,22 +48,43 @@ impl Vm {
         // The libraries Rive opens, less `os`; no `coroutine` or `debug`; the sandbox.
         let libs = StdLib::TABLE | StdLib::STRING | StdLib::UTF8 | StdLib::BIT | StdLib::MATH | StdLib::BUFFER;
         let lua = Lua::new_with(libs, LuaOptions::new()).expect("the libraries Zuri asks for are Luau's");
-        let deadline = Rc::new(Cell::new(Instant::now()));
+        let (start, deadline) = (Instant::now(), Arc::new(AtomicU64::new(0)));
         let past = deadline.clone();
-        lua.set_interrupt(move |_| match Instant::now() > past.get() {
+        lua.set_interrupt(move |_| match start.elapsed().as_nanos() as u64 > past.load(Ordering::Relaxed) {
             true => Err(mlua::Error::runtime("the script ran past its time limit")),
             false => Ok(VmState::Continue),
         });
+        let said = Arc::new(Mutex::new(Vec::new()));
+        // What a script prints is the host's to read, not the process's output (which
+        // may be a protocol's: `zuri mcp`); and a script may ask how much memory is held,
+        // not stop or drive the collector the instance's other scripts share.
         // (Neither fails on a fresh Luau state.)
+        let printed = said.clone();
+        let print = lua.create_function(move |_, said: mlua::Variadic<mlua::Value>| {
+            let words: Vec<String> = said.iter().map(|value| value.to_string().unwrap_or_default()).collect();
+            keep(&printed, format!("print: {}", words.join("\t")));
+            Ok(())
+        });
+        let count = lua.create_function(|lua, what: Option<String>| match what.as_deref().unwrap_or("count") {
+            "count" => Ok(lua.used_memory() as f64 / 1024.0),
+            _ => Err(mlua::Error::runtime("collectgarbage: only \"count\"")),
+        });
+        if let (Ok(print), Ok(count)) = (print, count) {
+            let _ = lua.globals().set("print", print);
+            let _ = lua.globals().set("collectgarbage", count);
+        }
         let _ = lua.sandbox(true);
         let _ = lua.set_memory_limit(MEMORY_LIMIT);
-        Vm { lua, deadline, selves: HashMap::new(), errors: Vec::new() }
+        Vm { lua, deadline, start, selves: HashMap::new(), said }
     }
 
     pub(crate) fn said(&mut self, what: String) {
-        if self.errors.len() < KEPT {
-            self.errors.push(what);
-        }
+        keep(&self.said, what);
+    }
+
+    /// The time limit, from now.
+    fn timed(&self) {
+        self.deadline.store((self.start.elapsed() + TIME_LIMIT).as_nanos() as u64, Ordering::Relaxed);
     }
 
     /// The `self` of `user`, made from `bytecode` the first time: the script's top level
@@ -69,7 +94,7 @@ impl Vm {
         if let Some(made) = self.selves.get(&user) {
             return made.clone();
         }
-        self.deadline.set(Instant::now() + TIME_LIMIT);
+        self.timed();
         let made = (|| {
             // (Each user's globals are its own, over Luau's: a fresh table that reads through.)
             let env = self.lua.create_table()?;
@@ -97,7 +122,7 @@ impl Vm {
     /// such method, fails, runs past its time limit, or gives back what is not a Value.
     pub(crate) fn call(&mut self, user: usize, name: &str, bytecode: &[u8], method: &str, value: Value) -> Option<Value> {
         let this = self.this(user, name, bytecode)?;
-        self.deadline.set(Instant::now() + TIME_LIMIT);
+        self.timed();
         let out = (|| {
             let Some(method) = this.get::<Option<Function>>(method)? else { return Ok(None) };
             let value = match value {
@@ -117,5 +142,13 @@ impl Vm {
             self.said(format!("{name}: {method}: {e}"));
             None
         })
+    }
+}
+
+/// Keeps `what` for the host, up to `KEPT` messages.
+fn keep(said: &Mutex<Vec<String>>, what: String) {
+    let mut said = said.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if said.len() < KEPT {
+        said.push(what);
     }
 }

@@ -5184,6 +5184,13 @@ fn a_bind_goes_through_its_script() {
     assert!(apart.set_number("n", 4.0));
     apart.advance(0.1);
     assert_eq!((apart.string("out"), x_of(&apart, "dot")), (Some("2"), 2.0));
+    // What a script prints is the host's to read, and it may ask how much memory is held
+    // but not stop or drive the collector.
+    let mut printing = scene(&converter(r#"convert = function(self, n) print("n is", n) return collectgarbage("count") > 0 end"#), three);
+    assert_eq!(printing.script_errors(), ["print: n is\t3", "print: n is\t3"]);
+    let mut stopping = scene(&converter(r#"convert = function(self, n) collectgarbage("stop") return n end"#), three);
+    let said = stopping.script_errors();
+    assert!(said.len() == 2 && said.iter().all(|e| e.contains(r#"collectgarbage: only "count""#)), "{said:?}");
     // A number that is not finite is nothing a property can hold.
     let mut infinite = scene(&converter("convert = function(self, n) return n / 0 end"), three);
     assert_eq!((x_of(&infinite, "dot"), infinite.script_errors().len()), (3.0, 2));
@@ -5209,6 +5216,14 @@ fn a_bind_goes_through_its_script() {
     assert_eq!((colored("#ff0000", "c - 0xff0000 + 0xff").0, colored("#00000000", "c - 1").0), (Some(0xff00_00ff), Some(0xffff_ffff)));
     // (A bool is no color: the color goes on, and that is said.)
     assert_eq!(colored("#ff0000", "true"), (Some(0xffff_0000), vec!["blue: convert gave back a bool for a color".to_string()]));
+    // Path data takes a string: a number for `d` is said.
+    let path = r#"{ "type": "ScriptAsset", "name": "shape", "code": "return function() return { convert = function(self, n) return n end } end" },
+        { "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "n", "valueType": "string", "value": "M0 0 L5 5" } ] },
+          { "type": "Shape", "children": [ { "type": "Path", "d": "M0 0", "children": [ { "type": "Bind", "source": "n", "property": "d", "script": "shape" } ] } ] } ] }"#;
+    assert_eq!(play(&load(path)).script_errors().len(), 0);
+    let numbered = path.replace("return n end", "return 5 end");
+    assert_eq!(play(&load(&numbered)).script_errors(), ["shape: convert gave back a number for a d"]);
     // What a nested artboard's scripts say comes to the host with its own.
     let nested = r#"{ "type": "ScriptAsset", "name": "boom", "code": "return function() return { convert = function(self, n) error('boom') end } end" },
         { "type": "Artboard", "width": 10, "height": 10, "children": [ { "type": "NestedArtboard", "artboard": "Row" } ] },
@@ -5323,4 +5338,17 @@ fn a_bind_goes_back_through_its_script() {
     lossy.advance(0.1);
     lossy.advance(0.1);
     assert_eq!((x_of(&lossy, "dot"), lossy.number("n")), (4.0, Some(3.0)));
+    // Both ways, a script that makes nothing of the Property (it has no `convert`) moves
+    // nothing: a string is no x.
+    let code = serde_json::to_string("return function() return { reverseConvert = function(self, x) return tostring(x) end } end").unwrap();
+    let mut halfway = play(&load(&format!(
+        r#"{{ "type": "ScriptAsset", "name": "half", "code": {code} }},
+        {{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "label", "valueType": "string", "value": "7" }} ] }},
+          {{ "type": "Node", "name": "dot", "x": 5, "children": [ {{ "type": "Bind", "source": "label", "property": "x", "direction": "twoWay", "script": "half" }} ] }} ] }}"#
+    )));
+    assert!(halfway.set_string("label", "abc"));
+    halfway.advance(0.1);
+    halfway.advance(0.1);
+    assert_eq!((x_of(&halfway, "dot"), halfway.string("label")), (5.0, Some("abc")));
 }

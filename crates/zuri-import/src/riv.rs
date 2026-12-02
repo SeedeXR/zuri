@@ -3953,6 +3953,11 @@ pub fn riv(data: &[u8]) -> Result<(J, Vec<String>)> {
     for _ in (0..models.len() as u64).filter(|model| !used.contains(model)) {
         r.leave("view models that no artboard is of");
     }
+    // ponytail: a `.riv`'s scripts are Luau bytecode that Rive signs; Zuri runs its own, as
+    // source, and Rive's only as an option a person accepts (memory/trust.md, to build).
+    for _ in objects.iter().filter(|o| o.name() == "ScriptAsset") {
+        r.leave("scripts (Luau bytecode that Rive signs: Zuri runs scripts written for it, as source)");
+    }
     // What each item of a component list holds starts its copy: every property of its view
     // model that its artboard has as a Property, with the item's value, or the kind's own.
     // A list's copies are nested artboards, within their bounds: a list of an artboard that

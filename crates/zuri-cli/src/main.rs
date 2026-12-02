@@ -431,15 +431,18 @@ fn run(a: &Args) -> Result<String> {
                 written.push(path);
             }
             let events = s.inst.take_events();
+            // (What the scene's scripts said went wrong, or printed: an author's to see.)
+            let scripts = s.inst.script_errors();
             Ok(done(
                 format!(
-                    "wrote {} ({}x{}){}",
+                    "wrote {} ({}x{}){}{}",
                     if frames == 1 { out.display().to_string() } else { format!("{frames} frames next to {}", out.display()) },
                     s.w,
                     s.h,
-                    if events.is_empty() { String::new() } else { format!(", events: {}", events.join(", ")) }
+                    if events.is_empty() { String::new() } else { format!(", events: {}", events.join(", ")) },
+                    if scripts.is_empty() { String::new() } else { format!("\nscripts said:\n  {}", scripts.join("\n  ")) }
                 ),
-                serde_json::json!({ "output": written, "width": s.w, "height": s.h, "events": events }),
+                serde_json::json!({ "output": written, "width": s.w, "height": s.h, "events": events, "scripts": scripts }),
             ))
         }
         Some("bench") => {

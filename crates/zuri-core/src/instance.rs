@@ -169,6 +169,12 @@ const GLIDE: f32 = 0.1;
 /// Most nested artboard instances one instance may create, over all levels.
 pub const MAX_NESTED: u32 = 4096;
 
+// An instance can go to another thread, with its scripts too: a host may play it there.
+const _: fn() = || {
+    fn sent<T: Send>() {}
+    sent::<Instance>();
+};
+
 pub struct Instance {
     pub(crate) file: Arc<File>,
     pub(crate) ab: usize,
@@ -270,9 +276,9 @@ pub struct Instance {
     #[cfg(feature = "scripting")]
     scripts: Option<crate::script::Vm>,
     /// Per Bind with a script: the Property's value it last converted, what that gave back
-    /// (as the Property holds a value), and of what kind it is.
+    /// (as the Property holds a value), of what kind it is, and whether the script gave it.
     #[cfg(feature = "scripting")]
-    converted: Vec<Option<(Held, VmVal, u32)>>,
+    converted: Vec<Option<(Held, VmVal, u32, bool)>>,
     /// Per Bind with a script that writes back: what the object held when its script last
     /// turned it round, and what that gave the Property (none: nothing it can hold).
     #[cfg(feature = "scripting")]
@@ -1036,12 +1042,12 @@ impl Instance {
     /// that is (as a Property's `ty`); none where it has no script. A script that fails
     /// passes the value on. It is called when the Property changes, not every frame.
     #[cfg(feature = "scripting")]
-    fn converted(&mut self, i: usize, b: &crate::file::BindDef, from: &crate::file::VmProp, to: Kind) -> Option<(VmVal, u32)> {
+    fn converted(&mut self, i: usize, b: &crate::file::BindDef, from: &crate::file::VmProp, to: Kind) -> Option<(VmVal, u32, bool)> {
         use crate::script::{Value, Vm};
         let script = b.script?;
         let src = &self.vm[b.slot];
         match &self.converted[i] {
-            Some((of, out, ty)) if *of == src.value() => return Some((out.clone(), *ty)),
+            Some((of, out, ty, made)) if *of == src.value() => return Some((out.clone(), *ty, *made)),
             _ => {}
         }
         let value = match from.ty {
@@ -1061,10 +1067,15 @@ impl Instance {
         if matches!(
             (&back, to),
             (Some(Value::Text(_)), Kind::Float | Kind::Uint | Kind::Bool | Kind::Enum(_) | Kind::Color) | (Some(Value::Bool(_)), Kind::Color)
-        ) {
+        ) || (b.prop == p::D && matches!(back, Some(Value::Number(_) | Value::Bool(_))))
+        {
             vm.said(format!(
                 "{name}: convert gave back a {} for a {}",
-                if matches!(back, Some(Value::Text(_))) { "string" } else { "bool" },
+                match back {
+                    Some(Value::Text(_)) => "string",
+                    Some(Value::Bool(_)) => "bool",
+                    _ => "number",
+                },
                 schema::prop(b.prop).map_or("", |d| d.name)
             ));
             back = None;
@@ -1075,6 +1086,7 @@ impl Instance {
         }
         // (A number is a number and a color, `0xAARRGGBB`, which wraps round: what it is
         // written to takes the one it holds.)
+        let made = back.is_some();
         let ty = match back {
             Some(Value::Number(n)) => {
                 (out.num, out.color) = (n as f32, n as i64 as u32);
@@ -1090,8 +1102,8 @@ impl Instance {
             }
             None => from.ty,
         };
-        self.converted[i] = Some((held, out.clone(), ty));
-        Some((out, ty))
+        self.converted[i] = Some((held, out.clone(), ty, made));
+        Some((out, ty, made))
     }
     /// Writes into the Property of Bind `i` what its object holds, as its script's
     /// `reverseConvert` gives it back; false where it has no script. Where that gives back
@@ -1153,7 +1165,7 @@ impl Instance {
         b.script.is_some()
     }
     #[cfg(not(feature = "scripting"))]
-    fn converted(&mut self, _: usize, _: &crate::file::BindDef, _: &crate::file::VmProp, _: Kind) -> Option<(VmVal, u32)> {
+    fn converted(&mut self, _: usize, _: &crate::file::BindDef, _: &crate::file::VmProp, _: Kind) -> Option<(VmVal, u32, bool)> {
         None
     }
 
@@ -1161,7 +1173,8 @@ impl Instance {
     /// was last asked, oldest first (each instance's).
     #[cfg(feature = "scripting")]
     pub fn script_errors(&mut self) -> Vec<String> {
-        let mut said = self.scripts.as_mut().map(|vm| std::mem::take(&mut vm.errors)).unwrap_or_default();
+        let mut said =
+            self.scripts.as_ref().map(|vm| std::mem::take(&mut *vm.said.lock().unwrap_or_else(std::sync::PoisonError::into_inner))).unwrap_or_default();
         for copy in self.nested.iter_mut().flat_map(|nest| nest.1.iter_mut()) {
             said.extend(copy.script_errors());
         }
@@ -1179,7 +1192,13 @@ impl Instance {
             // (Through its script, where it has one: what that gives back, of its own kind.)
             // (A Bind that only writes back has no use for `convert`.)
             let converted = if b.dir == 1 { None } else { self.converted(i, b, from, def.kind) };
-            let (src, ty) = converted.as_ref().map_or((&self.vm[b.slot], from.ty), |(value, ty)| (value, *ty));
+            let (src, ty) = converted.as_ref().map_or((&self.vm[b.slot], from.ty), |(value, ty, _)| (value, *ty));
+            // (Both ways, a value the script did not make is not written to the object: the
+            // Property need not be of its kind.)
+            #[cfg(feature = "scripting")]
+            let unmade = b.dir == 2 && converted.as_ref().is_some_and(|c| !c.2);
+            #[cfg(not(feature = "scripting"))]
+            let unmade = false;
             let number = shaped(b, src.num);
             let mut v = match def.kind {
                 Kind::Float => PVal::F(number),
@@ -1252,6 +1271,8 @@ impl Instance {
                 0 => self.set(b.node, b.prop, v),
                 1 => to_source(self),
                 // Two-way: the side that changed since the last frame wins, the Property first.
+                // (Nor is the Property written from the object: nothing moves till it is made.)
+                _ if self.synced[i].as_ref() != Some(&v) && unmade => {}
                 _ if self.synced[i].as_ref() != Some(&v) => {
                     self.set(b.node, b.prop, v.clone());
                     // (What the Property wrote is not turned back into it.)

@@ -507,8 +507,9 @@ The **view model** is the contract between a scene and the app that hosts it.
   It runs once a frame, before the layers; a trigger it fires is heard on the next frame.
 - A Bind's value can go through a **script**, a converter written in Luau (a build of
   Zuri with scripting: the `zuri` command and the desktop editor's build; not the lite
-  build, the web packages or the engine plugins yet, which refuse a file with a script;
-  the editor's preview runs none, and shows the value unconverted;
+  build, the web packages' players or the engine plugins yet, which refuse a file with a
+  script; the web package's editor build (`zuri-editor.wasm`) and the editor's preview
+  load it and run none, showing the value unconverted;
   [the design](../dev/scripting.md)):
   ```json
   { "type": "ScriptAsset", "name": "lives", "code": "return function(context) return { convert = function(self, n) return tostring(n) .. ' lives' end } end" },
@@ -537,9 +538,10 @@ The **view model** is the contract between a scene and the app that hosts it.
   call may run for 200 ms and an instance's scripts may
   hold 16 MB; a script that fails, runs past either, or gives back nothing passes the
   value on unchanged, and the instance keeps what went wrong (its nested artboards' too)
-  for the host to read.
+  for the host to read, with what its scripts `print` (`zuri render` shows both).
   Scripts run in Luau's sandbox, with its table, string, utf8, bit32, math and buffer
-  libraries: no files, no system, no network, no coroutines.
+  libraries: no files, no system, no network, no coroutines; `collectgarbage` answers
+  `"count"` only.
 
 ## Assets
 

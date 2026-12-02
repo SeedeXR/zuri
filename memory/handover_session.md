@@ -5,6 +5,55 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 10:56:19 - Session 4 (continued): trust, and a `.riv`'s scripts said
+
+**Found at the start of this unit.** fbda974 (reverseConvert) failed CI on all three
+systems: `cargo fmt` had not been run after the C ABI test's last edit; 49ea010 formats
+it, on `ci` with its waiter.
+
+**The owner's decision (2026-12-02).** Asked what to do with a `.riv`'s scripts (Luau
+bytecode Rive signs), the owner answered: an option a person has to accept, knowing the
+risk, or Zuri's own scripts; and Zuri's own trust, with its own public key; and asked for
+`memory/trust.md` explaining the whole process. Written: the risk, the three ways a
+script reaches Zuri (source; Rive-signed bytecode, off unless a person accepts it and a
+host allows it, checked twice; Zuri-signed bytecode, an Ed25519 pair, the private key in
+one secret, the public keys in `trust.rs`, what is signed, who signs, the check at load,
+other people's keys, a key changed or leaked), the defaults, the order to build it.
+
+**Done.** The importer says a `.riv`'s scripts are left out
+(`a_rive_file_says_its_scripts_are_left_out`); `docs/user/importing.md` says so too.
+
+**Reviews.** The code review, of the whole of scripting so far: a script's `print` wrote to
+the process's stdout, which is `zuri mcp`'s protocol and `render --json`'s report (it goes
+to the instance's messages now, which `zuri render` shows); scripting made `Instance`
+not `Send` (mlua's `send` feature, the deadline an atomic, the messages behind a mutex,
+and a compile-time check that `Instance: Send`); both ways, a value the script did not
+make (no `convert`, or a failure) was written to an object of another kind (nothing
+moves then); a script could stop or drive the collector (`collectgarbage` answers
+`"count"` only); no host read the messages (`zuri render` shows them, text and JSON); a
+number for path data `d` went unsaid; the Tauri editor's lockfile lacked mlua and Luau
+(resolved: entries added only); the docs said the web packages refuse a scripted file
+(their editor build loads it and runs none). CI of 49ea010: Linux and macOS passed,
+Windows failed again in the C ABI test, the linker's words now printed: the `__imp_`
+symbols of the DLL C runtime left unresolved beside the static `libucrt`, `msvcrt.lib`
+said to conflict with other libraries; the test now keeps `libcmt`, `libucrt` and
+`libvcruntime` out of its link and names `msvcrt`, `ucrt` and `vcruntime` (not seen to
+pass yet). The ponytail review: other studios' keys, a `zuri keys` command and a second
+defaults table cut from `trust.md` (OpenSSL makes the key), the decision kept in one
+place with pointers elsewhere, 3 waits on a use for signed bytecode.
+
+**Verified.** `bash scripts/verify.sh` exit 0 (OK); the lite wasm 91,902 bytes brotli (the
+two-way check is a constant in a player: compiled in, it put the lite 73 bytes over);
+`zuri render --json` of a scene whose script prints and calls `collectgarbage("stop")`:
+the print and the refusal in `scripts`, nothing on stdout but the JSON; mutation checks
+of `print`, `collectgarbage`, the unmade two-way, the non-string for `d`: each caught
+(the `collectgarbage` check first passed on an empty list: it counts them now). Not
+seen: the Windows C ABI link (CI).
+
+**Open.** Building `memory/trust.md`'s 3 and 2; the rest of scripting as before.
+
+---
+
 ## 2026-12-02 02:38:21 - Session 4 (continued): scripting, reverseConvert
 
 **Found at the start of this unit.** a00da30 (a converter in Luau) on `ci`, its waiter

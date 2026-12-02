@@ -4493,3 +4493,12 @@ fn a_rive_file_comes_in_with_its_component_lists() {
     }
     assert_eq!(file(&rows, false, false, deep).1, ["nested artboards more than 8 deep (Zuri makes none below that)"]);
 }
+
+#[test]
+fn a_rive_file_says_its_scripts_are_left_out() {
+    use Rv::{F, S};
+    // Two scripts (Luau bytecode that Rive signs) beside an artboard: said, once each.
+    let objects = [(23, vec![]), (529, vec![(4, S("grid"))]), (529, vec![(4, S("more"))]), (1, vec![(7, F(10.0)), (8, F(10.0))])];
+    let (_, notes) = import_bytes("scripted.riv", &riv_bytes(7, &[], &objects)).unwrap();
+    assert_eq!(notes, ["scripts (Luau bytecode that Rive signs: Zuri runs scripts written for it, as source) (2)"]);
+}

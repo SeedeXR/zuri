@@ -18,7 +18,8 @@ scripting = ["dep:mlua"]
 [dependencies]
 serde_json = { version = "1", optional = true }
 ttf-parser = { workspace = true, optional = true }
-mlua = { version = "0.10", features = ["luau", "vendored"], optional = true }
+# (`send`: an Instance with scripts can still go to another thread.)
+mlua = { version = "0.10", features = ["luau", "vendored", "send"], optional = true }
 
 [dev-dependencies]
 png = "0.18"
