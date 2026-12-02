@@ -330,6 +330,8 @@ test('a Condition is made with a value of the kind of its input', () => {
   );
   const condition = [...walk(roots)].find((n) => n.type === 'Condition')!;
   assert.deepEqual(conditionInput(schema, roots, condition, 'm'), { input: 'm' });
+  const stale = { ...condition, props: { ...condition.props, input: 's', with: 'n' } };
+  assert.ok('with' in conditionInput(schema, setProps(roots, condition.id, stale.props), stale, 's'), 'a `with` that does not fit goes');
   const patch = conditionInput(schema, roots, condition, 's');
   assert.deepEqual([patch.input, patch.value, patch.with, patch.op], ['s', '', undefined, 'eq']);
   assert.ok('with' in patch, 'a `with` of the old kind goes');

@@ -8,7 +8,7 @@
 #   bash scripts/verify.sh --fast   # Rust only (format, lint, tests): the inner loop
 set -euo pipefail
 cd "$(dirname "$0")/.."
-FEATURES="zuri-core/json,zuri-core/text,zuri-ffi/json"
+FEATURES="zuri-core/json,zuri-core/text,zuri-ffi/json,zuri-ffi/scripting"
 # On a Mac whose display has gone to sleep the sound output stands still, and what waits
 # for a sound to end waits for good (seen 2026-11-29: `afplay` of 60 ms did not return).
 # Wake the display as a key would, and keep it awake for as long as this runs.

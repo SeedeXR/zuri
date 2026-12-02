@@ -83,12 +83,16 @@ const FIRST_VALUE = { string: '', color: '#000000', number: 1, none: undefined }
 
 /**
  * What a Condition's input set to `input` writes: that; and, where its kind is another, a
- * value of that kind, no `with` (one of the old kind is refused) and, for a string or a
+ * value of that kind, no `with` (one of the old kind no longer fits) and, for a string or a
  * color, `eq` for a test they do not have (`lt` and the rest are false for them).
  */
 export function conditionInput(schema: Schema, roots: readonly Node[], condition: Node, input: string): Record<string, unknown> {
   const kind = inputKind(schema, roots, condition.id, input);
-  if (kind === inputKind(schema, roots, condition.id, condition.props.input)) return { input: input || undefined };
+  if (kind === inputKind(schema, roots, condition.id, condition.props.input)) {
+    // (A `with` of another kind, as an old file may have, goes too.)
+    const stale = condition.props.with !== undefined && inputKind(schema, roots, condition.id, condition.props.with) !== kind;
+    return { input: input || undefined, ...(stale ? { with: undefined } : {}) };
+  }
   const ordered = !['eq', 'ne', undefined].includes(condition.props.op as string | undefined);
   return { input: input || undefined, ...valuePatch(FIRST_VALUE[kind]), with: undefined, ...((kind === 'string' || kind === 'color') && ordered ? { op: 'eq' } : {}) };
 }

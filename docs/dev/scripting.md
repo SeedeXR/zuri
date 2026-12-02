@@ -71,7 +71,7 @@ changes; the objects a script reaches are Zuri's.
   200 ms) and the VM has a memory limit; an error, or a call
   past either limit, gives the method's default (a converter passes its value on, a
   condition is false, a node draws nothing), the instance records the message
-  (`zuri_instance_script_error`, the web player's console), and the file goes on.
+  (`zuri_instance_poll_script_messages`, the web player's console), and the file goes on.
 - **Builds.** A `scripting` feature of `zuri-core`: in the default and editor builds and
   the native libraries, never in the lite build. On the web, the default and editor
   builds become WASI builds (with a shim in the browser) once that is tried there.
@@ -86,7 +86,12 @@ Then `reverseConvert`, on a Bind that writes back (built 2026-12-02, the same te
 
 Then a script's inputs (built 2026-12-02: `a_script_has_inputs`).
 
-Not yet: a script `into` a nested artboard or on a list's `count`, the host's own time limit, the C ABI and the hosts (the engine plugins and the web packages are built
-without scripting), the editor's preview (its wasm has none), then a condition, an
+Then the C ABI (built 2026-12-02): `zuri-ffi`'s `scripting` feature, and
+`zuri_instance_poll_script_messages` / `zuri_instance_script_message` for what the scripts
+said (`abi.rs: what_a_script_says_is_polled`).
+
+Not yet: a script `into` a nested artboard or on a list's `count`, the host's own time
+limit, the hosts (the engine plugins and the web packages are built without scripting:
+a native library grows by about 940 KB with it, and links the system C++ runtime), the editor's preview (its wasm has none), then a condition, an
 action, a node that draws, a layout, a path effect, an interpolator, the web build, and
 the importer's answer for a `.riv`'s scripts.

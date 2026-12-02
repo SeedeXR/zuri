@@ -1293,15 +1293,19 @@ impl Instance {
     }
 
     /// What the instance's scripts, and its nested artboards', said went wrong since this
-    /// was last asked, oldest first (each instance's).
-    #[cfg(feature = "scripting")]
+    /// was last asked, oldest first (each instance's); none in a build without scripting.
     pub fn script_errors(&mut self) -> Vec<String> {
-        let mut said =
-            self.scripts.as_ref().map(|vm| std::mem::take(&mut *vm.said.lock().unwrap_or_else(std::sync::PoisonError::into_inner))).unwrap_or_default();
-        for copy in self.nested.iter_mut().flat_map(|nest| nest.1.iter_mut()) {
-            said.extend(copy.script_errors());
+        #[cfg(not(feature = "scripting"))]
+        return Vec::new();
+        #[cfg(feature = "scripting")]
+        {
+            let mut said =
+                self.scripts.as_ref().map(|vm| std::mem::take(&mut *vm.said.lock().unwrap_or_else(std::sync::PoisonError::into_inner))).unwrap_or_default();
+            for copy in self.nested.iter_mut().flat_map(|nest| nest.1.iter_mut()) {
+                said.extend(copy.script_errors());
+            }
+            said
         }
-        said
     }
 
     /// True while a Bind that is `smooth` is still on its way.

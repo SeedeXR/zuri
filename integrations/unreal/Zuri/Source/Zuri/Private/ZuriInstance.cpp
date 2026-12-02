@@ -145,6 +145,13 @@ bool UZuriInstance::Advance(float DeltaSeconds)
 	const bool bChanged = zuri_instance_advance(Handle.Get(), DeltaSeconds);
 	bDirty |= bChanged;
 
+	// What the scripts said goes to the log (the plugin's library has no scripting yet: none).
+	const uint32 Said = zuri_instance_poll_script_messages(Handle.Get());
+	for (const FString& Message : Zuri::ReadNames(Handle.Get(), Said, zuri_instance_script_message))
+	{
+		UE_LOG(LogZuri, Warning, TEXT("%s: %s"), *GetNameSafe(File), *Message);
+	}
+
 	// Read every name and sound before broadcasting: a handler may call back into this instance.
 	const uint32 EventCount = zuri_instance_poll_events(Handle.Get());
 	const TArray<FString> Events = Zuri::ReadNames(Handle.Get(), EventCount, zuri_instance_event_name);

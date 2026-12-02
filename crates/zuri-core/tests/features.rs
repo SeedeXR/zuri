@@ -5751,23 +5751,31 @@ fn conditions_on_strings_and_colors_compare_them() {
         let objects = json::compile(&src, &|_| unreachable!()).unwrap();
         File::load(&format::write(&objects, 0).unwrap()).err().map(|e| e.to_string()).unwrap_or_default()
     };
-    assert!(refused(r#""input": "mode", "with": "n""#).contains("of its input's kind"));
+    assert!(refused(r#""input": "n", "with": "mode""#).contains("or one of its input's kind"));
     for test in [r#""input": "n", "value": "5""#, r#""input": "tint", "value": "red""#, r##""input": "mode", "value": "#fff""##] {
         assert!(refused(test).contains("value must be of its input's kind"), "{test}");
     }
     assert_eq!(refused(r##""input": "mode", "textValue": "#fff""##), "");
-    // One with a number `value`, as files made before 2026-12-02 have (the editor made
-    // them so), loads, and compares the string's number (0) with it, as it did: "hello"
-    // is 0, so the layer goes to `b`.
-    let old = load(
-        r#"{ "type": "Artboard", "width": 10, "height": 10, "children": [
-          { "type": "ViewModel", "children": [ { "type": "Property", "name": "mode", "valueType": "string", "value": "hello" } ] },
-          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
-            { "type": "State", "name": "a", "children": [
-              { "type": "Transition", "to": "b", "children": [ { "type": "Condition", "input": "mode", "op": "eq", "value": 0 } ] } ] },
-            { "type": "State", "name": "b" } ] } ] } ] }"#,
-    );
-    let mut inst = play(&old);
-    inst.advance(0.0);
-    assert_eq!(inst.states()[0], object(&old, "b"));
+    // As files made before 2026-12-02 have them (the editor made them so): with a number
+    // `value`, with none, or with a number Property, one loads and compares the string's
+    // number (0), as it did: "hello" is 0, so the layer goes to `b`. A string `with` makes
+    // it a string's test, whatever its `value`.
+    let goes = |test: &str| {
+        let old = load(&format!(
+            r#"{{ "type": "Artboard", "width": 10, "height": 10, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "mode", "valueType": "string", "value": "hello" }},
+                {{ "type": "Property", "name": "n", "valueType": "number" }}, {{ "type": "Property", "name": "other", "valueType": "string" }} ] }},
+              {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [
+                {{ "type": "State", "name": "a", "children": [
+                  {{ "type": "Transition", "to": "b", "children": [ {{ "type": "Condition", "input": "mode", {test} }} ] }} ] }},
+                {{ "type": "State", "name": "b" }} ] }} ] }} ] }}"#
+        ));
+        let mut inst = play(&old);
+        inst.advance(0.0);
+        inst.states()[0] == object(&old, "b")
+    };
+    for test in [r#""op": "eq", "value": 0"#, r#""op": "eq""#, r#""op": "eq", "with": "n""#, r#""op": "le", "value": 0"#] {
+        assert!(goes(test), "{test}");
+    }
+    assert!(!goes(r#""op": "eq", "value": 0, "with": "other""#), "\"hello\" is not \"\"");
 }

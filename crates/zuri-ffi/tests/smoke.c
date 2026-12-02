@@ -119,6 +119,8 @@ int main(int argc, char **argv) {
     CHECK(zuri_instance_event_url(inst, 0, NULL, 0, NULL) == 21 && zuri_instance_event_url(inst, 1, url, sizeof url, &where) == 0 && where == 1);
     CHECK(zuri_instance_poll_events(inst) == 0);
     CHECK(zuri_instance_event_sound(inst, 0, &volume) == UINT32_MAX);
+    /* No script has said anything (the file has none): nothing to read. */
+    CHECK(zuri_instance_poll_script_messages(inst) == 0 && zuri_instance_script_message(inst, 0, url, sizeof url) == 0);
 
     CHECK(zuri_instance_render(inst, px, W, H, ZURI_FIT_CONTAIN, 0xff000000u, true));
     CHECK(centre[0] == 0xff && centre[1] == 0x33 && centre[2] == 0x66);

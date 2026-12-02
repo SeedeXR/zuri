@@ -576,6 +576,17 @@ export class Instance {
   }
 
   /**
+   * What the instance's scripts said since the last call (an error, a call past its time
+   * limit, what one printed), oldest first. The web builds have no scripting yet: none.
+   */
+  scriptMessages(): string[] {
+    const { x } = this;
+    // (A build of the runtime from before 2026-12-02 has no such function.)
+    const count = x.zuri_instance_poll_script_messages ? x.zuri_instance_poll_script_messages(this.handle) : 0;
+    return Array.from({ length: count }, (_, i) => this.runtime.string((b, c) => x.zuri_instance_script_message(this.handle, i, b, c)));
+  }
+
+  /**
    * Render a frame. Returns straight-alpha RGBA pixels that live in wasm memory: use them
    * (for example `new ImageData(pixels, width, height)`) before the next call into Zuri.
    */

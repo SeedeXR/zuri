@@ -35,6 +35,9 @@ uint32_t n = zuri_instance_poll_events(inst);          /* then zuri_instance_eve
  * gives the audio asset, zuri_file_sound_bytes its encoded bytes (decode them once, at load).
  * And an address it asks the host to open: zuri_instance_event_url(inst, i, buf, cap, &target).
  * Open it only where the host was told it may, and only what a file may be let open. */
+/* A build with scripting (`zuri-ffi`'s `scripting` feature): zuri_instance_poll_script_messages
+ * moves what the scripts said (an error, a call past its time limit, a print) into a list
+ * read by zuri_instance_script_message(inst, i, buf, cap); a build without has none. */
 /* The fit argument takes an alignment too: ZURI_FIT_COVER | ZURI_ALIGN_TOP_LEFT. */
 /* zuri_instance_key reports a key (named as the web's KeyboardEvent.key) to the scene. */
 /* zuri_instance_property_count / _name list properties, _option_count / _name an enum's Options:

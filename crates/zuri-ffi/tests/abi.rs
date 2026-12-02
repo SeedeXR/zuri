@@ -141,3 +141,30 @@ fn an_event_without_a_name_is_not_reported() {
     objects[event].props.retain(|(key, _)| *key != zuri_core::schema::p::NAME);
     assert_eq!(polled(&objects), (0, String::new()));
 }
+
+#[cfg(feature = "scripting")]
+#[test]
+fn what_a_script_says_is_polled() {
+    // A converter that prints, then fails: both are the host's to read, once.
+    let src = r#"{ "zuri": 1, "children": [ { "type": "ScriptAsset", "name": "conv", "code": "return function(context) return { convert = function(self, n) print('got', n) error('no') end } end" },
+      { "type": "Artboard", "width": 10, "height": 10, "children": [
+        { "type": "ViewModel", "children": [ { "type": "Property", "name": "n", "valueType": "number", "value": 3 } ] },
+        { "type": "Node", "name": "dot", "children": [ { "type": "Bind", "source": "n", "property": "x", "script": "conv" } ] } ] } ] }"#;
+    let bytes = zuri_core::format::write(&zuri_core::json::compile(src, &|_| unreachable!()).unwrap(), 0).unwrap();
+    unsafe {
+        let file = zuri::zuri_file_load(bytes.as_ptr(), bytes.len());
+        let inst = zuri::zuri_instance_new(file, 0);
+        zuri::zuri_instance_advance(inst, 0.0);
+        let read = |index: u32| {
+            let mut buf = [0u8; 256];
+            let len = zuri::zuri_instance_script_message(inst, index, buf.as_mut_ptr(), buf.len());
+            String::from_utf8_lossy(&buf[..len.min(buf.len())]).into_owned()
+        };
+        assert_eq!(zuri::zuri_instance_poll_script_messages(inst), 2);
+        assert_eq!(read(0), "print: got\t3");
+        assert!(read(1).starts_with("conv: convert: ") && read(1).contains("no"), "{}", read(1));
+        assert_eq!((zuri::zuri_instance_poll_script_messages(inst), read(0)), (0, String::new()), "said once");
+        zuri::zuri_instance_free(inst);
+        zuri::zuri_file_free(file);
+    }
+}

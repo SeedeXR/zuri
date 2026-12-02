@@ -498,6 +498,23 @@ namespace Zuri
         }
 
         /// <summary>
+        /// Replaces the contents of <paramref name="messages"/> with what the instance's scripts said
+        /// since the last call (an error, a call past its time limit, what one printed), oldest
+        /// first, and returns how many. The plugin's native library has no scripting yet: none.
+        /// </summary>
+        public int PollScriptMessages(List<string> messages)
+        {
+            messages.Clear();
+            uint count = ZuriNative.zuri_instance_poll_script_messages(Ptr);
+            for (uint i = 0; i < count; i++)
+            {
+                messages.Add(ZuriNative.ReadName(ZuriNative.ScriptMessage, _ptr, i));
+            }
+            GC.KeepAlive(this);
+            return (int)count;
+        }
+
+        /// <summary>
         /// Which nested artboard reported event <paramref name="index"/> of the last
         /// <see cref="PollEvents"/>, as a path the getters and setters take, always with the copy's
         /// number: "rows/2" is the third copy of the list "rows". Empty for the artboard's own.

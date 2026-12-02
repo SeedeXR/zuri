@@ -225,6 +225,12 @@ namespace Zuri
         public static extern nuint zuri_instance_event_from(IntPtr inst, uint index, byte* buf, nuint cap);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint zuri_instance_poll_script_messages(IntPtr inst);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern nuint zuri_instance_script_message(IntPtr inst, uint index, byte* buf, nuint cap);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern uint zuri_instance_event_sound(IntPtr inst, uint index, float* outVolume);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
@@ -304,6 +310,7 @@ namespace Zuri
         public static readonly IndexedName StateMachineName = (handle, index, buf, cap) => zuri_instance_state_machine_name(handle, index, buf, cap);
         public static readonly IndexedName DeclaredEventName = (handle, index, buf, cap) => zuri_instance_declared_event_name(handle, index, buf, cap);
         public static readonly IndexedName EventName = (handle, index, buf, cap) => zuri_instance_event_name(handle, index, buf, cap);
+        public static readonly IndexedName ScriptMessage = (handle, index, buf, cap) => zuri_instance_script_message(handle, index, buf, cap);
         public static readonly IndexedName EventFrom = (handle, index, buf, cap) => zuri_instance_event_from(handle, index, buf, cap);
         public static readonly IndexedName EventUrl = (handle, index, buf, cap) => zuri_instance_event_url(handle, index, buf, cap, null);
 

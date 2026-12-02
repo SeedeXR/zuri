@@ -15,6 +15,8 @@ default = ["text"]
 text = ["zuri-core/text"]
 # Authoring entry points (JSON <-> .zur, schema). The editor build enables this; players do not.
 json = ["zuri-core/json"]
+# Luau scripts (docs/dev/scripting.md): native builds only; never the lite wasm.
+scripting = ["zuri-core/scripting"]
 
 [dependencies]
 zuri-core = { workspace = true }

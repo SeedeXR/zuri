@@ -24,6 +24,8 @@ pub struct ZuriInstance {
     raster: Raster,
     /// The events of the last poll, each with the path of the nested artboard that reported it.
     events: Vec<(u32, String)>,
+    /// What the scripts said, as of the last poll (none in a build without scripting).
+    said: Vec<String>,
 }
 
 /// `ZuriShaderRequest` in zuri.h; the core struct is `#[repr(C)]` with that layout.
@@ -243,7 +245,7 @@ pub unsafe extern "C" fn zuri_instance_new(file: *const ZuriFile, artboard: u32)
     guard(std::ptr::null_mut(), || {
         let Some(f) = file.as_ref() else { return fail("file is NULL", std::ptr::null_mut()) };
         match Instance::new(&f.0, artboard as usize) {
-            Ok(inst) => Box::into_raw(Box::new(ZuriInstance { inst, raster: Raster::default(), events: Vec::new() })),
+            Ok(inst) => Box::into_raw(Box::new(ZuriInstance { inst, raster: Raster::default(), events: Vec::new(), said: Vec::new() })),
             Err(e) => fail(e, std::ptr::null_mut()),
         }
     })
@@ -528,6 +530,25 @@ pub unsafe extern "C" fn zuri_instance_poll_events(inst: *mut ZuriInstance) -> u
 pub unsafe extern "C" fn zuri_instance_event_name(inst: *const ZuriInstance, index: u32, buf: *mut u8, cap: usize) -> usize {
     let name = |i: &ZuriInstance| Some(str_out(i.inst.file().objects.get(i.events.get(index as usize)?.0 as usize)?.str(p::NAME)?, buf, cap));
     inst.as_ref().and_then(name).unwrap_or(0)
+}
+
+/// Moves what the instance's scripts said since the last poll (an error, a call past its
+/// time limit, what one printed; its nested artboards' too) into a list read by
+/// `zuri_instance_script_message`, and says how many. Always 0 in a build without scripting.
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_poll_script_messages(inst: *mut ZuriInstance) -> u32 {
+    guard(0, || {
+        inst.as_mut().map_or(0, |i| {
+            i.said = i.inst.script_errors();
+            i.said.len() as u32
+        })
+    })
+}
+
+/// The `index`-th polled script message (string out).
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_script_message(inst: *const ZuriInstance, index: u32, buf: *mut u8, cap: usize) -> usize {
+    inst.as_ref().and_then(|i| i.said.get(index as usize)).map_or(0, |said| str_out(said, buf, cap))
 }
 
 /// The path of the nested artboard that reported the `index`-th polled event (string out):

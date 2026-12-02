@@ -22,7 +22,6 @@ function propertyNames(doc: readonly Node[], node: Node): string[] {
   return (schema.types.get(target?.type ?? '')?.properties ?? []).filter((p) => isAnimatable(p) || p.name === 'd').map((p) => p.name);
 }
 
-/** The Property a Start starts: the nested artboard's, by the Start's `into`. A Property is its own. */
 /** What a reference may name: for a Condition's `with`, only a Property of its input's kind (the runtime refuses the rest). */
 function withOptions(doc: readonly Node[], node: Node, prop: string): string[] {
   const names = refCandidates(schema, doc, node.id, prop);
@@ -31,6 +30,7 @@ function withOptions(doc: readonly Node[], node: Node, prop: string): string[] {
   return names.filter((name) => kind !== 'none' && inputKind(schema, doc, node.id, name) === kind);
 }
 
+/** The Property a Start starts: the nested artboard's, by the Start's `into`. A Property is its own. */
 function startedProperty(doc: readonly Node[], node: Node): Node | undefined {
   if (node.type !== 'Start') return node;
   const artboard = doc.find((n) => n.type === 'Artboard' && n.props.name === parentOf(doc, node.id)?.props.artboard);

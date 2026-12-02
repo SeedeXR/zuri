@@ -5,6 +5,42 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 19:08:27 - Session 4 (continued): scripts' messages through the C ABI
+
+**Found at the start of this unit.** c37f21d (with b93b097 and 022e893) on `ci`, its
+waiter running (the one before it stopped: c37f21d fixes what the review found in them).
+Left open, for the owner: "blends no longer hang on document order" asks the opposite of
+Rive's blend (each animation over what the one before left, which does hang on order);
+Zuri's 1D blend mixes the two around the input and does not. The next scripting slice:
+the C ABI.
+
+**Done.** `zuri-ffi` has a `scripting` feature (zuri-core's); `zuri_instance_poll_script_messages`
+moves what the scripts said (and the nested artboards' scripts) into a list that
+`zuri_instance_script_message` reads, as events are polled; in a build without scripting
+the poll is 0, so the header is one for every build. `verify.sh` tests `zuri-ffi` with it.
+The engine plugins and the web packages stay without (the hosts: the owner's call).
+
+**Verified.** `abi.rs: what_a_script_says_is_polled` (a print and an error, then none);
+`header_declares_exactly_the_exported_functions`; the mutation (the poll reads nothing)
+fails it. Reviews: ponytail lean; code review (3 important, 5 nits, all taken). The
+important ones were of c37f21d's rule for old files (its waiter stopped again): files
+made before had a string or a color Condition with a number `value`, with none, or with a
+number `with`, and the last two were refused or changed meaning. Now a string or a color
+is compared as one only where the Condition says so (a `textValue`, a `colorValue`, a
+`with` of its kind; a string `with` wins over an old number `value`); else numbers, as
+before; a number `with` on any input is let in again (`features.rs:
+conditions_on_strings_and_colors_compare_them`, four old forms and one new; mutations
+killed: the rule, its `with`, both halves of the `with` check). The nits: the poll reads
+`Instance::script_errors`, which every build has now (none without scripting), so a
+library whose core has scripting by cargo's unifying of features reports it too; the
+calls in every wrapper (web `Instance.scriptMessages`, Unity `PollScriptMessages`, Unreal
+logs them as warnings in `Advance`) and in `smoke.c`; the Inspector's doc comment put back;
+an input of the same kind drops a `with` that does not fit (`doc.test.ts`, the mutation
+fails it). `bash scripts/verify.sh` OK (251 Rust tests, the editor's 29; the lite
+92,531 bytes brotli).
+
+---
+
 ## 2026-12-02 18:59:11 - Session 4 (continued): a Condition's value follows its input's kind
 
 **Found at the start of this unit.** 022e893 (the editor's Conditions, the easing) on

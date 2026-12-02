@@ -204,6 +204,11 @@ size_t zuri_instance_event_name(const ZuriInstance *inst, uint32_t index, char *
  * too. A NestedArtboard without a name has no path: what it reports counts as the
  * artboard's own that it is nested in. */
 size_t zuri_instance_event_from(const ZuriInstance *inst, uint32_t index, char *buf, size_t cap);
+/* poll_script_messages moves what the instance's scripts said since the last poll (an
+ * error, a call past its time limit, what one printed) into a list read by script_message.
+ * A build without scripting (the web packages, the engine plugins today) has none: 0. */
+uint32_t zuri_instance_poll_script_messages(ZuriInstance *inst);
+size_t zuri_instance_script_message(const ZuriInstance *inst, uint32_t index, char *buf, size_t cap);
 /* The audio asset the index-th polled event plays, and how loud (0..1) in *out_volume
  * (which may be NULL). UINT32_MAX when the event has no sound. */
 uint32_t zuri_instance_event_sound(const ZuriInstance *inst, uint32_t index, float *out_volume);

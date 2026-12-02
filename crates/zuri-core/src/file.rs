@@ -765,19 +765,16 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                     for c in kids(tr, t::CONDITION) {
                         let Some(input) = slot(c, p::INPUT)? else { bail!("{}: a Condition needs an 'input'", describe(objects, s as usize)) };
                         let with = slot(c, p::WITH)?;
-                        // (A string or a color is compared with one of its kind; the rest as numbers.)
-                        let kind = |s: usize| match out.vm[s].ty {
-                            ty @ (3 | 4) => ty,
-                            _ => 0,
-                        };
-                        if with.is_some_and(|w| kind(w) != kind(input) || matches!(out.vm[w].ty, 2 | 6..)) {
+                        // (`with` is a number, a bool or an enum, as ever, or a string or a color
+                        // for one of its kind.)
+                        let ty = out.vm[input].ty;
+                        if with.is_some_and(|w| !matches!(out.vm[w].ty, 0 | 1 | 5) && !(matches!(ty, 3 | 4) && out.vm[w].ty == ty)) {
                             bail!(
                                 "{}: a Condition's 'with' must be a number, bool or enum Property, or one of its input's kind (a string, a color)",
                                 describe(objects, s as usize)
                             );
                         }
                         // (Its value, where it has one, is of its input's kind.)
-                        let ty = out.vm[input].ty;
                         let has = |key| o(c).get(key).is_some();
                         if has(p::COLOR_VALUE) && ty != 3 || has(p::TEXT_VALUE) && ty != 4 {
                             bail!(
@@ -785,9 +782,11 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                                 describe(objects, s as usize)
                             );
                         }
-                        // (One on a string or a color with a number `value`, as files made before
-                        // 2026-12-02 have, compares its number, as it did.)
-                        let kind = if matches!(ty, 3 | 4) && !has(p::VALUE) { ty } else { 0 };
+                        // A string or a color is compared as one where the Condition says so: a
+                        // `textValue`, a `colorValue`, a `with` of its kind. Else numbers, as
+                        // files made before 2026-12-02 have it (a number `value`, or none).
+                        let said = with.map_or(has(p::TEXT_VALUE) || has(p::COLOR_VALUE), |w| out.vm[w].ty == ty);
+                        let kind = if matches!(ty, 3 | 4) && said { ty } else { 0 };
                         conds.push(Cond {
                             kind,
                             slot: input,
