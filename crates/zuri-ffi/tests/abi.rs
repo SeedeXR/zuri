@@ -142,7 +142,7 @@ fn an_event_without_a_name_is_not_reported() {
     assert_eq!(polled(&objects), (0, String::new()));
 }
 
-#[cfg(feature = "scripting")]
+#[cfg(any(feature = "scripting", feature = "scripting-isolated"))]
 #[test]
 fn what_a_script_says_is_polled() {
     // A converter that prints, then fails: both are the host's to read, once.

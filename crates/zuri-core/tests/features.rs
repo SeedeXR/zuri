@@ -5098,7 +5098,7 @@ fn an_event_names_the_sound_the_host_plays() {
     assert!(wrong.contains("AudioAsset"), "{wrong}");
 }
 
-#[cfg(feature = "scripting")]
+#[cfg(scripts)]
 #[test]
 fn a_bind_goes_through_its_script() {
     use std::time::{Duration, Instant};
@@ -5182,8 +5182,7 @@ fn a_bind_goes_through_its_script() {
     endless.advance(0.0);
     assert!(at.elapsed() < Duration::from_millis(100) && endless.script_errors().is_empty(), "{:?}", at.elapsed());
     assert_eq!(endless.string("out"), Some("4"));
-    let mut greedy =
-        scene(&converter(r#"convert = function(self, n) local t = {} for i = 1, 1e9 do t[i] = string.rep("x", 1e6) .. i end return 0 end"#), three);
+    let mut greedy = scene(&converter(r#"convert = function(self, n) local t, s = {}, "x" for i = 1, 1e9 do s ..= s t[i] = s end return 0 end"#), three);
     assert_eq!(greedy.string("out"), Some("3"));
     assert!(greedy.script_errors().iter().any(|e| e.contains("memory")), "{:?}", greedy.script_errors());
     // The sandbox: no files, no system, no coroutines, no debug library, no other code
@@ -5273,7 +5272,7 @@ fn a_bind_goes_through_its_script() {
     }
 }
 
-#[cfg(feature = "scripting")]
+#[cfg(scripts)]
 #[test]
 fn a_bind_goes_back_through_its_script() {
     // `dot`'s x is `a`; a second Bind writes x back into `b` (of the kind `kind`) through
@@ -5371,7 +5370,7 @@ fn a_bind_goes_back_through_its_script() {
     assert_eq!((x_of(&halfway, "dot"), halfway.string("label")), (5.0, Some("abc")));
 }
 
-#[cfg(feature = "scripting")]
+#[cfg(scripts)]
 #[test]
 fn a_script_has_inputs() {
     // A Bind of `n` to x and to a text through `scale`, with inputs `inputs`; `out` reads
@@ -5927,7 +5926,7 @@ fn a_blend_stacked_as_rives_hangs_on_what_is_there() {
     assert!((0..200).filter(|_| inst.advance(1.0 / 60.0)).count() < 200 && !inst.advance(1.0 / 60.0), "the color settles");
 }
 
-#[cfg(feature = "scripting")]
+#[cfg(scripts)]
 #[test]
 fn a_host_says_which_scripts_run() {
     use ed25519_compact::{KeyPair, Seed};
@@ -5977,7 +5976,7 @@ fn a_host_says_which_scripts_run() {
     assert_ne!(zuri_core::script::signed("x", "y\0z"), zuri_core::script::signed("x\0y", "z"));
 }
 
-#[cfg(feature = "scripting")]
+#[cfg(scripts)]
 #[test]
 fn a_host_sets_how_long_and_how_much_scripts_may_take() {
     use std::time::{Duration, Instant};
@@ -6002,7 +6001,7 @@ fn a_host_sets_how_long_and_how_much_scripts_may_take() {
     // A frame's time for scripts (1 ms; a call may take 2 s, so a slow build is no matter):
     // the first call spends it, the second Bind waits for the next frame (as it was), and
     // the frame says there is more to come.
-    let file = scene(3_000_000, "");
+    let file = scene(300_000, "");
     assert!(file.set_script_limits(2000, 1, 64));
     let mut inst = Instance::new(&file, 0).unwrap();
     inst.autoplay();
@@ -6039,6 +6038,13 @@ fn a_host_sets_how_long_and_how_much_scripts_may_take() {
     let (mut first, mut second) = (play(&file), play(&file));
     let said: Vec<_> = first.script_errors().into_iter().chain(second.script_errors()).collect();
     assert!(said.is_empty() && x_of(&second, "b") == 6.0, "{said:?}");
+    // A budget of 4 GB or more is no less than one under it (the sandbox's guest is 32-bit),
+    // in a file with no other instance to take from it.
+    let file = scene(0, "local t = string.rep('x', 1500000)");
+    assert!(file.set_script_limits(200, 0, 4096));
+    let mut roomy = play(&file);
+    let said = roomy.script_errors();
+    assert!(said.is_empty() && x_of(&roomy, "b") == 6.0, "{said:?}");
     // A call limit or a memory of 0 is none.
     assert!(!file.set_script_limits(0, 0, 64) && !file.set_script_limits(200, 0, 0));
 }

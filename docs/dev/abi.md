@@ -35,7 +35,8 @@ uint32_t n = zuri_instance_poll_events(inst);          /* then zuri_instance_eve
  * gives the audio asset, zuri_file_sound_bytes its encoded bytes (decode them once, at load).
  * And an address it asks the host to open: zuri_instance_event_url(inst, i, buf, cap, &target).
  * Open it only where the host was told it may, and only what a file may be let open. */
-/* A build with scripting (`zuri-ffi`'s `scripting` feature): zuri_instance_poll_script_messages
+/* A build with scripting (`zuri-ffi`'s `scripting` feature, or `scripting-isolated`, the same
+ * with Luau in a WebAssembly sandbox): zuri_instance_poll_script_messages
  * moves what the scripts said (an error, a call past its time limit, a print) into a list
  * read by zuri_instance_script_message(inst, i, buf, cap); a build without has none.
  * Which scripts run is the file's: zuri_file_set_scripts(file, ZURI_SCRIPTS_OFF / _SOURCE /

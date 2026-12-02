@@ -208,10 +208,12 @@ Risks that remain, in order:
 4. **Memory, though bounded**: 16 MB each instance, so a list of 1,000 copies with a script
    could hold more. **One budget for all of a file's instances: built 2026-12-03** (64 MB
    unless the host says; the 16 MB each stays).
-5. **The strongest isolation**: Luau inside a WebAssembly sandbox (the WASI build already
-   tried for the web, `docs/dev/scripting.md`), natively too (a wasm runtime in the
-   plugins): a VM bug then reaches only the sandbox's memory. It costs a runtime and
-   speed; worth it only where files come from strangers (a marketplace, user content).
+5. **The strongest isolation**: Luau inside a WebAssembly sandbox, natively too: a VM bug
+   then reaches only the sandbox's memory. **Built 2026-12-03 as the `scripting-isolated`
+   build** (wasmtime's Pulley interpreter, no JIT; `docs/dev/scripting.md`, "Isolated"),
+   off by default: about 37 times slower in a tight loop, and a larger library. Worth it
+   where files come from strangers (a marketplace, user content); the plugins ship native
+   until the owner says otherwise.
 6. **Who wrote it**: signing (part 3) says Zuri compiled it, as Rive's says Rive did. Zuri
    can go further where it matters: a studio's own key (above), checked by its own games.
 

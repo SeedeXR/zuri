@@ -109,7 +109,7 @@ fn shaped(b: &crate::file::BindDef, num: f32) -> f32 {
 }
 /// What a script is given of a Property: a number, a bool, a color as a number, a string,
 /// an enum's Option by name.
-#[cfg(feature = "scripting")]
+#[cfg(scripts)]
 fn scripted(src: &VmVal, from: &crate::file::VmProp) -> crate::script::Value {
     use crate::script::Value;
     match from.ty {
@@ -301,23 +301,23 @@ pub struct Instance {
     /// The VM this instance's scripts run in, made when one is first called.
     /// ponytail: a VM per instance that runs scripts; one a file's instances share if
     /// lists of many scripted copies come up.
-    #[cfg(feature = "scripting")]
-    scripts: Option<crate::script::Vm>,
+    #[cfg(scripts)]
+    scripts: Option<crate::script::Scripts>,
     /// Per Bind with a script: the Property's value it last converted, what that gave back
     /// (as the Property holds a value), of what kind it is, and whether the script gave it.
-    #[cfg(feature = "scripting")]
+    #[cfg(scripts)]
     converted: Vec<Option<(Held, VmVal, u32, bool)>>,
     /// Per Bind with a script that writes back: what the object held when its script last
     /// turned it round, and what that gave the Property (none: nothing it can hold).
-    #[cfg(feature = "scripting")]
+    #[cfg(scripts)]
     reversed: Vec<Option<(PVal, Option<Held>)>>,
     /// Per Bind with a script: what the Properties its inputs read held when they were last
     /// set on its `self`.
-    #[cfg(feature = "scripting")]
+    #[cfg(scripts)]
     fed: Vec<Option<Vec<Held>>>,
     /// Per Bind with a script: whether its script's work was put off in the frame before (a
     /// frame's time for scripts spent): it goes first in this one, whatever is spent.
-    #[cfg(feature = "scripting")]
+    #[cfg(scripts)]
     waited: Vec<bool>,
     pub(crate) time: f64,
     /// `File::image_gen` as last seen: a late `set_image` must redraw a settled scene.
@@ -412,15 +412,15 @@ impl Instance {
             synced: ab.binds.iter().map(|_| None).collect(),
             eased: ab.binds.iter().map(|_| None).collect(),
             texts: ab.binds.iter().map(|_| None).collect(),
-            #[cfg(feature = "scripting")]
+            #[cfg(scripts)]
             scripts: None,
-            #[cfg(feature = "scripting")]
+            #[cfg(scripts)]
             converted: ab.binds.iter().map(|_| None).collect(),
-            #[cfg(feature = "scripting")]
+            #[cfg(scripts)]
             reversed: ab.binds.iter().map(|_| None).collect(),
-            #[cfg(feature = "scripting")]
+            #[cfg(scripts)]
             fed: ab.binds.iter().map(|_| None).collect(),
-            #[cfg(feature = "scripting")]
+            #[cfg(scripts)]
             waited: ab.binds.iter().map(|_| false).collect(),
             time: 0.0,
             image_gen: 0,
@@ -757,7 +757,7 @@ impl Instance {
         let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
         self.time += dt as f64;
         self.steps = self.steps.wrapping_add(1);
-        #[cfg(feature = "scripting")]
+        #[cfg(scripts)]
         if let Some(vm) = self.scripts.as_mut() {
             vm.new_frame();
         }
@@ -1179,9 +1179,9 @@ impl Instance {
     /// The value of the Property of Bind `i` as its script converts it, and of what kind
     /// that is (as a Property's `ty`); none where it has no script. A script that fails
     /// passes the value on. It is called when the Property changes, not every frame.
-    #[cfg(feature = "scripting")]
+    #[cfg(scripts)]
     fn converted(&mut self, i: usize, b: &crate::file::BindDef, from: &crate::file::VmProp, to: Kind) -> Option<(VmVal, u32, bool)> {
-        use crate::script::{Value, Vm};
+        use crate::script::{Scripts, Value};
         let script = b.script?;
         let src = &self.vm[b.slot];
         match &self.converted[i] {
@@ -1192,7 +1192,7 @@ impl Instance {
         let file = self.file.clone();
         let (name, bytecode) = (file.objects[script as usize].str(p::NAME).unwrap_or("script"), file.scripts.get(&script)?);
         let (held, mut out, inputs) = (src.value(), src.clone(), self.script_inputs(b));
-        let vm = self.scripts.get_or_insert_with(|| Vm::new(file.script_limits.clone()));
+        let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
         let mut back = vm.call(i, name, bytecode, &inputs, "convert", value, &|| file.may_run(script));
         // What it gives back must be what the property holds: a text takes anything (a
         // number as a number is written), a color a number, the rest a number or a bool.
@@ -1248,9 +1248,9 @@ impl Instance {
     /// `reverseConvert` gives it back; false where it has no script. Where that gives back
     /// nothing the Property can hold, the Property stays as it is (what the object holds
     /// need not be of its kind). It is called when what the object holds changes.
-    #[cfg(feature = "scripting")]
+    #[cfg(scripts)]
     fn reversed(&mut self, i: usize, b: &crate::file::BindDef, from: &crate::file::VmProp, held: &PVal) -> bool {
-        use crate::script::{Value, Vm};
+        use crate::script::{Scripts, Value};
         let Some(script) = b.script else { return false };
         let out = match &self.reversed[i] {
             Some((of, out)) if of == held => out.clone(),
@@ -1266,7 +1266,7 @@ impl Instance {
                 let file = self.file.clone();
                 let (name, bytecode) = (file.objects[script as usize].str(p::NAME).unwrap_or("script"), file.scripts.get(&script));
                 let inputs = self.script_inputs(b);
-                let (slot, vm) = (&self.vm[b.slot], self.scripts.get_or_insert_with(|| Vm::new(file.script_limits.clone())));
+                let (slot, vm) = (&self.vm[b.slot], self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone())));
                 let (num, color, text) = slot.value();
                 // What comes back must be what the Property holds: a number or a bool, a
                 // color as a number, a string, an enum's Option by name or position.
@@ -1300,17 +1300,17 @@ impl Instance {
     }
     /// (A build without scripting runs none: a Bind with a script leaves its Property as it
     /// is, which need not be of its object's kind.)
-    #[cfg(not(feature = "scripting"))]
+    #[cfg(not(scripts))]
     fn reversed(&mut self, _: usize, b: &crate::file::BindDef, _: &crate::file::VmProp, _: &PVal) -> bool {
         b.script.is_some()
     }
-    #[cfg(not(feature = "scripting"))]
+    #[cfg(not(scripts))]
     fn converted(&mut self, _: usize, _: &crate::file::BindDef, _: &crate::file::VmProp, _: Kind) -> Option<(VmVal, u32, bool)> {
         None
     }
 
     /// The inputs of Bind `b`'s script as they are now: each a Property's value, or its own.
-    #[cfg(feature = "scripting")]
+    #[cfg(scripts)]
     fn script_inputs(&self, b: &crate::file::BindDef) -> crate::script::Inputs {
         use crate::script::Value;
         let vm = &self.file.artboards[self.ab].vm;
@@ -1325,7 +1325,7 @@ impl Instance {
 
     /// Where an input of Bind `i`'s script that a Property gives has changed: sets them on
     /// its `self` again (and its `update` is called), and its value is converted afresh.
-    #[cfg(feature = "scripting")]
+    #[cfg(scripts)]
     fn feed(&mut self, i: usize, b: &crate::file::BindDef) {
         let Some(script) = b.script.filter(|_| b.inputs.iter().any(|input| input.slot.is_some())) else { return };
         // (Compared where they are: nothing is made of them in a frame they have not changed.)
@@ -1355,9 +1355,9 @@ impl Instance {
     /// next.
     // ponytail: a Bind's `reverseConvert` is not put off (it runs where the object changed);
     // and a property both keyed and bound shows the key in a frame its Bind waits.
-    #[cfg(feature = "scripting")]
+    #[cfg(scripts)]
     fn put_off(&mut self, i: usize, b: &crate::file::BindDef) -> bool {
-        let spent = b.script.is_some() && self.scripts.as_ref().is_some_and(crate::script::Vm::out_of_frame);
+        let spent = b.script.is_some() && self.scripts.as_ref().is_some_and(crate::script::Scripts::out_of_frame);
         let mut inputs = b.inputs.iter().filter_map(|input| input.slot);
         let fed = self.fed[i].as_ref().is_none_or(|seen| inputs.by_ref().zip(seen).all(|(at, held)| self.vm[at].value() == *held));
         let converted = b.dir == 1 || self.converted[i].as_ref().is_some_and(|c| c.0 == self.vm[b.slot].value());
@@ -1372,9 +1372,9 @@ impl Instance {
     /// What the instance's scripts, and its nested artboards', said went wrong since this
     /// was last asked, oldest first (each instance's); none in a build without scripting.
     pub fn script_errors(&mut self) -> Vec<String> {
-        #[cfg(not(feature = "scripting"))]
+        #[cfg(not(scripts))]
         return Vec::new();
-        #[cfg(feature = "scripting")]
+        #[cfg(scripts)]
         {
             let mut said =
                 self.scripts.as_ref().map(|vm| std::mem::take(&mut *vm.said.lock().unwrap_or_else(std::sync::PoisonError::into_inner))).unwrap_or_default();
@@ -1392,11 +1392,11 @@ impl Instance {
         let mut active = false;
         for (i, b) in ab.binds.iter().enumerate() {
             let Some(def) = schema::prop(b.prop) else { continue };
-            #[cfg(feature = "scripting")]
+            #[cfg(scripts)]
             if self.put_off(i, b) {
                 continue;
             }
-            #[cfg(feature = "scripting")]
+            #[cfg(scripts)]
             self.feed(i, b);
             let from = &ab.vm[b.slot];
             // (Through its script, where it has one: what that gives back, of its own kind.)
@@ -1405,9 +1405,9 @@ impl Instance {
             let (src, ty) = converted.as_ref().map_or((&self.vm[b.slot], from.ty), |(value, ty, _)| (value, *ty));
             // (Both ways, a value the script did not make is not written to the object: the
             // Property need not be of its kind.)
-            #[cfg(feature = "scripting")]
+            #[cfg(scripts)]
             let unmade = b.dir == 2 && converted.as_ref().is_some_and(|c| !c.2);
-            #[cfg(not(feature = "scripting"))]
+            #[cfg(not(scripts))]
             let unmade = false;
             let number = shaped(b, src.num);
             let mut v = match def.kind {
@@ -1486,7 +1486,7 @@ impl Instance {
                 _ if self.synced[i].as_ref() != Some(&v) => {
                     self.set(b.node, b.prop, v.clone());
                     // (What the Property wrote is not turned back into it.)
-                    #[cfg(feature = "scripting")]
+                    #[cfg(scripts)]
                     if b.script.is_some() {
                         self.reversed[i] = Some((v.clone(), None));
                     }

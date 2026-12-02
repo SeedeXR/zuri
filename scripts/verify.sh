@@ -37,6 +37,15 @@ fi
 cargo test -p zuri-core --lib -q 2>&1 | grep -E "^test result|FAILED|panicked|^error" ; [[ ${PIPESTATUS[0]} == 0 ]]
 # A player with scripting and no authoring (no property names): it builds.
 cargo check -q -p zuri-core --lib --features scripting
+# Luau in the WebAssembly sandbox (`scripting-isolated`): the same script tests, run in it,
+# and its own; lint-clean; and no native Luau in that build.
+cargo clippy -q -p zuri-core --all-targets --features scripting-isolated,json,text -- -D warnings
+cargo test -p zuri-core --features scripting-isolated,json,text --lib --test features --test script_fuzz -q 2>&1 | grep -E "^test result|FAILED|panicked|^error" ; [[ ${PIPESTATUS[0]} == 0 ]]
+# (The tree is read whole first: a `grep -q` that stops early would leave cargo a broken pipe.)
+tree=$(cargo tree -q -p zuri-core --features scripting-isolated -e normal --prefix none)
+if grep -q '^mlua' <<<"$tree"; then
+  echo "error: the scripting-isolated build links native Luau (mlua)"; exit 1
+fi
 # And the editor's wasm build (authoring, without scripting): it keeps a scene's scripts.
 cargo test -p zuri-core --lib --features json -q 2>&1 | grep -E "^test result|FAILED|panicked|^error" ; [[ ${PIPESTATUS[0]} == 0 ]]
 

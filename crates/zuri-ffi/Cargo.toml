@@ -17,6 +17,8 @@ text = ["zuri-core/text"]
 json = ["zuri-core/json"]
 # Luau scripts (docs/dev/scripting.md): native builds only; never the lite wasm.
 scripting = ["zuri-core/scripting"]
+# The same, with Luau in a WebAssembly sandbox (docs/dev/scripting.md, "Isolated").
+scripting-isolated = ["zuri-core/scripting-isolated"]
 
 [dependencies]
 zuri-core = { workspace = true }

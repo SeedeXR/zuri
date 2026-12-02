@@ -1,13 +1,27 @@
 //! Luau scripts (docs/dev/scripting.md): a ScriptAsset's source is compiled when the file
 //! is loaded, and an instance runs it in a VM of its own, every call within a time limit
 //! and the VM within a memory limit. What crosses between Zuri and a script is a `Value`,
-//! copied in and out: a script never holds a reference into the scene.
+//! copied in and out: a script never holds a reference into the scene. With
+//! `scripting-isolated`, Luau runs inside a WebAssembly sandbox instead (`isolated`).
 
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+#[cfg(feature = "scripting")]
+use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, AtomicUsize};
 use std::sync::{Arc, Mutex};
-use std::{collections::HashMap, time::Duration, time::Instant};
+use std::time::Duration;
+#[cfg(feature = "scripting")]
+use std::{collections::HashMap, time::Instant};
 
+#[cfg(feature = "scripting")]
 use mlua::{Function, Lua, LuaOptions, StdLib, Table, VmState};
+
+#[cfg(feature = "scripting-isolated")]
+mod isolated;
+/// What runs an instance's scripts: Luau in the sandbox, where the build has it, or Luau.
+#[cfg(feature = "scripting-isolated")]
+pub(crate) use isolated::Vm as Scripts;
+#[cfg(not(feature = "scripting-isolated"))]
+pub(crate) use Vm as Scripts;
 
 /// What a script is given and gives back.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,7 +44,15 @@ pub fn signed(name: &str, code: &str) -> Vec<u8> {
 }
 
 /// Bytecode of `source`, or Luau's word on why it does not compile.
+#[cfg(not(feature = "scripting-isolated"))]
 pub fn compile(source: &str) -> Result<Vec<u8>, String> {
+    luau_compile(source)
+}
+#[cfg(feature = "scripting-isolated")]
+pub use isolated::compile;
+
+#[cfg(feature = "scripting")]
+fn luau_compile(source: &str) -> Result<Vec<u8>, String> {
     mlua::chunk::Compiler::new().compile(source).map_err(|e| e.to_string())
 }
 
@@ -62,6 +84,7 @@ impl Default for Limits {
 const KEPT: usize = 32;
 
 /// The VM of one instance: each user of a script (a Bind) has a `self` of its own.
+#[cfg(feature = "scripting")]
 pub(crate) struct Vm {
     lua: Lua,
     /// When the call that runs ends, in nanoseconds from `start`.
@@ -79,12 +102,14 @@ pub(crate) struct Vm {
     spent: u64,
 }
 
+#[cfg(feature = "scripting")]
 impl Drop for Vm {
     fn drop(&mut self) {
         self.limits.held.fetch_sub(self.held, Ordering::Relaxed);
     }
 }
 
+#[cfg(feature = "scripting")]
 impl Vm {
     pub(crate) fn new(limits: Arc<Limits>) -> Vm {
         // The libraries Rive opens, less `os`; no `coroutine` or `debug`; the sandbox.
@@ -302,5 +327,150 @@ fn keep(said: &Mutex<Vec<String>>, what: String) {
     let mut said = said.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if said.len() < KEPT {
         said.push(what);
+    }
+}
+
+/// The Luau guest's one entry (`crates/zuri-luau-guest`, for `scripting-isolated`): a
+/// request from the host (`isolated`), and what this gives back. A guest is one instance's,
+/// so it has one VM, whose limits are what the host says with each call (the time limit,
+/// and the memory the file's budget leaves it), and what it holds goes back with each.
+#[cfg(feature = "scripting")]
+#[doc(hidden)]
+pub fn serve(request: &[u8]) -> Vec<u8> {
+    thread_local!(static VM: std::cell::RefCell<Option<Vm>> = const { std::cell::RefCell::new(None) });
+    let (mut r, mut out) = (In(request), Out::default());
+    let op = r.u8();
+    if op == COMPILE {
+        match luau_compile(r.str()) {
+            Ok(code) => (out.u8(0), out.bytes(&code)),
+            Err(e) => (out.u8(1), out.str(&e)),
+        };
+        return out.0;
+    }
+    VM.with_borrow_mut(|vm| {
+        let vm = vm.get_or_insert_with(|| Vm::new(Arc::default()));
+        vm.limits.call.store(r.u64(), Ordering::Relaxed);
+        vm.limits.memory.store(r.u64() as usize, Ordering::Relaxed);
+        let (user, name) = (r.u32() as usize, r.str());
+        let back = if op == CALL {
+            let (bytecode, inputs, method) = (r.bytes(), r.inputs(), r.str());
+            let value = r.value().unwrap_or(Value::Number(0.0));
+            vm.call(user, name, bytecode, &inputs, method, value, &|| Ok(()))
+        } else {
+            vm.feed(user, name, &r.inputs());
+            None
+        };
+        out.value(back.as_ref());
+        out.u64(vm.held as u64);
+        let said = std::mem::take(&mut *vm.said.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        out.u32(said.len() as u32);
+        said.iter().for_each(|what| out.str(what));
+    });
+    out.0
+}
+
+/// What the host asks the guest (`serve`): to compile a source; to call a user's script; to
+/// feed it.
+const COMPILE: u8 = 0;
+const CALL: u8 = 1;
+#[cfg(feature = "scripting-isolated")]
+const FEED: u8 = 2;
+
+/// What the host and the guest send each other: numbers little-endian; a string, or bytes,
+/// after its length (4 bytes); a value after its kind (0 none, 1 number, 2 bool, 3 text).
+#[derive(Default)]
+struct Out(Vec<u8>);
+
+impl Out {
+    fn u8(&mut self, n: u8) {
+        self.0.push(n);
+    }
+    fn u32(&mut self, n: u32) {
+        self.0.extend(n.to_le_bytes());
+    }
+    fn u64(&mut self, n: u64) {
+        self.0.extend(n.to_le_bytes());
+    }
+    fn bytes(&mut self, bytes: &[u8]) {
+        self.u32(bytes.len() as u32);
+        self.0.extend(bytes);
+    }
+    fn str(&mut self, text: &str) {
+        self.bytes(text.as_bytes());
+    }
+    fn value(&mut self, value: Option<&Value>) {
+        match value {
+            None => self.u8(0),
+            Some(Value::Number(n)) => (self.u8(1), self.u64(n.to_bits())).1,
+            Some(Value::Bool(b)) => (self.u8(2), self.u8(*b as u8)).1,
+            Some(Value::Text(text)) => (self.u8(3), self.str(text)).1,
+        }
+    }
+    #[cfg(feature = "scripting-isolated")]
+    fn inputs(&mut self, inputs: &[(Arc<str>, Value)]) {
+        self.u32(inputs.len() as u32);
+        for (field, value) in inputs {
+            self.str(field);
+            self.value(Some(value));
+        }
+    }
+}
+
+/// Reads what `Out` wrote. Past the end, or where it is not what it should be, a zero, an
+/// empty string, no value: what the guest gives back is not trusted.
+struct In<'a>(&'a [u8]);
+
+impl<'a> In<'a> {
+    fn take(&mut self, n: usize) -> &'a [u8] {
+        let (taken, rest) = self.0.split_at(n.min(self.0.len()));
+        self.0 = rest;
+        taken
+    }
+    fn u8(&mut self) -> u8 {
+        self.take(1).first().copied().unwrap_or(0)
+    }
+    fn u32(&mut self) -> u32 {
+        self.take(4).try_into().map_or(0, u32::from_le_bytes)
+    }
+    fn u64(&mut self) -> u64 {
+        self.take(8).try_into().map_or(0, u64::from_le_bytes)
+    }
+    fn bytes(&mut self) -> &'a [u8] {
+        let n = self.u32() as usize;
+        self.take(n)
+    }
+    fn str(&mut self) -> &'a str {
+        std::str::from_utf8(self.bytes()).unwrap_or("")
+    }
+    fn value(&mut self) -> Option<Value> {
+        match self.u8() {
+            1 => Some(Value::Number(f64::from_bits(self.u64()))),
+            2 => Some(Value::Bool(self.u8() != 0)),
+            3 => Some(Value::Text(self.str().into())),
+            _ => None,
+        }
+    }
+    #[cfg(feature = "scripting")]
+    fn inputs(&mut self) -> Inputs {
+        (0..self.u32()).map_while(|_| Some((self.str().into(), self.value()?))).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What is read X    /// nothing: a guest's answer cannot make the host read out of bounds or panic.
+    #[test]
+    fn a_short_or_lying_answer_reads_as_nothing() {
+        let mut r = In(&[3, 255, 255, 255, 255, b'a']);
+        assert_eq!(r.value(), Some(Value::Text("a".into())));
+        assert_eq!((r.u8(), r.u32(), r.u64(), r.str(), r.value()), (0, 0, 0, "", None));
+        let mut out = Out::default();
+        out.value(Some(&Value::Text("hé".into())));
+        out.value(Some(&Value::Number(-0.5)));
+        out.value(Some(&Value::Bool(true)));
+        let mut r = In(&out.0);
+        assert_eq!([r.value(), r.value(), r.value()], [Some(Value::Text("hé".into())), Some(Value::Number(-0.5)), Some(Value::Bool(true))]);
     }
 }

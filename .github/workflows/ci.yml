@@ -32,6 +32,14 @@ jobs:
 
       - run: bash scripts/verify.sh
 
+      # The Luau guest that `scripting-isolated` embeds is committed; this builds it again from
+      # its source with the pinned SDK (a download, so not in verify.sh) and fails if it differs.
+      # On the Mac (Apple silicon), where it is built: each host's SDK keeps its own build
+      # paths in its libc++abi, so the bytes are the same only from the same SDK.
+      - name: the committed Luau guest is what its source builds
+        if: runner.os == 'macOS'
+        run: bash scripts/build-luau-guest.sh --check
+
       - name: Linux packages for the editor shell
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev

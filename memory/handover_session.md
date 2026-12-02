@@ -5,6 +5,48 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 02:11:46 - Session 4 (continued): script safety 4 of 4: Luau in a WebAssembly sandbox
+
+**Found at the start of this unit.** e485c11 (item 3, budgets) gating; it reached `main`
+during this unit. The spike (stages 1 and 2) in `target/scratch/wasm-luau`.
+
+**Done.** The `scripting-isolated` feature (zuri-core, zuri-ffi), off by default, in place
+of `scripting`: the same scripts, API and bounds, with Luau inside a wasm guest.
+- The guest: `crates/zuri-luau-guest` (two exports over `zuri_core::script::serve`, which
+  runs the native `Vm`), built by `scripts/build-luau-guest.sh` (wasi-sdk 34 pinned by
+  checksum, a reactor, the `eh` libc++, and Rust's std built again with unwinding through
+  `RUSTC_BOOTSTRAP=1 -Zbuild-std`: with rustup's wasm std, which aborts, an error raised in
+  a Rust callback, the time limit's or `collectgarbage`'s, trapped the guest). Committed as
+  `crates/zuri-core/luau-guest.wasm` (1.1 MB); CI rebuilds it on macOS and compares.
+- The host: `build.rs` precompiles it for Pulley (`src/script/config.rs` shared by
+  `include!`, so the settings match) and emits `cfg(scripts)` for either feature (the gates
+  that were `feature = "scripting"`); `src/script/isolated.rs`: a guest per instance,
+  32 MB of memory, WASI stubs (clock, zero random bytes, nothing else), an epoch deadline at
+  twice the call's limit and 40 ms, answers read as untrusted (lengths and the memory it
+  says it holds clamped), a trap ends that instance's scripts. `script::Scripts` is the one
+  instance.rs uses.
+- Docs: docs/dev/scripting.md "Isolated" (and "Luau, kept current": rebuild the guest),
+  abi.md, trust.md risk 5, the todo (item done; the plugins' choice an open decision, 6).
+
+**Verified.** Every script test in both builds (`verify.sh` runs features.rs and
+script_fuzz.rs with `scripting-isolated`, clippy for it, and that it links no mlua);
+`isolated.rs: a_guest_past_its_deadline_traps_and_is_done_with`, `script.rs:
+a_short_or_lying_answer_reads_as_nothing`, a 4 GB budget (the 32-bit guest). Mutations
+killed: no trap handling, the deadline ignored, the policy skipped, held not counted, the
+frame time not spent, inputs or feeds dropped, the memory clamp. Measured (release, M-series):
+a 100,000-turn loop 116 ms against 3 ms; a scene's first call 5 ms against 2; libzuri.dylib
+2.6 to 6.1 MB. Two tests changed for the sandbox's speed: the frame test's loop 3,000,000 to
+300,000 turns (still about 9 ms natively, over its 1 ms frame) and the memory test fills by
+doubling a string. Reviews: code review (memory figure past 4 GB cut to 32 bits; a lying
+`held`; the SIGPIPE in the mlua check; the guest's bytes differing by SDK host; all fixed),
+ponytail (three trims taken; the mlua check kept: it is what says the build has no native
+Luau). Gates: verify.sh green here (20 test runs, the sandbox ones among them); CI and the engines by the waiter.
+
+**Open.** Whether the plugins ship it (the owner's); the guest in the browser; a lying
+guest's `held` has no test (one would need a guest built to lie).
+
+---
+
 ## 2026-12-03 01:14:35 - Session 4 (continued): script safety 3 of 4: time and memory budgets
 
 **Found at the start of this unit.** d8a33b1 (with 81ff652, 00ce325 and b61af63) on `ci`,

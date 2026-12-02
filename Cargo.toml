@@ -27,3 +27,16 @@ inherits = "release"
 opt-level = "s"
 panic = "abort"
 strip = true
+
+# The Luau guest (scripts/build-luau-guest.sh), small; it unwinds by its script's `-Cpanic=unwind`.
+[profile.luau-guest]
+inherits = "release"
+opt-level = "s"
+strip = true
+
+# Pulley, wasmtime's interpreter, runs `scripting-isolated`'s scripts: unoptimized it is ten
+# times slower, past the time limits the tests set.
+[profile.dev.package.pulley-interpreter]
+opt-level = 3
+[profile.dev.package.wasmtime]
+opt-level = 3

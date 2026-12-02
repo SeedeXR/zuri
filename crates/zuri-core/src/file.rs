@@ -284,14 +284,14 @@ pub struct File {
     /// Each ScriptAsset's bytecode, by file index, compiled from its source when the file
     /// is loaded (empty in an authoring build without scripting; a player without it has
     /// no scripts).
-    #[cfg(any(feature = "scripting", feature = "json"))]
+    #[cfg(any(scripts, feature = "json"))]
     pub scripts: HashMap<u32, Vec<u8>>,
     /// Which scripts a host lets run (`set_scripts`), and the keys it trusts to sign them.
-    #[cfg(feature = "scripting")]
+    #[cfg(scripts)]
     trust: Mutex<(u32, Vec<[u8; 32]>)>,
     /// How long a script's call may run, how long an instance's scripts a frame, and how
     /// much memory all its instances' scripts may hold (`set_script_limits`).
-    #[cfg(feature = "scripting")]
+    #[cfg(scripts)]
     pub(crate) script_limits: Arc<crate::script::Limits>,
 }
 
@@ -308,7 +308,7 @@ impl File {
     /// the scripts that have not yet run in those made before. A build without scripting
     /// runs none whatever this says.
     pub fn set_scripts(&self, scripts: u32) -> bool {
-        #[cfg(feature = "scripting")]
+        #[cfg(scripts)]
         if scripts <= SCRIPTS_SIGNED {
             self.trust.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0 = scripts;
         }
@@ -325,14 +325,14 @@ impl File {
         if call_ms == 0 || memory_mb == 0 {
             return false;
         }
-        #[cfg(feature = "scripting")]
+        #[cfg(scripts)]
         {
             let limits = &self.script_limits;
             limits.call.store(u64::from(call_ms) * 1_000_000, std::sync::atomic::Ordering::Relaxed);
             limits.frame.store(u64::from(frame_ms) * 1_000_000, std::sync::atomic::Ordering::Relaxed);
             limits.memory.store((memory_mb as usize).saturating_mul(1 << 20), std::sync::atomic::Ordering::Relaxed);
         }
-        #[cfg(not(feature = "scripting"))]
+        #[cfg(not(scripts))]
         let _ = frame_ms;
         true
     }
@@ -340,14 +340,14 @@ impl File {
     /// A key (Ed25519, 32 bytes) whose signatures the host trusts, where it runs only
     /// signed scripts.
     pub fn trust_script_key(&self, key: [u8; 32]) {
-        #[cfg(feature = "scripting")]
+        #[cfg(scripts)]
         self.trust.lock().unwrap_or_else(std::sync::PoisonError::into_inner).1.push(key);
-        #[cfg(not(feature = "scripting"))]
+        #[cfg(not(scripts))]
         let _ = key;
     }
 
     /// Whether the ScriptAsset at `script` may run, as the host said, or why not.
-    #[cfg(feature = "scripting")]
+    #[cfg(scripts)]
     pub(crate) fn may_run(&self, script: u32) -> std::result::Result<(), &'static str> {
         let trust = self.trust.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         match trust.0 {
@@ -400,18 +400,18 @@ impl File {
         let veils = objects.iter().any(|o| o.uint(p::OPAQUE_TARGET) == Some(1) || o.uint(p::PROPERTY) == Some(p::OPAQUE_TARGET as u64));
         // (An authoring build without scripting keeps a scene's scripts, and runs none: a
         // Bind's value goes on unconverted. A player without it refuses them.)
-        #[cfg(not(any(feature = "scripting", feature = "json")))]
+        #[cfg(not(any(scripts, feature = "json")))]
         if let Some(i) = objects.iter().position(|o| o.type_key == t::SCRIPT_ASSET || o.type_key == t::SCRIPT_INPUT) {
             refuse!("{}: scripts need a build of Zuri with scripting", describe(&objects, i));
         }
-        #[cfg(any(feature = "scripting", feature = "json"))]
+        #[cfg(any(scripts, feature = "json"))]
         let scripts = (objects.iter().enumerate().filter(|(_, o)| o.type_key == t::SCRIPT_ASSET))
             .map(|(i, o)| {
-                #[cfg(feature = "scripting")]
+                #[cfg(scripts)]
                 return crate::script::compile(o.str(p::CODE).unwrap_or(""))
                     .map(|code| (i as u32, code))
                     .map_err(|e| Error(format!("{}: {e}", describe(&objects, i))));
-                #[cfg(not(feature = "scripting"))]
+                #[cfg(not(scripts))]
                 return {
                     let _ = o;
                     Ok((i as u32, Vec::new()))
@@ -425,11 +425,11 @@ impl File {
             image_gen: AtomicU32::new(0),
             meshes,
             veils,
-            #[cfg(any(feature = "scripting", feature = "json"))]
+            #[cfg(any(scripts, feature = "json"))]
             scripts,
-            #[cfg(feature = "scripting")]
+            #[cfg(scripts)]
             trust: Mutex::new((SCRIPTS_SOURCE, Vec::new())),
-            #[cfg(feature = "scripting")]
+            #[cfg(scripts)]
             script_limits: Arc::default(),
         }))
     }
@@ -966,7 +966,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             let script = bind_script(objects, b as usize)?;
             #[allow(unused_mut)]
             let mut inputs: Vec<ScriptInput> = Vec::new();
-            #[cfg(any(feature = "scripting", feature = "json"))]
+            #[cfg(any(scripts, feature = "json"))]
             for input in kids(b, t::SCRIPT_INPUT) {
                 let name = o(input).str(p::NAME).unwrap_or("");
                 // (Not one of the methods the runtime calls, which a field of that name would hide.)
@@ -1039,7 +1039,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
 /// The ScriptAsset that the Bind `b`'s value goes through, checked where scripts are run
 /// or authored (a player without scripting refuses every script, and so needs no word on
 /// a Bind's: it has none).
-#[cfg(any(feature = "scripting", feature = "json"))]
+#[cfg(any(scripts, feature = "json"))]
 fn bind_script(objects: &[RawObject], b: usize) -> Result<Option<u32>> {
     let Some(script) = objects[b].uint(p::SCRIPT) else { return Ok(None) };
     if objects.get(script as usize).is_none_or(|s| s.type_key != t::SCRIPT_ASSET) {
@@ -1055,7 +1055,7 @@ fn bind_script(objects: &[RawObject], b: usize) -> Result<Option<u32>> {
     }
     Ok(Some(script as u32))
 }
-#[cfg(not(any(feature = "scripting", feature = "json")))]
+#[cfg(not(any(scripts, feature = "json")))]
 fn bind_script(_: &[RawObject], _: usize) -> Result<Option<u32>> {
     Ok(None)
 }
@@ -1183,7 +1183,7 @@ fn build_nests(objects: &[RawObject], children: &[Vec<u32>], artboards: &[Artboa
     Ok(nests)
 }
 
-#[cfg(all(test, not(feature = "scripting")))]
+#[cfg(all(test, not(scripts)))]
 mod tests {
     // (The player's build refuses a script; an authoring build without scripting, the
     // editor's wasm, keeps it and runs none.)

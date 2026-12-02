@@ -1,0 +1,309 @@
+//! Luau inside a WebAssembly sandbox (`scripting-isolated`; docs/dev/scripting.md,
+//! "Isolated"). The guest, `luau-guest.wasm`, is this crate's own `script::serve` built for
+//! wasm32-wasip1 (`crates/zuri-luau-guest`), precompiled for Pulley, wasmtime's interpreter,
+//! by build.rs. Each instance's scripts run in a guest of their own: a memory of its own,
+//! held to a size; imports that give it the time and random bytes and nothing of the host's
+//! (no files, no environment, no exit); and a deadline by epochs past Luau's own time limit,
+//! for what Luau does not interrupt. What a guest gives back is read as untrusted, and one
+//! that traps is done with: its instance's scripts stop.
+
+use super::{keep, In, Limits, Out, Value, CALL, COMPILE, FEED, KEPT};
+use std::collections::HashMap;
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use wasmtime::{Caller, Engine, ExternType, Linker, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, TypedFunc, Val};
+
+include!("config.rs");
+
+/// The guest, precompiled for the target's pointer width (build.rs).
+static GUEST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/luau-guest.cwasm"));
+/// How often the epoch moves on: the deadline's grain.
+const TICK: Duration = Duration::from_millis(10);
+/// What a guest's memory may grow to: what an instance's scripts may hold, and room for the
+/// guest's own (its code's data, a request, Luau's bytecode).
+const GUEST_MEMORY: usize = super::MEMORY_LIMIT + (16 << 20);
+/// How long the guest may take to compile a source, or to start.
+const SETUP: Duration = Duration::from_secs(10);
+
+type Made = (Engine, Module, Linker<Data>);
+
+/// The engine, the guest and its imports, made once for the process, with the thread that
+/// moves the epoch on.
+// ponytail: one thread for the process, never stopped; a host that must have none would
+// count fuel instead (slower: every instruction counted).
+fn guest() -> Result<&'static Made, String> {
+    static MADE: OnceLock<Result<Made, String>> = OnceLock::new();
+    let made = MADE.get_or_init(|| {
+        let pulley = if cfg!(target_pointer_width = "32") { "pulley32" } else { "pulley64" };
+        let engine = Engine::new(&config(pulley)).map_err(|e| e.to_string())?;
+        // SAFETY: the bytes are build.rs's, precompiled from luau-guest.wasm by this version
+        // of wasmtime with these settings (both of which wasmtime checks as it loads them).
+        let module = unsafe { Module::deserialize(&engine, GUEST) }.map_err(|e| e.to_string())?;
+        let linker = imports(&engine, &module).map_err(|e| e.to_string())?;
+        let ticks = engine.clone();
+        std::thread::Builder::new()
+            .name("zuri-script-epoch".into())
+            .spawn(move || loop {
+                std::thread::sleep(TICK);
+                ticks.increment_epoch();
+            })
+            .map_err(|e| e.to_string())?;
+        Ok((engine, module, linker))
+    });
+    made.as_ref().map_err(Clone::clone)
+}
+
+/// What the guest may call: WASI's, as for a process given no files and no environment.
+/// The time (since the process first ran a script: a script has no need of the date) and
+/// random bytes (zeros: for Rust's hash maps) are given; anything else fails as for a file that is
+/// not there; an exit traps.
+fn imports(engine: &Engine, module: &Module) -> wasmtime::Result<Linker<Data>> {
+    const WASI: &str = "wasi_snapshot_preview1";
+    const BADF: i32 = 8;
+    let mut linker = Linker::new(engine);
+    for import in module.imports() {
+        if let ExternType::Func(ty) = import.ty() {
+            linker.func_new(import.module(), import.name(), ty, |_, _, results| {
+                results.iter_mut().for_each(|r| *r = Val::I32(BADF));
+                Ok(())
+            })?;
+        }
+    }
+    linker.allow_shadowing(true);
+    let start = Instant::now();
+    linker.func_wrap(WASI, "clock_time_get", move |mut caller: Caller<'_, Data>, _clock: i32, _precision: i64, at: i32| {
+        put(&mut caller, at, &(start.elapsed().as_nanos() as u64).to_le_bytes())
+    })?;
+    linker.func_wrap(WASI, "environ_sizes_get", |mut caller: Caller<'_, Data>, count: i32, size: i32| {
+        put(&mut caller, count, &[0; 4]).max(put(&mut caller, size, &[0; 4]))
+    })?;
+    // (Zeros: what they seed is the guest's own hash maps, keyed by the host's numbers.)
+    linker.func_wrap(WASI, "random_get", |mut caller: Caller<'_, Data>, at: i32, len: i32| put(&mut caller, at, &vec![0; len.clamp(0, 1 << 16) as usize]))?;
+    linker.func_wrap(WASI, "proc_exit", |_: Caller<'_, Data>, code: i32| -> wasmtime::Result<()> {
+        Err(wasmtime::Error::msg(format!("the guest exited ({code})")))
+    })?;
+    Ok(linker)
+}
+
+/// What a guest's store holds: how far its memory may grow, and that memory, once it is
+/// made (the clock writes to it at every turn of a loop, so it is not looked up by name).
+struct Data {
+    limits: StoreLimits,
+    memory: Option<Memory>,
+}
+
+/// `bytes` into the guest's memory at `at`: WASI's 0, or 21 (a fault) where they do not fit.
+fn put(caller: &mut Caller<'_, Data>, at: i32, bytes: &[u8]) -> i32 {
+    let Some(memory) = caller.data().memory else { return 21 };
+    match memory.write(caller, at as u32 as usize, bytes) {
+        Ok(()) => 0,
+        Err(_) => 21,
+    }
+}
+
+/// A guest, and how to reach it.
+struct Guest {
+    store: Store<Data>,
+    buffer: TypedFunc<u32, u32>,
+    serve: TypedFunc<(), u64>,
+}
+
+impl Guest {
+    fn new() -> Result<Guest, String> {
+        let (engine, module, linker) = guest()?;
+        let limits = StoreLimitsBuilder::new().memory_size(GUEST_MEMORY).instances(1).build();
+        let mut store = Store::new(engine, Data { limits, memory: None });
+        store.limiter(|data| &mut data.limits);
+        store.set_epoch_deadline(ticks(SETUP));
+        let wasm = |e: wasmtime::Error| e.to_string();
+        let instance = linker.instantiate(&mut store, module).map_err(wasm)?;
+        let memory = instance.get_memory(&mut store, "memory").ok_or("the guest has no memory")?;
+        store.data_mut().memory = Some(memory);
+        instance.get_typed_func::<(), ()>(&mut store, "_initialize").and_then(|init| init.call(&mut store, ())).map_err(wasm)?;
+        let buffer = instance.get_typed_func(&mut store, "zuri_buffer").map_err(wasm)?;
+        let serve = instance.get_typed_func(&mut store, "zuri_serve").map_err(wasm)?;
+        Ok(Guest { store, buffer, serve })
+    }
+
+    /// The guest's answer to `request`, which it has `within` to give.
+    fn ask(&mut self, request: &[u8], within: Duration) -> wasmtime::Result<Vec<u8>> {
+        self.store.set_epoch_deadline(ticks(within));
+        let at = self.buffer.call(&mut self.store, request.len() as u32)?;
+        let memory = self.store.data().memory.ok_or_else(|| wasmtime::Error::msg("the guest has no memory"))?;
+        memory.write(&mut self.store, at as usize, request)?;
+        let back = self.serve.call(&mut self.store, ())?;
+        let (at, len) = ((back >> 32) as usize, back as u32 as usize);
+        let answer = memory.data(&self.store).get(at..at.saturating_add(len));
+        answer.map(<[u8]>::to_vec).ok_or_else(|| wasmtime::Error::msg("the guest answered from outside its memory"))
+    }
+}
+
+/// `time` in epochs, and one more for the one that is under way.
+fn ticks(time: Duration) -> u64 {
+    (time.as_nanos() / TICK.as_nanos()) as u64 + 1
+}
+
+/// Bytecode of `source`, compiled in a guest, or Luau's word on why it does not compile.
+// ponytail: a guest for each source (a few milliseconds); one kept for the process if a
+// file of many scripts loads slowly.
+pub fn compile(source: &str) -> Result<Vec<u8>, String> {
+    let mut out = Out::default();
+    out.u8(COMPILE);
+    out.str(source);
+    let answer = Guest::new()?.ask(&out.0, SETUP).map_err(|e| format!("the script sandbox stopped: {e}"))?;
+    let mut r = In(&answer);
+    match r.u8() {
+        0 => Ok(r.bytes().to_vec()),
+        _ => Err(r.str().to_string()),
+    }
+}
+
+/// The scripts of one instance, run in a guest: the same as `script::Vm`, whose calls this
+/// passes on, with the host's policy asked here (once for each user, as there).
+pub(crate) struct Vm {
+    /// None where it could not be made, or once it has trapped (said once).
+    guest: Option<Guest>,
+    /// Whether the host lets each user's script run, as it said when first asked.
+    asked: HashMap<usize, bool>,
+    pub(crate) said: Arc<Mutex<Vec<String>>>,
+    /// The file's limits; what the guest held when it last said; the time its calls took in
+    /// this frame, in nanoseconds.
+    limits: Arc<Limits>,
+    held: usize,
+    spent: u64,
+}
+
+impl Drop for Vm {
+    fn drop(&mut self) {
+        self.limits.held.fetch_sub(self.held, Relaxed);
+    }
+}
+
+impl Vm {
+    pub(crate) fn new(limits: Arc<Limits>) -> Vm {
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let guest = Guest::new().map_err(|e| keep(&said, format!("scripts: the sandbox could not be made: {e}"))).ok();
+        Vm { guest, asked: HashMap::new(), said, limits, held: 0, spent: 0 }
+    }
+
+    pub(crate) fn said(&mut self, what: String) {
+        keep(&self.said, what);
+    }
+
+    pub(crate) fn new_frame(&mut self) {
+        self.spent = 0;
+    }
+
+    pub(crate) fn out_of_frame(&self) -> bool {
+        let frame = self.limits.frame.load(Relaxed);
+        frame > 0 && self.spent >= frame
+    }
+
+    /// Whether `user` has been seen before, if the host lets its script run.
+    fn first(&mut self, user: usize, name: &str, allowed: &dyn Fn() -> Result<(), &'static str>) -> Option<bool> {
+        if let Some(&runs) = self.asked.get(&user) {
+            return runs.then_some(false);
+        }
+        let runs = allowed().map_err(|why| self.said(format!("{name}: {why}"))).is_ok();
+        self.asked.insert(user, runs);
+        runs.then_some(true)
+    }
+
+    /// A request's beginning: what it asks, and the limits the guest is to keep to (the
+    /// time limit, and what memory the file's budget leaves this instance).
+    fn request(&self, op: u8, user: usize, name: &str) -> Out {
+        let others = self.limits.held.load(Relaxed).saturating_sub(self.held);
+        let mut out = Out::default();
+        out.u8(op);
+        out.u64(self.limits.call.load(Relaxed));
+        // (No more than an instance's in any case, which the guest, 32-bit, can hold.)
+        out.u64(self.limits.memory.load(Relaxed).saturating_sub(others).min(super::MEMORY_LIMIT) as u64);
+        out.u32(user as u32);
+        out.str(name);
+        out
+    }
+
+    /// The guest's answer to `request`: what it gave back, with what it holds counted for the
+    /// file and what it said kept. Past the guest's deadline (twice its time limit, and a
+    /// little), or anything else that traps, it is done with.
+    fn exchange(&mut self, request: Out) -> Option<Value> {
+        let began = Instant::now();
+        let call = Duration::from_nanos(self.limits.call.load(Relaxed));
+        let answer = self.guest.as_mut()?.ask(&request.0, call * 2 + TICK * 4);
+        self.spent += began.elapsed().as_nanos() as u64;
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(e) => {
+                self.guest = None;
+                self.limits.held.fetch_sub(std::mem::take(&mut self.held), Relaxed);
+                self.said(format!("scripts: stopped, their sandbox trapped ({})", e.root_cause()));
+                return None;
+            }
+        };
+        let mut r = In(&answer);
+        let value = r.value();
+        // (No more than its memory can be: a guest that lies is not let take the file's budget.)
+        let now = r.u64().min(GUEST_MEMORY as u64) as usize;
+        self.limits.held.fetch_add(now, Relaxed);
+        self.limits.held.fetch_sub(std::mem::replace(&mut self.held, now), Relaxed);
+        for _ in (0..r.u32()).take(KEPT) {
+            let what = r.str().to_string();
+            self.said(what);
+        }
+        value
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn call(
+        &mut self,
+        user: usize,
+        name: &str,
+        bytecode: &[u8],
+        inputs: &[(Arc<str>, Value)],
+        method: &str,
+        value: Value,
+        allowed: &dyn Fn() -> Result<(), &'static str>,
+    ) -> Option<Value> {
+        // (The bytecode and the inputs make a user's `self`, the first time only.)
+        let first = self.first(user, name, allowed)?;
+        let mut out = self.request(CALL, user, name);
+        out.bytes(if first { bytecode } else { &[] });
+        out.inputs(if first { inputs } else { &[] });
+        out.str(method);
+        out.value(Some(&value));
+        self.exchange(out)
+    }
+
+    pub(crate) fn feed(&mut self, user: usize, name: &str, inputs: &[(Arc<str>, Value)]) {
+        if self.asked.get(&user) == Some(&true) {
+            let mut out = self.request(FEED, user, name);
+            out.inputs(inputs);
+            self.exchange(out);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A guest past its deadline (here, a source that takes it far longer than one epoch to
+    /// compile, given none) traps; its instance's scripts are done with, and say so.
+    #[test]
+    fn a_guest_past_its_deadline_traps_and_is_done_with() {
+        let limits = Arc::new(Limits::default());
+        limits.call.store(0, Relaxed);
+        let mut vm = Vm::new(limits.clone());
+        let mut out = Out::default();
+        out.u8(COMPILE);
+        out.str(&"local a = { 1, 2, 3 }\n".repeat(200_000));
+        let at = Instant::now();
+        assert_eq!(vm.exchange(out), None);
+        assert!(at.elapsed() < Duration::from_millis(500), "{:?}", at.elapsed());
+        assert!(vm.guest.is_none() && vm.held == 0);
+        let said = vm.said.lock().unwrap().clone();
+        assert_eq!(said, ["scripts: stopped, their sandbox trapped (wasm trap: interrupt)"]);
+        assert_eq!(vm.call(0, "f", &[], &[], "convert", Value::Number(1.0), &|| Ok(())), None);
+    }
+}

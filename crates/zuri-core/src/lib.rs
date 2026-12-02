@@ -51,7 +51,7 @@ pub mod json;
 pub mod model;
 pub mod raster;
 pub mod schema;
-#[cfg(feature = "scripting")]
+#[cfg(scripts)]
 pub mod script;
 #[cfg(feature = "text")]
 pub mod text;

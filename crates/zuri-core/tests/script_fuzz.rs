@@ -2,7 +2,7 @@
 //! metatables, errors in loops, patterns that backtrack, values a property cannot hold),
 //! run as converters: none may panic the runtime or run past its time limit (and a little
 //! more), and each leaves the text a value. (docs/dev/scripting.md, "Fuzzing".)
-#![cfg(all(feature = "scripting", feature = "json"))]
+#![cfg(all(scripts, feature = "json"))]
 
 use std::time::{Duration, Instant};
 use zuri_core::{format, json, File, Instance};

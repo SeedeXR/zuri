@@ -80,6 +80,8 @@ changes; the objects a script reaches are Zuri's.
   browser) once that is tried there; the plugins' mobile and WebGL builds, and Unreal's
   Linux library (Luau against libstdc++ in a link with Unreal's libc++: untried), once
   their C++ toolchains are tried.
+  Or `scripting-isolated` in its place: the same, with Luau in a WebAssembly sandbox
+  ("Isolated", below).
 
 ## Safety
 
@@ -95,7 +97,9 @@ bounds do not cover; its releases fix such bugs. Zuri takes Luau through `mlua` 
 0.748, since 2026-12-03; before, 0.10.5 and 0.663); `Cargo.lock` is the record.
 
 To move to a newer one (once a month, and at once for a security fix): raise `mlua` in
-`crates/zuri-core/Cargo.toml`, `cargo update -p mlua`, and run `bash scripts/verify.sh`.
+`crates/zuri-core/Cargo.toml`, `cargo update -p mlua`, build the sandbox's guest again
+(`bash scripts/build-luau-guest.sh`, "Isolated" below; CI fails until it is), and run
+`bash scripts/verify.sh`.
 Two tests stand between a new mlua and a script that reaches further:
 `features.rs: a_bind_goes_through_its_script` asks that `io`, `os`, `coroutine`, `debug`,
 `loadstring`, `require`, `getfenv` and `setfenv` are not there (mlua 0.11 began opening
@@ -195,6 +199,62 @@ a frame of 1 ms in which one of two Binds converts and the other the next frame,
 value changed every frame, still at least every other; two instances in 2 MB, and the
 memory of those dropped given back; garbage not counted as held), `smoke.c`, the web's, and
 each engine's.
+
+### Isolated: Luau in a WebAssembly sandbox
+
+Built 2026-12-03, as a build of its own, off by default: the `scripting-isolated` feature
+(of `zuri-core`, or `zuri-ffi`) in place of `scripting`. The same scripts, the same API and
+the same bounds; what changes is where Luau runs. Natively, a bug in Luau's VM that a script
+was crafted for would reach the whole process. Isolated, Luau runs inside a WebAssembly
+module, and such a bug reaches only that module's memory: to get further, a script would
+need a bug in wasmtime as well (the Bytecode Alliance's runtime, fuzzed around the clock by
+its project, with a security process of its own).
+
+How it is made:
+- **The guest**, `crates/zuri-core/luau-guest.wasm` (1.1 MB), is Zuri's own script code
+  (`script::serve`, with native Luau inside) built for `wasm32-wasip1` by
+  `crates/zuri-luau-guest`. `scripts/build-luau-guest.sh` builds it with wasi-sdk 34
+  (pinned by checksum; Luau's errors are C++ exceptions, so its libc++ for wasm exceptions)
+  and Rust's own library built again with unwinding (a script's error raised in a Rust
+  callback, the time limit's, has to reach Luau's `pcall`). It is committed, and CI builds
+  it again on Linux and fails if the bytes differ, so the binary is what its source makes.
+- **The host**: `build.rs` precompiles the guest for Pulley, wasmtime's interpreter, at
+  build time; the runtime embeds that and needs no compiler and no JIT (so it runs where
+  making code at run time is not allowed: consoles, iOS).
+- **Each instance** with scripts gets a guest of its own (`script/isolated.rs`): its memory
+  held to 32 MB (an instance's 16 MB for scripts, and room for the guest's own); imports
+  that give it the time and random bytes and nothing else (no files, no environment: every
+  other WASI call fails as for a file that is not there, and an exit traps); and a deadline
+  by epochs (a thread ticks every 10 ms) at twice the call's time limit and 40 ms, for what
+  Luau's own interrupt does not see (one long C call). The policy and the frame budget are
+  the host's, as natively; the guest is told each call's time limit and what memory the
+  file's budget leaves it, and says back what it holds.
+- **What a guest says back is not trusted**: every length is checked against what is
+  there (`script::In`), and its memory is read only through wasmtime's bounds. A guest that
+  traps (its deadline, its memory, anything) is done with: that instance's scripts stop,
+  said once ("scripts: stopped, their sandbox trapped (...)"), and their values go on
+  unconverted.
+
+What it costs, measured 2026-12-03 (an Apple M-series, release builds):
+
+| | Native | Isolated |
+|---|---|---|
+| A loop of 100,000 turns | 3 ms | 116 ms (about 37 times) |
+| A scene's first script call (compile, then a VM) | 2 ms | 5 ms |
+| The C library (`libzuri.dylib`, one Mac architecture) | 2.6 MB | 6.1 MB |
+
+So it is for a host that plays files from people it does not know (a marketplace, user
+content), where a script's speed matters less than what a bad one could reach. A converter
+that formats a number costs microseconds either way.
+
+To ship it in the engine plugins: `--features scripting-isolated` in place of
+`--features scripting` in `scripts/build-unity-plugins.sh` and `build-unreal-libs.sh`
+(the owner's call: they ship native now). With both features, the sandbox runs the scripts.
+
+Tests: every script test runs in both builds (`verify.sh` runs `features.rs` and
+`script_fuzz.rs` with `scripting-isolated` too, and checks that build links no native
+Luau); `isolated.rs: a_guest_past_its_deadline_traps_and_is_done_with`;
+`script.rs: a_short_or_lying_answer_reads_as_nothing`.
 
 ## The first slice (built 2026-12-02)
 
