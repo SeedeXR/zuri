@@ -5,6 +5,42 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 15:00:48 - Session 4 (continued): a paint covered in bands of rows
+
+**Found at the start of this unit.** 88f3025 (`moved`, short refusals) on `main`: CI
+`success`, engines exit 0.
+
+**Measured and set aside.** Idle work (1000 copies of a row with Binds and an ended
+state: `advance` 0.067 ms a frame: not worth skipping yet); a nested copy holds about
+1.7 KB (4000: 6.9 MB); an upright clip with its corners on pixel edges clipped by the
+scissor alone (built, then reverted: no change in the examples at 1000 px, whose
+Layouts have rounded corners and whose view scales by a fraction, for 429 bytes).
+
+**Done.** A paint with no feather is covered and composited 64 rows at a time
+(`BAND`): its coverage buffer and mask are a band's, not its whole box's. Exact (each
+row sums only the edges that cross it: `seg` drops the rest): every golden the same, and
+`a_fill_in_bands_covers_as_one_box_does`. The lite wasm at 2000 by 2000: `badge` 36.6 MB
+to 17.1 MB, `tail` 29.0 to 17.1, `list` 37.2 to 32.3 (its clip masks are a surface each);
+frame times the same within noise; the lite 459 bytes more.
+
+**Reviews.** The ponytail review: one band loop for both (a feathered paint is one band,
+its whole box), no `composite` of nine arguments: the lite 271 bytes less. The code
+review: a clip's coverage of its whole box kept the large buffers (a Vec keeps its room)
+for the rest of the raster's life (a clip is covered in bands now: `list` at 2000 px
+32.3 MB to 21.2 MB); every band walked every edge (an edge wholly above or below the
+band's rows is passed over at once in `edge`); the test read lengths, not what is held
+(capacities now, after a clip over it all); "exact" (the same up to the rounding of where
+an edge enters a band: the test allows a level); the feathered paint's whole box had no
+`ponytail:` note.
+
+**Verified.** `bash scripts/verify.sh` exit 0 (OK); the lite wasm 91,842 bytes brotli; all
+the workspace's tests (the goldens the same); mutation checks of a band's origin, the
+bands themselves and a clip's bands: each caught.
+
+**Open.** A clip's mask of its box, not of the surface; the rest of the efficiency section.
+
+---
+
 ## 2026-12-02 14:17:07 - Session 4 (continued): a change of color is drawn, not placed
 
 **Found at the start of this unit.** fa09eec (negative speed) on `main` (its macOS job

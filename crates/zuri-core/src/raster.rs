@@ -40,6 +40,9 @@ pub struct Raster {
     lut: Vec<[u16; 4]>,
 }
 
+/// How many rows a fill covers at a time (see `fill`).
+const BAND: usize = 64;
+
 #[inline]
 fn div255(x: u32) -> u32 {
     (x + 128 + ((x + 128) >> 8)) >> 8
@@ -84,18 +87,22 @@ impl Raster {
         // the scissor is narrowed, never widened): what it held elsewhere is left.
         if x0 < x1 && y0 < y1 {
             m.resize(w * h, 0);
-            let (rw, rh) = ((x1 - x0) as usize, (y1 - y0) as usize);
-            self.coverage(cs, x0 as f32, y0 as f32, rw, rh, rule);
-            let prev = self.clips.last().map(|clip| &clip.0);
-            for y in 0..rh {
-                let row = (y + y0 as usize) * w + x0 as usize;
-                for x in 0..rw {
-                    let c = self.mask[y * rw + x] as u32;
-                    let c = if invert { 255 - c } else { c };
-                    m[row + x] = match prev {
-                        Some(p) => div255(c * p[row + x] as u32) as u8,
-                        None => c as u8,
-                    };
+            let rw = (x1 - x0) as usize;
+            // (Covered a band of rows at a time, as a fill is: see `fill`.)
+            for band in (y0..y1).step_by(BAND) {
+                let end = (band + BAND as i32).min(y1);
+                self.coverage(cs, x0 as f32, band as f32, rw, (end - band) as usize, rule);
+                let prev = self.clips.last().map(|clip| &clip.0);
+                for y in band..end {
+                    let row = y as usize * w + x0 as usize;
+                    for x in 0..rw {
+                        let c = self.mask[(y - band) as usize * rw + x] as u32;
+                        let c = if invert { 255 - c } else { c };
+                        m[row + x] = match prev {
+                            Some(p) => div255(c * p[row + x] as u32) as u8,
+                            None => c as u8,
+                        };
+                    }
                 }
             }
         }
@@ -176,31 +183,6 @@ impl Raster {
         if x0 >= x1 || y0 >= y1 {
             return;
         }
-        // With feather, coverage just outside the visible region still bleeds in.
-        let (rx0, ry0) = (x0 - pad, y0 - pad);
-        let (rw, rh) = ((x1 - x0 + 2 * pad) as usize, (y1 - y0 + 2 * pad) as usize);
-        // Moving the origin back is moving the outline forward.
-        let by = inner.unwrap_or(P { x: 0.0, y: 0.0 });
-        self.coverage(cs, rx0 as f32 - by.x, ry0 as f32 - by.y, rw, rh, rule);
-        if r > 0 {
-            self.tmp.clear();
-            self.tmp.resize(rw * rh, 0);
-            let r = r as usize;
-            for horizontal in [true, false] {
-                blur_pass(&self.mask, &mut self.tmp, rw, rh, r, horizontal);
-                blur_pass(&self.tmp, &mut self.mask, rw, rh, r, horizontal);
-                blur_pass(&self.mask, &mut self.tmp, rw, rh, r, horizontal);
-                std::mem::swap(&mut self.mask, &mut self.tmp);
-            }
-        }
-        if inner.is_some() {
-            std::mem::swap(&mut self.mask, &mut self.tmp);
-            self.coverage(cs, rx0 as f32, ry0 as f32, rw, rh, rule);
-            for (m, soft) in self.mask.iter_mut().zip(&self.tmp) {
-                *m = div255(*m as u32 * (255 - *soft as u32)) as u8;
-            }
-        }
-
         let solid = match paint {
             Paint::Solid(c) => Some(premul(*c, opacity)),
             Paint::Gradient { stops, .. } => {
@@ -210,72 +192,106 @@ impl Raster {
             Paint::Image { .. } => None,
         };
         let op = (opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
-        let clip = self.clips.last().map(|clip| &clip.0);
-        let w = self.w;
-        for y in y0..y1 {
-            let mrow = &self.mask[(y - ry0) as usize * rw + (x0 - rx0) as usize..][..(x1 - x0) as usize];
-            let drow = y as usize * w + x0 as usize;
-            // Device pixel centre of the first pixel of this row, mapped into paint space.
-            let (fx, fy) = (x0 as f32 + 0.5, y as f32 + 0.5);
-            let (mut lx, mut ly, dx, dy) = match paint {
-                Paint::Gradient { inv, .. } | Paint::Image { inv, .. } => {
-                    let p = inv.apply(P { x: fx, y: fy });
-                    (p.x, p.y, inv.a, inv.b)
+        // A band of rows at a time: what is held is the coverage of a band, not of the paint's
+        // whole box (5 bytes a pixel: 20 MB for one 2000 by 2000). Rows are their own: each
+        // sums only the edges that cross it (`seg`), so it is the same, up to the rounding of
+        // where an edge enters a band (a level in 255, at most, on a seam).
+        // ponytail: a feather's blur crosses rows, so a feathered (or inner) paint is one band,
+        // its whole box; bands padded by its reach (3r rows) if large feathered paints show.
+        let step = if r == 0 && inner.is_none() { BAND } else { (y1 - y0) as usize };
+        for band in (y0..y1).step_by(step) {
+            let end = (band + step as i32).min(y1);
+            // With feather, coverage just outside the visible region still bleeds in.
+            let (rx0, ry0) = (x0 - pad, band - pad);
+            let (rw, rh) = ((x1 - x0 + 2 * pad) as usize, (end - band + 2 * pad) as usize);
+            // Moving the origin back is moving the outline forward.
+            let by = inner.unwrap_or(P { x: 0.0, y: 0.0 });
+            self.coverage(cs, rx0 as f32 - by.x, ry0 as f32 - by.y, rw, rh, rule);
+            if r > 0 {
+                self.tmp.clear();
+                self.tmp.resize(rw * rh, 0);
+                let r = r as usize;
+                for horizontal in [true, false] {
+                    blur_pass(&self.mask, &mut self.tmp, rw, rh, r, horizontal);
+                    blur_pass(&self.tmp, &mut self.mask, rw, rh, r, horizontal);
+                    blur_pass(&self.mask, &mut self.tmp, rw, rh, r, horizontal);
+                    std::mem::swap(&mut self.mask, &mut self.tmp);
                 }
-                Paint::Solid(_) => (0.0, 0.0, 0.0, 0.0),
-            };
-            for (i, m) in mrow.iter().enumerate() {
-                let mut m = *m as u32;
-                if let Some(c) = clip {
-                    m = div255(m * c[drow + i] as u32);
+            }
+            if inner.is_some() {
+                std::mem::swap(&mut self.mask, &mut self.tmp);
+                self.coverage(cs, rx0 as f32, ry0 as f32, rw, rh, rule);
+                for (m, soft) in self.mask.iter_mut().zip(&self.tmp) {
+                    *m = div255(*m as u32 * (255 - *soft as u32)) as u8;
                 }
-                if m != 0 {
-                    let src = match (solid, paint) {
-                        (Some(c), _) => c,
-                        (_, Paint::Gradient { p0, p1, radius, .. }) => {
-                            let t = match radius {
-                                Some(r) => ((lx - p0.x).powi(2) + (ly - p0.y).powi(2)).sqrt() / r.max(1e-6),
-                                None => {
-                                    let (gx, gy) = (p1.x - p0.x, p1.y - p0.y);
-                                    ((lx - p0.x) * gx + (ly - p0.y) * gy) / (gx * gx + gy * gy).max(1e-12)
-                                }
-                            };
-                            // Dither: the ramp keeps 8 fractional bits, and where a pixel sits
-                            // decides which way it rounds; without it a slow ramp shows as
-                            // bands. The threshold steps by an irrational-like amount along
-                            // both axes (as interleaved gradient noise does), so every row and
-                            // column of an axis-aligned gradient averages right; a Bayer matrix
-                            // does not, and draws lines. Both steps are odd, so a row or a
-                            // column meets all 256 thresholds. One threshold for all four
-                            // channels keeps color <= alpha; a whole value never changes.
-                            let d = ((x0 as u32 + i as u32) * 143 + y as u32 * 79) as u16 & 255;
-                            self.lut[(t.clamp(0.0, 1.0) * 255.0 + 0.5) as usize].map(|c| ((c + d) >> 8) as u8)
-                        }
-                        (_, Paint::Image { px: img, w: iw, h: ih, slice, .. }) => {
-                            // ponytail: two `stretch` calls per pixel. Work out a row's y once
-                            // (when the box is not rotated) if large sliced panels show up in a profile.
-                            let (sx, sy) = match slice {
-                                Some([x, y]) => (stretch(lx, *x, *iw as f32), stretch(ly, *y, *ih as f32)),
-                                None => (lx, ly),
-                            };
-                            let c = sample(img, *iw as usize, *ih as usize, sx, sy);
-                            [div255(c[0] as u32 * op) as u8, div255(c[1] as u32 * op) as u8, div255(c[2] as u32 * op) as u8, div255(c[3] as u32 * op) as u8]
-                        }
-                        (None, Paint::Solid(_)) => unreachable!(),
-                    };
-                    let d = &mut px[(drow + i) * 4..(drow + i) * 4 + 4];
-                    let s = [div255(src[0] as u32 * m), div255(src[1] as u32 * m), div255(src[2] as u32 * m), div255(src[3] as u32 * m)];
-                    if blend == 0 {
-                        let inv = 255 - s[3];
-                        for ch in 0..4 {
-                            d[ch] = (s[ch] + div255(d[ch] as u32 * inv)) as u8;
-                        }
-                    } else {
-                        blend_px(d, s, blend);
+            }
+            let clip = self.clips.last().map(|clip| &clip.0);
+            let w = self.w;
+            for y in band..end {
+                let mrow = &self.mask[(y - ry0) as usize * rw + (x0 - rx0) as usize..][..(x1 - x0) as usize];
+                let drow = y as usize * w + x0 as usize;
+                // Device pixel centre of the first pixel of this row, mapped into paint space.
+                let (fx, fy) = (x0 as f32 + 0.5, y as f32 + 0.5);
+                let (mut lx, mut ly, dx, dy) = match paint {
+                    Paint::Gradient { inv, .. } | Paint::Image { inv, .. } => {
+                        let p = inv.apply(P { x: fx, y: fy });
+                        (p.x, p.y, inv.a, inv.b)
                     }
+                    Paint::Solid(_) => (0.0, 0.0, 0.0, 0.0),
+                };
+                for (i, m) in mrow.iter().enumerate() {
+                    let mut m = *m as u32;
+                    if let Some(c) = clip {
+                        m = div255(m * c[drow + i] as u32);
+                    }
+                    if m != 0 {
+                        let src = match (solid, paint) {
+                            (Some(c), _) => c,
+                            (_, Paint::Gradient { p0, p1, radius, .. }) => {
+                                let t = match radius {
+                                    Some(r) => ((lx - p0.x).powi(2) + (ly - p0.y).powi(2)).sqrt() / r.max(1e-6),
+                                    None => {
+                                        let (gx, gy) = (p1.x - p0.x, p1.y - p0.y);
+                                        ((lx - p0.x) * gx + (ly - p0.y) * gy) / (gx * gx + gy * gy).max(1e-12)
+                                    }
+                                };
+                                // Dither: the ramp keeps 8 fractional bits, and where a pixel sits
+                                // decides which way it rounds; without it a slow ramp shows as
+                                // bands. The threshold steps by an irrational-like amount along
+                                // both axes (as interleaved gradient noise does), so every row and
+                                // column of an axis-aligned gradient averages right; a Bayer matrix
+                                // does not, and draws lines. Both steps are odd, so a row or a
+                                // column meets all 256 thresholds. One threshold for all four
+                                // channels keeps color <= alpha; a whole value never changes.
+                                let d = ((x0 as u32 + i as u32) * 143 + y as u32 * 79) as u16 & 255;
+                                self.lut[(t.clamp(0.0, 1.0) * 255.0 + 0.5) as usize].map(|c| ((c + d) >> 8) as u8)
+                            }
+                            (_, Paint::Image { px: img, w: iw, h: ih, slice, .. }) => {
+                                // ponytail: two `stretch` calls per pixel. Work out a row's y once
+                                // (when the box is not rotated) if large sliced panels show up in a profile.
+                                let (sx, sy) = match slice {
+                                    Some([x, y]) => (stretch(lx, *x, *iw as f32), stretch(ly, *y, *ih as f32)),
+                                    None => (lx, ly),
+                                };
+                                let c = sample(img, *iw as usize, *ih as usize, sx, sy);
+                                [div255(c[0] as u32 * op) as u8, div255(c[1] as u32 * op) as u8, div255(c[2] as u32 * op) as u8, div255(c[3] as u32 * op) as u8]
+                            }
+                            (None, Paint::Solid(_)) => unreachable!(),
+                        };
+                        let d = &mut px[(drow + i) * 4..(drow + i) * 4 + 4];
+                        let s = [div255(src[0] as u32 * m), div255(src[1] as u32 * m), div255(src[2] as u32 * m), div255(src[3] as u32 * m)];
+                        if blend == 0 {
+                            let inv = 255 - s[3];
+                            for ch in 0..4 {
+                                d[ch] = (s[ch] + div255(d[ch] as u32 * inv)) as u8;
+                            }
+                        } else {
+                            blend_px(d, s, blend);
+                        }
+                    }
+                    lx += dx;
+                    ly += dy;
                 }
-                lx += dx;
-                ly += dy;
             }
         }
     }
@@ -284,7 +300,8 @@ impl Raster {
 /// Deposit the signed area of edge `a -> b` into the accumulation buffer, clipped to
 /// `0..=w` horizontally. Edges left of the buffer still contribute winding from x = 0.
 fn edge(acc: &mut [f32], w: usize, h: usize, a: P, b: P) {
-    if a.y == b.y || !(a.x.is_finite() && a.y.is_finite() && b.x.is_finite() && b.y.is_finite()) {
+    // (One wholly above or below the rows, another band's, adds nothing: passed over first.)
+    if a.y == b.y || a.y.max(b.y) <= 0.0 || a.y.min(b.y) >= h as f32 || !(a.x.is_finite() && a.y.is_finite() && b.x.is_finite() && b.y.is_finite()) {
         return;
     }
     let wf = w as f32;
@@ -562,6 +579,25 @@ pub fn unpremultiply(px: &mut [u8]) {
 mod tests {
     use super::*;
     use crate::geom::pt;
+
+    // A fill is covered a band of rows at a time: at every pixel, across the bands' edges,
+    // it covers as the whole box covered at once does.
+    #[test]
+    fn a_fill_in_bands_covers_as_one_box_does() {
+        let (w, h) = (37usize, 3 * BAND + 11);
+        let tri = vec![Contour { pts: vec![pt(1.3, 0.4), pt(35.7, h as f32 * 0.6), pt(4.2, h as f32 - 0.7)], closed: true }];
+        let mut r = Raster::default();
+        r.begin(w as u32, h as u32);
+        let mut px = vec![0u8; w * h * 4];
+        // (A clip over it all first: it is covered in bands too.)
+        r.push_clip(&square(0.0, 0.0, w as f32, h as f32), 0, false);
+        r.fill(&mut px, &tri, 0, &Paint::Solid(0xffffffff), 1.0, 0, 0.0, None);
+        let held = r.acc.capacity() + r.mask.capacity();
+        assert!(held <= (w + 2) * BAND * 5, "{held} bytes held for {} pixels", w * h);
+        r.pop_clip();
+        r.coverage(&tri, 0.0, 0.0, w, h, 0);
+        assert!((0..w * h).all(|i| px[i * 4 + 3].abs_diff(r.mask[i]) <= 1));
+    }
 
     fn square(x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<Contour> {
         vec![Contour { pts: vec![pt(x0, y0), pt(x1, y0), pt(x1, y1), pt(x0, y1)], closed: true }]

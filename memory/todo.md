@@ -155,8 +155,12 @@ never committed) and from measurements of the lite wasm (2026-12-02, `zuri-lite.
   `unbounded_depth` with the 256 check of our own, or a JSON reader of our own, if one turns up
 - [x] Size: a player refuses a malformed file without its words (where in the source, and
   `zuri validate` says why), 2026-12-02: the lite 1.4 KB smaller, the default 1.7 KB
-- [ ] Upright square clips (a Layout's, the artboard's) narrow the scissor with no mask;
-  an upright rectangle filled without a coverage pass
+- [x] Measured, not worth it (2026-12-02): an upright clip with its corners on pixel edges
+  clipped by the scissor alone changed nothing in the examples at 1000 px (their Layouts
+  have rounded corners, and the view scales by a fraction), for 429 bytes of the lite;
+  clip memory waits on banded masks (Milestone 2). Idle work: 1000 copies of a row with
+  binds and an ended state advance in 0.067 ms a frame (not worth skipping yet). A nested
+  copy holds about 1.7 KB (4000: 6.9 MB): the "measure first" item below
 - [x] Negative `speed`: a one-shot sat on frame 0 and never finished (`map_frame` clamped
   at 0; the docs say it plays backwards): fixed 2026-12-02, a state's speed too, and its exit time
 - [x] A change of a color or an opacity leaves transforms and layout as they are (2026-12-02,
@@ -175,7 +179,7 @@ never committed) and from measurements of the lite wasm (2026-12-02, `zuri-lite.
 
 ## Milestone 2 - GPU rendering (see `docs/dev/rendering.md`)
 - [ ] Lift the three raster calls in `draw.rs` into a renderer trait (or a draw list: a cleared, reused list of those commands, which a worker can record and the main thread replay; the GPU is what lifts a 2000 px frame, 28 ms on the CPU, measured 2026-12-02)
-- [ ] Sparse-strip coverage on the CPU path (also memory: the coverage buffer and masks of a strip or band, not of a paint's whole box: about 9 to 5 bytes a pixel, 37 MB to ~17 MB at 2000 px, measured 2026-12-02)
+- [ ] Sparse-strip coverage on the CPU path (only tiles near edges: bandwidth). Memory: a paint's coverage is held 64 rows at a time since 2026-12-02 (`badge` at 2000 px: 37 MB to 17 MB, the pixels the same); clips are covered in bands too (`list` at 2000 px: 37 MB to 21 MB); still whole: a feathered paint's box, and each clip's mask (a surface's size: 4 MB at 2000 px), a mask of the clip's box next
 - [ ] WebGL2 / WebGPU compositor in `packages/web`; shader paints run in place
 - [ ] Unity backend (command buffer + HLSL) and Unreal backend (RDG + .usf)
 - [ ] Evaluate `vello_hybrid` once it is API-stable
