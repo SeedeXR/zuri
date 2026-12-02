@@ -272,6 +272,10 @@ pub struct Instance {
     /// Something that places a node, or lays one out, has changed since its world was last
     /// worked out (not only a color or an opacity: those are drawn, not placed).
     moved: bool,
+    /// The properties changed since `tally` last looked, each with its value before its
+    /// first change; and by node, which of its slots are in here.
+    wrote: Vec<(u32, u16, Option<PVal>)>,
+    touched: Vec<u32>,
     hover: Vec<bool>,
     pressed: Vec<bool>,
     /// Per Listener: the press it saw begin ended for it when the pointer left, so the
@@ -387,6 +391,8 @@ impl Instance {
             view: Mat::IDENTITY,
             dirty: true,
             moved: true,
+            wrote: Vec::new(),
+            touched: vec![0; ab.nodes.len()],
             hover: Vec::new(),
             pressed: Vec::new(),
             let_go: Vec::new(),
@@ -508,13 +514,28 @@ impl Instance {
         }
     }
 
-    /// Write a property. Marks the instance dirty only when the value really changes.
+    /// Write a property; `tally` counts it as a change if it differs when it next looks.
     fn set(&mut self, n: u32, key: u16, v: PVal) {
         let list = &mut self.props[n as usize];
-        match list.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, old)) if *old == v => return,
-            Some((_, old)) => *old = v,
-            None => list.push((key, v)),
+        let slot = list.iter().position(|(k, _)| *k == key);
+        let old = match slot {
+            Some(i) if list[i].1 == v => return,
+            Some(i) => Some(std::mem::replace(&mut list[i].1, v)),
+            None => {
+                list.push((key, v));
+                unset(key)
+            }
+        };
+        // What it was before its first change, for `tally`: a bit for each of a node's
+        // first 32 slots says it is kept; past them, a look through what is kept.
+        let bit = 1u32.checked_shl(slot.unwrap_or(list.len() - 1) as u32).unwrap_or(0);
+        let kept = match bit {
+            0 => self.wrote.iter().any(|w| (w.0, w.1) == (n, key)),
+            _ => self.touched[n as usize] & bit != 0,
+        };
+        if !kept {
+            self.touched[n as usize] |= bit;
+            self.wrote.push((n, key, old));
         }
         // Transform and opacity do not change a node's local outline (a Modifier's change
         // its Text's); anything else might.
@@ -546,8 +567,19 @@ impl Instance {
                 self.geo[run as usize] = None;
             }
         }
-        self.dirty = true;
-        self.moved |= !matches!(key, p::COLOR | p::OPACITY);
+    }
+
+    /// What was set since this last looked, each counted once: a property set and set
+    /// back in the same frame (keyed and bound, posed and blended) is no change, so the
+    /// scene settles.
+    fn tally(&mut self) {
+        for (n, key, old) in self.wrote.drain(..) {
+            self.touched[n as usize] = 0;
+            if self.props[n as usize].iter().find(|(k, _)| *k == key).map(|(_, v)| v) != old.as_ref() {
+                self.dirty = true;
+                self.moved |= !matches!(key, p::COLOR | p::OPACITY);
+            }
+        }
     }
 
     // ---- playback --------------------------------------------------------------------
@@ -775,6 +807,7 @@ impl Instance {
         // written twice a frame, so such a scene never settles; pose only what the
         // player did not write if scenes like that turn up.
         let ab = &file.artboards[self.ab];
+        self.tally();
         if self.dirty && !ab.joysticks.is_empty() {
             self.steer(ab);
         }
@@ -789,6 +822,7 @@ impl Instance {
         }
         // Transforms follow from properties: nothing was set, or only colors and opacities,
         // nothing moved.
+        self.tally();
         if std::mem::take(&mut self.moved) {
             self.update_world();
             // A Joystick that follows an object has its handle where that object now is
@@ -816,6 +850,7 @@ impl Instance {
                 self.update_world();
             }
             // (What laying out and steering set here is placed: nothing more moved.)
+            self.tally();
             self.moved = false;
         }
         // Shaders run on time, so a scene with one keeps redrawing, but only for hosts that
@@ -975,12 +1010,7 @@ impl Instance {
     /// The current value of every property `st`'s animations drive.
     fn pose(&self, ab: &Artboard, st: &State) -> Vec<(u32, u16, PVal)> {
         let tracks = st.anim.into_iter().chain(st.blend.iter().map(|b| b.0)).flat_map(|a| &ab.anims[a].tracks);
-        let value = |tr: &Track| match (self.get(tr.node, tr.prop), schema::prop(tr.prop)?.kind) {
-            (Some(v), _) => Some(v.clone()),
-            (None, Kind::Float) => Some(PVal::F(schema::default(tr.prop))),
-            (None, Kind::Color) => Some(PVal::C(schema::DEFAULT_COLOR)),
-            _ => None,
-        };
+        let value = |tr: &Track| self.get(tr.node, tr.prop).cloned().or_else(|| unset(tr.prop));
         tracks.filter_map(|tr| Some((tr.node, tr.prop, value(tr)?))).collect()
     }
 
@@ -996,15 +1026,11 @@ impl Instance {
         if st.kind == 5 {
             // A `direct` state is a pose like any other: the design values, then each
             // animation over them at its own weight, in document order. It is worked out
-            // in place, so the frame only counts as changed if the result differs.
-            let (before, was_dirty, was_moved) = (self.pose(ab, st), self.dirty, self.moved);
+            // in place (`tally` counts the frame as changed only if the result differs).
+            let before = self.pose(ab, st);
             for (n, key, _) in &before {
                 let raw = self.file.objects[ab.nodes[*n as usize].obj as usize].get(*key);
-                let design = match (raw.and_then(|raw| pval(*key, raw)), schema::prop(*key).map(|d| d.kind)) {
-                    (Some(v), _) => v,
-                    (None, Some(Kind::Color)) => PVal::C(schema::DEFAULT_COLOR),
-                    _ => PVal::F(schema::default(*key)),
-                };
+                let design = raw.and_then(|raw| pval(*key, raw)).or_else(|| unset(*key)).unwrap_or(PVal::F(schema::default(*key)));
                 self.set(*n, *key, design);
             }
             let mut moving = false;
@@ -1014,12 +1040,9 @@ impl Instance {
             }
             let after: Vec<PVal> =
                 before.iter().map(|(n, key, old)| mixed(Some(old), self.get(*n, *key).cloned().unwrap_or_else(|| old.clone()), mix, *key)).collect();
-            let changed = before.iter().zip(&after).any(|(b, a)| b.2 != *a);
-            let moved = before.iter().zip(&after).any(|(b, a)| b.2 != *a && !matches!(b.1, p::COLOR | p::OPACITY));
             for ((n, key, _), v) in before.into_iter().zip(after) {
                 self.set(n, key, v);
             }
-            (self.dirty, self.moved) = (was_dirty || changed, was_moved || moved);
             return moving;
         }
         let (first, second) = self.playing(st);
@@ -2485,7 +2508,6 @@ impl Instance {
                 child.view = through.mul(&at);
                 child.off = cut;
                 f(child, kind);
-                self.dirty |= child.dirty;
             }
         }
         self.nested = nested;
@@ -3175,6 +3197,15 @@ impl Instance {
         self.textures.insert(paint, Arc::new(Image { w, h, px }));
         self.dirty = true;
         true
+    }
+}
+
+/// What a number or a color that is not set is (as `get` reads it), for what it is set from.
+fn unset(key: u16) -> Option<PVal> {
+    match schema::prop(key)?.kind {
+        Kind::Float => Some(PVal::F(schema::default(key))),
+        Kind::Color => Some(PVal::C(schema::DEFAULT_COLOR)),
+        _ => None,
     }
 }
 

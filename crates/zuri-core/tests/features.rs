@@ -5639,3 +5639,36 @@ fn a_quantized_animation_goes_a_whole_frame_at_a_time() {
         assert_eq!(x_of(&inst, "dot"), whole, "handleX {h}");
     }
 }
+
+#[test]
+fn a_property_keyed_and_bound_settles() {
+    // `go` keys `dot`'s x, and a Bind sets it to `v` after: each frame it is set and set
+    // back, which is no change, so once `go` has ended the scene is still.
+    let mut inst = play(&load(
+        r#"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "name": "vm", "children": [ { "type": "Property", "name": "v", "valueType": "number", "value": 3 } ] },
+          { "type": "Node", "name": "dot", "children": [ { "type": "Bind", "source": "v", "property": "x" } ] },
+          { "type": "Animation", "name": "go", "fps": 10, "duration": 10, "children": [
+            { "type": "Track", "target": "dot", "property": "x", "children": [ { "type": "Key", "frame": 0, "value": 0 }, { "type": "Key", "frame": 10, "value": 10 } ] } ] } ] }"#,
+    ));
+    inst.advance(2.0);
+    assert!(!inst.advance(0.1) && x_of(&inst, "dot") == 3.0);
+    // A change of `v` is one.
+    inst.set_number("v", 4.0);
+    assert!(inst.advance(0.1) && x_of(&inst, "dot") == 4.0);
+    assert!(!inst.advance(0.1));
+    // So on a node of more than 32 properties, its `x` the last of them.
+    let mut wide = play(&load(
+        r#"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "name": "vm", "children": [ { "type": "Property", "name": "v", "valueType": "number", "value": 3 } ] },
+          { "type": "Layout", "name": "dot", "y": 0, "rotation": 0, "scaleX": 1, "scaleY": 1, "opacity": 1, "order": 0, "absolute": false,
+            "opaque": false, "width": 1, "height": 1, "minWidth": 0, "maxWidth": 100, "minHeight": 0, "maxHeight": 100, "scroll": false,
+            "scrolled": 0, "momentum": 0, "snap": false, "scrollProgress": 0, "flow": "row", "gap": 0, "padding": 0, "paddingLeft": 0,
+            "paddingTop": 0, "paddingRight": 0, "paddingBottom": 0, "wrap": false, "justify": "start", "alignItems": "start",
+            "alignContent": "start", "grow": 0, "radius": 0, "children": [ { "type": "Bind", "source": "v", "property": "x" } ] },
+          { "type": "Animation", "name": "go", "fps": 10, "duration": 10, "children": [
+            { "type": "Track", "target": "dot", "property": "x", "children": [ { "type": "Key", "frame": 0, "value": 0 }, { "type": "Key", "frame": 10, "value": 10 } ] } ] } ] }"#,
+    ));
+    wide.advance(2.0);
+    assert!(!wide.advance(0.1) && x_of(&wide, "dot") == 3.0);
+}

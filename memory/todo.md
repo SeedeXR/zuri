@@ -173,8 +173,13 @@ never committed) and from measurements of the lite wasm (2026-12-02, `zuri-lite.
   0.023 ms a frame in the lite wasm (`target/scratch/direct/`). Idle work (a Bind whose
   Property has not changed, a state whose animation has ended, skipped): the 0.067 ms
   for 1000 copies above
-- [ ] Writes of a frame gathered and flushed once (a property keyed and bound, or
-  blended, settles; blends no longer hang on document order)
+- [x] A frame's writes counted once (2026-12-02, `Instance::tally`): a property set and set
+  back in one frame (keyed and bound) is no change, so the scene settles; before, a
+  one-shot that had ended and a Bind on the same property kept the host redrawing a still
+  scene for ever (`features.rs: a_property_keyed_and_bound_settles`). A property that the
+  playing animation and a joystick both write still never settles (the joystick poses
+  after the frame's first count)
+- [ ] Blends no longer hang on document order (each mixes over what the writes before it left)
 - [x] Measured, not worth it (2026-12-02): an instance holding only what it changed (the
   design values once, in the File): a copy of `idle.json`'s row is 1,720 bytes, of which
   its property values are about 380 (20 entries of 16 bytes and 5 lists, wasm32), and the

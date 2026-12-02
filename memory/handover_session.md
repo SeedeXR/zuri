@@ -5,6 +5,35 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 17:55:26 - Session 4 (continued): a property keyed and bound settles
+
+**Found at the start of this unit.** bfd1b1a (quantize) on `main` (CI's first try
+cancelled, the rerun passed; engines passed). 30e5b19 (fonts) on `ci`, its waiter running.
+Probed: a one-shot that had ended and a Bind on the same property kept `advance` true
+every frame for ever (the animation and the Bind each wrote, and each write set `dirty`).
+The JSON depth item stays parked: its own words say "if one turns up", and none has.
+
+**Done.** `set` keeps, for each property, its value before its first change since it was
+last counted (a bit for each of a node's first 32 slots says it is kept; past them, a look
+through what is kept); `tally` counts the
+changes that remain, so a property set and set back is none. `dirty` and `moved` come from
+there, counted before the joysticks, before the transforms, and after them. The direct
+state's own before-and-after count went (the same thing, by hand), and so did a parent's
+copy of a nested artboard's `dirty` after a pointer event (its `advance` reports the
+child's step). One unset number or color, when first set, counts from its default
+(`unset`, which `pose` and the direct state use too). The lite 15 bytes more (92,026
+brotli); `advance` over the examples the same within a microsecond (`arm`, the
+heaviest, 3.3 to 3.5 us).
+
+**Verified.** `features.rs: a_property_keyed_and_bound_settles`; mutations killed (the
+count always changed, every write kept, the bits not cleared, `moved` not set, a slot
+past 32 not looked for: a Layout of 33 properties in the same test). Not testable through
+`advance`: the default of an unset property (one frame that is dirty anyway). Reviews:
+ponytail (the journal drained in place, taken), code review (5 nits, all fixed).
+`bash scripts/verify.sh` OK (248 tests).
+
+---
+
 ## 2026-12-02 17:18:45 - Session 4 (continued): a font left unread by a player without text; four items measured
 
 **Found at the start of this unit.** 3397e9f's waiter was cut off with both gates
