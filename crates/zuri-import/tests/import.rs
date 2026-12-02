@@ -4113,8 +4113,10 @@ fn a_rive_file_comes_in_with_its_view_model() {
     // section that is neither, a watermark) is not so, the trigger has fired (twice
     // over: as a value and as itself), the enum is its second, and the number is no more
     // than itself, the bool turned over is so, the number times 2 is over 10, the number
-    // times -1 is under 3; and others, on the string, which Zuri has no condition of, on the
-    // number against the bool, on the bool being less than true, on a value against a
+    // times -1 is under 3; one where the string is "#hi" (a `textValue`: a `value` that begins
+    // with `#` is a color), one where the color is red, one
+    // where the string is itself; and
+    // others, on the number against the bool, on the bool being less than true, on a value against a
     // value, on the manifest's path read as a path of numbers, and on the number times 3
     // being 1: left out, and said. (The number times 3 over 1 is over a third, unrounded.)
     let names = [vec![0, 9, 2, 0, 2], b"zz".to_vec(), vec![1, 2], b"on".to_vec(), vec![1, 4, 1, 7, 1, 1], vec![2, 4, 1, 7, 1, 0]].concat();
@@ -4147,7 +4149,13 @@ fn a_rive_file_comes_in_with_its_view_model() {
     machine.extend(through(473, 636, 0, 14));
     machine.extend([(484, vec![(652, F(1.0))]), (65, vec![(151, U(1))]), (482, vec![])]);
     machine.extend(side(471, 635, &[0, 2], 0));
-    machine.push((486, vec![(654, S("hi"))]));
+    machine.push((486, vec![(654, S("#hi"))]));
+    machine.extend([(65, vec![(151, U(1))]), (482, vec![])]);
+    machine.extend(side(475, 638, &[0, 1], 0));
+    machine.push((483, vec![(651, C(0xffff_0000))]));
+    machine.extend([(65, vec![(151, U(1))]), (482, vec![])]);
+    machine.extend(side(471, 635, &[0, 2], 0));
+    machine.extend(side(471, 635, &[0, 2], 0));
     machine.extend([(65, vec![(151, U(1))]), (482, vec![])]);
     machine.extend(side(473, 636, &[0, 0], 0));
     machine.extend(side(472, 634, &[0, 3], 0));
@@ -4205,7 +4213,7 @@ fn a_rive_file_comes_in_with_its_view_model() {
     assert!(said.contains(&"ListenerViewModelChange (5)".to_string()), "{said:?}");
     assert!(said.contains(&"what a listener for a change of the view model brings to the pointer (it has no pointer)".to_string()), "{said:?}");
     let transitions = all(&machined, "Transition");
-    assert_eq!(transitions.len(), 2, "{said:?} {transitions:?}");
+    assert_eq!(transitions.len(), 5, "{said:?} {transitions:?}");
     assert_eq!(
         transitions[1]["children"],
         json!([
@@ -4221,7 +4229,10 @@ fn a_rive_file_comes_in_with_its_view_model() {
             { "type": "Condition", "input": "x", "op": "gt", "value": 1.0 / 3.0 },
         ])
     );
-    assert!(said.contains(&"transitions with a condition that is not imported (6)".to_string()), "{said:?}");
+    assert_eq!(transitions[2]["children"], json!([{ "type": "Condition", "input": "label", "op": "eq", "textValue": "#hi" }]));
+    assert_eq!(transitions[3]["children"], json!([{ "type": "Condition", "input": "tint", "op": "eq", "value": "#ff0000" }]));
+    assert_eq!(transitions[4]["children"], json!([{ "type": "Condition", "input": "label", "op": "eq", "with": "label" }]));
+    assert!(said.contains(&"transitions with a condition that is not imported (5)".to_string()), "{said:?}");
     zuri_import::build(&machined, &assets()).unwrap();
     // Drawn: the box where the number puts it (30, not 70), in the color (green).
     let pixel_at = |source: &str, x: u32, y: u32| pixel(&render(source, 100, 100, 0.0), 100, x, y);

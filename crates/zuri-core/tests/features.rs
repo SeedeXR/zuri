@@ -5698,3 +5698,64 @@ fn a_property_the_player_and_a_joystick_both_write_settles() {
     inst.advance(2.0);
     assert!(!inst.advance(0.1) && x_of(&inst, "dot") == 60.0, "{}", x_of(&inst, "dot"));
 }
+
+#[test]
+fn conditions_on_strings_and_colors_compare_them() {
+    // From `a`: to `b` while `mode` is "go"; to `c` while `tint` is red; to `d` while
+    // `mode` is `other` (each Condition alone on its Transition, the first that holds wins).
+    // Which state the layer is in, for a `mode`, a `tint`, an `other` and the test of `mode`.
+    let state = |mode: &str, tint: u32, other: &str, op: &str| {
+        let file = load(&format!(
+            r##"{{ "type": "Artboard", "width": 10, "height": 10, "children": [
+              {{ "type": "ViewModel", "children": [
+                {{ "type": "Property", "name": "mode", "valueType": "string", "value": "" }},
+                {{ "type": "Property", "name": "other", "valueType": "string", "value": "x" }},
+                {{ "type": "Property", "name": "tint", "valueType": "color", "value": "#000000" }} ] }},
+              {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [
+                {{ "type": "State", "name": "entry", "kind": "entry", "children": [ {{ "type": "Transition", "to": "a" }} ] }},
+                {{ "type": "State", "name": "a", "children": [
+                  {{ "type": "Transition", "to": "b", "children": [ {{ "type": "Condition", "input": "mode", "op": "{op}", "value": "go" }} ] }},
+                  {{ "type": "Transition", "to": "c", "children": [ {{ "type": "Condition", "input": "tint", "op": "{op}", "value": "#ff0000" }} ] }},
+                  {{ "type": "Transition", "to": "d", "children": [ {{ "type": "Condition", "input": "mode", "op": "{op}", "with": "other" }} ] }} ] }},
+                {{ "type": "State", "name": "b" }}, {{ "type": "State", "name": "c" }}, {{ "type": "State", "name": "d" }} ] }} ] }} ] }}"##
+        ));
+        // (Set before the first frame, in which the layer leaves `a` if it can.)
+        let mut inst = Instance::new(&file, 0).unwrap();
+        inst.set_string("mode", mode);
+        inst.set_string("other", other);
+        inst.set_color("tint", tint);
+        inst.autoplay();
+        inst.advance(0.0);
+        let at = inst.states()[0];
+        ["a", "b", "c", "d"].into_iter().find(|s| object(&file, s) == at).unwrap()
+    };
+    assert_eq!(state("go", 0xff000000, "x", "eq"), "b");
+    assert_eq!(state("stop", 0xffff0000, "x", "eq"), "c");
+    assert_eq!(state("x", 0xff000000, "x", "eq"), "d");
+    assert_eq!(state("stop", 0xff000000, "x", "eq"), "a");
+    // `ne`: "stop" is not "go".
+    assert_eq!(state("stop", 0xff000000, "x", "ne"), "b");
+    assert_eq!(state("go", 0xff000000, "go", "ne"), "c", "black is not red");
+    // A string or a color is not less or more than another.
+    assert_eq!(state("stop", 0xff000000, "x", "le"), "a");
+    // One is compared with one of its kind only, a Property or a value.
+    let refused = |test: &str| {
+        let src = format!(
+            r#"{{ "zuri": 1, "children": [ {{ "type": "Artboard", "width": 10, "height": 10, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "mode", "valueType": "string" }},
+                {{ "type": "Property", "name": "n", "valueType": "number" }}, {{ "type": "Property", "name": "tint", "valueType": "color" }} ] }},
+              {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [
+                {{ "type": "State", "name": "a", "children": [
+                  {{ "type": "Transition", "to": "a", "children": [ {{ "type": "Condition", {test} }} ] }} ] }} ] }} ] }} ] }} ] }}"#
+        );
+        let objects = json::compile(&src, &|_| unreachable!()).unwrap();
+        File::load(&format::write(&objects, 0).unwrap()).err().map(|e| e.to_string()).unwrap_or_default()
+    };
+    assert!(refused(r#""input": "mode", "with": "n""#).contains("of its input's kind"));
+    for test in
+        [r#""input": "n", "value": "5""#, r#""input": "tint", "value": "red""#, r#""input": "mode", "value": 3"#, r##""input": "mode", "value": "#fff""##]
+    {
+        assert!(refused(test).contains("value must be of its input's kind"), "{test}");
+    }
+    assert_eq!(refused(r##""input": "mode", "textValue": "#fff""##), "");
+}

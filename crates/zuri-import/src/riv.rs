@@ -2841,7 +2841,20 @@ impl<'a> Riv<'a> {
                 o["value"] = json!(u64::from(((right.u("value", 0) != 0) == (op == 0)) != not));
             }
             ("TransitionSelfComparator" | "TransitionValueTriggerComparator", "trigger") if plain => {}
-            ("TransitionPropertyViewModelComparator", "number" | "enum" | "bool") if op < 6 && (kind != "bool" || op < 2) && plain => {
+            // (A string or a color is the same or not; Rive's other tests of them are false.)
+            ("TransitionValueStringComparator", "string") if op < 2 && plain => {
+                o["op"] = json!(OPS[op]);
+                // (One that begins with `#` is a `textValue`: a `value` that does is a color.)
+                let text = right.text("value").unwrap_or_default();
+                o[if text.starts_with('#') { "textValue" } else { "value" }] = json!(text);
+            }
+            ("TransitionValueColorComparator", "color") if op < 2 && plain => {
+                o["op"] = json!(OPS[op]);
+                o["value"] = hex(if let Some(Val::Color(color)) = right.get("value") { *color } else { 0xff1d_1d1d }, 1.0);
+            }
+            ("TransitionPropertyViewModelComparator", "number" | "enum" | "bool" | "string" | "color")
+                if op < 6 && (matches!(kind, "number" | "enum") || op < 2) && plain =>
+            {
                 let other = other?;
                 let (with, of) = self.source(other).ok()?;
                 if of != kind || self.converted(other) != Some(SAME) {

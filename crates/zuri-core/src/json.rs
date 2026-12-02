@@ -119,7 +119,7 @@ impl Compiler<'_> {
             }
             let here = format!("{path}.{k}");
             // `"value"` holds whatever the Key / Property carries: number, #color or string.
-            let sugar = k == "value" && matches!(ty.key, t::KEY | t::PROPERTY_NODE | t::START_NODE | t::SCRIPT_INPUT);
+            let sugar = k == "value" && matches!(ty.key, t::KEY | t::PROPERTY_NODE | t::START_NODE | t::SCRIPT_INPUT | t::CONDITION);
             let def: &PropDef = match v.as_str() {
                 Some(s) if sugar => schema::prop(if s.starts_with('#') { p::COLOR_VALUE } else { p::TEXT_VALUE }).unwrap(),
                 _ => match schema::prop_by_name(k).filter(|d| d.key != PARENT && ty.has(d.key)) {

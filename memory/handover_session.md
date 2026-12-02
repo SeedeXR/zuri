@@ -5,6 +5,37 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 18:32:10 - Session 4 (continued): conditions on strings and colors
+
+**Found at the start of this unit.** 0517b6f (settle) on `ci`, its waiter running. A
+Condition on a string or a color Property compared its number (0): one of the owner's
+study's fidelity items. Rive's (rive-runtime 016761e, `transition_viewmodel_condition.hpp`,
+`ConditionOperation`): a string or a color is equal or not; the other comparisons are false.
+rive-runtime checked out again, sparse, in `target/scratch/rive-src` (its test files too,
+455 of them: the sweep, again, in `target/scratch/sweep`).
+
+**Done.** A Condition has `colorValue` and `textValue` (JSON's `value` as a string or a
+#color, as a Key's); a string or a color is `eq` or `ne` that, or its `with` (which must be
+a Property of its kind; a number, bool or enum one for the rest, as before); `lt` and the
+rest are false. The `.riv` importer brings Rive's string and color comparators (keys 654
+and 651) and a string or color against another property: in the 455 test files, 7 string
+and 3 color conditions, in `viewmodel_based_condition` and `spotify_kids_demo`, which
+build.
+
+**Verified.** `features.rs: conditions_on_strings_and_colors_compare_them`; `import.rs:
+a_rive_file_comes_in_with_its_view_model` (a string "hi", a red, a string with itself;
+the count of transitions left out 6 to 5). Mutations killed: either kind compared as a
+number, the ordering tests not false, `with` not read, `with` of another kind let in, each
+importer arm, the kind of a value unchecked, the importer's `#` string as a `value`.
+Reviews: ponytail (three trims, taken); code review (2 important, 2 nits, all fixed: a
+string that begins with `#` imported as a `textValue`, not a color; a Condition whose
+value is of another kind than its input refused, as a Start's is; `colorValue` and
+`textValue` documented for a Condition; a `ponytail:` note that the quantize allowance
+does nothing past frame 2^18). `bash scripts/verify.sh` OK (250 tests; the lite 92,294
+bytes brotli).
+
+---
+
 ## 2026-12-02 18:06:02 - Session 4 (continued): what the player and a joystick both write settles
 
 **Found at the start of this unit.** d4a61b4 (tally) committed, not pushed: 30e5b19's

@@ -878,6 +878,8 @@ impl Instance {
         // Quantized, as Rive's `apply` has it: the frame it is in, whole (less a rounding
         // error short of a whole frame, a few f32 steps, never a hundredth of a frame), but
         // the end of a duration that is not whole.
+        // ponytail: past frame 2^18 (73 minutes at 60 fps) an f32 step is over twice the
+        // hundredth, and the allowance does nothing; a step-sized one if timelines are that long.
         let frame = if a.quantize && frame < a.duration { (frame + (frame.abs().max(1.0) * 1e-6).min(0.01)).floor() } else { frame };
         for tr in &a.tracks {
             let Some(mut v) = sample(tr, frame) else { continue };
@@ -914,6 +916,12 @@ impl Instance {
                             let v = &self.vm[c.slot];
                             if ab.vm[c.slot].ty == 2 {
                                 return v.fired && !spent.contains(&c.slot);
+                            }
+                            // A string or a color is the same or not; no more (Rive's).
+                            match ab.vm[c.slot].ty {
+                                3 => return c.op < 2 && (v.color == c.with.map_or(c.color, |s| self.vm[s].color)) == (c.op == 0),
+                                4 => return c.op < 2 && (v.text == *c.with.map_or(&c.text, |s| &self.vm[s].text)) == (c.op == 0),
+                                _ => {}
                             }
                             let value = c.with.map_or(c.value, |s| self.vm[s].num);
                             match c.op {

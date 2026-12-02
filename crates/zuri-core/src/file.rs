@@ -70,6 +70,9 @@ pub struct Cond {
     pub slot: usize,
     pub op: u32,
     pub value: f32,
+    /// What a color or a string Property is compared with (`colorValue`, `textValue`).
+    pub color: u32,
+    pub text: Arc<str>,
     /// Compare against this slot's number instead of `value`.
     pub with: Option<usize>,
 }
@@ -760,10 +763,34 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                     for c in kids(tr, t::CONDITION) {
                         let Some(input) = slot(c, p::INPUT)? else { bail!("{}: a Condition needs an 'input'", describe(objects, s as usize)) };
                         let with = slot(c, p::WITH)?;
-                        if with.is_some_and(|w| !matches!(out.vm[w].ty, 0 | 1 | 5)) {
-                            bail!("{}: a Condition's 'with' must be a number, bool or enum Property", describe(objects, s as usize));
+                        // (A string or a color is compared with one of its kind; the rest as numbers.)
+                        let kind = |s: usize| match out.vm[s].ty {
+                            ty @ (3 | 4) => ty,
+                            _ => 0,
+                        };
+                        if with.is_some_and(|w| kind(w) != kind(input) || matches!(out.vm[w].ty, 2 | 6..)) {
+                            bail!(
+                                "{}: a Condition's 'with' must be a number, bool or enum Property, or one of its input's kind (a string, a color)",
+                                describe(objects, s as usize)
+                            );
                         }
-                        conds.push(Cond { slot: input, op: u(o(c), p::OP), value: f(o(c), p::VALUE), with });
+                        // (Its value, where it has one, is of its input's kind.)
+                        let ty = out.vm[input].ty;
+                        let has = |key| o(c).get(key).is_some();
+                        if has(p::COLOR_VALUE) && ty != 3 || has(p::TEXT_VALUE) && ty != 4 || has(p::VALUE) && matches!(ty, 3 | 4) {
+                            bail!(
+                                "{}: a Condition's value must be of its input's kind (a #color for a color, a string for a string)",
+                                describe(objects, s as usize)
+                            );
+                        }
+                        conds.push(Cond {
+                            slot: input,
+                            op: u(o(c), p::OP),
+                            value: f(o(c), p::VALUE),
+                            color: o(c).color(p::COLOR_VALUE).unwrap_or(schema::DEFAULT_COLOR),
+                            text: o(c).str(p::TEXT_VALUE).unwrap_or("").into(),
+                            with,
+                        });
                     }
                     transitions.push(Transition {
                         to,

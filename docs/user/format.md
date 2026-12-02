@@ -390,7 +390,10 @@ A state machine decides which animations play, in response to data.
   it fires: `{ "type": "Action", "input": "score", "action": "add", "value": 1 }`. A
   trigger fired by a Transition's Action fires on the next frame, for every layer.
 - A **Condition** compares its `input` with `value`, or with another Property:
-  `{ "type": "Condition", "input": "health", "op": "lt", "with": "threshold" }`.
+  `{ "type": "Condition", "input": "health", "op": "lt", "with": "threshold" }`. A string
+  or a color is `eq` or `ne` a string or a `#color` value, or a Property of its kind
+  (`{ "type": "Condition", "input": "mode", "value": "go" }`); `lt` and the rest of them
+  are false, as in Rive.
 - `chance` makes a choice random: when the first Transition that could fire has a
   `chance`, one is drawn from those that could fire and have one, in proportion (1 and 3
   = one time in four, three in four). The draw is repeatable: the same file and the same

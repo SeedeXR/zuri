@@ -129,8 +129,8 @@ props! {
     PROPERTY = 42, "property", PropKey, 0.0, "Name of the property to animate or bind.";
     FRAME = 43, "frame", Float, 0.0, "Frame this Key or Cue sits on.";
     VALUE = 44, "value", Float, 0.0, "Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue.";
-    COLOR_VALUE = 45, "colorValue", Color, 0.0, "Color value of a Key, a Property, a Start or a ScriptInput.";
-    TEXT_VALUE = 46, "textValue", Str, 0.0, "String value of a Key, a Property, a Start or a ScriptInput (also path data for `d` tracks).";
+    COLOR_VALUE = 45, "colorValue", Color, 0.0, "Color value of a Key, a Property, a Start, a ScriptInput or a Condition.";
+    TEXT_VALUE = 46, "textValue", Str, 0.0, "String value of a Key, a Property, a Start, a ScriptInput or a Condition (also path data for `d` tracks).";
     INTERP = 47, "interp", Enum(names(&["linear", "hold", "cubic", "elastic", "elasticIn", "elasticInOut"])), 0.0, "How the value moves from this key to the next: at a constant rate, not at all until the next key (`hold`), along a `cubic` curve, or swinging past the next key's value like a spring, on arriving (`elastic`), on leaving (`elasticIn`) or both (`elasticInOut`). On a Transition: how the cross-fade progresses (`linear`, `hold`, which switches at the end, or `cubic`). On a Modifier: how its change comes and goes over the falloff (`linear` or `cubic`).";
     EASE_X1 = 48, "easeX1", Float, 0.42, "Cubic easing control point 1 x (as in CSS cubic-bezier).";
     EASE_Y1 = 49, "easeY1", Float, 0.0, "Cubic easing control point 1 y.";
@@ -319,7 +319,7 @@ types! {
     STATE = 32, "State", [NAMED, &[KIND, ANIMATION_REF, SPEED, INPUT]], [LAYER], "A node of the state graph.";
     BLEND_ANIMATION = 33, "BlendAnimation", [&[ANIMATION_REF, VALUE, INPUT]], [STATE], "One animation of a `blend` State, placed at `value` on the input's axis; or of a `direct` State, where `value` (or `input`) is its weight.";
     TRANSITION = 34, "Transition", [&[TO, BLEND, EXIT_TIME, EMIT, INTERP, EASE_X1, EASE_Y1, EASE_X2, EASE_Y2, PAUSE, CHANCE]], [STATE], "Leaves the parent State for `to` when all its Condition children hold. Action children run when it fires.";
-    CONDITION = 35, "Condition", [&[INPUT, OP, VALUE, WITH]], [TRANSITION], "A test on a view-model Property.";
+    CONDITION = 35, "Condition", [&[INPUT, OP, VALUE, COLOR_VALUE, TEXT_VALUE, WITH]], [TRANSITION], "A test on a view-model Property. One of a string or a color is `eq` or `ne` its `value` (a string, a #color) or its `with`; other tests of them are false, as in Rive.";
     ACTION_NODE = 38, "Action", [&[INPUT, ACTION, VALUE]], [TRANSITION, LISTENER], "Changes a view-model Property when the Transition or Listener it is in fires.";
     LISTENER = 36, "Listener", [NAMED, &[TARGET, EVENT, INPUT, ACTION, VALUE, EMIT, WITH, KEY_NAME, ALIGN_TARGET, PRESERVE_OFFSET]], [STATE_MACHINE], "Turns a pointer event on `target`, a key, or a change of a view-model Property, into changes of view-model Properties and an Event for the host.";
     EVENT_NODE = 37, "Event", [NAMED, &[ASSET, VOLUME, URL, URL_TARGET]], [ARTBOARD], "A named signal reported to the host application. With an `asset` (an AudioAsset) the host also plays that sound each time the event is reported; with a `url` it is asked to open that address.";

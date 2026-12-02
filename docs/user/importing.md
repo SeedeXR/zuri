@@ -350,7 +350,8 @@ What is imported:
   out. Conditions on a number (the six comparisons), a bool and a trigger; and on
   a property of the artboard's view model (2026-12-01): a number or an enum against a
   value (the six comparisons) or against another property of its kind (`with`), a
-  bool being so or not, a trigger having fired; through a converter, a bool turned
+  bool being so or not, a trigger having fired, a string or a color being the same as a
+  value or another property of its kind, or not (2026-12-02); through a converter, a bool turned
   over, and a number added to or multiplied (the value taken back the other way,
   unrounded, the comparison turned round where it is multiplied by less than 0; not
   for being the same or not, which a value taken back seldom is). The property is found by its number
@@ -422,7 +423,7 @@ What is not imported: the command says which of these a file has ("not imported:
   (Rive waits on one of the blend's animations, Zuri on a state's own: it is left at
   once); transitions with a condition on a view model's property through a converter
   of another kind,
-  on a nested view model's, on a string, a color, a picture or an artboard, on two
+  on a nested view model's, on a picture or an artboard, on two
   properties of different kinds, on what an object of the artboard holds, on anything
   else that is no input, or of another kind than its input (left out whole: they
   would hold always); listeners for anything but the pointer and a change of the

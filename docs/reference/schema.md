@@ -527,8 +527,8 @@ A key frame. Lives inside Track.
 |---|---|---|---|
 | `frame` | number | `0.0` | Frame this Key or Cue sits on. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
-| `colorValue` | color |  | Color value of a Key, a Property, a Start or a ScriptInput. |
-| `textValue` | string |  | String value of a Key, a Property, a Start or a ScriptInput (also path data for `d` tracks). |
+| `colorValue` | color |  | Color value of a Key, a Property, a Start, a ScriptInput or a Condition. |
+| `textValue` | string |  | String value of a Key, a Property, a Start, a ScriptInput or a Condition (also path data for `d` tracks). |
 | `interp` | `linear` `hold` `cubic` `elastic` `elasticIn` `elasticInOut` | `linear` | How the value moves from this key to the next: at a constant rate, not at all until the next key (`hold`), along a `cubic` curve, or swinging past the next key's value like a spring, on arriving (`elastic`), on leaving (`elasticIn`) or both (`elasticInOut`). On a Transition: how the cross-fade progresses (`linear`, `hold`, which switches at the end, or `cubic`). On a Modifier: how its change comes and goes over the falloff (`linear` or `cubic`). |
 | `easeX1` | number | `0.41999998688697815` | Cubic easing control point 1 x (as in CSS cubic-bezier). |
 | `easeY1` | number | `0.0` | Cubic easing control point 1 y. |
@@ -595,13 +595,15 @@ Leaves the parent State for `to` when all its Condition children hold. Action ch
 
 ## Condition
 
-A test on a view-model Property. Lives inside Transition.
+A test on a view-model Property. One of a string or a color is `eq` or `ne` its `value` (a string, a #color) or its `with`; other tests of them are false, as in Rive. Lives inside Transition.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
 | `op` | `eq` `ne` `lt` `le` `gt` `ge` | `eq` | Comparison a Condition applies between its input and `value`. Ignored for triggers. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
+| `colorValue` | color |  | Color value of a Key, a Property, a Start, a ScriptInput or a Condition. |
+| `textValue` | string |  | String value of a Key, a Property, a Start, a ScriptInput or a Condition (also path data for `d` tracks). |
 | `with` | reference |  | Condition: compare `input` against this view-model Property instead of against `value`. Listener with event `change`: the Property to watch. |
 
 ## Action
@@ -661,8 +663,8 @@ A typed value the host, listeners and state machines read and write. Lives insid
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `valueType` | `number` `bool` `trigger` `color` `string` `enum` | `number` | Type of a view-model Property. An `enum` holds one of its Option children: `value` is the Option's position, counting from 0. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
-| `colorValue` | color |  | Color value of a Key, a Property, a Start or a ScriptInput. |
-| `textValue` | string |  | String value of a Key, a Property, a Start or a ScriptInput (also path data for `d` tracks). |
+| `colorValue` | color |  | Color value of a Key, a Property, a Start, a ScriptInput or a Condition. |
+| `textValue` | string |  | String value of a Key, a Property, a Start, a ScriptInput or a Condition (also path data for `d` tracks). |
 
 ## Option
 
@@ -746,8 +748,8 @@ A value the nested artboard's view-model Property `into` starts with, once, when
 |---|---|---|---|
 | `into` | string |  | Bind inside a NestedArtboard: name of the nested artboard's view-model Property (of the same type) to write the source into, every frame. Triggers fire through. Start: the Property it starts. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
-| `colorValue` | color |  | Color value of a Key, a Property, a Start or a ScriptInput. |
-| `textValue` | string |  | String value of a Key, a Property, a Start or a ScriptInput (also path data for `d` tracks). |
+| `colorValue` | color |  | Color value of a Key, a Property, a Start, a ScriptInput or a Condition. |
+| `textValue` | string |  | String value of a Key, a Property, a Start, a ScriptInput or a Condition (also path data for `d` tracks). |
 | `copy` | integer | `0.0` | Start: the copy of a list it starts, 1 the first, 2 the second; 0 (the default) every copy. |
 
 ## ScriptAsset
@@ -768,8 +770,8 @@ An input of the script of the Bind it is in: a field of the script's `self` by i
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `source` | reference |  | Clip: the Shape (or Text, Image, Model) whose outline clips. Bind: the view-model Property to read. ScriptInput: the view-model Property whose value it is. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
-| `colorValue` | color |  | Color value of a Key, a Property, a Start or a ScriptInput. |
-| `textValue` | string |  | String value of a Key, a Property, a Start or a ScriptInput (also path data for `d` tracks). |
+| `colorValue` | color |  | Color value of a Key, a Property, a Start, a ScriptInput or a Condition. |
+| `textValue` | string |  | String value of a Key, a Property, a Start, a ScriptInput or a Condition (also path data for `d` tracks). |
 
 ## ShaderAsset
 
