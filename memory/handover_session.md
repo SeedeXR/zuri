@@ -5,6 +5,68 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 14:17:07 - Session 4 (continued): a change of color is drawn, not placed
+
+**Found at the start of this unit.** fa09eec (negative speed) on `main` (its macOS job
+re-queued and passed on the waiter's rerun); 8321286 (the stack) on `ci`, its waiter
+running.
+
+**Done.** `moved`, beside `dirty`: set by `set` for any key but `color` and `opacity`, by
+every other place that set `dirty = true`, and by a list's copies changing in number;
+`update_world` (transforms, every Layout, Constraints) runs only when something moved.
+Measured with `zuri bench` (300 Layouts holding squares, one fill's color animated, 100 by
+100): `advance` 0.145 ms to 0.0008 ms a frame, render the same.
+
+**Reviews.** The ponytail review: six `moved = true` were redundant (an animation, a state,
+a seek, a Listener's action all write through `set`; a shader texture is drawn, not
+placed): gone; a `direct` state, which resets its keys through `set` each frame, set
+`moved` every frame (it keeps it now as it keeps `dirty`: moved only where a key that
+places changed). The code review: an Image of no size of its own whose pixels come late
+left its Layout at the old size (`image_gen` sets `moved` too); 8321286's seek put a
+backwards loop or pingpong at the wrong frame (only a one-shot counts from its end:
+loops are at `seconds` of their timeline, a `ponytail:` note on their nested artboards'
+time); the 256 KB stack was measured only with groups and Layouts (also with every level
+a filled, stroked square and a Clip to it: 128 KB plays them, 64 KB does not; the web
+test has them now: 250 clips at 200 by 200 hold 11 MB of masks, the known ceiling); the
+`ponytail:` note on `lay_out` said any change. Not done: a Layout around a nested
+artboard that changes its own size (the review's case: an artboard's size cannot be
+keyed or bound, so it does not change).
+
+**And the lite's size.** With `moved` the lite came to 92,880 bytes, about 93,005 in CI,
+past the 93,000 tripwire. So the planned size item came first: in a player build
+(without `json`) `bail!` keeps its words in a closure never called (its text and its
+formatting are not in the build) and says where in the source it refused, and that
+`zuri validate` says why; `refuse!` keeps the words where a valid file, or the wrong file,
+can still be refused (not a `.zur`, its version, scripts in a player without them, past
+the instances one may hold, an artboard index out of range). The lite 92,880 to 91,437
+bytes brotli, the default wasm 1.7 KB smaller. Unity's edit-mode test reads "ZURI" in the
+refusal of a file that is not one: kept.
+
+**Reviews (of the moved flag and the short refusals).** The ponytail review: `bail!`'s
+authoring form is `refuse!`; the ABI doc's sentence shorter. The code review: `set_image`
+told a host whose call was wrong that the file was refused (`refuse!` now: a host's
+wrong call is said in words); `moved` was taken before the Joysticks' and the layout's
+own writes, so a steered scene laid itself out again each frame for nothing (cleared after
+them now, as `dirty` was taken at the end before); the C header (and Unreal's copy) said
+the old error text; `file!()` would put a build machine's path into a player's text from
+the published crate (`module_path!()` now); the build script reran on every change
+(`rerun-if-changed`); the 256 KB stack had not seen pointer input, a decompile or a
+listener's hit test (the web test now presses through the deepest file in each build,
+each artboard's deepest group a listener's target, and the editor's build decompiles it;
+the 254-deep single artboards of the stress set decompile too, and do not compile back:
+JSON's own nesting limit, older than this, in the todo). Not done: the nested artboard
+that changes its own size (it cannot: an artboard's size is neither keyed nor bound).
+
+**Verified.** `bash scripts/verify.sh` exit 0 (OK); the lite wasm 91,483 bytes brotli; the
+web test of the deepest file now with pointer input, listeners' hit tests and the editor's
+decompile, in each build; mutation checks of `moved` (x kept as placing, the direct
+state's, a late picture's), the loop seek, the refusals: caught but two equivalent (the
+`moved` of a seek and of a resized list: what those change comes through `set`).
+
+**Open.** The rest of the efficiency section.
+
+---
+
 ## 2026-12-02 13:43:11 - Session 4 (continued): the player's stack, and nesting counted through nested artboards
 
 **Found at the start of this unit.** fa09eec (negative speed) on `ci`, its waiter running.

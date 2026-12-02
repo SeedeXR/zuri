@@ -314,7 +314,7 @@ impl File {
         // Bind's value goes on unconverted. A player without it refuses them.)
         #[cfg(not(any(feature = "scripting", feature = "json")))]
         if let Some(i) = objects.iter().position(|o| o.type_key == t::SCRIPT_ASSET || o.type_key == t::SCRIPT_INPUT) {
-            bail!("{}: scripts need a build of Zuri with scripting", describe(&objects, i));
+            refuse!("{}: scripts need a build of Zuri with scripting", describe(&objects, i));
         }
         #[cfg(any(feature = "scripting", feature = "json"))]
         let scripts = (objects.iter().enumerate().filter(|(_, o)| o.type_key == t::SCRIPT_ASSET))
@@ -368,10 +368,10 @@ impl File {
     /// Give the runtime the decoded pixels of an ImageAsset (straight-alpha RGBA8).
     pub fn set_image(&self, asset: u32, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
         if self.objects.get(asset as usize).map(|o| o.type_key) != Some(t::IMAGE_ASSET) {
-            bail!("object {asset} is not an ImageAsset");
+            refuse!("object {asset} is not an ImageAsset");
         }
         if w == 0 || h == 0 || rgba.len() != (w as usize) * (h as usize) * 4 {
-            bail!("image pixels must be {w} x {h} x 4 bytes, got {}", rgba.len());
+            refuse!("image pixels must be {w} x {h} x 4 bytes, got {}", rgba.len());
         }
         let mut px = rgba.to_vec();
         crate::raster::premultiply(&mut px);
@@ -1086,5 +1086,23 @@ mod tests {
         let mut inst = crate::instance::Instance::new(&file, 0).unwrap();
         inst.advance(0.1);
         assert_eq!(inst.number("mode"), Some(0.0));
+    }
+}
+
+#[cfg(test)]
+mod refusals {
+    use super::*;
+    use crate::format::{Value, PARENT};
+
+    // A player says only where it refused a file, and to ask `zuri validate`; an authoring
+    // build says why.
+    #[test]
+    fn a_refused_file_is_said_in_words_where_files_are_made() {
+        let objects = vec![RawObject { type_key: t::ARTBOARD, props: vec![] }, RawObject { type_key: t::NODE, props: vec![(PARENT, Value::Uint(5))] }];
+        let error = File::from_objects(objects).map(|_| ()).unwrap_err().0;
+        #[cfg(feature = "json")]
+        assert!(error.contains("names parent 5, which does not precede it"), "{error}");
+        #[cfg(not(feature = "json"))]
+        assert!(error.starts_with("this player refuses the file (") && error.ends_with("`zuri validate` says why"), "{error}");
     }
 }

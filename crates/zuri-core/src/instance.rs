@@ -269,6 +269,9 @@ pub struct Instance {
     /// Artboard -> surface pixels, from the last render. Pointer input is mapped through it.
     pub(crate) view: Mat,
     dirty: bool,
+    /// Something that places a node, or lays one out, has changed since its world was last
+    /// worked out (not only a color or an opacity: those are drawn, not placed).
+    moved: bool,
     hover: Vec<bool>,
     pressed: Vec<bool>,
     /// Per Listener: the press it saw begin ended for it when the pointer left, so the
@@ -328,7 +331,7 @@ impl Instance {
         let mut inst = Instance::with_depth(file, artboard, 0, &mut room, None)?;
         inst.room = room;
         if inst.short {
-            bail!("more than {MAX_NESTED} nested artboard instances (does an artboard nest itself, or is a `count` that large?)");
+            refuse!("more than {MAX_NESTED} nested artboard instances (does an artboard nest itself, or is a `count` that large?)");
         }
         Ok(inst)
     }
@@ -338,7 +341,7 @@ impl Instance {
     /// says; and it comes after this one has started, so that a `change` Listener here
     /// hears it at the first advance.
     fn with_depth(file: &Arc<File>, artboard: usize, depth: u32, budget: &mut u32, fed: Option<Fed>) -> Result<Instance> {
-        let Some(ab) = file.artboards.get(artboard) else { bail!("artboard index {artboard} out of range ({} artboards)", file.artboards.len()) };
+        let Some(ab) = file.artboards.get(artboard) else { refuse!("artboard index {artboard} out of range ({} artboards)", file.artboards.len()) };
         let mut props = Vec::with_capacity(ab.nodes.len());
         for n in &ab.nodes {
             let mut list = Vec::new();
@@ -383,6 +386,7 @@ impl Instance {
             events: Vec::new(),
             view: Mat::IDENTITY,
             dirty: true,
+            moved: true,
             hover: Vec::new(),
             pressed: Vec::new(),
             let_go: Vec::new(),
@@ -543,6 +547,7 @@ impl Instance {
             }
         }
         self.dirty = true;
+        self.moved |= !matches!(key, p::COLOR | p::OPACITY);
     }
 
     // ---- playback --------------------------------------------------------------------
@@ -603,7 +608,10 @@ impl Instance {
         // artboards are run for as long as it has played to come there.)
         let a = &file.artboards[self.ab].anims[*idx];
         let length = if a.fps > 0.0 { a.duration / a.fps } else { 0.0 };
-        let (at, played) = match a.speed < 0.0 {
+        // ponytail: a loop or a pingpong is at `seconds` of its timeline either way, and its
+        // nested artboards are run for that long (the time played to come there backwards
+        // depends on the laps); the laps worked out if a scrubbed loop's nests matter.
+        let (at, played) = match a.speed < 0.0 && a.looping == 0 {
             true => (seconds.min(length) - length, length - seconds.min(length)),
             false => (seconds, seconds),
         };
@@ -699,7 +707,10 @@ impl Instance {
         let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
         self.time += dt as f64;
         let image_gen = self.file.image_gen.load(std::sync::atomic::Ordering::Relaxed);
-        self.dirty |= std::mem::replace(&mut self.image_gen, image_gen) != image_gen;
+        // (An Image of no size of its own is as large as its pixels, which a Layout measures.)
+        let pictured = std::mem::replace(&mut self.image_gen, image_gen) != image_gen;
+        self.dirty |= pictured;
+        self.moved |= pictured;
         let mut active = match std::mem::replace(&mut self.player, Player::None) {
             Player::None => false,
             Player::Anim { idx, time } => {
@@ -776,8 +787,9 @@ impl Instance {
             active |= child.step(dt, room);
             self.has_shader |= child.has_shader;
         }
-        // Transforms follow from properties: nothing was set, nothing moved.
-        if self.dirty {
+        // Transforms follow from properties: nothing was set, or only colors and opacities,
+        // nothing moved.
+        if std::mem::take(&mut self.moved) {
             self.update_world();
             // A Joystick that follows an object has its handle where that object now is
             // in its box, from -1 at one edge to 1 at the other and no further: where it
@@ -803,6 +815,8 @@ impl Instance {
                 self.steer(ab);
                 self.update_world();
             }
+            // (What laying out and steering set here is placed: nothing more moved.)
+            self.moved = false;
         }
         // Shaders run on time, so a scene with one keeps redrawing, but only for hosts that
         // actually draw shaders (they have supplied a texture). Others settle normally.
@@ -979,7 +993,7 @@ impl Instance {
             // A `direct` state is a pose like any other: the design values, then each
             // animation over them at its own weight, in document order. It is worked out
             // in place, so the frame only counts as changed if the result differs.
-            let (before, was_dirty) = (self.pose(ab, st), self.dirty);
+            let (before, was_dirty, was_moved) = (self.pose(ab, st), self.dirty, self.moved);
             for (n, key, _) in &before {
                 let raw = self.file.objects[ab.nodes[*n as usize].obj as usize].get(*key);
                 let design = match (raw.and_then(|raw| pval(*key, raw)), schema::prop(*key).map(|d| d.kind)) {
@@ -997,10 +1011,11 @@ impl Instance {
             let after: Vec<PVal> =
                 before.iter().map(|(n, key, old)| mixed(Some(old), self.get(*n, *key).cloned().unwrap_or_else(|| old.clone()), mix, *key)).collect();
             let changed = before.iter().zip(&after).any(|(b, a)| b.2 != *a);
+            let moved = before.iter().zip(&after).any(|(b, a)| b.2 != *a && !matches!(b.1, p::COLOR | p::OPACITY));
             for ((n, key, _), v) in before.into_iter().zip(after) {
                 self.set(n, key, v);
             }
-            self.dirty = was_dirty || changed;
+            (self.dirty, self.moved) = (was_dirty || changed, was_moved || moved);
             return moving;
         }
         let (first, second) = self.playing(st);
@@ -1454,7 +1469,8 @@ impl Instance {
 
     /// Arrange what is inside every Layout: `sizes` (what each Layout came to) and `slots`
     /// (where each child goes, to which its own x / y are added).
-    // ponytail: every Layout is arranged again whenever anything in the artboard changed,
+    // ponytail: every Layout is arranged again whenever anything in the artboard moved (a
+    // change of only a color or an opacity is not: `moved`),
     // and the boxes of its children are measured by flattening their outlines; remember
     // what each depends on if a scene with many Layouts shows this in a profile. A
     // skinned Path is measured as it was last drawn. Lines of a wrapping Layout are packed
@@ -2041,7 +2057,9 @@ impl Instance {
                 self.short |= child.short;
                 self.nested[i].1.push(child);
             }
-            self.dirty |= self.nested[i].1.len() != have;
+            let resized = self.nested[i].1.len() != have;
+            self.dirty |= resized;
+            self.moved |= resized;
         }
     }
     /// After the host wrote a number here: the lists whose `count` is bound to it are as

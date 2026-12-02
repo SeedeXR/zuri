@@ -10,7 +10,7 @@ web wrapper, the Unity bindings and the Unreal plugin are all thin layers over i
 | Handles | Opaque pointers (`ZuriFile*`, `ZuriInstance*`). Free each with its `_free`. NULL is always accepted. An instance keeps its file alive. |
 | Strings in | UTF-8 pointer + byte length. No terminator needed. |
 | Strings out | Pass a buffer and its capacity. The full byte length is returned; at most `cap` bytes are written; no terminator. Call with `cap = 0` to measure. |
-| Failure | `false` or NULL. `zuri_last_error` gives the reason (per thread). |
+| Failure | `false` or NULL. `zuri_last_error` gives the reason (per thread). A player build (without `json`) names only where it refused a file; `zuri validate` says why. Not a `.zur`, its version, scripts without scripting and too many nested instances are still said in words. |
 | Memory | `zuri_alloc(len)` is zeroed and 8-byte aligned; `zuri_free(ptr, len)` needs the same `len`. Buffers returned through an `out_len` are freed the same way. |
 | Colors | `0xAARRGGBB`. |
 | Pixels | RGBA8, rows top to bottom, straight or premultiplied alpha as requested. |

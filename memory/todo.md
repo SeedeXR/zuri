@@ -150,14 +150,17 @@ never committed) and from measurements of the lite wasm (2026-12-02, `zuri-lite.
   worst case first: 8 artboards nested, 256 levels each, crashed the player with any
   stack (the engine's own call stack ran out); nesting is now counted through nested
   artboards, 256 in all, and that plays in 128 KB
-- [ ] Size: the player's load errors are about 9 KB of text in the lite wasm (the
-  authoring build checks a file first, with its words): shorter ones in a player
+- [ ] A `.zur` may nest 256 levels, its JSON about 64 (`serde_json`'s limit of 128, two to
+  a level): one deeper decompiles and does not compile back (found 2026-12-02); serde's
+  `unbounded_depth` with the 256 check of our own, or a JSON reader of our own, if one turns up
+- [x] Size: a player refuses a malformed file without its words (where in the source, and
+  `zuri validate` says why), 2026-12-02: the lite 1.4 KB smaller, the default 1.7 KB
 - [ ] Upright square clips (a Layout's, the artboard's) narrow the scissor with no mask;
   an upright rectangle filled without a coverage pass
 - [x] Negative `speed`: a one-shot sat on frame 0 and never finished (`map_frame` clamped
   at 0; the docs say it plays backwards): fixed 2026-12-02, a state's speed too, and its exit time
-- [ ] A change of paint (a color, opacity) leaves transforms and layout as they are
-  (`dirty` is one flag: `update_world` and every Layout run again for any change)
+- [x] A change of a color or an opacity leaves transforms and layout as they are (2026-12-02,
+  `moved`): 300 Layouts and an animated fill, `advance` 0.145 ms to 0.0008 ms a frame
 - [ ] Direct states parse path data (`d`) again each frame (`pval`): once
 - [ ] Idle work: a Bind whose Property has not changed, a state whose animation has
   ended, are skipped (measure on `rows` with many copies first)

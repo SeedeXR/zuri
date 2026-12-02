@@ -120,11 +120,11 @@ impl<'a> Reader<'a> {
 pub fn read(bytes: &[u8]) -> Result<Vec<RawObject>> {
     let mut r = Reader { b: bytes, pos: 0 };
     if r.take(4).ok() != Some(MAGIC) {
-        bail!("not a .zur file (missing ZURI fingerprint)");
+        refuse!("not a .zur file (missing ZURI fingerprint)");
     }
     let major = r.varuint()?;
     if major != MAJOR {
-        bail!("unsupported .zur major version {major} (this runtime reads major {MAJOR})");
+        refuse!("unsupported .zur major version {major} (this runtime reads major {MAJOR})");
     }
     let _minor = r.varuint()?;
     let _file_id = r.varuint()?;

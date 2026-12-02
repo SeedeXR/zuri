@@ -9,8 +9,25 @@
 //! - [`instance`] a playable artboard instance: advance, data binding, pointer, render
 //! - [`json`]     JSON source twin (feature `json`, authoring only)
 
-macro_rules! bail {
+/// A refusal a player also gives in words: one a file that `zuri validate` passes can still
+/// meet (a player without scripting, past the instances one may hold), a person handing
+/// the wrong file, or a host's call that is wrong.
+macro_rules! refuse {
     ($($t:tt)*) => { return Err($crate::Error(format!($($t)*))) };
+}
+#[cfg(feature = "json")]
+macro_rules! bail {
+    ($($t:tt)*) => { refuse!($($t)*) };
+}
+// A player keeps no words for a file it refuses (a closure never called: its text and
+// formatting are not in the build), only where in the source; the authoring tools, which
+// check a file before it ships, say why (`zuri validate`).
+#[cfg(not(feature = "json"))]
+macro_rules! bail {
+    ($($t:tt)*) => {{
+        let _words = || format!($($t)*);
+        return Err($crate::Error(concat!("this player refuses the file (", module_path!(), ":", line!(), "); `zuri validate` says why").into()));
+    }};
 }
 
 pub mod file;

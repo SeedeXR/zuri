@@ -8,7 +8,8 @@
  *  - Strings in:  UTF-8 pointer + byte length. No terminator needed.
  *  - Strings out: pass a buffer and its capacity. The full byte length is returned and at
  *                 most `cap` bytes are written, with no terminator. Pass cap = 0 to measure.
- *  - Failure is `false` / NULL; zuri_last_error() says why (per thread).
+ *  - Failure is `false` / NULL; zuri_last_error() says why (per thread). A player build
+ *    (without `json`) names only where it refused a malformed file: `zuri validate` says why.
  *  - Use a handle from one thread at a time. Different handles may be used concurrently.
  *  - Colors are 0xAARRGGBB. Pixels are RGBA8, rows top to bottom.
  *

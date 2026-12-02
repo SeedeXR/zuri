@@ -5461,6 +5461,22 @@ fn an_animation_with_a_negative_speed_plays_backwards_and_ends() {
     assert!((x_of(&sought, "dot") - 3.0).abs() < 1e-3, "{}", x_of(&sought, "dot"));
     sought.advance(0.1);
     assert!((x_of(&sought, "dot") - 2.0).abs() < 1e-3, "{}", x_of(&sought, "dot"));
+    // A backwards loop is sought to that time of its timeline too.
+    let looping_source = r#"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "Node", "name": "dot" },
+          { "type": "Animation", "name": "round", "fps": 10, "duration": 10, "speed": -1, "loop": "loop", "children": [
+            { "type": "Track", "target": "dot", "property": "x", "children": [
+              { "type": "Key", "frame": 0, "value": 0 }, { "type": "Key", "frame": 10, "value": 10 } ] } ] } ] }"#;
+    let looping = load(looping_source);
+    let mut round = play(&looping);
+    assert!(round.seek(2.5));
+    round.advance(0.0);
+    assert!((x_of(&round, "dot") - 5.0).abs() < 1e-3, "{}", x_of(&round, "dot"));
+    let pingpong = load(&looping_source.replace(r#""loop": "loop""#, r#""loop": "pingpong""#));
+    let mut back_and_forth = play(&pingpong);
+    assert!(back_and_forth.seek(0.3));
+    back_and_forth.advance(0.0);
+    assert!((x_of(&back_and_forth, "dot") - 3.0).abs() < 1e-3, "{}", x_of(&back_and_forth, "dot"));
     // Past its length, a seek is at its end (where a backwards one starts), and it plays on.
     let mut past = play(&file);
     assert!(past.seek(2.0));
@@ -5529,4 +5545,61 @@ fn nesting_is_counted_through_nested_artboards() {
     assert!(error.contains("'A0'") && error.contains("nested deeper than 256 levels, counting what its nested artboards hold"), "{error}");
     let mut inst = play(&source(7, 30).unwrap());
     assert_eq!(pixels(&mut inst)(5, 5), [0, 0, 0, 0]);
+}
+
+#[test]
+fn a_change_of_color_draws_and_a_move_after_it_moves() {
+    // A square in a Layout, its color animated (drawn, not placed: transforms and layout
+    // are not worked out again for it), and its x bound to `at`, set by the host after.
+    let file = load(
+        r##"{ "type": "Artboard", "width": 20, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "at", "valueType": "number", "value": 5 } ] },
+          { "type": "Layout", "width": 20, "height": 10, "children": [
+            { "type": "Shape", "name": "box", "absolute": true, "y": 5, "children": [ { "type": "Bind", "source": "at", "property": "x" },
+              { "type": "Rectangle", "width": 10, "height": 10 }, { "type": "Fill", "name": "paint", "color": "#ff0000" } ] } ] },
+          { "type": "Animation", "name": "fade", "fps": 10, "duration": 10, "children": [
+            { "type": "Track", "target": "paint", "property": "color", "children": [
+              { "type": "Key", "frame": 0, "value": "#ff0000" }, { "type": "Key", "frame": 10, "value": "#0000ff" } ] } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    assert_eq!(pixels(&mut inst)(5, 5), [255, 0, 0, 255]);
+    inst.advance(2.0);
+    assert_eq!((pixels(&mut inst)(5, 5), pixels(&mut inst)(15, 5)), ([0, 0, 255, 255], [0, 0, 0, 0]));
+    assert!(inst.set_number("at", 15.0));
+    inst.advance(0.0);
+    assert_eq!((pixels(&mut inst)(5, 5), pixels(&mut inst)(15, 5)), ([0, 0, 0, 0], [0, 0, 255, 255]));
+}
+
+#[test]
+fn a_layout_follows_the_copies_of_a_list_in_it() {
+    // A Layout as large as what it holds (green), holding a list of 10-wide copies whose
+    // `count` the host raises: the Layout grows with it.
+    let file = load(
+        r##"{ "type": "Artboard", "width": 40, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "n", "valueType": "number", "value": 1 } ] },
+          { "type": "Layout", "children": [ { "type": "Fill", "color": "#00ff00" },
+            { "type": "NestedArtboard", "artboard": "Cell", "children": [ { "type": "Bind", "source": "n", "property": "count" } ] } ] } ] },
+        { "type": "Artboard", "name": "Cell", "width": 10, "height": 10, "children": [] }"##,
+    );
+    let mut inst = play(&file);
+    assert_eq!(pixels(&mut inst)(25, 5), [0, 0, 0, 0]);
+    assert!(inst.set_number("n", 3.0));
+    inst.advance(0.0);
+    assert_eq!(pixels(&mut inst)(25, 5), [0, 255, 0, 255]);
+}
+
+#[test]
+fn a_layout_follows_a_picture_that_comes_late() {
+    // A green Layout, padded by 5, around an Image of no size of its own: as large as its
+    // pixels, which the host gives after the first frame (10 by 10: the Layout 20 by 20).
+    let file = load(
+        r##"{ "type": "ImageAsset", "name": "pic", "bytes": "AAAA" },
+        { "type": "Artboard", "width": 30, "height": 30, "children": [
+          { "type": "Layout", "padding": 5, "children": [ { "type": "Fill", "color": "#00ff00" }, { "type": "Image", "asset": "pic" } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    assert_eq!(pixels(&mut inst)(17, 17), [0, 0, 0, 0]);
+    file.set_image(object(&file, "pic"), 10, 10, &[255; 400]).unwrap();
+    inst.advance(0.0);
+    assert_eq!(pixels(&mut inst)(17, 17), [0, 255, 0, 255]);
 }

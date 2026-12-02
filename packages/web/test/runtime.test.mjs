@@ -338,14 +338,23 @@ test('the player builds are smaller than the editor build and cannot compile', a
 });
 
 test('the deepest file the runtime loads plays in each wasm build, on its small stack', async () => {
-  // Nine artboards, each a chain of groups (or Layouts) 26 deep holding the next one
-  // nested: about 250 levels, counted through them, near the 256 the runtime allows.
+  // Nine artboards, each a chain of groups (or Layouts, or groups each clipped to a filled
+  // and stroked square) 26 deep holding the next one nested: about 250 levels, counted
+  // through them, near the 256 the runtime allows.
   const scene = (kind) => {
     const boards = [];
     for (let i = 0; i < 9; i++) {
-      let node = i < 8 ? { type: 'NestedArtboard', artboard: `A${i + 1}` } : { type: 'Node' };
-      for (let k = 0; k < 26; k++) node = { type: kind, ...(kind === 'Layout' ? { width: 10, height: 10 } : {}), children: [node] };
-      boards.push({ type: 'Artboard', name: `A${i}`, width: 10, height: 10, children: [node] });
+      // (The deepest group of each is a Listener's target: a press is hit-tested all the way down.)
+      let node = i < 8 ? { type: 'NestedArtboard', artboard: `A${i + 1}` } : { type: 'Shape', children: [{ type: 'Rectangle', width: 9, height: 9 }, { type: 'Fill' }] };
+      node = { type: 'Node', name: 'deepest', children: [node] };
+      for (let k = 0; k < 25; k++) {
+        if (kind === 'Clip') {
+          const square = { type: 'Shape', name: `s${k}`, children: [{ type: 'Rectangle', width: 9, height: 9 }, { type: 'Fill', color: '#ff000010' }, { type: 'Stroke' }] };
+          node = { type: 'Node', children: [square, { type: 'Clip', source: `s${k}` }, node] };
+        } else node = { type: kind, ...(kind === 'Layout' ? { width: 10, height: 10 } : {}), children: [node] };
+      }
+      const machine = { type: 'StateMachine', children: [{ type: 'Layer', children: [{ type: 'State', name: 'idle' }] }, { type: 'Listener', target: 'deepest', event: 'down' }] };
+      boards.push({ type: 'Artboard', name: `A${i}`, width: 10, height: 10, children: [node, machine] });
     }
     return editor.compile(JSON.stringify({ zuri: 1, children: boards }));
   };
@@ -353,10 +362,15 @@ test('the deepest file the runtime loads plays in each wasm build, on its small 
     const runtime = await loadRuntime(new URL(`../dist/${wasm}`, import.meta.url));
     // (A player starts small: its stack is 256 KB, not Rust's 1 MB.)
     assert.ok(runtime.x.memory.buffer.byteLength < 1 << 20, `${wasm} starts at ${runtime.x.memory.buffer.byteLength} bytes`);
-    for (const kind of ['Node', 'Layout']) {
-      const inst = runtime.load(scene(kind)).instantiate();
+    for (const kind of ['Node', 'Layout', 'Clip']) {
+      const zur = scene(kind);
+      const inst = runtime.load(zur).instantiate();
       inst.advance(0);
       inst.render(10, 10);
+      for (const press of ['move', 'down', 'move', 'up']) inst.pointer(press, 5, 5);
+      inst.advance(0);
+      // (The editor's build turns it back into JSON too.)
+      if (wasm === 'zuri-editor.wasm') assert.ok(runtime.decompile(zur).includes('deepest'));
     }
   }
 });
