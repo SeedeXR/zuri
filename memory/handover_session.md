@@ -5,6 +5,33 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 02:54:07 - Session 4 (continued): a source nests as deep as a file
+
+**Found at the start of this unit.** c3cec41 (the sandbox) on `main`. The efficiency
+list's open item: a `.zur` may nest 256 levels, its JSON source about 64 (serde_json's
+recursion limit of 128, two to a level), so a deep file decompiled and did not compile back.
+
+**Done.** `json::parse` (public): serde_json's `unbounded_depth` with its limit off,
+bounded before parsing by `json::shallow` (brackets outside strings, at most 2 x 256 + 8),
+then serde's `end()` for what trails. `json::compile`, `zuri sign` and the MCP server's
+request lines read through it. Documented in docs/user/format.md "Limits today", with the
+stack it takes (256 levels: 256 KB in a release build, measured natively and in the
+editor's wasm; about 2 MB unoptimized).
+
+**Verified.** `features.rs: a_source_nests_as_deep_as_a_file_may` (256 levels compile,
+play and come back the same through decompile; 100,000 brackets refused; the bound exact;
+a name of an escaped quote and brackets not counted; a second value refused; on an 8 MB
+thread for the debug build's frames). Mutations killed: serde's limit kept, no bound,
+escapes ignored, strings counted, a second value let through, the bound of 2 x 256. The
+editor's wasm (`zuri-editor.wasm`, Node) compiles 254 levels on its 256 KB stack. Reviews:
+code review (the stack, measured and written down; serde's own trailing check, which keeps
+the position; the test one level short and its bound untested; MCP lines parsed with the
+old limit, pre-existing; all done), ponytail (the same parse trim). Gates: verify.sh green here (20 test runs); CI and the engines by the waiter.
+
+**Open.** None of this item.
+
+---
+
 ## 2026-12-03 02:11:46 - Session 4 (continued): script safety 4 of 4: Luau in a WebAssembly sandbox
 
 **Found at the start of this unit.** e485c11 (item 3, budgets) gating; it reached `main`

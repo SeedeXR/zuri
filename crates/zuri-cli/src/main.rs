@@ -433,7 +433,7 @@ fn run(a: &Args) -> Result<String> {
             }
             let pair = ed25519_compact::KeyPair::from_seed(ed25519_compact::Seed::new(seed));
             let text = std::fs::read_to_string(source).map_err(|e| Error(format!("cannot read {source}: {e}")))?;
-            let mut doc: serde_json::Value = serde_json::from_str(&text).map_err(|e| Error(format!("{source}: {e}")))?;
+            let mut doc = json::parse(&text).map_err(|e| Error(format!("{source}: {}", e.0)))?;
             // Each ScriptAsset (they are at the top of a document), signed over its name and
             // its code as they are.
             let mut signed = 0;

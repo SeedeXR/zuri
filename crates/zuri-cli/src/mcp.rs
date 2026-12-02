@@ -239,7 +239,9 @@ pub fn serve() {
     let unreadable = |code: i64, message: String| Some(json!({ "jsonrpc": "2.0", "error": { "code": code, "message": message } }));
     // Lines as bytes: one that is not UTF-8 is a message to refuse, not the end of the input.
     while input.read_until(b'\n', &mut line).is_ok_and(|read| read > 0) {
-        let reply = match serde_json::from_slice::<Value>(&line) {
+        // (Read as a source is, so a scene sent inline nests as deep as a file may.)
+        let read = std::str::from_utf8(&line).map_err(|e| e.to_string()).and_then(|text| zuri_core::json::parse(text).map_err(|e| e.0));
+        let reply = match read {
             _ if line.iter().all(u8::is_ascii_whitespace) => None,
             Err(e) => unreadable(-32700, format!("Parse error: {e}")),
             Ok(message @ Value::Object(_)) => answer(&message, &mut legacy),

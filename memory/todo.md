@@ -172,9 +172,11 @@ never committed) and from measurements of the lite wasm (2026-12-02, `zuri-lite.
   worst case first: 8 artboards nested, 256 levels each, crashed the player with any
   stack (the engine's own call stack ran out); nesting is now counted through nested
   artboards, 256 in all, and that plays in 128 KB
-- [ ] A `.zur` may nest 256 levels, its JSON about 64 (`serde_json`'s limit of 128, two to
-  a level): one deeper decompiles and does not compile back (found 2026-12-02); serde's
-  `unbounded_depth` with the 256 check of our own, or a JSON reader of our own, if one turns up
+- [x] A `.zur` may nest 256 levels, its JSON about 64 (`serde_json`'s limit of 128, two to
+  a level): one deeper decompiled and did not compile back (found 2026-12-02). Fixed
+  2026-12-03: serde's `unbounded_depth`, bounded by `json::shallow` (2 x 256 + 8 brackets,
+  strings aside) before parsing (`features.rs: a_source_nests_as_deep_as_a_file_may`; the
+  editor's wasm compiles 256 levels on its 256 KB stack)
 - [x] Size: a player refuses a malformed file without its words (where in the source, and
   `zuri validate` says why), 2026-12-02: the lite 1.4 KB smaller, the default 1.7 KB
 - [x] Measured, not worth it (2026-12-02): an upright clip with its corners on pixel edges

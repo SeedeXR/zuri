@@ -249,9 +249,48 @@ impl Compiler<'_> {
     }
 }
 
+/// How deep a source may nest: two levels of JSON (an object, and its `children`) for each
+/// of a file's, and a few for the document's own.
+const JSON_DEPTH: usize = 2 * crate::format::MAX_DEPTH as usize + 8;
+
+/// Whether `src` nests no deeper than `JSON_DEPTH` (what is in strings aside). serde_json's
+/// own limit, 128, is off (a file may nest 256 levels, and its source twice that); this
+/// bounds the parser's recursion in its place, before it runs.
+fn shallow(src: &str) -> bool {
+    let (mut depth, mut string, mut escaped) = (0usize, false, false);
+    for b in src.bytes() {
+        if escaped {
+            escaped = false;
+        } else if string {
+            (escaped, string) = (b == b'\\', b != b'"');
+        } else if b == b'"' {
+            string = true;
+        } else if b == b'[' || b == b'{' {
+            depth += 1;
+            if depth > JSON_DEPTH {
+                return false;
+            }
+        } else if b == b']' || b == b'}' {
+            depth = depth.saturating_sub(1);
+        }
+    }
+    true
+}
+
+/// JSON source as a value: one JSON document, nested no deeper than a file may.
+pub fn parse(src: &str) -> Result<J> {
+    if !shallow(src) {
+        bail!("the source nests deeper than a file may ({} levels)", crate::format::MAX_DEPTH);
+    }
+    let mut parser = serde_json::Deserializer::from_str(src);
+    parser.disable_recursion_limit();
+    let doc = serde::Deserialize::deserialize(&mut parser).and_then(|doc| parser.end().map(|()| doc));
+    doc.map_err(|e| Error(format!("invalid JSON: {e}")))
+}
+
 /// Compile JSON source into objects (validated against the schema, references resolved).
 pub fn compile(src: &str, load: Loader) -> Result<Vec<RawObject>> {
-    let doc: J = serde_json::from_str(src).map_err(|e| Error(format!("invalid JSON: {e}")))?;
+    let doc = parse(src)?;
     if let Some(v) = doc.get("zuri") {
         if v.as_u64() != Some(1) {
             bail!("unsupported source version {v} (this compiler reads \"zuri\": 1)");

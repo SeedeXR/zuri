@@ -5565,6 +5565,40 @@ fn nesting_is_counted_through_nested_artboards() {
 }
 
 #[test]
+fn a_source_nests_as_deep_as_a_file_may() {
+    // (On a stack of 8 MB: unoptimized, the compiler takes about 8 KB a level, past a test's
+    // 2 MB; optimized, it compiles this on the editor's wasm stack of 256 KB, measured
+    // 2026-12-03 through `zuri-editor.wasm`.)
+    std::thread::Builder::new().stack_size(8 << 20).spawn(nests_as_deep_as_a_file_may).unwrap().join().unwrap();
+}
+
+fn nests_as_deep_as_a_file_may() {
+    // A chain of 256 groups in an artboard (the deepest at level 256, the most a file may have): its
+    // source compiles, and the file decompiles to a source that compiles to the same.
+    // (Its leaf's name has an escaped quote, then brackets enough to pass the limit if
+    // they were counted.)
+    let mut node = format!(r#"{{ "type": "Node", "name": "leaf \" {}" }}"#, "[".repeat(20));
+    for _ in 0..255 {
+        node = format!(r#"{{ "type": "Node", "children": [ {node} ] }}"#);
+    }
+    let src = format!(r#"{{ "zuri": 1, "children": [ {{ "type": "Artboard", "width": 10, "height": 10, "children": [ {node} ] }} ] }}"#);
+    let objects = json::compile(&src, &|_| unreachable!()).unwrap();
+    play(&File::load(&format::write(&objects, 0).unwrap()).unwrap());
+    let again = json::compile(&json::decompile(&objects).unwrap(), &|_| unreachable!()).unwrap();
+    assert_eq!(format::write(&again, 0).unwrap(), format::write(&objects, 0).unwrap());
+    // What nests deeper than any file may is refused before it is parsed (a parser that
+    // recursed for each bracket would run out of stack); brackets in strings do not count.
+    let error = json::compile(&format!("{}{}", "[".repeat(100_000), "]".repeat(100_000)), &|_| unreachable!()).unwrap_err().0;
+    assert_eq!(error, "the source nests deeper than a file may (256 levels)");
+    // The bound is twice a file's levels and 8 brackets: so many are read, one more is not.
+    let nested = |n: usize| json::parse(&format!("{}{}", "[".repeat(n), "]".repeat(n)));
+    assert!(nested(2 * 256 + 8).is_ok() && nested(2 * 256 + 9).is_err());
+    // And a second value after the document is not taken for nothing.
+    let error = json::compile(r#"{ "children": [] } {}"#, &|_| unreachable!()).unwrap_err().0;
+    assert!(error.starts_with("invalid JSON"), "{error}");
+}
+
+#[test]
 fn a_change_of_color_draws_and_a_move_after_it_moves() {
     // A square in a Layout, its color animated (drawn, not placed: transforms and layout
     // are not worked out again for it), and its x bound to `at`, set by the host after.
