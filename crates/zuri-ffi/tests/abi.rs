@@ -63,7 +63,10 @@ fn a_c_program_can_drive_the_runtime() {
     let (compiler, libs): (&str, &[&str]) = if cfg!(windows) {
         // _CRT_SECURE_NO_WARNINGS: the Windows headers mark fopen deprecated, and warnings are errors here.
         // (The C runtime as a DLL, as Rust's and Luau's objects have it: clang's own is the static one.)
-        ("clang", &["-D_CRT_SECURE_NO_WARNINGS", "-fms-runtime-lib=dll", "-lkernel32", "-lntdll", "-luserenv", "-lws2_32", "-ladvapi32", "-lbcrypt", "-ldbghelp"])
+        (
+            "clang",
+            &["-D_CRT_SECURE_NO_WARNINGS", "-fms-runtime-lib=dll", "-lkernel32", "-lntdll", "-luserenv", "-lws2_32", "-ladvapi32", "-lbcrypt", "-ldbghelp"],
+        )
     } else if cfg!(target_os = "macos") {
         ("cc", &["-lSystem", "-lc++"])
     } else {
