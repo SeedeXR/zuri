@@ -5461,6 +5461,28 @@ fn an_animation_with_a_negative_speed_plays_backwards_and_ends() {
     assert!((x_of(&sought, "dot") - 3.0).abs() < 1e-3, "{}", x_of(&sought, "dot"));
     sought.advance(0.1);
     assert!((x_of(&sought, "dot") - 2.0).abs() < 1e-3, "{}", x_of(&sought, "dot"));
+    // Past its length, a seek is at its end (where a backwards one starts), and it plays on.
+    let mut past = play(&file);
+    assert!(past.seek(2.0));
+    past.advance(0.1);
+    assert!((x_of(&past, "dot") - 9.0).abs() < 1e-3, "{}", x_of(&past, "dot"));
+    // A nested artboard is run for as long as the animation has played to come there: at
+    // 0.3 s of the timeline, backwards, it has played 0.7 s.
+    let nested = load(
+        r#"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "NestedArtboard", "name": "inner", "artboard": "Inner" },
+          { "type": "Animation", "name": "back", "fps": 10, "duration": 10, "speed": -1 } ] },
+        { "type": "Artboard", "name": "Inner", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "x", "valueType": "number" } ] },
+          { "type": "Node", "name": "dot", "children": [ { "type": "Bind", "source": "x", "property": "x", "direction": "toSource" } ] },
+          { "type": "Animation", "name": "on", "fps": 10, "duration": 10, "children": [
+            { "type": "Track", "target": "dot", "property": "x", "children": [
+              { "type": "Key", "frame": 0, "value": 0 }, { "type": "Key", "frame": 10, "value": 10 } ] } ] } ] }"#,
+    );
+    let mut outer = play(&nested);
+    assert!(outer.seek(0.3));
+    outer.advance(0.0);
+    assert!((outer.number("inner/x").unwrap_or(f32::NAN) - 7.0).abs() < 1e-3, "{:?}", outer.number("inner/x"));
     // A state's own negative speed does it too, and its exit time counts what it has
     // played: the whole of it, backwards, then on to `rest` (which puts `dot` at 99).
     let file = load(
@@ -5483,4 +5505,28 @@ fn an_animation_with_a_negative_speed_plays_backwards_and_ends() {
     machine.advance(0.6);
     machine.advance(0.1);
     assert_eq!(x_of(&machine, "dot"), 99.0);
+}
+
+#[test]
+fn nesting_is_counted_through_nested_artboards() {
+    // `boards` artboards, each a chain of `deep` groups holding the next one nested: past
+    // 256 levels counted through them, a file is refused (the traversals that draw and lay
+    // it out recurse that deep); within, it loads and plays.
+    let source = |boards: usize, deep: usize| {
+        let mut artboards = Vec::new();
+        for i in 0..boards {
+            let mut node =
+                if i + 1 < boards { format!(r#"{{ "type": "NestedArtboard", "artboard": "A{}" }}"#, i + 1) } else { r#"{ "type": "Node" }"#.to_string() };
+            for _ in 0..deep {
+                node = format!(r#"{{ "type": "Node", "children": [ {node} ] }}"#);
+            }
+            artboards.push(format!(r#"{{ "type": "Artboard", "name": "A{i}", "width": 10, "height": 10, "children": [ {node} ] }}"#));
+        }
+        let objects = json::compile(&format!(r#"{{ "zuri": 1, "children": [ {} ] }}"#, artboards.join(", ")), &|_| unreachable!()).unwrap();
+        File::load(&format::write(&objects, 0).unwrap())
+    };
+    let error = source(7, 40).map(|_| ()).unwrap_err().0;
+    assert!(error.contains("'A0'") && error.contains("nested deeper than 256 levels, counting what its nested artboards hold"), "{error}");
+    let mut inst = play(&source(7, 30).unwrap());
+    assert_eq!(pixels(&mut inst)(5, 5), [0, 0, 0, 0]);
 }

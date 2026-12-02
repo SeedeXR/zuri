@@ -146,8 +146,12 @@ never committed) and from measurements of the lite wasm (2026-12-02, `zuri-lite.
   `opt-level = "z"` (-6.6% brotli, 6 to 34% slower a frame), `wasm-opt` (raw -12%,
   brotli +0.8%), SIMD by the compiler alone (no change). Not measured: a nightly
   `build-std` with `panic_immediate_abort`, another allocator than dlmalloc.
-- [ ] The stack: 1 MB to 256 KB (128 KB played every example), after a worst-case scene
-  (nested artboards 8 deep, deep groups) runs in wasm: about -0.75 MB per player
+- [x] The stack: 1 MB to 256 KB (2026-12-02): a player starts at 0.33 MB, not 1.11. The
+  worst case first: 8 artboards nested, 256 levels each, crashed the player with any
+  stack (the engine's own call stack ran out); nesting is now counted through nested
+  artboards, 256 in all, and that plays in 128 KB
+- [ ] Size: the player's load errors are about 9 KB of text in the lite wasm (the
+  authoring build checks a file first, with its words): shorter ones in a player
 - [ ] Upright square clips (a Layout's, the artboard's) narrow the scissor with no mask;
   an upright rectangle filled without a coverage pass
 - [x] Negative `speed`: a one-shot sat on frame 0 and never finished (`map_frame` clamped

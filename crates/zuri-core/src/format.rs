@@ -180,7 +180,7 @@ pub fn read(bytes: &[u8]) -> Result<Vec<RawObject>> {
 }
 
 /// Deepest allowed nesting; keeps recursive traversals safe on hostile files.
-const MAX_DEPTH: u32 = 256;
+pub(crate) const MAX_DEPTH: u32 = 256;
 
 /// Children and root (top-level ancestor) of every object, by file index.
 pub fn tree(objects: &[RawObject]) -> Result<(Vec<Vec<u32>>, Vec<u32>)> {

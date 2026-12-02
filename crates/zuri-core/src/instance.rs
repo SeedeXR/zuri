@@ -181,6 +181,9 @@ const SLOP: f32 = 8.0;
 const GLIDE: f32 = 0.1;
 /// Most nested artboard instances one instance may create, over all levels.
 pub const MAX_NESTED: u32 = 4096;
+/// How many levels deep nested artboards are made (an artboard that nests itself stops
+/// there); a file's nesting is counted through as many (`file::deepest`).
+pub const NEST_LEVELS: u32 = 8;
 
 // An instance can go to another thread, with its scripts too: a host may play it there.
 const _: fn() = || {
@@ -596,12 +599,16 @@ impl Instance {
         let seconds = if seconds.is_finite() { seconds.max(0.0) } else { 0.0 };
         let file = self.file.clone();
         let Player::Anim { idx, time } = &mut self.player else { return false };
-        // (A one-shot played backwards counts its time from its end, below 0: `map_frame`.)
+        // (One played backwards counts its time from its end, below 0: `map_frame`. Nested
+        // artboards are run for as long as it has played to come there.)
         let a = &file.artboards[self.ab].anims[*idx];
-        *time = match a.looping == 0 && a.speed < 0.0 && a.fps > 0.0 {
-            true => f64::from(seconds) - f64::from(a.duration / a.fps),
-            false => f64::from(seconds),
+        let length = if a.fps > 0.0 { a.duration / a.fps } else { 0.0 };
+        let (at, played) = match a.speed < 0.0 {
+            true => (seconds.min(length) - length, length - seconds.min(length)),
+            false => (seconds, seconds),
         };
+        *time = f64::from(at);
+        let played = if a.speed != 0.0 { played / a.speed.abs() } else { 0.0 };
         // Nested artboards run on their own clocks: restart them and run them to the same
         // time, so a scrubbed or exported frame does not depend on what was shown before.
         // ponytail: one step of `seconds`. A nested state machine that needs several frames
@@ -612,7 +619,7 @@ impl Instance {
         for (nest, (_, copies)) in file.artboards[self.ab].nests.iter().zip(&mut self.nested) {
             for child in copies {
                 child.start(nest.play);
-                child.step(seconds, &mut room);
+                child.step(played, &mut room);
                 child.take_events(); // a seek is a jump: nothing on the way is reported
             }
         }
@@ -1965,7 +1972,7 @@ impl Instance {
     fn named<'a>(&self, path: &'a str) -> (usize, &'a str) {
         let (this, mut path) = self.at(path);
         let (mut ab, mut depth) = (this.ab, this.depth);
-        while let Some((i, None, rest)) = hop(&self.file, ab, path).filter(|_| depth < 8) {
+        while let Some((i, None, rest)) = hop(&self.file, ab, path).filter(|_| depth < NEST_LEVELS) {
             (ab, path, depth) = (self.file.artboards[ab].nests[i].artboard, rest, depth + 1);
         }
         (ab, path)
@@ -2018,7 +2025,7 @@ impl Instance {
         let file = self.file.clone();
         self.short = false;
         for (i, nest) in file.artboards[self.ab].nests.iter().enumerate() {
-            let want = if self.depth < 8 { self.f(nest.node, p::COUNT) as usize } else { 0 };
+            let want = if self.depth < NEST_LEVELS { self.f(nest.node, p::COUNT) as usize } else { 0 };
             let have = self.nested[i].1.len();
             for gone in self.nested[i].1.drain(want.min(have)..) {
                 *budget += 1 + gone.census();
@@ -2719,7 +2726,7 @@ impl Instance {
             ab.layouts.iter().any(|l| file.objects[ab.nodes[*l as usize].obj as usize].uint(p::SCROLL) == Some(1))
                 || ab.binds.iter().any(|b| b.prop == p::SCROLL)
                 || ab.anims.iter().flat_map(|a| &a.tracks).any(|t| t.prop == p::SCROLL)
-                || depth < 8 && ab.nests.iter().any(|n| any(file, n.artboard, depth + 1))
+                || depth < NEST_LEVELS && ab.nests.iter().any(|n| any(file, n.artboard, depth + 1))
         }
         any(&self.file, self.ab, 0)
     }

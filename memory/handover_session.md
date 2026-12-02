@@ -5,6 +5,40 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 13:43:11 - Session 4 (continued): the player's stack, and nesting counted through nested artboards
+
+**Found at the start of this unit.** fa09eec (negative speed) on `ci`, its waiter running.
+
+**Done.** The wasm builds' stack is 256 KB (`crates/zuri-ffi/build.rs`, a link argument
+for wasm32): a player starts at 0.33 MB of memory, not 1.11. Measured first, with
+worst-case files written as binaries (`target/scratch/stackgen`, JSON cannot nest so
+deep): 9 artboards each 255 levels deep, nested in turn, crashed today's player with its
+1 MB stack ("Maximum call stack size exceeded" from the JS engine, deeper than any wasm
+stack could fix). So the 256-level limit is now counted through nested artboards
+(`deepest` in `file.rs`; a file past it is refused); within it, groups and Layouts, alone
+or nested, play in 128 KB and not in 64 KB, so 256 KB is twice what they need. The loops
+are plain (iterators that collect cost the lite wasm a kilobyte more).
+
+**Reviews.** The code review: a backwards one-shot sought past its length stood at its end
+and did not move till the extra time had run out (the seek is within its timeline now);
+after a seek, nested artboards were run for the timeline's seconds, not the time played
+to come there (`played`: `(length - at) / |speed|` backwards, `at / speed` forwards: the
+second was wrong for any speed but 1 before this); the stack's link argument reached
+every wasm32 target (only `wasm32-unknown-unknown` now: Unity's WebGL build and a WASI one
+were not measured); the 8 levels of nesting were written twice (`NEST_LEVELS`, shared by
+the runtime and `deepest`); a nested artboard of a `count` of 0 is counted as made (said
+in the format doc). The ponytail review: a guard that could never be false gone.
+
+**Verified.** `bash scripts/verify.sh` exit 0 (OK); the lite wasm 92,621 bytes brotli (the
+depth check: 448 more, in plain loops); the web test of the deepest file on all three wasm
+builds, which also checks a player starts under 1 MB; mutation checks of the refusal, the
+nests counted, the seek's clamp and the time played: each caught.
+
+**Open.** The frame times of the lite measured again when the machine is idle (the
+engines gate ran during this unit's runs); the rest of the efficiency section.
+
+---
+
 ## 2026-12-02 13:24:54 - Session 4 (continued): the owner's study, efficiency, and negative speed
 
 **The owner's ask (2026-12-02).** Use `research/software_user_research` (the owner's own

@@ -851,3 +851,8 @@ same bytes. Details: [`crates/zuri-core/src/format.rs`](../../crates/zuri-core/s
 ## Limits today
 See [feature parity](../parity.md) for what is not implemented yet (meshes, scrolling,
 audio, scripting, and more).
+
+A file is refused where it nests deeper than 256 levels, counted down through its nested
+artboards too (each nested artboard's own depth adds to where it is, 8 levels of them,
+as if each were made: one whose `count` is 0 counts too): drawing and laying out go
+that deep, and the web players' stack (256 KB) is sized for it.

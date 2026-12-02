@@ -68,7 +68,11 @@ ramp has no bands. It is a pure function of the pixel position: the same frame e
 and the upload. Measured: 0 of 600 idle frames rendered.
 
 ## Known ceilings (each has a `ponytail:` comment in the code)
-- Coverage is computed over the whole bounding box of a paint, not just near its edges.
+- Coverage is computed over the whole bounding box of a paint, not just near its edges,
+  and held for all of it: with the target and the masks, about 9 bytes for each pixel
+  rendered (the lite wasm, measured 2026-12-02: 3.5 MB at 500 by 500, 37 MB at 2000 by
+  2000, where a frame takes 28 ms). The memory the web player starts with is 0.33 MB
+  (a 256 KB stack: `crates/zuri-ffi/build.rs`).
 - Clip masks are full-surface byte masks.
 - Flattened contours are rebuilt every frame (geometry outlines are cached, flattening is not).
 - Feather blurs the bounding box plus its reach.

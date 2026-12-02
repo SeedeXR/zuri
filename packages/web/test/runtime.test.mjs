@@ -336,3 +336,27 @@ test('the player builds are smaller than the editor build and cannot compile', a
   inst.advance(0);
   assertMatchesGolden('button_idle', inst.render(320, 160), 320, 160);
 });
+
+test('the deepest file the runtime loads plays in each wasm build, on its small stack', async () => {
+  // Nine artboards, each a chain of groups (or Layouts) 26 deep holding the next one
+  // nested: about 250 levels, counted through them, near the 256 the runtime allows.
+  const scene = (kind) => {
+    const boards = [];
+    for (let i = 0; i < 9; i++) {
+      let node = i < 8 ? { type: 'NestedArtboard', artboard: `A${i + 1}` } : { type: 'Node' };
+      for (let k = 0; k < 26; k++) node = { type: kind, ...(kind === 'Layout' ? { width: 10, height: 10 } : {}), children: [node] };
+      boards.push({ type: 'Artboard', name: `A${i}`, width: 10, height: 10, children: [node] });
+    }
+    return editor.compile(JSON.stringify({ zuri: 1, children: boards }));
+  };
+  for (const wasm of ['zuri-lite.wasm', 'zuri.wasm', 'zuri-editor.wasm']) {
+    const runtime = await loadRuntime(new URL(`../dist/${wasm}`, import.meta.url));
+    // (A player starts small: its stack is 256 KB, not Rust's 1 MB.)
+    assert.ok(runtime.x.memory.buffer.byteLength < 1 << 20, `${wasm} starts at ${runtime.x.memory.buffer.byteLength} bytes`);
+    for (const kind of ['Node', 'Layout']) {
+      const inst = runtime.load(scene(kind)).instantiate();
+      inst.advance(0);
+      inst.render(10, 10);
+    }
+  }
+});

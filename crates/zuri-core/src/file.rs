@@ -302,6 +302,13 @@ impl File {
         for i in 0..artboards.len() {
             artboards[i].nests = build_nests(&objects, &children, &artboards, &artboards[i])?;
         }
+        // (Drawing, laying out and placing go down through nested artboards too: the
+        // nesting a traversal meets is counted through them.)
+        for (deep, ab) in deepest(&artboards).into_iter().zip(&artboards) {
+            if deep > format::MAX_DEPTH {
+                bail!("{} is nested deeper than {} levels, counting what its nested artboards hold", describe(&objects, ab.obj as usize), format::MAX_DEPTH);
+            }
+        }
         let veils = objects.iter().any(|o| o.uint(p::OPAQUE_TARGET) == Some(1) || o.uint(p::PROPERTY) == Some(p::OPAQUE_TARGET as u64));
         // (An authoring build without scripting keeps a scene's scripts, and runs none: a
         // Bind's value goes on unconverted. A player without it refuses them.)
@@ -922,6 +929,36 @@ fn bind_script(objects: &[RawObject], b: usize) -> Result<Option<u32>> {
 #[cfg(not(any(feature = "scripting", feature = "json")))]
 fn bind_script(_: &[RawObject], _: usize) -> Result<Option<u32>> {
     Ok(None)
+}
+
+/// How deep each artboard's nodes go, counting down through its nested artboards as an
+/// instance makes them (`NEST_LEVELS` of them at most), every one as if it were made (a
+/// `count` can be 0 at first and bound).
+fn deepest(artboards: &[Artboard]) -> Vec<u32> {
+    // (Plain loops: iterators that collect cost the player's wasm a kilobyte here.)
+    let (mut own, mut alone) = (Vec::new(), Vec::new());
+    for ab in artboards {
+        let (mut depth, mut most) = (vec![0u32; ab.nodes.len()], 0);
+        // (Node 0 is the artboard; every other's parent comes before it.)
+        for k in 1..ab.nodes.len() {
+            depth[k] = depth[ab.nodes[k].parent as usize] + 1;
+            most = most.max(depth[k]);
+        }
+        own.push(depth);
+        alone.push(most);
+    }
+    // (From the deepest level up: at the eighth, an artboard is as deep as its own nodes.)
+    let mut below = alone.clone();
+    for _ in 0..crate::instance::NEST_LEVELS {
+        let mut next = alone.clone();
+        for (a, ab) in artboards.iter().enumerate() {
+            for nest in &ab.nests {
+                next[a] = next[a].max(own[a][nest.node as usize] + 1 + below[nest.artboard]);
+            }
+        }
+        below = next;
+    }
+    below
 }
 
 /// Resolve the NestedArtboard nodes of `ab`: which artboard, what it plays, what data goes in.
