@@ -93,6 +93,12 @@ bool zuri_file_set_image(const ZuriFile *file, uint32_t id, uint32_t width, uint
 #define ZURI_SCRIPTS_SIGNED 2u
 bool zuri_file_set_scripts(const ZuriFile *file, uint32_t scripts);
 bool zuri_file_trust_script_key(const ZuriFile *file, const uint8_t *key);
+/* How long one call of a script may run (ms; 200 unless said), how long an instance's
+ * scripts may run in all in one frame (ms; 0, the default, for no such limit: a call past it
+ * waits for the next frame, its Bind keeping its value), and how many megabytes all the
+ * file's instances' scripts may hold (64 unless said; each instance's 16 at most). False,
+ * changing nothing, for a call limit or a memory of 0. */
+bool zuri_file_set_script_limits(const ZuriFile *file, uint32_t call_ms, uint32_t frame_ms, uint32_t memory_mb);
 
 /* Sounds: the host plays them, the runtime makes none. Encoded bytes, as for images. */
 uint32_t zuri_file_sound_count(const ZuriFile *file);

@@ -202,10 +202,12 @@ Risks that remain, in order:
    scripting, unless the host says otherwise: **a host's policy, built 2026-12-03**: `off`,
    `source` (the default), `signed` (only those signed by a key the host trusts). A game that
    plays only its own files can say `off` or `signed`.
-3. **Time, though bounded**: 200 ms is a dropped frame or ten. Better: a host's own limit
-   (Rive's has one), and a budget a frame for all of an instance's scripts.
+3. **Time, though bounded**: 200 ms is a dropped frame or ten. **A host's own limit, and a
+   budget a frame for an instance's scripts: built 2026-12-03** (`docs/dev/scripting.md`,
+   "Time and memory budgets").
 4. **Memory, though bounded**: 16 MB each instance, so a list of 1,000 copies with a script
-   could hold more. Better: one budget for the whole File's instances.
+   could hold more. **One budget for all of a file's instances: built 2026-12-03** (64 MB
+   unless the host says; the 16 MB each stays).
 5. **The strongest isolation**: Luau inside a WebAssembly sandbox (the WASI build already
    tried for the web, `docs/dev/scripting.md`), natively too (a wasm runtime in the
    plugins): a VM bug then reaches only the sandbox's memory. It costs a runtime and

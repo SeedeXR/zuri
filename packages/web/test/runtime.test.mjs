@@ -122,6 +122,11 @@ test('a file says which scripts may run, as a native host does', () => {
   file.trustScriptKey('ab'.repeat(32));
   assert.throws(() => file.trustScriptKey('abc'), /64 hex digits/);
   assert.throws(() => file.trustScriptKey('zz'.repeat(32)), /64 hex digits/);
+  file.setScriptLimits({ callMs: 50, frameMs: 4, memoryMb: 32 });
+  file.setScriptLimits({});
+  file.setScriptLimits();
+  assert.throws(() => file.setScriptLimits({ callMs: 0 }), /more than 0/);
+  assert.throws(() => file.setScriptLimits({ memoryMb: 1.5 }), /whole numbers/);
   file.free();
 });
 

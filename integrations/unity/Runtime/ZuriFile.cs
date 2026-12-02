@@ -197,6 +197,23 @@ namespace Zuri
             GC.KeepAlive(this);
         }
 
+        /// <summary>
+        /// How long one call of a script may run (<paramref name="callMs"/>, 200 unless said), how
+        /// long an instance's scripts may run in all in one frame (<paramref name="frameMs"/>, 0 for
+        /// no such limit), and how many megabytes all this file's instances' scripts may hold
+        /// (<paramref name="memoryMb"/>, 64).
+        /// </summary>
+        /// <exception cref="ArgumentException">A call limit or a memory of 0 or less, or a frame below 0.</exception>
+        public void SetScriptLimits(int callMs, int frameMs, int memoryMb)
+        {
+            if (callMs <= 0 || frameMs < 0 || memoryMb <= 0)
+            {
+                throw new ArgumentException("A call limit and a memory are more than 0, and a frame's time 0 or more.");
+            }
+            ZuriNative.zuri_file_set_script_limits(Ptr, (uint)callMs, (uint)frameMs, (uint)memoryMb);
+            GC.KeepAlive(this);
+        }
+
         /// <summary>Creates a playable instance of the artboard at <paramref name="artboard"/>.</summary>
         /// <exception cref="ZuriException">There is no such artboard.</exception>
         public ZuriInstance CreateInstance(int artboard = 0)

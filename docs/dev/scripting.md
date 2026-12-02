@@ -164,6 +164,38 @@ Tests: `features.rs: a_host_says_which_scripts_run` (each choice; another key; a
 after signing), `render.rs: a_key_signs_scripts_that_a_host_then_runs_alone` (`keygen`,
 `sign`, then the runtime), `smoke.c`, and each engine's.
 
+### Time and memory budgets
+
+Built 2026-12-03. A host sets, for each file (`File::set_script_limits`,
+`zuri_file_set_script_limits`, and the wrappers below):
+
+| Budget | Default | What happens past it |
+|---|---|---|
+| A call's time (`call_ms`) | 200 ms (Rive's) | the call fails, its value goes on unconverted, and the script is turned off for that Bind |
+| An instance's scripts in one frame (`frame_ms`) | 0: none | a Bind's script work (feeding its inputs, converting its value) waits for the next frame: the Bind is not written in this one (it keeps the value it had), and `advance` says there is more to come; a Bind that waited goes the next frame whatever is spent, so none is starved by those before it (its `reverseConvert` is not put off) |
+| All of the file's instances' scripts' memory (`memory_mb`) | 64 MB | an allocation fails ("not enough memory") in the script that asked; an instance's own scripts are held to 16 MB as well |
+
+Each instance's VM, before Luau runs, sets its memory limit to what the file's budget
+leaves (what the other instances' VMs hold is counted after each call, and given back
+when an instance is dropped), and no more than 16 MB; and counts the time its calls take
+in the frame; and, grown by more than a megabyte in a call, lets its garbage go before it
+counts (no test separates it: Luau's own collector had let it go in the case tried). A
+frame budget is for a host that would rather a script's result came a
+frame late than a frame be late (a game at 60 fps might give scripts 4 ms).
+
+| Host | Call | Fields |
+|---|---|---|
+| C ABI | `zuri_file_set_script_limits(file, call_ms, frame_ms, memory_mb)` | |
+| Unity | `ZuriFile.SetScriptLimits(callMs, frameMs, memoryMb)` | the `ZuriAsset`'s Script Call Ms, Script Frame Ms, Script Memory Mb |
+| Unreal | `UZuriFile::SetScriptLimits` | `ScriptCallMs`, `ScriptFrameMs`, `ScriptMemoryMb` |
+| Web | `file.setScriptLimits({ callMs, frameMs, memoryMb })` | (no scripting yet) |
+
+Tests: `features.rs: a_host_sets_how_long_and_how_much_scripts_may_take` (a call of 20 ms;
+a frame of 1 ms in which one of two Binds converts and the other the next frame, and, its
+value changed every frame, still at least every other; two instances in 2 MB, and the
+memory of those dropped given back; garbage not counted as held), `smoke.c`, the web's, and
+each engine's.
+
 ## The first slice (built 2026-12-02)
 
 A converter, as `docs/user/format.md` (Data binding) has it: `script.rs`, the `scripting`

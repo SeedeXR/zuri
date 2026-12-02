@@ -437,7 +437,9 @@ fn run(a: &Args) -> Result<String> {
             // Each ScriptAsset (they are at the top of a document), signed over its name and
             // its code as they are.
             let mut signed = 0;
-            for script in doc["children"].as_array_mut().into_iter().flatten().filter(|o| o["type"] == "ScriptAsset") {
+            let children =
+                doc.get_mut("children").and_then(|c| c.as_array_mut()).ok_or_else(|| Error(format!("{source} is not a Zuri source (no `children`)")))?;
+            for script in children.iter_mut().filter(|o| o["type"] == "ScriptAsset") {
                 let (name, code) = (script.get("name").and_then(|v| v.as_str()).unwrap_or(""), script.get("code").and_then(|v| v.as_str()).unwrap_or(""));
                 let signature = pair.sk.sign(zuri_core::script::signed(name, code), None);
                 script["signature"] = json::base64_encode(&signature[..]).into();

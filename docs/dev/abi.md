@@ -39,7 +39,8 @@ uint32_t n = zuri_instance_poll_events(inst);          /* then zuri_instance_eve
  * moves what the scripts said (an error, a call past its time limit, a print) into a list
  * read by zuri_instance_script_message(inst, i, buf, cap); a build without has none.
  * Which scripts run is the file's: zuri_file_set_scripts(file, ZURI_SCRIPTS_OFF / _SOURCE /
- * _SIGNED) and zuri_file_trust_script_key(file, key32) (docs/dev/scripting.md). */
+ * _SIGNED) and zuri_file_trust_script_key(file, key32); and how long and how much they may
+ * take: zuri_file_set_script_limits(file, call_ms, frame_ms, memory_mb) (docs/dev/scripting.md). */
 /* The fit argument takes an alignment too: ZURI_FIT_COVER | ZURI_ALIGN_TOP_LEFT. */
 /* zuri_instance_key reports a key (named as the web's KeyboardEvent.key) to the scene. */
 /* zuri_instance_property_count / _name list properties, _option_count / _name an enum's Options:

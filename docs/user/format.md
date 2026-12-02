@@ -569,7 +569,9 @@ The **view model** is the contract between a scene and the app that hosts it.
   for the host to read, with what its scripts `print` (`zuri render` shows both).
   Scripts run in Luau's sandbox, with its table, string, utf8, bit32, math and buffer
   libraries: no files, no system, no network, no coroutines; `collectgarbage` answers
-  `"count"` only. A script that runs past its time limit is turned off.
+  `"count"` only. A script that runs past its time limit is turned off. A host can set
+  the limits (a call's time, a frame's time for an instance's scripts, the memory of all
+  a file's): [time and memory budgets](../dev/scripting.md#time-and-memory-budgets).
   A host decides which scripts run (none, those from source, or only those signed with
   `zuri sign` by a key it trusts): [a host's policy](../dev/scripting.md#a-hosts-policy).
 

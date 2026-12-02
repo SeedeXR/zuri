@@ -3,7 +3,7 @@
 //! and the VM within a memory limit. What crosses between Zuri and a script is a `Value`,
 //! copied in and out: a script never holds a reference into the scene.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::{collections::HashMap, time::Duration, time::Instant};
 
@@ -34,11 +34,30 @@ pub fn compile(source: &str) -> Result<Vec<u8>, String> {
     mlua::chunk::Compiler::new().compile(source).map_err(|e| e.to_string())
 }
 
-/// How long one call may run (Rive's default).
-/// ponytail: one for all; the host's to set when a host can reach scripts.
+/// How long one call may run (Rive's default), unless the host says (`File::set_script_limits`).
 pub const TIME_LIMIT: Duration = Duration::from_millis(200);
 /// How much memory an instance's scripts may hold together.
 pub const MEMORY_LIMIT: usize = 16 << 20;
+/// How much all of a file's instances' scripts may hold, unless the host says.
+pub const FILE_MEMORY: usize = 64 << 20;
+
+/// What a host says of a file's scripts (`File::set_script_limits`), shared by the VMs of
+/// its instances.
+pub(crate) struct Limits {
+    /// A call's time limit, and an instance's for a frame (0: none), in nanoseconds.
+    pub(crate) call: AtomicU64,
+    pub(crate) frame: AtomicU64,
+    /// What all the file's VMs may hold, and what they hold.
+    pub(crate) memory: AtomicUsize,
+    held: AtomicUsize,
+}
+
+impl Default for Limits {
+    fn default() -> Limits {
+        let call = TIME_LIMIT.as_nanos() as u64;
+        Limits { call: AtomicU64::new(call), frame: AtomicU64::new(0), memory: AtomicUsize::new(FILE_MEMORY), held: AtomicUsize::new(0) }
+    }
+}
 /// How many messages are kept for the host to read.
 const KEPT: usize = 32;
 
@@ -52,10 +71,22 @@ pub(crate) struct Vm {
     selves: HashMap<usize, Option<Table>>,
     /// What went wrong, and what the scripts printed, oldest first, for the host.
     pub(crate) said: Arc<Mutex<Vec<String>>>,
+    /// The file's limits; what this VM held at its last count; when the call that runs
+    /// began; and the time its calls took in this frame, in nanoseconds.
+    limits: Arc<Limits>,
+    held: usize,
+    began: Instant,
+    spent: u64,
+}
+
+impl Drop for Vm {
+    fn drop(&mut self) {
+        self.limits.held.fetch_sub(self.held, Ordering::Relaxed);
+    }
 }
 
 impl Vm {
-    pub(crate) fn new() -> Vm {
+    pub(crate) fn new(limits: Arc<Limits>) -> Vm {
         // The libraries Rive opens, less `os`; no `coroutine` or `debug`; the sandbox.
         let libs = StdLib::TABLE | StdLib::STRING | StdLib::UTF8 | StdLib::BIT | StdLib::MATH | StdLib::BUFFER;
         let lua = Lua::new_with(libs, LuaOptions::new()).expect("the libraries Zuri asks for are Luau's");
@@ -92,16 +123,51 @@ impl Vm {
         }
         let _ = lua.sandbox(true);
         let _ = lua.set_memory_limit(MEMORY_LIMIT);
-        Vm { lua, deadline, start, selves: HashMap::new(), said }
+        Vm { lua, deadline, start, selves: HashMap::new(), said, limits, held: 0, began: start, spent: 0 }
     }
 
     pub(crate) fn said(&mut self, what: String) {
         keep(&self.said, what);
     }
 
-    /// The time limit, from now.
-    fn timed(&self) {
-        self.deadline.store((self.start.elapsed() + TIME_LIMIT).as_nanos() as u64, Ordering::Relaxed);
+    /// Before Luau runs: the time limit, from now, and what memory this VM may hold: what
+    /// the file's budget leaves it, and no more than an instance's.
+    fn timed(&mut self) {
+        self.began = Instant::now();
+        let call = self.limits.call.load(Ordering::Relaxed);
+        self.deadline.store(self.start.elapsed().as_nanos() as u64 + call, Ordering::Relaxed);
+        let others = self.limits.held.load(Ordering::Relaxed).saturating_sub(self.held);
+        let left = self.limits.memory.load(Ordering::Relaxed).saturating_sub(others).min(MEMORY_LIMIT);
+        let _ = self.lua.set_memory_limit(left.max(self.lua.used_memory()));
+    }
+
+    /// After Luau ran: what this VM holds now, counted for the file, and the time it took.
+    fn counted(&mut self) {
+        self.spent += self.began.elapsed().as_nanos() as u64;
+        // (Grown by more than a megabyte: what is garbage is let go first, so that what is
+        // counted for the file is what is held.)
+        if self.lua.used_memory() > self.held + (1 << 20) {
+            let _ = self.lua.gc_collect();
+        }
+        let now = self.lua.used_memory();
+        if now > self.held {
+            self.limits.held.fetch_add(now - self.held, Ordering::Relaxed);
+        } else {
+            self.limits.held.fetch_sub(self.held - now, Ordering::Relaxed);
+        }
+        self.held = now;
+    }
+
+    /// A frame begins: its time is to spend again.
+    pub(crate) fn new_frame(&mut self) {
+        self.spent = 0;
+    }
+
+    /// Whether this frame's time for scripts, where the host gave one, is spent: a call is
+    /// then put off to the next frame.
+    pub(crate) fn out_of_frame(&self) -> bool {
+        let frame = self.limits.frame.load(Ordering::Relaxed);
+        frame > 0 && self.spent >= frame
     }
 
     /// After a call that failed: `user`'s script, if that call ran past its time limit, is
@@ -165,6 +231,7 @@ impl Vm {
                 _ => Ok(this),
             }
         })();
+        self.counted();
         // ponytail: one that could not be made is not tried again, though it ran out of time
         // only because the machine was slow: a slow `init` would cost each change. Tried
         // again after a while if that comes up.
@@ -198,6 +265,7 @@ impl Vm {
                 _ => None,
             })
         })();
+        self.counted();
         // (One that catches its time limit with `pcall` gets it again as it goes on: Luau's
         // interrupt comes back while time is past, so the call fails all the same.)
         out.unwrap_or_else(|e: mlua::Error| {
@@ -221,6 +289,7 @@ impl Vm {
                 None => Ok(()),
             }
         })();
+        self.counted();
         if let Err(e) = fed {
             let off = self.timed_out(user);
             self.said(format!("{name}: update: {e}{off}"));

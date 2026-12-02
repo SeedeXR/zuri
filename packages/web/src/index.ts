@@ -270,6 +270,17 @@ export class ZuriFile {
     this.runtime.x.zuri_file_set_scripts?.(this.handle, SCRIPTS.indexOf(scripts));
   }
 
+  /**
+   * How long one call of a script may run (`callMs`, 200 unless said), how long an
+   * instance's scripts may run in all in one frame (`frameMs`, 0 for no such limit), and
+   * how many megabytes all this file's instances' scripts may hold (`memoryMb`, 64).
+   */
+  setScriptLimits({ callMs = 200, frameMs = 0, memoryMb = 64 }: { callMs?: number; frameMs?: number; memoryMb?: number } = {}): void {
+    const whole = (n: number) => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
+    if (!whole(callMs) || !whole(frameMs) || !whole(memoryMb) || callMs === 0 || memoryMb === 0) throw new Error('script limits are whole numbers, and a call limit and a memory are more than 0');
+    this.runtime.x.zuri_file_set_script_limits?.(this.handle, callMs, frameMs, memoryMb);
+  }
+
   /** A public key (the 64 hex digits `zuri keygen` prints) whose signed scripts may run. */
   trustScriptKey(hex: string): void {
     if (!/^[0-9a-f]{64}$/i.test(hex)) throw new Error('a script key is 64 hex digits');

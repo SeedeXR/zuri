@@ -76,9 +76,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Zuri|Scripts")
 	bool TrustScriptKey(const FString& Hex);
 
+	/**
+	 * How long one call of a script may run (ms), how long an instance's scripts may run in all
+	 * in one frame (ms; 0 for no such limit), and how many megabytes all the file's instances'
+	 * scripts may hold. @return false, changing nothing, for a call limit or a memory of 0.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Zuri|Scripts")
+	bool SetScriptLimits(int32 CallMs, int32 FrameMs, int32 MemoryMb);
+
 	/** Which of the file's scripts may run. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zuri|Scripts")
 	EZuriScripts Scripts = EZuriScripts::Source;
+
+	/** How long one call of a script may run, in milliseconds. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zuri|Scripts", meta = (ClampMin = 1))
+	int32 ScriptCallMs = 200;
+
+	/** How long an instance's scripts may run in all in one frame, in milliseconds; 0 for no such limit. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zuri|Scripts", meta = (ClampMin = 0))
+	int32 ScriptFrameMs = 0;
+
+	/** How many megabytes all the file's instances' scripts may hold. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zuri|Scripts", meta = (ClampMin = 1))
+	int32 ScriptMemoryMb = 64;
 
 	/** Public keys (64 hex digits each, as zuri keygen prints them) whose signed scripts may run. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Zuri|Scripts")

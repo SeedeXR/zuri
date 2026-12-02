@@ -292,7 +292,9 @@ Which of a file's scripts run is the asset's to say: its **Scripts** field (Off,
 default, or Signed) and **Trusted Script Keys** (the public keys `zuri keygen` prints), or from
 code `ZuriFile.SetScripts` and `ZuriFile.TrustScriptKey`. A game that plays only its own files
 can sign their scripts (`zuri sign`) and set Signed: a file from anywhere else then runs no
-code. See `docs/dev/scripting.md`, "A host's policy".
+code. See `docs/dev/scripting.md`, "A host's policy". Its **Script Call Ms** (200), **Script
+Frame Ms** (0: none) and **Script Memory Mb** (64, for all its instances), or
+`ZuriFile.SetScriptLimits`, bound how long and how much: "Time and memory budgets" there.
 
 ## View-model binding
 

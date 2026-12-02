@@ -221,6 +221,14 @@ pub unsafe extern "C" fn zuri_file_set_scripts(file: *const ZuriFile, scripts: u
     file.as_ref().is_some_and(|f| f.0.set_scripts(scripts))
 }
 
+/// How long one call of a script may run (ms), how long an instance's scripts may run in
+/// all in one frame (ms; 0 for no such limit), and how many megabytes all the file's
+/// instances' scripts may hold. False, changing nothing, for a call limit or a memory of 0.
+#[no_mangle]
+pub unsafe extern "C" fn zuri_file_set_script_limits(file: *const ZuriFile, call_ms: u32, frame_ms: u32, memory_mb: u32) -> bool {
+    file.as_ref().is_some_and(|f| f.0.set_script_limits(call_ms, frame_ms, memory_mb))
+}
+
 /// A public key (Ed25519, 32 bytes at `key`) whose signatures the host trusts. False where
 /// `file` or `key` is NULL.
 #[no_mangle]

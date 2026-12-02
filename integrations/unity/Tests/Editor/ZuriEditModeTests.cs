@@ -166,6 +166,9 @@ namespace Zuri.Tests
             ZuriFile file = asset.File;
             // Off, the value goes on as it is; signed only, this unsigned one does not run.
             Assert.Throws<System.ArgumentException>(() => file.TrustScriptKey("nope"));
+            Assert.Throws<System.ArgumentException>(() => file.SetScriptLimits(0, 0, 64));
+            file.SetScriptLimits(50, 4, 32);
+            file.SetScriptLimits(200, 0, 64);
             file.TrustScriptKey(new string('a', 64));
             try
             {

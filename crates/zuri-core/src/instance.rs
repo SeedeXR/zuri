@@ -315,6 +315,10 @@ pub struct Instance {
     /// set on its `self`.
     #[cfg(feature = "scripting")]
     fed: Vec<Option<Vec<Held>>>,
+    /// Per Bind with a script: whether its script's work was put off in the frame before (a
+    /// frame's time for scripts spent): it goes first in this one, whatever is spent.
+    #[cfg(feature = "scripting")]
+    waited: Vec<bool>,
     pub(crate) time: f64,
     /// `File::image_gen` as last seen: a late `set_image` must redraw a settled scene.
     image_gen: u32,
@@ -416,6 +420,8 @@ impl Instance {
             reversed: ab.binds.iter().map(|_| None).collect(),
             #[cfg(feature = "scripting")]
             fed: ab.binds.iter().map(|_| None).collect(),
+            #[cfg(feature = "scripting")]
+            waited: ab.binds.iter().map(|_| false).collect(),
             time: 0.0,
             image_gen: 0,
             textures: HashMap::new(),
@@ -751,6 +757,10 @@ impl Instance {
         let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
         self.time += dt as f64;
         self.steps = self.steps.wrapping_add(1);
+        #[cfg(feature = "scripting")]
+        if let Some(vm) = self.scripts.as_mut() {
+            vm.new_frame();
+        }
         let image_gen = self.file.image_gen.load(std::sync::atomic::Ordering::Relaxed);
         // (An Image of no size of its own is as large as its pixels, which a Layout measures.)
         let pictured = std::mem::replace(&mut self.image_gen, image_gen) != image_gen;
@@ -1182,7 +1192,7 @@ impl Instance {
         let file = self.file.clone();
         let (name, bytecode) = (file.objects[script as usize].str(p::NAME).unwrap_or("script"), file.scripts.get(&script)?);
         let (held, mut out, inputs) = (src.value(), src.clone(), self.script_inputs(b));
-        let vm = self.scripts.get_or_insert_with(Vm::new);
+        let vm = self.scripts.get_or_insert_with(|| Vm::new(file.script_limits.clone()));
         let mut back = vm.call(i, name, bytecode, &inputs, "convert", value, &|| file.may_run(script));
         // What it gives back must be what the property holds: a text takes anything (a
         // number as a number is written), a color a number, the rest a number or a bool.
@@ -1256,7 +1266,7 @@ impl Instance {
                 let file = self.file.clone();
                 let (name, bytecode) = (file.objects[script as usize].str(p::NAME).unwrap_or("script"), file.scripts.get(&script));
                 let inputs = self.script_inputs(b);
-                let (slot, vm) = (&self.vm[b.slot], self.scripts.get_or_insert_with(Vm::new));
+                let (slot, vm) = (&self.vm[b.slot], self.scripts.get_or_insert_with(|| Vm::new(file.script_limits.clone())));
                 let (num, color, text) = slot.value();
                 // What comes back must be what the Property holds: a number or a bool, a
                 // color as a number, a string, an enum's Option by name or position.
@@ -1337,6 +1347,28 @@ impl Instance {
         self.fed[i] = Some(slots.by_ref().map(|at| self.vm[at].value()).collect());
     }
 
+    /// Whether Bind `i`'s script work (its inputs to feed, its value to convert) waits for the
+    /// next frame: this frame's time for scripts is spent, and it did not wait in the frame
+    /// before (so each goes at least every other frame, and none is starved by those before
+    /// it). Put off, the Bind is not written in this frame (it keeps the value it had), and the
+    /// frame says there is more to come, so that a host that waits for a change gives it the
+    /// next.
+    // ponytail: a Bind's `reverseConvert` is not put off (it runs where the object changed);
+    // and a property both keyed and bound shows the key in a frame its Bind waits.
+    #[cfg(feature = "scripting")]
+    fn put_off(&mut self, i: usize, b: &crate::file::BindDef) -> bool {
+        let spent = b.script.is_some() && self.scripts.as_ref().is_some_and(crate::script::Vm::out_of_frame);
+        let mut inputs = b.inputs.iter().filter_map(|input| input.slot);
+        let fed = self.fed[i].as_ref().is_none_or(|seen| inputs.by_ref().zip(seen).all(|(at, held)| self.vm[at].value() == *held));
+        let converted = b.dir == 1 || self.converted[i].as_ref().is_some_and(|c| c.0 == self.vm[b.slot].value());
+        if !spent || std::mem::take(&mut self.waited[i]) || (fed && converted) {
+            return false;
+        }
+        self.waited[i] = true;
+        self.dirty = true;
+        true
+    }
+
     /// What the instance's scripts, and its nested artboards', said went wrong since this
     /// was last asked, oldest first (each instance's); none in a build without scripting.
     pub fn script_errors(&mut self) -> Vec<String> {
@@ -1360,6 +1392,10 @@ impl Instance {
         let mut active = false;
         for (i, b) in ab.binds.iter().enumerate() {
             let Some(def) = schema::prop(b.prop) else { continue };
+            #[cfg(feature = "scripting")]
+            if self.put_off(i, b) {
+                continue;
+            }
             #[cfg(feature = "scripting")]
             self.feed(i, b);
             let from = &ab.vm[b.slot];

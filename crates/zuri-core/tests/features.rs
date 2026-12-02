@@ -5976,3 +5976,69 @@ fn a_host_says_which_scripts_run() {
     // No other split of the same bytes into a name and a source is signed with it.
     assert_ne!(zuri_core::script::signed("x", "y\0z"), zuri_core::script::signed("x\0y", "z"));
 }
+
+#[cfg(feature = "scripting")]
+#[test]
+fn a_host_sets_how_long_and_how_much_scripts_may_take() {
+    use std::time::{Duration, Instant};
+    // `n` (3) into `a`'s and `b`'s x through `slow`, which loops `k` times, then doubles.
+    let scene = |k: u32, memory: &str| {
+        load(&format!(
+            r#"{{ "type": "ScriptAsset", "name": "slow", "code": "return function(context) return {{ convert = function(self, n) local t = 0 for i = 1, {k} do t += i end {memory} return n * 2 end }} end" }},
+            {{ "type": "Artboard", "width": 10, "height": 10, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", "valueType": "number", "value": 3 }} ] }},
+              {{ "type": "Node", "name": "a", "children": [ {{ "type": "Bind", "source": "n", "property": "x", "script": "slow" }} ] }},
+              {{ "type": "Node", "name": "b", "children": [ {{ "type": "Bind", "source": "n", "property": "x", "script": "slow" }} ] }} ] }}"#
+        ))
+    };
+    // The host's time limit for a call: 20 ms, not 200, then turned off.
+    let file = scene(u32::MAX, "");
+    assert!(file.set_script_limits(20, 0, 64));
+    let at = Instant::now();
+    let mut inst = play(&file);
+    assert!(at.elapsed() < Duration::from_millis(500), "{:?}", at.elapsed());
+    let said = inst.script_errors();
+    assert!(!said.is_empty() && said.iter().all(|e| e.contains("time limit")), "{said:?}");
+    // A frame's time for scripts (1 ms; a call may take 2 s, so a slow build is no matter):
+    // the first call spends it, the second Bind waits for the next frame (as it was), and
+    // the frame says there is more to come.
+    let file = scene(3_000_000, "");
+    assert!(file.set_script_limits(2000, 1, 64));
+    let mut inst = Instance::new(&file, 0).unwrap();
+    inst.autoplay();
+    assert!(inst.advance(0.0));
+    assert_eq!((x_of(&inst, "a"), x_of(&inst, "b")), (6.0, 0.0), "one this frame");
+    inst.advance(0.0);
+    assert_eq!((x_of(&inst, "a"), x_of(&inst, "b")), (6.0, 6.0), "the other the next");
+    // And none is starved: with `n` changed every frame, the first Bind would spend each
+    // frame, yet the second, which waited, goes in the next one.
+    for n in 4..8 {
+        inst.set_number("n", n as f32);
+        inst.advance(0.0);
+        let (a, b) = (x_of(&inst, "a"), x_of(&inst, "b"));
+        assert!(a == 2.0 * n as f32 && (b == 2.0 * n as f32 || b == 2.0 * (n - 1) as f32), "frame {n}: {a} {b}");
+    }
+    // The memory of all a file's instances: each holds 0.8 MB for each of its two Binds,
+    // 1.6 MB in all, in a budget of 2 MB: the first instance's fit, the second's do not.
+    let file = scene(0, "self.kept = self.kept or string.rep('x', 800000)");
+    assert!(file.set_script_limits(200, 0, 2));
+    let (mut first, mut second) = (play(&file), play(&file));
+    let said = first.script_errors();
+    assert!(said.is_empty() && x_of(&first, "b") == 6.0, "{said:?}");
+    let said = second.script_errors();
+    assert!(said.iter().any(|e| e.contains("memory")), "{said:?}");
+    // What a dropped instance held is the others' again.
+    drop((first, second));
+    let mut third = play(&file);
+    let said = third.script_errors();
+    assert!(said.is_empty() && x_of(&third, "b") == 6.0, "{said:?}");
+    // What a script made and let go is not counted as held: two instances that each make
+    // 1.5 MB of garbage (over a VM's own 0.45 MB or so) both run in 4 MB.
+    let file = scene(0, "local t = string.rep('x', 1500000)");
+    assert!(file.set_script_limits(200, 0, 4));
+    let (mut first, mut second) = (play(&file), play(&file));
+    let said: Vec<_> = first.script_errors().into_iter().chain(second.script_errors()).collect();
+    assert!(said.is_empty() && x_of(&second, "b") == 6.0, "{said:?}");
+    // A call limit or a memory of 0 is none.
+    assert!(!file.set_script_limits(0, 0, 64) && !file.set_script_limits(200, 0, 0));
+}

@@ -37,6 +37,8 @@ int main(int argc, char **argv) {
     CHECK(zuri_file_set_scripts(file, ZURI_SCRIPTS_SIGNED) && zuri_file_set_scripts(file, ZURI_SCRIPTS_OFF) && !zuri_file_set_scripts(file, 3));
     CHECK(zuri_file_set_scripts(file, ZURI_SCRIPTS_SOURCE) && zuri_file_trust_script_key(file, key) && !zuri_file_trust_script_key(file, NULL));
     CHECK(!zuri_file_set_scripts(NULL, ZURI_SCRIPTS_OFF) && !zuri_file_trust_script_key(NULL, key));
+    CHECK(zuri_file_set_script_limits(file, 50, 4, 32) && !zuri_file_set_script_limits(file, 0, 4, 32) && !zuri_file_set_script_limits(file, 50, 4, 0));
+    CHECK(zuri_file_set_script_limits(file, 200, 0, 64) && !zuri_file_set_script_limits(NULL, 200, 0, 64));
     CHECK(zuri_file_artboard_count(file) == 1);
     char name[64] = {0};
     CHECK(zuri_file_artboard_name(file, 0, name, sizeof name) == 6 && !strcmp(name, "Button"));

@@ -289,6 +289,10 @@ pub struct File {
     /// Which scripts a host lets run (`set_scripts`), and the keys it trusts to sign them.
     #[cfg(feature = "scripting")]
     trust: Mutex<(u32, Vec<[u8; 32]>)>,
+    /// How long a script's call may run, how long an instance's scripts a frame, and how
+    /// much memory all its instances' scripts may hold (`set_script_limits`).
+    #[cfg(feature = "scripting")]
+    pub(crate) script_limits: Arc<crate::script::Limits>,
 }
 
 /// What a host lets a file's scripts do (`File::set_scripts`): none run, ...
@@ -309,6 +313,28 @@ impl File {
             self.trust.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0 = scripts;
         }
         scripts <= SCRIPTS_SIGNED
+    }
+
+    /// How long one call of a script may run (200 ms unless said), how long an instance's
+    /// scripts may run in all in one frame (`advance`; 0, the default, for no such limit: a
+    /// call past it waits for the next frame, and its Bind keeps the value it had), and how
+    /// many megabytes all of this file's instances' scripts may hold (64 unless said; an
+    /// instance's are held to 16 as well). False, changing nothing, for a call limit or a
+    /// memory of 0. A build without scripting runs none whatever.
+    pub fn set_script_limits(&self, call_ms: u32, frame_ms: u32, memory_mb: u32) -> bool {
+        if call_ms == 0 || memory_mb == 0 {
+            return false;
+        }
+        #[cfg(feature = "scripting")]
+        {
+            let limits = &self.script_limits;
+            limits.call.store(u64::from(call_ms) * 1_000_000, std::sync::atomic::Ordering::Relaxed);
+            limits.frame.store(u64::from(frame_ms) * 1_000_000, std::sync::atomic::Ordering::Relaxed);
+            limits.memory.store((memory_mb as usize).saturating_mul(1 << 20), std::sync::atomic::Ordering::Relaxed);
+        }
+        #[cfg(not(feature = "scripting"))]
+        let _ = frame_ms;
+        true
     }
 
     /// A key (Ed25519, 32 bytes) whose signatures the host trusts, where it runs only
@@ -403,6 +429,8 @@ impl File {
             scripts,
             #[cfg(feature = "scripting")]
             trust: Mutex::new((SCRIPTS_SOURCE, Vec::new())),
+            #[cfg(feature = "scripting")]
+            script_limits: Arc::default(),
         }))
     }
 

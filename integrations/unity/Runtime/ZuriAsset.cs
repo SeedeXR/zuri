@@ -49,6 +49,15 @@ namespace Zuri
         [SerializeField, Tooltip("Public keys (64 hex digits each, as zuri keygen prints them) whose signed scripts run.")]
         string[] trustedScriptKeys = Array.Empty<string>();
 
+        [SerializeField, Min(1), Tooltip("How long one call of a script may run, in milliseconds.")]
+        int scriptCallMs = 200;
+
+        [SerializeField, Min(0), Tooltip("How long an instance's scripts may run in all in one frame, in milliseconds; 0 for no such limit.")]
+        int scriptFrameMs;
+
+        [SerializeField, Min(1), Tooltip("How many megabytes all the file's instances' scripts may hold.")]
+        int scriptMemoryMb = 64;
+
         ZuriFile _file;
         byte[] _fileBytes;
         // The file's sounds as clips, by audio asset id: null for one that cannot be decoded.
@@ -74,6 +83,8 @@ namespace Zuri
                     try
                     {
                         file.SetScripts(scripts);
+                        // (Clamped, as the inspector does: an asset changed by hand still loads.)
+                        file.SetScriptLimits(Math.Max(scriptCallMs, 1), Math.Max(scriptFrameMs, 0), Math.Max(scriptMemoryMb, 1));
                         foreach (string key in trustedScriptKeys)
                         {
                             // (A key pasted with a space round it is that key; an empty row is

@@ -99,6 +99,7 @@ void UZuriFile::ApplyScripts()
 		return;
 	}
 	zuri_file_set_scripts(Handle.Get(), static_cast<uint32>(Scripts));
+	zuri_file_set_script_limits(Handle.Get(), static_cast<uint32>(FMath::Max(ScriptCallMs, 1)), static_cast<uint32>(FMath::Max(ScriptFrameMs, 0)), static_cast<uint32>(FMath::Max(ScriptMemoryMb, 1)));
 	for (const FString& Hex : TrustedScriptKeys)
 	{
 		uint8 Key[32];
@@ -120,12 +121,29 @@ void UZuriFile::PostEditChangeProperty(FPropertyChangedEvent& Event)
 	// What scripts may run was changed in the editor: the file is loaded again with it, as a
 	// key cannot be taken back from a loaded one (an instance already made keeps its own).
 	const FName Changed = Event.GetMemberPropertyName();
-	if (Changed == GET_MEMBER_NAME_CHECKED(UZuriFile, Scripts) || Changed == GET_MEMBER_NAME_CHECKED(UZuriFile, TrustedScriptKeys))
+	if (Changed == GET_MEMBER_NAME_CHECKED(UZuriFile, Scripts) || Changed == GET_MEMBER_NAME_CHECKED(UZuriFile, TrustedScriptKeys) || Changed == GET_MEMBER_NAME_CHECKED(UZuriFile, ScriptCallMs)
+		|| Changed == GET_MEMBER_NAME_CHECKED(UZuriFile, ScriptFrameMs) || Changed == GET_MEMBER_NAME_CHECKED(UZuriFile, ScriptMemoryMb))
 	{
 		Handle.Reset();
 	}
 }
 #endif
+
+bool UZuriFile::SetScriptLimits(int32 CallMs, int32 FrameMs, int32 MemoryMb)
+{
+	if (CallMs <= 0 || FrameMs < 0 || MemoryMb <= 0)
+	{
+		return false;
+	}
+	ScriptCallMs = CallMs;
+	ScriptFrameMs = FrameMs;
+	ScriptMemoryMb = MemoryMb;
+	if (Handle)
+	{
+		zuri_file_set_script_limits(Handle.Get(), static_cast<uint32>(CallMs), static_cast<uint32>(FrameMs), static_cast<uint32>(MemoryMb));
+	}
+	return true;
+}
 
 void UZuriFile::SetScripts(EZuriScripts InScripts)
 {

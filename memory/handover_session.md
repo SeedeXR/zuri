@@ -5,6 +5,42 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 01:14:35 - Session 4 (continued): script safety 3 of 4: time and memory budgets
+
+**Found at the start of this unit.** d8a33b1 (with 81ff652, 00ce325 and b61af63) on `ci`,
+its waiter running. Item 3 of the owner's four.
+
+**Done.** `script::Limits`, the File's (`File::set_script_limits(call_ms, frame_ms,
+memory_mb)`), shared by its instances' VMs: a call's time (200 ms unless said), a frame's
+for an instance's scripts (none unless said: a call past it waits for the next frame, its
+Bind keeping its value or, never converted, not written, and `advance` says there is more
+to come), and the memory of all the file's (64 MB unless said; each VM's limit is what
+that leaves, and 16 MB at most; what each holds is counted after each call and given back
+when it is dropped). C ABI `zuri_file_set_script_limits`; web `File.setScriptLimits`;
+Unity `ZuriFile.SetScriptLimits` and the asset's three fields; Unreal `SetScriptLimits`
+and three properties (applied when the file loads, and a change in the editor loads it
+again). Documented: docs/dev/scripting.md "Time and memory budgets", format.md, abi.md,
+web.md, both READMEs, trust.md's risks 3 and 4, the todo.
+
+**Verified.** `features.rs: a_host_sets_how_long_and_how_much_scripts_may_take` (20 ms;
+one Bind of two in a frame of 1 ms, the other the next; two instances in 2 MB, and a
+third after they are dropped); mutations killed (no frame budget, no file budget, no giving
+back, the host's call limit unread, no waiting turn); `smoke.c`; the web's test; each
+engine's. Reviews: ponytail (two trims, not taken: `converted`'s early `?`s mean "no
+script", so an outer None for "put off" would change them all; an add-or-subtract kept for
+plainness); code review (4 important, 6 nits, all taken): a Bind's script work is put off
+whole, before its inputs are fed or its value converted (a two-way Bind no longer writes
+back a stale conversion), and one that waited goes the next frame whatever is spent (the
+first Binds no longer starve the rest: tested with the value changed every frame); a VM
+grown by over a megabyte lets its garbage go before it counts (not separable by a test:
+Luau's own collector had let it go); the megabytes saturate (32-bit); the test's timing no
+longer hangs on the machine's speed and its time-limit check can fail; the web's
+`setScriptLimits()` with nothing; Unity clamps a hand-edited asset's limits; `zuri sign`
+says what is wrong with a source without `children`. Not put off: `reverseConvert`
+(a `ponytail:` note). `bash scripts/verify.sh` OK (256 tests; the lite 92,560 bytes brotli).
+
+---
+
 ## 2026-12-03 01:05:53 - Session 4 (continued): Luau's asserts out of what ships
 
 **Found at the start of this unit.** 00ce325's gate failed: CI (Linux's `libzuri.so`,

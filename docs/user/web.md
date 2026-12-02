@@ -200,7 +200,9 @@ bytes as base64.
 The web builds have no scripting yet: a file with a script is refused by the players and
 loaded, without running it, by the editor build. A page can still say what it would let
 run, as a native host does: `file.setScripts('off' | 'source' | 'signed')` and
-`file.trustScriptKey(publicKeyHex)` (see [the design](../dev/scripting.md#a-hosts-policy)).
+`file.trustScriptKey(publicKeyHex)` (see [the design](../dev/scripting.md#a-hosts-policy)),
+and its limits, `file.setScriptLimits({ callMs, frameMs, memoryMb })`
+([budgets](../dev/scripting.md#time-and-memory-budgets)).
 
 ## How it renders
 The runtime rasterizes on the CPU inside WebAssembly and the player puts the pixels on a

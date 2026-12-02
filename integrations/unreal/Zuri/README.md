@@ -195,7 +195,9 @@ Which of a file's scripts run is the `UZuriFile`'s to say: its **Scripts** prope
 Source, the default, or Signed) and **Trusted Script Keys** (the public keys `zuri keygen`
 prints), or from Blueprint or C++ `SetScripts` and `TrustScriptKey`. A game that plays only
 its own files can sign their scripts (`zuri sign`) and set Signed: a file from anywhere else
-then runs no code. See `docs/dev/scripting.md`, "A host's policy".
+then runs no code. See `docs/dev/scripting.md`, "A host's policy". Its **ScriptCallMs** (200),
+**ScriptFrameMs** (0: none) and **ScriptMemoryMb** (64, for all its instances), or
+`SetScriptLimits`, bound how long and how much: "Time and memory budgets" there.
 
 ## View-model binding
 

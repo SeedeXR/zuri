@@ -679,6 +679,8 @@ bool FZuriScriptTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a key of 64 hex digits is trusted"), File->TrustScriptKey(FString::ChrN(64, TEXT('a'))));
 	TestTrue(TEXT("with a space round it, it is that key"), File->TrustScriptKey(TEXT(" ") + FString::ChrN(64, TEXT('a')) + TEXT("\n")));
 	TestEqual(TEXT("and it is listed once"), File->TrustedScriptKeys.Num(), 1);
+	TestFalse(TEXT("a call limit of 0 is none"), File->SetScriptLimits(0, 0, 64));
+	TestTrue(TEXT("limits a host sets"), File->SetScriptLimits(50, 4, 32) && File->SetScriptLimits(200, 0, 64));
 	const auto Out = [this, File](EZuriScripts Scripts, const TCHAR* Said)
 	{
 		File->SetScripts(Scripts);
