@@ -35,6 +35,8 @@ fi
 # The player build (no features) is what ships in engines and the lite wasm; the workspace
 # run above only ever sees the authoring build, because cargo unifies features.
 cargo test -p zuri-core --lib -q 2>&1 | grep -E "^test result|FAILED|panicked|^error" ; [[ ${PIPESTATUS[0]} == 0 ]]
+# A player with scripting and no authoring (no property names): it builds.
+cargo check -q -p zuri-core --lib --features scripting
 # And the editor's wasm build (authoring, without scripting): it keeps a scene's scripts.
 cargo test -p zuri-core --lib --features json -q 2>&1 | grep -E "^test result|FAILED|panicked|^error" ; [[ ${PIPESTATUS[0]} == 0 ]]
 

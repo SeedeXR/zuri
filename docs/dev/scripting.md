@@ -84,7 +84,9 @@ a_bind_goes_through_its_script`.
 
 Then `reverseConvert`, on a Bind that writes back (built 2026-12-02, the same tests).
 
-Not yet: a script's inputs, a script `into` a nested artboard or on a list's `count`, the host's own time limit, the C ABI and the hosts (the engine plugins and the web packages are built
+Then a script's inputs (built 2026-12-02: `a_script_has_inputs`).
+
+Not yet: a script `into` a nested artboard or on a list's `count`, the host's own time limit, the C ABI and the hosts (the engine plugins and the web packages are built
 without scripting), the editor's preview (its wasm has none), then a condition, an
 action, a node that draws, a layout, a path effect, an interpolator, the web build, and
 the importer's answer for a `.riv`'s scripts.

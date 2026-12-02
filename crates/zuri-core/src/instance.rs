@@ -107,6 +107,19 @@ fn shaped(b: &crate::file::BindDef, num: f32) -> f32 {
         _ => n.ceil(),
     }
 }
+/// What a script is given of a Property: a number, a bool, a color as a number, a string,
+/// an enum's Option by name.
+#[cfg(feature = "scripting")]
+fn scripted(src: &VmVal, from: &crate::file::VmProp) -> crate::script::Value {
+    use crate::script::Value;
+    match from.ty {
+        1 => Value::Bool(src.num != 0.0),
+        3 => Value::Number(f64::from(src.color)),
+        4 => Value::Text(src.text.clone()),
+        5 => Value::Text(from.options.get(src.num as usize).cloned().unwrap_or_default()),
+        _ => Value::Number(f64::from(src.num)),
+    }
+}
 /// Everything a Property holds, to tell whether it changed.
 type Held = (f32, u32, Arc<str>);
 
@@ -283,6 +296,9 @@ pub struct Instance {
     /// turned it round, and what that gave the Property (none: nothing it can hold).
     #[cfg(feature = "scripting")]
     reversed: Vec<Option<(PVal, Option<Held>)>>,
+    /// Per Bind with a script: its inputs as they were last set on its `self`.
+    #[cfg(feature = "scripting")]
+    fed: Vec<Option<crate::script::Inputs>>,
     pub(crate) time: f64,
     /// `File::image_gen` as last seen: a late `set_image` must redraw a settled scene.
     image_gen: u32,
@@ -377,6 +393,8 @@ impl Instance {
             converted: ab.binds.iter().map(|_| None).collect(),
             #[cfg(feature = "scripting")]
             reversed: ab.binds.iter().map(|_| None).collect(),
+            #[cfg(feature = "scripting")]
+            fed: ab.binds.iter().map(|_| None).collect(),
             time: 0.0,
             image_gen: 0,
             textures: HashMap::new(),
@@ -1050,18 +1068,12 @@ impl Instance {
             Some((of, out, ty, made)) if *of == src.value() => return Some((out.clone(), *ty, *made)),
             _ => {}
         }
-        let value = match from.ty {
-            1 => Value::Bool(src.num != 0.0),
-            3 => Value::Number(src.color as f64),
-            4 => Value::Text(src.text.clone()),
-            5 => Value::Text(from.options.get(src.num as usize).cloned().unwrap_or_default()),
-            _ => Value::Number(src.num as f64),
-        };
+        let value = scripted(src, from);
         let file = self.file.clone();
         let (name, bytecode) = (file.objects[script as usize].str(p::NAME).unwrap_or("script"), file.scripts.get(&script)?);
-        let (held, mut out) = (src.value(), src.clone());
+        let (held, mut out, inputs) = (src.value(), src.clone(), self.script_inputs(b));
         let vm = self.scripts.get_or_insert_with(Vm::new);
-        let mut back = vm.call(i, name, bytecode, "convert", value);
+        let mut back = vm.call(i, name, bytecode, &inputs, "convert", value);
         // What it gives back must be what the property holds: a text takes anything (a
         // number as a number is written), a color a number, the rest a number or a bool.
         if matches!(
@@ -1076,7 +1088,14 @@ impl Instance {
                     Some(Value::Bool(_)) => "bool",
                     _ => "number",
                 },
-                schema::prop(b.prop).map_or("", |d| d.name)
+                // (A player has no property names: the key.)
+                {
+                    #[cfg(feature = "json")]
+                    let what = schema::prop(b.prop).map_or("", |d| d.name).to_string();
+                    #[cfg(not(feature = "json"))]
+                    let what = b.prop.to_string();
+                    what
+                }
             ));
             back = None;
         }
@@ -1126,11 +1145,12 @@ impl Instance {
                 };
                 let file = self.file.clone();
                 let (name, bytecode) = (file.objects[script as usize].str(p::NAME).unwrap_or("script"), file.scripts.get(&script));
+                let inputs = self.script_inputs(b);
                 let (slot, vm) = (&self.vm[b.slot], self.scripts.get_or_insert_with(Vm::new));
                 let (num, color, text) = slot.value();
                 // What comes back must be what the Property holds: a number or a bool, a
                 // color as a number, a string, an enum's Option by name or position.
-                let out = match bytecode.and_then(|bytecode| vm.call(i, name, bytecode, "reverseConvert", value)) {
+                let out = match bytecode.and_then(|bytecode| vm.call(i, name, bytecode, &inputs, "reverseConvert", value)) {
                     // (A number as the Bind shapes one on its way back; an enum's a position it has.)
                     Some(Value::Number(n)) if n.is_finite() && from.ty == 3 => Some((num, n as i64 as u32, text)),
                     Some(Value::Number(n)) if n.is_finite() && from.ty <= 1 => Some((shaped(b, n as f32), color, text)),
@@ -1169,6 +1189,43 @@ impl Instance {
         None
     }
 
+    /// The inputs of Bind `b`'s script as they are now: each a Property's value, or its own.
+    #[cfg(feature = "scripting")]
+    fn script_inputs(&self, b: &crate::file::BindDef) -> crate::script::Inputs {
+        use crate::script::Value;
+        let vm = &self.file.artboards[self.ab].vm;
+        let value = |input: &crate::file::ScriptInput| match (input.slot, &input.text, input.color) {
+            (Some(at), ..) => scripted(&self.vm[at], &vm[at]),
+            (_, Some(text), _) => Value::Text(text.clone()),
+            (_, _, Some(color)) => Value::Number(f64::from(color)),
+            _ => Value::Number(f64::from(input.num)),
+        };
+        b.inputs.iter().map(|input| (input.name.clone(), value(input))).collect()
+    }
+
+    /// Where an input of Bind `i`'s script that a Property gives has changed: sets them on
+    /// its `self` again (and its `update` is called), and its value is converted afresh.
+    #[cfg(feature = "scripting")]
+    fn feed(&mut self, i: usize, b: &crate::file::BindDef) {
+        let Some(script) = b.script.filter(|_| b.inputs.iter().any(|input| input.slot.is_some())) else { return };
+        let now = self.script_inputs(b);
+        if self.fed[i].as_ref() == Some(&now) {
+            return;
+        }
+        if self.fed[i].is_some() {
+            let file = self.file.clone();
+            let name = file.objects[script as usize].str(p::NAME).unwrap_or("script");
+            if let Some(vm) = self.scripts.as_mut() {
+                vm.feed(i, name, &now);
+            }
+            // (Converted afresh; and on a Bind both ways, what the Property last wrote out is
+            // still not turned back into it.)
+            self.converted[i] = None;
+            self.reversed[i] = self.synced[i].clone().filter(|_| b.dir == 2).map(|v| (v, None));
+        }
+        self.fed[i] = Some(now);
+    }
+
     /// What the instance's scripts, and its nested artboards', said went wrong since this
     /// was last asked, oldest first (each instance's).
     #[cfg(feature = "scripting")]
@@ -1188,6 +1245,8 @@ impl Instance {
         let mut active = false;
         for (i, b) in ab.binds.iter().enumerate() {
             let Some(def) = schema::prop(b.prop) else { continue };
+            #[cfg(feature = "scripting")]
+            self.feed(i, b);
             let from = &ab.vm[b.slot];
             // (Through its script, where it has one: what that gives back, of its own kind.)
             // (A Bind that only writes back has no use for `convert`.)

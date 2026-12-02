@@ -167,6 +167,18 @@ pub struct BindDef {
     pub trim_zeros: bool,
     /// The ScriptAsset (a converter) its value goes through, by file index.
     pub script: Option<u32>,
+    /// Its script's inputs (none in a player without scripting).
+    pub inputs: Vec<ScriptInput>,
+}
+
+/// An input of a Bind's script: the field `name` of its `self`, the Property of `slot`
+/// where it has one, or else a value (a string, a color, or the number).
+pub struct ScriptInput {
+    pub name: Arc<str>,
+    pub slot: Option<usize>,
+    pub num: f32,
+    pub color: Option<u32>,
+    pub text: Option<Arc<str>>,
 }
 
 /// What a nested artboard plays.
@@ -294,7 +306,7 @@ impl File {
         // (An authoring build without scripting keeps a scene's scripts, and runs none: a
         // Bind's value goes on unconverted. A player without it refuses them.)
         #[cfg(not(any(feature = "scripting", feature = "json")))]
-        if let Some(i) = objects.iter().position(|o| o.type_key == t::SCRIPT_ASSET) {
+        if let Some(i) = objects.iter().position(|o| o.type_key == t::SCRIPT_ASSET || o.type_key == t::SCRIPT_INPUT) {
             bail!("{}: scripts need a build of Zuri with scripting", describe(&objects, i));
         }
         #[cfg(any(feature = "scripting", feature = "json"))]
@@ -816,6 +828,28 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                 bail!("{}: 'into' is for a Bind inside a NestedArtboard", describe(objects, b as usize));
             }
             let script = bind_script(objects, b as usize)?;
+            #[allow(unused_mut)]
+            let mut inputs: Vec<ScriptInput> = Vec::new();
+            #[cfg(any(feature = "scripting", feature = "json"))]
+            for input in kids(b, t::SCRIPT_INPUT) {
+                let name = o(input).str(p::NAME).unwrap_or("");
+                // (Not one of the methods the runtime calls, which a field of that name would hide.)
+                let methods = ["init", "convert", "reverseConvert", "update"];
+                if script.is_none() || name.is_empty() || methods.contains(&name) || inputs.iter().any(|seen| &*seen.name == name) {
+                    bail!(
+                        "{}: a ScriptInput has a name of its own, not a method's (init, convert, reverseConvert, update), in a Bind with a script",
+                        describe(objects, input as usize)
+                    );
+                }
+                let (color, text, source) = (o(input).color(p::COLOR_VALUE), o(input).str(p::TEXT_VALUE).map(Arc::from), slot(input, p::SOURCE)?);
+                // ponytail: a trigger's input, which would call the script's method of its name,
+                // when one is needed.
+                if source.is_some_and(|at| out.vm[at].ty == 2) || (source.is_some() && (color.is_some() || text.is_some() || o(input).get(p::VALUE).is_some()))
+                {
+                    bail!("{}: a ScriptInput is a value of its own or a Property's (`source`, not a trigger), not both", describe(objects, input as usize));
+                }
+                inputs.push(ScriptInput { name: name.into(), slot: source, num: f(o(input), p::VALUE), color, text });
+            }
             let (Some(slot), Some(prop)) = (slot(b, p::SOURCE)?, o(b).uint(p::PROPERTY)) else { continue };
             // A Bind that writes back needs a Property that can hold what the object holds.
             let (holds, kind) = match schema::prop(prop as u16).map(|d| d.kind) {
@@ -859,6 +893,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                 commas: u(o(b), p::COMMAS) != 0,
                 trim_zeros: u(o(b), p::TRIM_ZEROS) != 0,
                 script,
+                inputs,
             });
         }
     }

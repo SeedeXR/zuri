@@ -533,7 +533,16 @@ The **view model** is the contract between a scene and the app that hosts it.
   Property can hold (a number that is not finite is none), the Property stays as it
   is (said, where something came back). Both ways, what the Property wrote out is not
   turned back into it. Each Bind's script has globals of its own. A Bind with a script writes to a property of its object: not `into` a
-  nested artboard, or to a list's `count`, yet. The code is compiled when the file is
+  nested artboard, or to a list's `count`, yet.
+  A script's **inputs** are `ScriptInput` children of its Bind, each a field of its
+  `self` by `name`, set before `init`: a value of its own (`"value": 2`, a string, a
+  `"#color"` as a number `0xAARRGGBB`; a string that begins with `#` is a `textValue`),
+  or a view-model Property's (`"source": "k"`), which is set again when it changes:
+  then the script's `update(self)` is called, where it has one, and the Bind's value is
+  converted afresh. An input is one or the other, not both; not a trigger's (yet); and
+  not named as a method the runtime calls (`init`, `convert`, `reverseConvert`, `update`).
+  `{ "type": "Bind", "source": "n", "property": "x", "script": "scale",
+  "children": [ { "type": "ScriptInput", "name": "k", "source": "k" } ] }`. The code is compiled when the file is
   loaded: a file whose script does not compile is refused, with Luau's message. Each
   call may run for 200 ms and an instance's scripts may
   hold 16 MB; a script that fails, runs past either, or gives back nothing passes the

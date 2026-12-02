@@ -18,6 +18,9 @@ pub enum Value {
     Text(Arc<str>),
 }
 
+/// A script's inputs, each a field of its `self` by name.
+pub type Inputs = Vec<(Arc<str>, Value)>;
+
 /// Bytecode of `source`, or Luau's word on why it does not compile.
 pub fn compile(source: &str) -> Result<Vec<u8>, String> {
     mlua::Compiler::new().compile(source).map_err(|e| e.to_string())
@@ -87,10 +90,20 @@ impl Vm {
         self.deadline.store((self.start.elapsed() + TIME_LIMIT).as_nanos() as u64, Ordering::Relaxed);
     }
 
+    /// `value` as Luau has it.
+    fn luau(&self, value: &Value) -> mlua::Result<mlua::Value> {
+        Ok(match value {
+            Value::Number(n) => mlua::Value::Number(*n),
+            Value::Bool(b) => mlua::Value::Boolean(*b),
+            Value::Text(text) => mlua::Value::String(self.lua.create_string(&**text)?),
+        })
+    }
+
     /// The `self` of `user`, made from `bytecode` the first time: the script's top level
-    /// gives back a function, which is called with a context and gives back `self`; then
-    /// `init`, which turns the script off for this user by giving back false.
-    fn this(&mut self, user: usize, name: &str, bytecode: &[u8]) -> Option<Table> {
+    /// gives back a function, which is called with a context and gives back `self`; its
+    /// `inputs` are set on it as fields; then `init`, which turns the script off for this
+    /// user by giving back false.
+    fn this(&mut self, user: usize, name: &str, bytecode: &[u8], inputs: &[(Arc<str>, Value)]) -> Option<Table> {
         if let Some(made) = self.selves.get(&user) {
             return made.clone();
         }
@@ -104,6 +117,9 @@ impl Vm {
             let make: Function = self.lua.load(bytecode).set_name(name).set_mode(mlua::ChunkMode::Binary).set_environment(env).eval()?;
             let context = self.lua.create_table()?;
             let this: Table = make.call(context.clone())?;
+            for (field, value) in inputs {
+                this.set(&**field, self.luau(value)?)?;
+            }
             let init: Option<Function> = this.get("init")?;
             match init.map(|init| init.call::<mlua::Value>((this.clone(), context))).transpose()? {
                 Some(mlua::Value::Boolean(false)) => Err(mlua::Error::runtime("its init gave back false")),
@@ -120,17 +136,12 @@ impl Vm {
 
     /// What `user`'s script gives back from its `method` for `value`: none where it has no
     /// such method, fails, runs past its time limit, or gives back what is not a Value.
-    pub(crate) fn call(&mut self, user: usize, name: &str, bytecode: &[u8], method: &str, value: Value) -> Option<Value> {
-        let this = self.this(user, name, bytecode)?;
+    pub(crate) fn call(&mut self, user: usize, name: &str, bytecode: &[u8], inputs: &[(Arc<str>, Value)], method: &str, value: Value) -> Option<Value> {
+        let this = self.this(user, name, bytecode, inputs)?;
         self.timed();
         let out = (|| {
             let Some(method) = this.get::<Option<Function>>(method)? else { return Ok(None) };
-            let value = match value {
-                Value::Number(n) => mlua::Value::Number(n),
-                Value::Bool(b) => mlua::Value::Boolean(b),
-                Value::Text(text) => mlua::Value::String(self.lua.create_string(&*text)?),
-            };
-            Ok(match method.call::<mlua::Value>((this, value))? {
+            Ok(match method.call::<mlua::Value>((this, self.luau(&value)?))? {
                 mlua::Value::Number(n) => Some(Value::Number(n)),
                 mlua::Value::Integer(n) => Some(Value::Number(n as f64)),
                 mlua::Value::Boolean(b) => Some(Value::Bool(b)),
@@ -142,6 +153,25 @@ impl Vm {
             self.said(format!("{name}: {method}: {e}"));
             None
         })
+    }
+
+    /// Sets `user`'s inputs, which have changed, on its `self`, where it has been made, and
+    /// calls its `update`.
+    pub(crate) fn feed(&mut self, user: usize, name: &str, inputs: &[(Arc<str>, Value)]) {
+        let Some(Some(this)) = self.selves.get(&user).cloned() else { return };
+        self.timed();
+        let fed = (|| {
+            for (field, value) in inputs {
+                this.set(&**field, self.luau(value)?)?;
+            }
+            match this.get::<Option<Function>>("update")? {
+                Some(update) => update.call::<()>(this),
+                None => Ok(()),
+            }
+        })();
+        if let Err(e) = fed {
+            self.said(format!("{name}: update: {e}"));
+        }
     }
 }
 

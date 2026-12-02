@@ -5352,3 +5352,84 @@ fn a_bind_goes_back_through_its_script() {
     halfway.advance(0.1);
     assert_eq!((x_of(&halfway, "dot"), halfway.string("label")), (5.0, Some("abc")));
 }
+
+#[cfg(feature = "scripting")]
+#[test]
+fn a_script_has_inputs() {
+    // A Bind of `n` to x and to a text through `scale`, with inputs `inputs`; `out` reads
+    // the text back.
+    let source = |code: &str, inputs: &str| {
+        let code = serde_json::to_string(code).unwrap();
+        format!(
+            r#"{{ "type": "ScriptAsset", "name": "scale", "code": {code} }},
+            {{ "type": "Artboard", "width": 10, "height": 10, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", "valueType": "number", "value": 3 }},
+                {{ "type": "Property", "name": "k", "valueType": "number", "value": 2 }},
+                {{ "type": "Property", "name": "out", "valueType": "string" }} ] }},
+              {{ "type": "Text", "children": [ {{ "type": "Bind", "source": "n", "property": "text", "script": "scale", "children": [ {inputs} ] }},
+                {{ "type": "Bind", "source": "out", "property": "text", "direction": "toSource" }} ] }} ] }}"#
+        )
+    };
+    // Inputs of their own: a number, a string (a `#` one too), a color as a number; set
+    // before `init`, which sees them.
+    let code = r#"return function() return {
+        init = function(self) self.seen = self.factor end,
+        convert = function(self, n) return tostring(n * self.seen) .. self.unit .. self.tag .. string.format("%x", self.tint) end } end"#;
+    let inputs = r##"{ "type": "ScriptInput", "name": "factor", "value": 10 }, { "type": "ScriptInput", "name": "unit", "value": " px" },
+        { "type": "ScriptInput", "name": "tag", "textValue": " #" }, { "type": "ScriptInput", "name": "tint", "value": "#ff0000" }"##;
+    assert_eq!(play(&load(&source(code, inputs))).string("out"), Some("30 px #ffff0000"));
+    // One a Property gives: when it changes, it is set again, `update` is called, and the
+    // value converted afresh, though `n` has not changed.
+    let code = r#"return function() return { updates = 0, update = function(self) self.updates += 1 end,
+        convert = function(self, n) return tostring(n * self.k + self.updates / 10) end } end"#;
+    let mut fed = play(&load(&source(code, r#"{ "type": "ScriptInput", "name": "k", "source": "k" }"#)));
+    assert_eq!(fed.string("out"), Some("6"));
+    fed.advance(0.1);
+    assert!(fed.set_number("k", 5.0));
+    fed.advance(0.1);
+    assert_eq!(fed.string("out"), Some("15.1"));
+    // Refused: an input of a Bind with no script, one with no name, two of one name, one
+    // named as a method, one both of its own and a Property's, and a trigger's.
+    let refused = |doc: &str| {
+        let objects = json::compile(&format!(r#"{{ "zuri": 1, "children": [ {doc} ] }}"#), &|_| unreachable!()).unwrap();
+        File::load(&format::write(&objects, 0).unwrap()).map(|_| ()).unwrap_err().0
+    };
+    let unscripted = source("return function() return {} end", r#"{ "type": "ScriptInput", "name": "a", "value": 1 }"#).replace(r#", "script": "scale""#, "");
+    for doc in [
+        unscripted,
+        source("return function() return {} end", r#"{ "type": "ScriptInput", "value": 1 }"#),
+        source("return function() return {} end", r#"{ "type": "ScriptInput", "name": "a", "value": 1 }, { "type": "ScriptInput", "name": "a", "value": 2 }"#),
+        source("return function() return {} end", r#"{ "type": "ScriptInput", "name": "convert", "value": 1 }"#),
+    ] {
+        assert!(refused(&doc).contains("a ScriptInput has a name of its own, not a method's"), "{doc}");
+    }
+    let trigger = source("return function() return {} end", r#"{ "type": "ScriptInput", "name": "go", "source": "go" }"#).replace(
+        r#"{ "type": "Property", "name": "out", "valueType": "string" }"#,
+        r#"{ "type": "Property", "name": "out", "valueType": "string" }, { "type": "Property", "name": "go", "valueType": "trigger" }"#,
+    );
+    for doc in [source("return function() return {} end", r#"{ "type": "ScriptInput", "name": "k", "source": "k", "value": 10 }"#), trigger] {
+        assert!(refused(&doc).contains("a ScriptInput is a value of its own or a Property's"), "{doc}");
+    }
+    // An input's name is no other object's: a drawable object an animation names may have it too.
+    let shared = source("return function() return { convert = function(self, n) return n end } end", r#"{ "type": "ScriptInput", "name": "dot", "value": 1 }"#).replace(
+        r#"{ "type": "Text", "children""#,
+        r#"{ "type": "Node", "name": "dot" }, { "type": "Animation", "name": "a", "duration": 1, "children": [ { "type": "Track", "target": "dot", "property": "x", "children": [ { "type": "Key", "frame": 0, "value": 1 } ] } ] }, { "type": "Text", "children""#,
+    );
+    assert_eq!(play(&load(&shared)).string("out"), Some("3"));
+    // Both ways, an input's change does not turn back into the Property what it last wrote
+    // out: 10 out (capped), k changes, still 10 out, and n stays 3.
+    let code = serde_json::to_string("return function() return { convert = function(self, n) return math.min(n * self.k, 10) end, reverseConvert = function(self, x) return x / self.k end } end").unwrap();
+    let mut capped = play(&load(&format!(
+        r#"{{ "type": "ScriptAsset", "name": "cap", "code": {code} }},
+        {{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", "valueType": "number", "value": 3 }},
+            {{ "type": "Property", "name": "k", "valueType": "number", "value": 4 }} ] }},
+          {{ "type": "Node", "name": "dot", "children": [ {{ "type": "Bind", "source": "n", "property": "x", "direction": "twoWay", "script": "cap", "children": [
+            {{ "type": "ScriptInput", "name": "k", "source": "k" }} ] }} ] }} ] }}"#
+    )));
+    capped.advance(0.1);
+    assert!(capped.set_number("k", 5.0));
+    capped.advance(0.1);
+    capped.advance(0.1);
+    assert_eq!((x_of(&capped, "dot"), capped.number("n")), (10.0, Some(3.0)));
+}

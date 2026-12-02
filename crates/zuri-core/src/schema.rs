@@ -115,7 +115,7 @@ props! {
     POSITION = 28, "position", Float, 0.0, "Gradient stop position, 0..1. `followPath` Constraint: where along the target's outline, 0..1 (it wraps, so it can be animated past 1). Text with `follow`: where along the outline the text sits.";
     BLEND_MODE = 29, "blendMode", Enum(names(&["normal", "multiply", "screen", "overlay", "darken", "lighten", "colorDodge", "colorBurn", "hardLight", "softLight", "difference", "exclusion", "hue", "saturation", "color", "luminosity"])), 0.0, "How the shape's paints combine with what is beneath.";
     CLIP = 30, "clip", Bool, 1.0, "Clip content to the artboard bounds.";
-    SOURCE = 31, "source", Ref, 0.0, "Clip: the Shape (or Text, Image, Model) whose outline clips. Bind: the view-model Property to read.";
+    SOURCE = 31, "source", Ref, 0.0, "Clip: the Shape (or Text, Image, Model) whose outline clips. Bind: the view-model Property to read. ScriptInput: the view-model Property whose value it is.";
     ASSET = 32, "asset", Ref, 0.0, "The ImageAsset, FontAsset, MeshAsset or ShaderAsset this object uses, or the AudioAsset an Event plays.";
     TEXT = 33, "text", Str, 0.0, "The text to display. Newlines start new lines.";
     SIZE = 34, "size", Float, 16.0, "Font size in artboard units.";
@@ -129,8 +129,8 @@ props! {
     PROPERTY = 42, "property", PropKey, 0.0, "Name of the property to animate or bind.";
     FRAME = 43, "frame", Float, 0.0, "Frame this Key or Cue sits on.";
     VALUE = 44, "value", Float, 0.0, "Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue.";
-    COLOR_VALUE = 45, "colorValue", Color, 0.0, "Color value of a Key, a Property or a Start.";
-    TEXT_VALUE = 46, "textValue", Str, 0.0, "String value of a Key, a Property or a Start (also path data for `d` tracks).";
+    COLOR_VALUE = 45, "colorValue", Color, 0.0, "Color value of a Key, a Property, a Start or a ScriptInput.";
+    TEXT_VALUE = 46, "textValue", Str, 0.0, "String value of a Key, a Property, a Start or a ScriptInput (also path data for `d` tracks).";
     INTERP = 47, "interp", Enum(names(&["linear", "hold", "cubic", "elastic", "elasticIn", "elasticInOut"])), 0.0, "How the value moves from this key to the next: at a constant rate, not at all until the next key (`hold`), along a `cubic` curve, or swinging past the next key's value like a spring, on arriving (`elastic`), on leaving (`elasticIn`) or both (`elasticInOut`). On a Transition: how the cross-fade progresses (`linear`, `hold`, which switches at the end, or `cubic`). On a Modifier: how its change comes and goes over the falloff (`linear` or `cubic`).";
     EASE_X1 = 48, "easeX1", Float, 0.42, "Cubic easing control point 1 x (as in CSS cubic-bezier).";
     EASE_Y1 = 49, "easeY1", Float, 0.0, "Cubic easing control point 1 y.";
@@ -332,6 +332,7 @@ types! {
     AUDIO_ASSET = 54, "AudioAsset", [NAMED, &[BYTES]], [], "An encoded sound (WAV, MP3, OGG...). The host decodes and plays it when an Event that names it is reported; the runtime itself makes no sound.";
     START_NODE = 55, "Start", [&[INTO, VALUE, COLOR_VALUE, TEXT_VALUE, COPY]], [NESTED_ARTBOARD], "A value the nested artboard's view-model Property `into` starts with, once, when it is made (each copy of a list, as it is made: all of them, or the one `copy` says): a number, a bool, an enum's position or name, a #color or a string, in `value`. After that it is the nested artboard's own, to change; a Bind `into` writes every frame instead, and the two do not go together. A `copy` the list never makes starts nothing.";
     SCRIPT_ASSET = 56, "ScriptAsset", [NAMED, &[CODE]], [], "A Luau script (see docs/dev/scripting.md): its top level gives back a function that makes the script's `self`, on which the runtime calls `init`, then `convert` for a converter. Only in a build with scripting.";
+    SCRIPT_INPUT = 57, "ScriptInput", [NAMED, &[SOURCE, VALUE, COLOR_VALUE, TEXT_VALUE]], [BIND], "An input of the script of the Bind it is in: a field of the script's `self` by its `name`, set before `init`; a number, a #color (as `0xAARRGGBB`) or a string in `value`, or the view-model Property `source` names, whose changes set it again (and call the script's `update`, and convert the Bind's value afresh).";
     SHADER_ASSET = 53, "ShaderAsset", [NAMED, &[WGSL, GLSL, HLSL]], [], "A fragment shader.";
 }
 
@@ -384,7 +385,7 @@ pub fn is_geometry(ty: u16) -> bool {
 
 /// Names are resolved per class, so a State and an Animation may share a name.
 /// 0 = drawable object, 1 = State, 2 = Animation, 3 = Property, 4 = Event, 5 = asset, 6 = Artboard,
-/// 7 = Option (nothing refers to one, so two enums may use the same names).
+/// 7 = Option or ScriptInput (nothing refers to one, so their names may be any others' too).
 pub fn ref_class(ty: u16) -> u8 {
     match ty {
         STATE => 1,
@@ -393,7 +394,7 @@ pub fn ref_class(ty: u16) -> u8 {
         EVENT_NODE => 4,
         IMAGE_ASSET | FONT_ASSET | MESH_ASSET | SHADER_ASSET | AUDIO_ASSET | SCRIPT_ASSET => 5,
         ARTBOARD => 6,
-        OPTION => 7,
+        OPTION | SCRIPT_INPUT => 7,
         _ => 0,
     }
 }
@@ -403,7 +404,7 @@ pub fn expected_class(owner: u16, prop: u16) -> u8 {
         TO => 1,
         ANIMATION_REF | X_ANIMATION | Y_ANIMATION => 2,
         INPUT | WITH => 3,
-        SOURCE if owner == BIND => 3,
+        SOURCE if owner == BIND || owner == SCRIPT_INPUT => 3,
         EMIT => 4,
         ASSET | SCRIPT => 5,
         ARTBOARD_REF => 6,

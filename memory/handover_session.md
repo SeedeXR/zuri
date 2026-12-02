@@ -5,6 +5,43 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 12:59:45 - Session 4 (continued): a script's inputs
+
+**Found at the start of this unit.** 403692d on `main`: CI `success` on all three (the
+Windows C ABI link holds), engines exit 0; the scripting units with it.
+
+**Done.** `ScriptInput` (57, a child of a Bind with a script: `name`, a `value` of its own
+or a view-model `source`): set as fields of the script's `self` before `init` (Rive's
+way); one a Property gives is set again when it changes, the script's `update` called,
+and the Bind's value converted afresh (`feed`, each frame, for Binds with such inputs;
+the caches of both ways cleared). A string, a `#color` (a number), or a number of its
+own. Refused: an input of a Bind with no script, one with no name, two of one name.
+The inputs are gathered in builds that run or author scripts only (a player has none).
+
+**Reviews.** The code review: an input's name was filed with the drawable objects', so one
+a Track also named made the scene ambiguous (inputs are with Options now, which nothing
+refers to); both ways, an input's change cleared the guard that keeps what the Property
+wrote out from coming back into it (kept now); an input of a trigger did nothing (refused,
+`ponytail:` until one calls its method); an input named as a method hid it, and one of its
+own and a Property's kept only the Property's (both refused); a player took a ScriptInput
+the other builds refuse (refused with the scripts); the schema's text of `source`,
+`colorValue` and `textValue` named no ScriptInput; a build with scripting and no `json`
+did not compile (a message used a property's name, which only `json` has: from a00da30;
+`verify.sh` now checks that build). Not tested: a player's refusal of a lone ScriptInput
+(it refuses a ScriptAsset, which an input needs). The ponytail review: two trims.
+
+**Verified.** `bash scripts/verify.sh` exit 0 (OK; the build with scripting and no `json`
+now checked in it); the lite wasm 92,119 bytes brotli (217 more: an empty inputs list on
+each Bind and the refusal of a ScriptInput in a player; CI's is about 125 more, under the
+93,000 tripwire); mutation checks of the inputs (fields before `init`, `update`, the
+fields set again, the caches cleared, the guard kept both ways, a color, a Property's
+value, the call each frame, the refusals: no script, no name, two of a name, a method's
+name, a trigger's, both kinds; the `value` sugar; the name class): each caught.
+
+**Open.** As before.
+
+---
+
 ## 2026-12-02 11:38:48 - Session 4 (continued): the lite tripwire
 
 **Found.** b53e54d's CI: Windows passed (the C ABI test's link of the C runtime as a

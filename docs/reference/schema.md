@@ -204,7 +204,7 @@ Clips its parent (and everything inside it) to the outline of `source`: a Shape,
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
-| `source` | reference |  | Clip: the Shape (or Text, Image, Model) whose outline clips. Bind: the view-model Property to read. |
+| `source` | reference |  | Clip: the Shape (or Text, Image, Model) whose outline clips. Bind: the view-model Property to read. ScriptInput: the view-model Property whose value it is. |
 | `fillRule` | `nonzero` `evenodd` `clockwise` | `nonzero` | Which regions of a self-overlapping path are inside: where the outline winds round them at all (`nonzero`), an odd number of times (`evenodd`), or clockwise more than the other way (`clockwise`, as Rive's: an outline wound the other way is a hole, or nothing; the way round is the path's own, so a mirror does not change it). |
 | `invert` | boolean | `false` | `ik` Constraint: the chain bends the other way. Modifier: it changes what is outside its range and leaves what is inside. Clip: it cuts to all but the outline of its `source` (a hole in the shape of it). |
 
@@ -526,8 +526,8 @@ A key frame. Lives inside Track.
 |---|---|---|---|
 | `frame` | number | `0.0` | Frame this Key or Cue sits on. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
-| `colorValue` | color |  | Color value of a Key, a Property or a Start. |
-| `textValue` | string |  | String value of a Key, a Property or a Start (also path data for `d` tracks). |
+| `colorValue` | color |  | Color value of a Key, a Property, a Start or a ScriptInput. |
+| `textValue` | string |  | String value of a Key, a Property, a Start or a ScriptInput (also path data for `d` tracks). |
 | `interp` | `linear` `hold` `cubic` `elastic` `elasticIn` `elasticInOut` | `linear` | How the value moves from this key to the next: at a constant rate, not at all until the next key (`hold`), along a `cubic` curve, or swinging past the next key's value like a spring, on arriving (`elastic`), on leaving (`elasticIn`) or both (`elasticInOut`). On a Transition: how the cross-fade progresses (`linear`, `hold`, which switches at the end, or `cubic`). On a Modifier: how its change comes and goes over the falloff (`linear` or `cubic`). |
 | `easeX1` | number | `0.41999998688697815` | Cubic easing control point 1 x (as in CSS cubic-bezier). |
 | `easeY1` | number | `0.0` | Cubic easing control point 1 y. |
@@ -660,8 +660,8 @@ A typed value the host, listeners and state machines read and write. Lives insid
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `valueType` | `number` `bool` `trigger` `color` `string` `enum` | `number` | Type of a view-model Property. An `enum` holds one of its Option children: `value` is the Option's position, counting from 0. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
-| `colorValue` | color |  | Color value of a Key, a Property or a Start. |
-| `textValue` | string |  | String value of a Key, a Property or a Start (also path data for `d` tracks). |
+| `colorValue` | color |  | Color value of a Key, a Property, a Start or a ScriptInput. |
+| `textValue` | string |  | String value of a Key, a Property, a Start or a ScriptInput (also path data for `d` tracks). |
 
 ## Option
 
@@ -677,7 +677,7 @@ Writes a view-model Property into `property` of the parent object every frame (o
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
-| `source` | reference |  | Clip: the Shape (or Text, Image, Model) whose outline clips. Bind: the view-model Property to read. |
+| `source` | reference |  | Clip: the Shape (or Text, Image, Model) whose outline clips. Bind: the view-model Property to read. ScriptInput: the view-model Property whose value it is. |
 | `property` | property-name |  | Name of the property to animate or bind. |
 | `mul` | number | `1.0` | Bind: multiply the source number by this before writing it. |
 | `add` | number | `0.0` | Bind: add this after multiplying. |
@@ -745,8 +745,8 @@ A value the nested artboard's view-model Property `into` starts with, once, when
 |---|---|---|---|
 | `into` | string |  | Bind inside a NestedArtboard: name of the nested artboard's view-model Property (of the same type) to write the source into, every frame. Triggers fire through. Start: the Property it starts. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
-| `colorValue` | color |  | Color value of a Key, a Property or a Start. |
-| `textValue` | string |  | String value of a Key, a Property or a Start (also path data for `d` tracks). |
+| `colorValue` | color |  | Color value of a Key, a Property, a Start or a ScriptInput. |
+| `textValue` | string |  | String value of a Key, a Property, a Start or a ScriptInput (also path data for `d` tracks). |
 | `copy` | integer | `0.0` | Start: the copy of a list it starts, 1 the first, 2 the second; 0 (the default) every copy. |
 
 ## ScriptAsset
@@ -757,6 +757,18 @@ A Luau script (see docs/dev/scripting.md): its top level gives back a function t
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `code` | string |  | ScriptAsset: its Luau source, compiled when the file is loaded. |
+
+## ScriptInput
+
+An input of the script of the Bind it is in: a field of the script's `self` by its `name`, set before `init`; a number, a #color (as `0xAARRGGBB`) or a string in `value`, or the view-model Property `source` names, whose changes set it again (and call the script's `update`, and convert the Bind's value afresh). Lives inside Bind.
+
+| Property | Kind | Default | Description |
+|---|---|---|---|
+| `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
+| `source` | reference |  | Clip: the Shape (or Text, Image, Model) whose outline clips. Bind: the view-model Property to read. ScriptInput: the view-model Property whose value it is. |
+| `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
+| `colorValue` | color |  | Color value of a Key, a Property, a Start or a ScriptInput. |
+| `textValue` | string |  | String value of a Key, a Property, a Start or a ScriptInput (also path data for `d` tracks). |
 
 ## ShaderAsset
 
