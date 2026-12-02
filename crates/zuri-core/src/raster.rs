@@ -619,6 +619,12 @@ mod tests {
         let mut px = [40u8, 80, 120, 255].repeat(16);
         r.fill(&mut px, &square(0.0, 0.0, 4.0, 4.0), 0, &Paint::Solid(0xff336699), 1.0, 0, 0.0, None);
         assert!(px.chunks(4).all(|p| p == [0x33, 0x66, 0x99, 255]));
+        // (Another blend is blended, opaque or not.)
+        let mut px = [40u8, 80, 120, 255].repeat(16);
+        r.fill(&mut px, &square(0.0, 0.0, 4.0, 4.0), 0, &Paint::Solid(0xff336699), 1.0, 1, 0.0, None);
+        let mut want = [40u8, 80, 120, 255];
+        blend_px(&mut want, [0x33, 0x66, 0x99, 255], 1);
+        assert!(want != [0x33, 0x66, 0x99, 255] && px.chunks(4).all(|p| p == want));
     }
 
     // A clip's mask is of its box; one within another reads the outer's where they meet: a

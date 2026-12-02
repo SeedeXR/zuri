@@ -145,7 +145,10 @@ never committed) and from measurements of the lite wasm (2026-12-02, `zuri-lite.
   at 1.11 MB, most of it Rust's default 1 MB stack. Not worth it (measured):
   `opt-level = "z"` (-6.6% brotli, 6 to 34% slower a frame), `wasm-opt` (raw -12%,
   brotli +0.8%), SIMD by the compiler alone (no change). Not measured: a nightly
-  `build-std` with `panic_immediate_abort`, another allocator than dlmalloc.
+  `build-std` with `panic_immediate_abort`. Another allocator, measured 2026-12-02: `talc`
+  5.1 (MIT) in place of dlmalloc, the lite 2.1 KB smaller (91,845 to 89,790 brotli), the
+  same frame times, render memory the same, a nested copy about 6% more heap (1,720 bytes
+  to 1,819): the owner's call, a dependency in every player for 2 KB.
 - [x] The stack: 1 MB to 256 KB (2026-12-02): a player starts at 0.33 MB, not 1.11. The
   worst case first: 8 artboards nested, 256 levels each, crashed the player with any
   stack (the engine's own call stack ran out); nesting is now counted through nested

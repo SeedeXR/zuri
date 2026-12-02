@@ -5,6 +5,30 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 16:01:32 - Session 4 (continued): a refusal's words once; an allocator measured
+
+**Done.** A player's refusal keeps only where it was refused at each place
+(`module_path!():line!()`); the words around it are put together once, in `refused`: the
+lite 255 bytes less in brotli (92,100 to 91,845), 3.8 KB less raw.
+
+**Measured, the owner's call.** `talc` 5.1 (MIT) as the wasm allocator in place of
+dlmalloc: the lite 2.1 KB smaller (91,845 to 89,790), frame times the same (the examples
+at 500 px, two runs each), render memory the same, a nested copy about 6% more heap
+(1,720 bytes to 1,819): not taken (a dependency in every player, and memory given for
+size); in the todo.
+
+**Reviews.** The ponytail review: `[..].concat()` for the words (measured: 312 bytes more
+in the lite: kept by hand, with that said beside it); numbers the wrong way round in the
+notes (fixed). The code review: the opaque copy's test passed without the copy (it is the
+same bytes by design): a blend other than over now checks its condition (dropping
+`blend == 0` from it fails); the refusal's words are the same text as before (its test,
+from the short refusals, holds either way: a change of size only).
+
+**Verified.** `bash scripts/verify.sh` exit 0 (OK); the lite wasm 91,845 bytes brotli; the
+opaque copy's blend condition mutated: caught.
+
+---
+
 ## 2026-12-02 15:52:41 - Session 4 (continued): an opaque pixel copied, not blended
 
 **Found at the start of this unit.** ad7d55c (a clip's mask of its box) on `main`: CI
