@@ -528,6 +528,8 @@ impl Instance {
         };
         // What it was before its first change, for `tally`: a bit for each of a node's
         // first 32 slots says it is kept; past them, a look through what is kept.
+        // ponytail: that look is O(writes of the frame) per write, past the 32nd property
+        // of a node; a wider bitset if nodes with that many keyed or bound turn up.
         let bit = 1u32.checked_shl(slot.unwrap_or(list.len() - 1) as u32).unwrap_or(0);
         let kept = match bit {
             0 => self.wrote.iter().any(|w| (w.0, w.1) == (n, key)),
@@ -539,6 +541,9 @@ impl Instance {
         }
         // Transform and opacity do not change a node's local outline (a Modifier's change
         // its Text's); anything else might.
+        // ponytail: a property set and set back in a frame still drops the outline, made
+        // again at the next draw (a settled scene is drawn again only when its host asks);
+        // drop outlines in `tally`, for what changed, if that shows.
         let ab = &self.file.artboards[self.ab];
         if ab.nodes[n as usize].ty == t::MODIFIER
             || !matches!(
@@ -802,13 +807,10 @@ impl Instance {
         // Joysticks pose last: where a handle is, from -1 to 1, is how far into its
         // animation the scene is (beyond them, its first or last key holds). An animation
         // that is itself being played is left to play, so that it can be watched. Nothing
-        // was set since the last advance: nothing to pose again.
-        // ponytail: a property that the playing animation and a joystick both animate is
-        // written twice a frame, so such a scene never settles; pose only what the
-        // player did not write if scenes like that turn up.
+        // was set since the last advance: nothing to pose again. (Counted after: what the
+        // player wrote and a joystick posed back is no change.)
         let ab = &file.artboards[self.ab];
-        self.tally();
-        if self.dirty && !ab.joysticks.is_empty() {
+        if (self.dirty || !self.wrote.is_empty()) && !ab.joysticks.is_empty() {
             self.steer(ab);
         }
         // A `count` that a key or a Bind changed: the copies follow. Past what an instance
@@ -874,9 +876,9 @@ impl Instance {
 
     fn apply(&mut self, a: &Anim, frame: f32, mix: f32) {
         // Quantized, as Rive's `apply` has it: the frame it is in, whole (less a rounding
-        // error short of a whole frame, a few f32 steps at any length), but the end of a
-        // duration that is not whole.
-        let frame = if a.quantize && frame < a.duration { (frame + frame.abs().max(1.0) * 1e-6).floor() } else { frame };
+        // error short of a whole frame, a few f32 steps, never a hundredth of a frame), but
+        // the end of a duration that is not whole.
+        let frame = if a.quantize && frame < a.duration { (frame + (frame.abs().max(1.0) * 1e-6).min(0.01)).floor() } else { frame };
         for tr in &a.tracks {
             let Some(mut v) = sample(tr, frame) else { continue };
             if mix < 1.0 {

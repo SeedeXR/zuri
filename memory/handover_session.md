@@ -5,6 +5,29 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-02 18:06:02 - Session 4 (continued): what the player and a joystick both write settles
+
+**Found at the start of this unit.** d4a61b4 (tally) committed, not pushed: 30e5b19's
+waiter is on its CI rerun (macOS was cancelled, "not acquired by Runner ... capacity
+constraints": GitHub's, as for bfd1b1a). The `ponytail:` note at the joysticks said a
+property that the playing animation and a joystick both write never settles; a test
+showed it.
+
+**Done.** The joysticks pose when anything was written (`wrote`) or `dirty`, and the
+frame is counted after them, not before: the player's write and the joystick's pose back
+are no change. The note went.
+
+**Verified.** `features.rs: a_property_the_player_and_a_joystick_both_write_settles`
+(failed before); mutations killed (counted before the joysticks: that test; the gate on
+`dirty` alone: two joystick tests). Reviews: ponytail lean; code review 4 nits, all
+taken: the quantize allowance never a hundredth of a frame (it grew with the frame;
+tested at frame 149,999.92 of 300,000), and
+two `ponytail:` notes (the look past a node's 32nd slot; an outline dropped by a property
+set and set back). `bash scripts/verify.sh` OK (249 tests; the lite 92,166
+bytes brotli, about 150 of which are brotli's swing on the same code).
+
+---
+
 ## 2026-12-02 17:55:26 - Session 4 (continued): a property keyed and bound settles
 
 **Found at the start of this unit.** bfd1b1a (quantize) on `main` (CI's first try

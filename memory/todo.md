@@ -176,9 +176,8 @@ never committed) and from measurements of the lite wasm (2026-12-02, `zuri-lite.
 - [x] A frame's writes counted once (2026-12-02, `Instance::tally`): a property set and set
   back in one frame (keyed and bound) is no change, so the scene settles; before, a
   one-shot that had ended and a Bind on the same property kept the host redrawing a still
-  scene for ever (`features.rs: a_property_keyed_and_bound_settles`). A property that the
-  playing animation and a joystick both write still never settles (the joystick poses
-  after the frame's first count)
+  scene for ever (`features.rs: a_property_keyed_and_bound_settles`); and one that the
+  playing animation and a joystick both write (`a_property_the_player_and_a_joystick_both_write_settles`)
 - [ ] Blends no longer hang on document order (each mixes over what the writes before it left)
 - [x] Measured, not worth it (2026-12-02): an instance holding only what it changed (the
   design values once, in the File): a copy of `idle.json`'s row is 1,720 bytes, of which

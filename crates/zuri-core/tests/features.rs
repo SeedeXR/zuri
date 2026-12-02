@@ -5638,6 +5638,15 @@ fn a_quantized_animation_goes_a_whole_frame_at_a_time() {
         inst.advance(0.0);
         assert_eq!(x_of(&inst, "dot"), whole, "handleX {h}");
     }
+    // A long one is still in the frame it is in: 149,999.92 is frame 149,999, not the next.
+    let mut long = play(&load(
+        r#"{ "type": "Artboard", "width": 10, "height": 10, "children": [ { "type": "Node", "name": "dot" },
+          { "type": "Animation", "name": "go", "fps": 1, "duration": 300000, "quantize": true, "children": [
+            { "type": "Track", "target": "dot", "property": "x", "children": [
+              { "type": "Key", "frame": 0, "value": 0 }, { "type": "Key", "frame": 300000, "value": 300000 } ] } ] } ] }"#,
+    ));
+    long.advance(149_999.92);
+    assert_eq!(x_of(&long, "dot"), 149_999.0);
 }
 
 #[test]
@@ -5671,4 +5680,21 @@ fn a_property_keyed_and_bound_settles() {
     ));
     wide.advance(2.0);
     assert!(!wide.advance(0.1) && x_of(&wide, "dot") == 3.0);
+}
+
+#[test]
+fn a_property_the_player_and_a_joystick_both_write_settles() {
+    // `end` (played) keys `dot`'s x to 5 and ends; the joystick poses `across` (x from 10
+    // to 110) after it each frame, at its rest: 60. Set and set back: still.
+    let mut inst = play(&load(
+        r#"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "Node", "name": "dot" },
+          { "type": "Animation", "name": "end", "fps": 10, "duration": 10, "children": [
+            { "type": "Track", "target": "dot", "property": "x", "children": [ { "type": "Key", "frame": 0, "value": 0 }, { "type": "Key", "frame": 10, "value": 5 } ] } ] },
+          { "type": "Animation", "name": "across", "duration": 60, "children": [
+            { "type": "Track", "target": "dot", "property": "x", "children": [ { "type": "Key", "frame": 0, "value": 10 }, { "type": "Key", "frame": 60, "value": 110 } ] } ] },
+          { "type": "Joystick", "xAnimation": "across" } ] }"#,
+    ));
+    inst.advance(2.0);
+    assert!(!inst.advance(0.1) && x_of(&inst, "dot") == 60.0, "{}", x_of(&inst, "dot"));
 }
