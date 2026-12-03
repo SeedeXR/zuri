@@ -164,7 +164,9 @@ Enter, which clicks it.
 With objects that can have the keyboard's focus (a `Focus`), the widget's Tab and Shift-Tab move
 the scene's focus among them; past the last, Slate moves its own focus on, and when another
 widget takes Slate's focus the scene's is cleared. On the instance: `FocusNext(bBack)` (true
-while the focus is in the scene), `Focus(Name)` (empty: off everything) and `GetFocused()`. A key
+while the focus is in the scene), `Focus(Name)` (empty: off everything), `GetFocused()`, and `FocusToward(Direction)`, the nearest
+object that way (an arrow key; the widget leaves arrows to the scene's key listeners, which can
+say `"focus": "right"`). A key
 listener with a target hears keys only while the focus is on that target.
 
 ## Events

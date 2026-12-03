@@ -5,6 +5,34 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 07:11:51 - Session 4 (continued): arrow keys move the focus
+
+**Found at the start of this unit.** a80c640 (the focus Condition; the sandbox's memory
+test fills with buffers; `verify.sh` shows the sandbox run whole on a failure) on `main`.
+
+**Done.** A Listener's `focus` takes `left`, `right`, `up`, `down` (`FOCUS_LEFT` ...
+`FOCUS_DOWN`), and every host has `focus_toward(dx, dy)` (C ABI, web, Unity, Unreal): the
+focus goes to the nearest stop whose box lies past the focus's on that side, scored by the gap
+and, counted twice, how far its middle is across (CSS spatial navigation, as Rive's arrows);
+inside a scope whose `edge` is `loop` or `stop`, among what is in it; with nothing focused,
+the first. A key Listener maps the arrows in the file (`"key": "ArrowRight", "focus":
+"right"`); no host maps them itself.
+
+**Verified.** `arrows_move_the_focus_to_the_nearest_object_that_way` (round a grid, by a key
+too, nothing that way; across counted twice changes the answer; a taller one beside is not
+that way; a `stop` dialog keeps the arrows in); smoke.c, the web test, the engines' focus
+tests. Mutations killed: what is behind counted, left and right swapped, across once, the
+edge not required, the scope ignored; a check that what holds the focus is not chosen was
+taken out, as the edge rule already says so. Reviews: ponytail (two cuts), code review (the
+middles were too loose: a menu's next item down was "right"; scopes; the test of the weight;
+named constants). The lite: 95,674 (about 750 bytes, scored in a loop: iterator chains came
+to a third more), over 95,600: `LITE_LIMIT` 96,400. Gates: verify.sh green here; CI and the engines by the waiter.
+
+**Open.** Keyboard: focus in nested artboards, Rive's capture and bubbling, the `.riv`
+FocusData, an outside press that blurs.
+
+---
+
 ## 2026-12-03 05:52:10 - Session 4 (continued): a Transition's condition on the focus
 
 **Found at the start of this unit.** 0eeec0f (the wheel snap, focus fixed from review, the

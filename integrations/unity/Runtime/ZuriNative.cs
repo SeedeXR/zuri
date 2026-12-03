@@ -227,6 +227,10 @@ namespace Zuri
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         [return: MarshalAs(UnmanagedType.U1)]
+        public static extern bool zuri_instance_focus_toward(IntPtr inst, float dx, float dy);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.U1)]
         public static extern bool zuri_instance_focus(IntPtr inst, byte* name, nuint nameLen);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]

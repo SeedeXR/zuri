@@ -213,6 +213,9 @@ bool zuri_instance_key(ZuriInstance *inst, const char *key, size_t key_len, bool
  * everything); false where none can have it. focused writes the name of what has it into buf
  * and returns its length: 0 for nothing, or for one without a name. */
 bool zuri_instance_focus_next(ZuriInstance *inst, bool back);
+/* An arrow key: the focus goes to the nearest object Tab stops at the way (dx, dy) points
+ * on the screen (y down; with nothing focused, the first). False where none is that way. */
+bool zuri_instance_focus_toward(ZuriInstance *inst, float dx, float dy);
 bool zuri_instance_focus(ZuriInstance *inst, const char *name, size_t name_len);
 size_t zuri_instance_focused(const ZuriInstance *inst, char *buf, size_t cap);
 /* The events poll_events can report: the artboard's own and those of artboards nested in it. */

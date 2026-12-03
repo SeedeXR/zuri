@@ -435,6 +435,11 @@ bool UZuriInstance::FocusNext(bool bBack)
 	return zuri_instance_focus_next(Handle.Get(), bBack);
 }
 
+bool UZuriInstance::FocusToward(FVector2D Direction)
+{
+	return zuri_instance_focus_toward(Handle.Get(), static_cast<float>(Direction.X), static_cast<float>(Direction.Y));
+}
+
 bool UZuriInstance::Focus(const FString& Name)
 {
 	if (Name.IsEmpty())

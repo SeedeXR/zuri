@@ -246,6 +246,7 @@ namespace Zuri.Tests
             Assert.IsFalse(player.FocusNext(), "past the last the focus leaves the scene");
             Assert.AreEqual("", player.Focused());
             Assert.IsTrue(player.FocusNext(true) && player.Focused() == "b");
+            Assert.IsFalse(player.FocusToward(1f, 0f), "nothing is to the right of b (both are at the origin)");
             Assert.IsTrue(player.Focus("a") && !player.Focus("nope") && player.Focus(null));
             Assert.AreEqual("", player.Focused());
         }

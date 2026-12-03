@@ -145,6 +145,8 @@ test('the keyboard focus goes round by Tab and leaves at the end', () => {
   assert.ok(inst.key('Enter', true) && inst.getNumber('n') === 1);
   assert.deepEqual([inst.focusNext(), inst.focused(), inst.focusNext(true), inst.focused()], [false, '', true, 'b']);
   assert.deepEqual([inst.focus('a'), inst.focused(), inst.focus('nope'), inst.focus(null), inst.focused()], [true, 'a', false, true, '']);
+  // (Both at the origin: from a, nothing is to the right; from nothing, the first.)
+  assert.deepEqual([inst.focusToward(1, 0), inst.focused(), inst.focusToward(1, 0), inst.focused()], [true, 'a', false, 'a']);
   inst.free();
   file.free();
 });

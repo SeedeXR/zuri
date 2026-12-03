@@ -3004,6 +3004,10 @@ impl Instance {
             0 => return,
             crate::file::FOCUS_TARGET => l.target.filter(|n| self.focus_of(*n).is_some_and(|f| f.0) && self.shown(*n)).or(self.focused),
             crate::file::FOCUS_NEXT | crate::file::FOCUS_PREVIOUS => self.next_stop(l.focus == crate::file::FOCUS_PREVIOUS).unwrap_or(self.focused),
+            crate::file::FOCUS_LEFT..=crate::file::FOCUS_DOWN => {
+                let way = [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)][(l.focus - crate::file::FOCUS_LEFT) as usize];
+                self.nearest(way).or(self.focused)
+            }
             _ => None,
         };
         self.set_focus(to);
@@ -3043,7 +3047,7 @@ impl Instance {
     /// all, Some(None): the focus leaves the scene, for the host to move it on.
     fn next_stop(&self, back: bool) -> Option<Option<u32>> {
         let ab = self.def();
-        let mut stops: Vec<u32> = ab.focus.iter().filter(|f| f.1 && f.2 && self.shown(f.0)).map(|f| f.0).collect();
+        let mut stops = self.stops();
         if back {
             stops.reverse();
         }
@@ -3070,6 +3074,53 @@ impl Instance {
             scope = ab.nodes[scope as usize].parent;
         }
         Some(next)
+    }
+
+    /// The object Tab stops at (and that is shown) nearest to the focus the `way` (dx, dy) it
+    /// goes on the screen: of those whose boxes lie past the focus's on that side, the one
+    /// whose near edge is least far from it plus, counted twice, how far its middle is across
+    /// (CSS's spatial navigation, as Rive's arrows have it); so never the focus, nor what
+    /// holds it (its box holds the focus's). Within a scope around the focus whose `edge`
+    /// keeps Tab in it (`loop`, `stop`). With
+    /// nothing focused, the first in Tab's order. (Boxes are where the last step put them.)
+    fn nearest(&self, way: (f32, f32)) -> Option<u32> {
+        let ab = self.def();
+        let mut scope = self.focused.map_or(NONE, |at| ab.nodes[at as usize].parent);
+        while scope != NONE && !self.focus_of(scope).is_some_and(|f| f.2 != 0) {
+            scope = ab.nodes[scope as usize].parent;
+        }
+        let stops = self.stops();
+        let Some(at) = self.focused else { return stops.first().copied() };
+        let (_, end, middle) = self.span(at, way);
+        let mut best: Option<(f32, u32)> = None;
+        for n in stops {
+            let (near, far, across) = self.span(n, way);
+            let score = (near - end).max(0.0) + 2.0 * (across - middle).abs();
+            if near >= end - 0.5 && far > end && (scope == NONE || within_node(ab, n, scope)) && best.is_none_or(|b| score < b.0) {
+                best = Some((score, n));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// Node `n`'s box as the least and the most of it along `way`, and its middle across it.
+    fn span(&self, n: u32, way: (f32, f32)) -> (f32, f32, f32) {
+        let m = self.world[n as usize];
+        let b = self.bounds(self.def().nodes[n as usize].obj).unwrap_or([m.tx, m.ty, m.tx, m.ty]);
+        let (x, y) = ((b[0] * way.0, b[2] * way.0), (b[1] * way.1, b[3] * way.1));
+        (x.0.min(x.1) + y.0.min(y.1), x.0.max(x.1) + y.0.max(y.1), (b[0] + b[2]) * 0.5 * way.1 - (b[1] + b[3]) * 0.5 * way.0)
+    }
+
+    /// The objects Tab stops at that are shown, in the document's order.
+    fn stops(&self) -> Vec<u32> {
+        self.def().focus.iter().filter(|f| f.1 && f.2 && self.shown(f.0)).map(|f| f.0).collect()
+    }
+
+    /// An arrow key: the focus goes to the nearest object Tab stops at the `way` (dx, dy) it
+    /// points on the screen (see `nearest`), or with nothing focused to the first. False where
+    /// there is none that way (the focus stays).
+    pub fn focus_toward(&mut self, dx: f32, dy: f32) -> bool {
+        self.nearest((dx, dy)).map(|n| self.set_focus(Some(n))).is_some()
     }
 
     /// Tab (or with `back`, Shift-Tab): the focus goes on to the next object in the

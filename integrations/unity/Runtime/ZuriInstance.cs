@@ -506,6 +506,18 @@ namespace Zuri
         }
 
         /// <summary>
+        /// An arrow key: the focus goes to the nearest object Tab stops at the way
+        /// (<paramref name="dx"/>, <paramref name="dy"/>) points on the screen (y down; with nothing
+        /// focused, the first). False where none is that way.
+        /// </summary>
+        public bool FocusToward(float dx, float dy)
+        {
+            bool moved = ZuriNative.zuri_instance_focus_toward(Ptr, dx, dy);
+            GC.KeepAlive(this);
+            return moved;
+        }
+
+        /// <summary>
         /// Gives the focus to the object named <paramref name="name"/> (one with a Focus), or with
         /// null takes it off everything. False where none can have it.
         /// </summary>

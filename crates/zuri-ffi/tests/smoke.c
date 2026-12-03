@@ -138,6 +138,7 @@ int main(int argc, char **argv) {
     /* No Focus in this scene: Tab finds nothing, nothing has focus; a NULL name clears it. */
     CHECK(!zuri_instance_focus_next(inst, false) && !zuri_instance_focus(inst, "a", 1) && zuri_instance_focus(inst, NULL, 0));
     CHECK(zuri_instance_focused(inst, NULL, 0) == 0 && !zuri_instance_focus_next(NULL, true) && zuri_instance_focused(NULL, NULL, 0) == 0);
+    CHECK(!zuri_instance_focus_toward(inst, 1.0f, 0.0f) && !zuri_instance_focus_toward(NULL, 0.0f, 1.0f));
     /* Fit and alignment travel in one argument; values this runtime does not know fall back. */
     CHECK(zuri_instance_render(inst, px, W, H, ZURI_FIT_SCALE_DOWN | ZURI_ALIGN_BOTTOM_RIGHT, 0, false));
     CHECK(zuri_instance_render(inst, px, W, H, 0xffffu, 0, false));

@@ -546,6 +546,11 @@ export class Instance {
     return this.x.zuri_instance_focus_next(this.handle, back ? 1 : 0) !== 0;
   }
 
+  /** An arrow key: the focus goes to the nearest object Tab stops at the way (`dx`, `dy`) points (y down; with nothing focused, the first). False where none is that way. */
+  focusToward(dx: number, dy: number): boolean {
+    return this.x.zuri_instance_focus_toward(this.handle, dx, dy) !== 0;
+  }
+
   /** Give the focus to the object named `name` (one with a Focus), or with `null` take it off everything. False where none can have it. */
   focus(name: string | null): boolean {
     const [ptr, len] = name === null ? [0, 0] : this.name(name);

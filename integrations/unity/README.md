@@ -258,7 +258,8 @@ if (Keyboard.current != null && Keyboard.current.enterKey.wasPressedThisFrame) p
 An artboard whose objects can have the keyboard's focus (a `Focus`) moves it with
 `ZuriPlayer.FocusNext(back)` (Tab; with `back`, Shift-Tab): it returns true while the focus is
 in the scene, false once it has left past the last, when your UI moves its own focus on.
-`Focus(name)` (null: off everything) and `Focused()` set and read it. A key listener with a
+`Focus(name)` (null: off everything) and `Focused()` set and read it, and
+`FocusToward(dx, dy)` moves it to the nearest object that way (an arrow key; y down). A key listener with a
 target hears keys only while the focus is on that target. Tab, like every key, is yours to
 forward.
 

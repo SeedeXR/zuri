@@ -20,8 +20,9 @@ mkdirSync(dist, { recursive: true });
 // made it 91,902 here and 92,027 in CI, whose build is about 125 bytes larger. Raised
 // from 93,000 on 2026-12-03 for the keyboard's focus, a player feature: 94,328 here. Raised
 // from 95,000 the same day for the wheel's snap and a Transition's condition on the focus:
-// 94,938 here, 95,019 in CI.)
-const LITE_LIMIT = 95_600; // bytes, brotli: a tripwire, not the budget (100 KB)
+// 94,938 here, 95,019 in CI. Raised from 95,600 the same day for arrow keys that move the
+// focus: about 750 bytes (a loop, where iterator chains were a third more), 95,674 here.)
+const LITE_LIMIT = 96_400; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

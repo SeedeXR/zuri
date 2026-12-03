@@ -645,7 +645,7 @@ Turns a pointer event on `target`, a key, or a change of a view-model Property, 
 | `key` | string |  | Listener with event `keyDown` or `keyUp`: the key to react to, named as the web's KeyboardEvent.key names it ("Enter", "ArrowLeft", " ", "a"). Omit to react to any key. |
 | `alignTarget` | reference |  | Listener for a pointer event: an object that is moved to where the pointer is each time the Listener fires (its `x` and `y` are set, within its parent): a cursor of your own with `move`, something to drag about with `drag`. Not where the pointer leaves: it is nowhere then. |
 | `preserveOffset` | boolean | `false` | Listener with `alignTarget`: the object keeps the distance it had from the pointer when the Listener began to fire, instead of jumping to it (a thumb that is taken hold of by its edge is not pulled to its middle). |
-| `focus` | `none` `target` `next` `previous` `clear` | `none` | Listener: also moves the keyboard's focus when it fires: to its `target` (which needs a Focus), to the next or previous object in Tab's order, or off everything. |
+| `focus` | `none` `target` `next` `previous` `clear` `left` `right` `up` `down` | `none` | Listener: also moves the keyboard's focus when it fires: to its `target` (which needs a Focus), to the next or previous object in Tab's order, off everything, or to the nearest object that way on the screen (`left` ... `down`: an arrow key's, with a key Listener). |
 
 ## Event
 

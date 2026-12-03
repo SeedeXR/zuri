@@ -310,6 +310,12 @@ namespace Zuri
             return _instance != null && _instance.FocusNext(back);
         }
 
+        /// <summary>An arrow key: the focus goes to the nearest object that way on the screen (y down). False where none is.</summary>
+        public bool FocusToward(float dx, float dy)
+        {
+            return _instance != null && _instance.FocusToward(dx, dy);
+        }
+
         /// <summary>Gives the focus to the object named <paramref name="name"/>, or with null takes it off everything.</summary>
         public bool Focus(string name)
         {

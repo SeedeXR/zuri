@@ -673,6 +673,7 @@ bool FZuriFocusTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("n"), Instance->GetNumber(TEXT("n")), 1.0f);
 	TestFalse(TEXT("past the last the focus leaves the scene"), Instance->FocusNext());
 	TestTrue(TEXT("Shift-Tab from nothing: b"), Instance->FocusNext(true) && Instance->GetFocused() == TEXT("b"));
+	TestFalse(TEXT("nothing is to the right of b (both are at the origin)"), Instance->FocusToward(FVector2D(1.0, 0.0)));
 	TestTrue(TEXT("by name, and off"), Instance->Focus(TEXT("a")) && !Instance->Focus(TEXT("nope")) && Instance->Focus(FString()) && Instance->GetFocused().IsEmpty());
 
 	// The widget's Tab: on to a, then b, then out of the scene (Slate's to move on).

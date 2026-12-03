@@ -46,7 +46,8 @@ uint32_t n = zuri_instance_poll_events(inst);          /* then zuri_instance_eve
 /* zuri_instance_key reports a key (named as the web's KeyboardEvent.key) to the scene; with
  * a Focus in the scene, zuri_instance_focus_next is Tab (false once the focus left the scene:
  * move the host's own focus on), zuri_instance_focus gives the focus to an object by name
- * (NULL: off everything), zuri_instance_focused says which has it. */
+ * (NULL: off everything), zuri_instance_focused says which has it, and
+ * zuri_instance_focus_toward(inst, dx, dy) moves it to the nearest object that way. */
 /* zuri_instance_property_count / _name list properties, _option_count / _name an enum's Options:
  * by path, see below. */
 /* Also: zuri_instance_seek (scrub a directly played animation), zuri_instance_declared_event_*

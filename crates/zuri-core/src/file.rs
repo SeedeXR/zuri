@@ -129,6 +129,9 @@ pub const EVENT_BLUR: u32 = 11;
 pub const FOCUS_TARGET: u32 = 1;
 pub const FOCUS_NEXT: u32 = 2;
 pub const FOCUS_PREVIOUS: u32 = 3; // (4: clear)
+/// ... and the arrows' (`left`, `right`, `up`, `down`), in the schema's order.
+pub const FOCUS_LEFT: u32 = 5;
+pub const FOCUS_DOWN: u32 = 8;
 
 pub struct Listener {
     pub target: Option<u32>,

@@ -303,6 +303,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Zuri|Input")
 	bool FocusNext(bool bBack = false);
 
+	/** An arrow key: the focus goes to the nearest object Tab stops at the way Direction points on the screen (y down; with nothing focused, the first). @return false where none is that way. */
+	UFUNCTION(BlueprintCallable, Category = "Zuri|Input")
+	bool FocusToward(FVector2D Direction);
+
 	/** Gives the focus to the object named Name (one with a Focus); an empty name takes it off everything. @return false where none can have it. */
 	UFUNCTION(BlueprintCallable, Category = "Zuri|Input")
 	bool Focus(const FString& Name);

@@ -468,11 +468,17 @@ A state machine decides which animations play, in response to data.
   it or inside it; `focus` and `blur` Listeners hear the focus come onto their `target`
   and leave it; a Listener's `focus` moves it when it fires (`target`, its own target;
   `next`, `previous`, `clear`), which is how a press gives an object focus:
-  `{ "type": "Listener", "event": "down", "target": "field", "focus": "target" }` (a `focus` or
+  `{ "type": "Listener", "event": "down", "target": "field", "focus": "target" }`; and `left`,
+  `right`, `up`, `down` move it to the nearest object that way on the screen (one whose box
+  lies past the focus's on that side: the least gap to it, and how far across, counted
+  twice, as Rive's arrow navigation; inside a scope whose `edge` is `loop` or `stop`, among
+  what is in it; by where the last `advance` put things), so a key Listener maps the
+  arrows: `{ "type": "Listener", "event": "keyDown", "key": "ArrowRight", "focus": "right" }`
+  (the host's `focus_toward(dx, dy)` does the same) (a `focus` or
   `blur` Listener does not move it: Rive's does, a frame later). `focus_next` is true while
   the focus is in the scene after it (a `stop` keeps it), false where it left. An object
   that is no longer shown (a `solo` turned away) loses the focus, and its scopes hear `blur`. Not yet:
-  arrow keys between objects, the focus inside nested artboards (there a key, `focus` or
+  the focus inside nested artboards (there a key, `focus` or
   `blur` Listener with a `target` never hears). A Transition can wait on the focus: a
   Condition with `"focused": "field"` (in place of an `input`) holds while the focus is on
   `field` or inside it, and with `"op": "ne"` while it is not (a focus ring as a state); in

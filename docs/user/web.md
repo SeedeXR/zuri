@@ -80,7 +80,9 @@ have focus (a `Focus`), Tab into the element focuses the scene's first (Shift-Ta
 last), Tab and Shift-Tab move the scene's focus among them, and past the last the page's
 focus moves on; the scene's focus is cleared when another element takes the page's (not
 when the window only goes to the back). `instance.focusNext(back)`, `instance.focus(name)` (or `null`) and
-`instance.focused()` do the same from code. It dispatches `load`, `error`
+`instance.focused()` do the same from code, and `instance.focusToward(dx, dy)` moves the
+focus to the nearest object that way (an arrow key; the player leaves the arrows to the
+scene's key Listeners, which can say `"focus": "right"`). It dispatches `load`, `error`
 and `zuri-event` (`detail` is the event name, and `event.report` the whole report, as
 `onEvent` gets it: `event.report.from` is which nested artboard reported it); `element.player`
 is the `ZuriPlayer`.

@@ -492,6 +492,13 @@ pub unsafe extern "C" fn zuri_instance_focus_next(inst: *mut ZuriInstance, back:
     guard(false, || inst.as_mut().is_some_and(|i| i.inst.focus_next(back)))
 }
 
+/// An arrow key: the focus goes to the nearest object that Tab stops at the way (`dx`, `dy`)
+/// points on the screen (with nothing focused, the first). False where there is none that way.
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_focus_toward(inst: *mut ZuriInstance, dx: f32, dy: f32) -> bool {
+    guard(false, || inst.as_mut().is_some_and(|i| i.inst.focus_toward(dx, dy)))
+}
+
 /// The focus goes to the object named `name` (`name_len` bytes) that has a Focus, or with a
 /// NULL name off everything. False where there is no such object to have it.
 #[no_mangle]

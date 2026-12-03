@@ -2786,6 +2786,61 @@ fn focus_goes_round_by_tab_and_by_listeners() {
 }
 
 #[test]
+fn arrows_move_the_focus_to_the_nearest_object_that_way() {
+    // Four squares in a grid, a b over c d, that can have focus; the right arrow, in the
+    // file, moves it right.
+    let square = |name: &str, x: u32, y: u32| {
+        format!(
+            r##"{{ "type": "Shape", "name": "{name}", "x": {x}, "y": {y}, "children": [ {{ "type": "Rectangle", "width": 10, "height": 10 }}, {{ "type": "Fill", "color": "#ff0000" }}, {{ "type": "Focus" }} ] }}"##
+        )
+    };
+    let mut inst = play(&load(&format!(
+        r#"{{ "type": "Artboard", "width": 60, "height": 60, "children": [ {}, {}, {}, {},
+          {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [ {{ "type": "State", "name": "idle" }} ] }},
+            {{ "type": "Listener", "event": "keyDown", "key": "ArrowRight", "focus": "right" }} ] }} ] }}"#,
+        square("a", 10, 10),
+        square("b", 40, 10),
+        square("c", 12, 40),
+        square("d", 40, 40)
+    )));
+    // From nothing, the first; then round the grid; nothing that way, it stays.
+    assert!(inst.focus_toward(1.0, 0.0) && inst.focused() == Some("a"));
+    assert!(inst.key("ArrowRight", true) && inst.focused() == Some("b"));
+    assert!(inst.focus_toward(0.0, 1.0) && inst.focused() == Some("d"));
+    assert!(inst.focus_toward(-1.0, 0.0) && inst.focused() == Some("c"));
+    assert!(inst.focus_toward(0.0, -1.0) && inst.focused() == Some("a"));
+    assert!(!inst.focus_toward(-1.0, 0.0) && inst.focused() == Some("a"));
+    // Across counts twice: from f, p is 20 on and straight ahead (20), q 10 on and 8 across
+    // (26 counted twice, 18 once): p.
+    let mut weighed = play(&load(&format!(
+        r#"{{ "type": "Artboard", "width": 60, "height": 60, "children": [ {}, {}, {} ] }}"#,
+        square("f", 10, 30),
+        square("p", 40, 30),
+        square("q", 30, 38)
+    )));
+    assert!(weighed.focus(Some("f")) && weighed.focus_toward(1.0, 0.0) && weighed.focused() == Some("p"));
+    // What is not past the focus's edge that way is not that way: a taller one beside it, its
+    // middle a little to the right, is not to the right of it.
+    let mut menu = play(&load(&format!(
+        r##"{{ "type": "Artboard", "width": 60, "height": 60, "children": [ {}, {{ "type": "Shape", "name": "wide", "x": 14, "y": 30,
+          "children": [ {{ "type": "Rectangle", "width": 18, "height": 10 }}, {{ "type": "Fill", "color": "#ff0000" }}, {{ "type": "Focus" }} ] }} ] }}"##,
+        square("m", 10, 10)
+    )));
+    assert!(menu.focus(Some("m")) && !menu.focus_toward(1.0, 0.0) && menu.focused() == Some("m"));
+    // A scope that keeps Tab in (`stop`) keeps the arrows in too; and the scope that holds the
+    // focus is not where an arrow goes.
+    let mut trapped = play(&load(&format!(
+        r#"{{ "type": "Artboard", "width": 60, "height": 60, "children": [
+          {{ "type": "Node", "name": "dialog", "children": [ {{ "type": "Focus", "edge": "stop" }}, {}, {} ] }}, {} ] }}"#,
+        square("ok", 10, 10),
+        square("cancel", 40, 10),
+        square("page", 10, 45)
+    )));
+    assert!(trapped.focus(Some("ok")) && !trapped.focus_toward(0.0, 1.0) && trapped.focused() == Some("ok"));
+    assert!(trapped.focus_toward(1.0, 0.0) && trapped.focused() == Some("cancel"));
+}
+
+#[test]
 fn key_listeners_react_to_the_keys_the_host_reports() {
     let keys = r##"{ "type": "ViewModel", "children": [
             { "type": "Property", "name": "presses", "valueType": "number" },
