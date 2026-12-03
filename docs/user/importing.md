@@ -83,10 +83,14 @@ A Lottie file is JSON itself, so without `-o` the source goes to `<name>.zuri.js
 
 A **dotLottie** archive (`.lottie`: a ZIP of Lottie animations with their pictures and a
 `manifest.json`, as versions 1.0 and 2.0 of its specification have it) is read the same
-way: `zuri import wave.lottie` makes `wave.zuri.json` of the animation the archive starts
-with (the one its manifest names, or else the first it lists), with its pictures taken
-from the archive. The other animations of the archive, and its themes and state
-machines, are not imported, and the command says so. An archive is read up to 64 MB
+way: `zuri import wave.lottie` makes `wave.zuri.json` with an artboard for each of its
+animations: the one the archive starts with first (the one its manifest names, or else the
+first it lists), named after the file, which is the one a player plays; each other by its
+id, or with `-2` and on where that is taken (since 2026-12-03; one listed twice is one).
+Their pictures are taken from the archive, each unpacked once: one that animations show
+alike, under whatever name, is one, and another under a name taken is named after its
+animation (`small-pic`). Its themes and state machines are not imported, and the command
+says so. An archive is read up to 64 MB
 of unpacked files.
 
 What is imported:

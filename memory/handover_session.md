@@ -5,6 +5,31 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 10:16:10 - Session 4 (continued): every animation of a .lottie comes in
+
+**Found at the start of this unit.** 7c5d7e8 (a Lottie star rounded) on `main`.
+
+**Done.** `lib.rs: dot_lottie`: each animation the manifest lists is an artboard, the one the
+archive starts with first (named after the file: the one a player plays), the others by their
+ids; a picture two show under one name with the same bytes is one, another of that name is
+`{id}-{name}` and its Images say so (`rename_assets`); one listed that cannot be read is said.
+The note on the other animations is gone. importing.md, the todo.
+
+**Verified.** `a_dot_lottie_archive_is_its_animations` (two artboards in order, one picture;
+a clash renamed and shown by its new name; one listed and missing said; both build). Mutations
+killed: the same picture kept twice, Images not renamed, the others left out; and after review:
+names not made free, repeats imported twice, pictures shared only by name. Reviews: ponytail
+(lean), code review: an id that is the file's name, or one taken, gets `-2` and on (`free`),
+as does a picture's new name; an id listed twice is one artboard; a picture is unpacked once,
+however many animations show it (each unpack counted against the 64 MB: four of 20 MB had
+run out; not tested, it would want such an archive); a picture alike under any name is that
+one; the note says why one is not read; the doc comment. Gates: verify.sh green here; CI and
+the engines by the waiter.
+
+**Open.** A .lottie's themes and state machines.
+
+---
+
 ## 2026-12-03 09:47:11 - Session 4 (continued): a Lottie star with rounded corners
 
 **Found at the start of this unit.** 62133d6 (a Rive file's focus condition) on `main`; the

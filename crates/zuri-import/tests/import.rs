@@ -3204,7 +3204,7 @@ fn a_rive_file_comes_in_with_its_constraints() {
 }
 
 #[test]
-fn a_dot_lottie_archive_is_its_first_animation() {
+fn a_dot_lottie_archive_is_its_animations() {
     use lot::*;
     // A ZIP of `files` (name, bytes, deflated or stored as it is): each with its local
     // header, then the directory, then the record that says where the directory is.
@@ -3266,7 +3266,70 @@ fn a_dot_lottie_archive_is_its_first_animation() {
     let two = r#""animations": [{ "id": "small" }, { "id": "large" }]"#;
     let (source, notes) = import(&v1(&format!(r#"{{ "version": "1", {two}, "activeAnimationId": "large" }}"#))).unwrap();
     assert!(has(&source, 50.0) && source.contains(r#""name": "packed""#), "{source}");
-    assert_eq!(notes, [r#"the other animations of the archive (2 in all: "large" is the one it starts with)"#]);
+    // Each other animation is an artboard after it, by its id; the picture both show, the
+    // same bytes under the same name, is one.
+    let artboards = |source: &str| {
+        let doc: Value = serde_json::from_str(source).unwrap();
+        doc["children"].as_array().unwrap().iter().filter(|c| c["type"] == "Artboard").map(|c| c["name"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(artboards(&source), ["packed", "small"]);
+    assert!(has(&source, 30.0) && source.matches(r#""type": "ImageAsset""#).count() == 1 && notes.is_empty(), "{source} {notes:?}");
+    zuri_import::build(&source, &assets()).unwrap();
+    // Another picture under the same name is renamed by its animation, and what shows it says so;
+    // an animation listed and not there is said.
+    let other: &[u8] = &[5, 6, 7, 8];
+    let small_c = animation(30.0, "", "images/c.png");
+    let clash = zip(&[
+        ("manifest.json", br#"{ "version": "1", "animations": [{ "id": "large" }, { "id": "small" }, { "id": "gone" }] }"#, false),
+        ("animations/large.json", &large, false),
+        ("animations/small.json", &small_c, false),
+        ("images/b.png", png, false),
+        ("images/c.png", other, false),
+    ]);
+    let (source, notes) = import(&clash).unwrap();
+    assert!(source.contains(r#""name": "small-pic""#) && source.contains(r#""asset": "small-pic""#) && source.contains(r#""bytes": "BQYHCA==""#), "{source}");
+    assert_eq!(notes, [r#"the animation "gone" of the archive (it is not there)"#]);
+    zuri_import::build(&source, &assets()).unwrap();
+    // Names already taken are not taken again: an animation whose id is the file's name, one
+    // listed twice (one artboard), a picture whose new name another has (`-2`); and a picture
+    // another animation has under another name is that one.
+    let shows = |pictures: Value| {
+        let layers: Vec<Value> =
+            pictures.as_array().unwrap().iter().map(|p| json!({ "ty": 2, "refId": p["id"], "ip": 0, "op": 60, "ks": ks([0.0, 0.0]) })).collect();
+        json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "assets": pictures, "layers": layers }).to_string().into_bytes()
+    };
+    let picture = |id: &str, file: &str| json!({ "id": id, "w": 4, "h": 4, "u": "images/", "p": file });
+    let first = shows(json!([picture("pic", "b.png"), picture("packed-pic", "c.png")]));
+    let second = shows(json!([picture("pic", "d.png")]));
+    let third = shows(json!([picture("pic", "c.png")]));
+    let crowded = zip(&[
+        ("manifest.json", br#"{ "version": "1", "animations": [{ "id": "main" }, { "id": "packed" }, { "id": "packed" }, { "id": "third" }] }"#, false),
+        ("animations/main.json", &first, false),
+        ("animations/packed.json", &second, false),
+        ("animations/third.json", &third, false),
+        ("images/b.png", png, false),
+        ("images/c.png", other, false),
+        ("images/d.png", &[9, 9, 9, 9], false),
+    ]);
+    let (source, notes) = import(&crowded).unwrap();
+    assert_eq!(artboards(&source), ["packed", "packed-2", "third"], "{notes:?}");
+    assert!(source.contains(r#""name": "packed-pic-2""#) && source.contains(r#""asset": "packed-pic-2""#), "{source}");
+    assert_eq!(source.matches(r#""type": "ImageAsset""#).count(), 3, "{source}");
+    let doc: Value = serde_json::from_str(&source).unwrap();
+    let third_shows: Vec<_> = doc["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["name"] == "third")
+        .flat_map(|c| {
+            let mut found = Vec::new();
+            of_kind(c, "Image", &mut found);
+            found
+        })
+        .map(|image| image["asset"].clone())
+        .collect();
+    assert_eq!(third_shows, [json!("packed-pic")], "{source}");
+    zuri_import::build(&source, &assets()).unwrap();
     for manifest in [format!(r#"{{ "version": "1", {two} }}"#), format!(r#"{{ "version": "1", {two}, "activeAnimationId": "gone" }}"#)] {
         assert!(has(&import(&v1(&manifest)).unwrap().0, 30.0), "{manifest}");
     }
@@ -3290,7 +3353,8 @@ fn a_dot_lottie_archive_is_its_first_animation() {
     ]);
     let (source, notes) = import(&v2).unwrap();
     assert!(has(&source, 40.0), "{source}");
-    assert_eq!(notes, [r#"the other animations of the archive (2 in all: "one" is the one it starts with)"#, "the themes and state machines of the archive"]);
+    assert_eq!(notes, ["the themes and state machines of the archive"]);
+    assert_eq!(artboards(&source), ["packed", "zero"]);
 
     // (A byte order mark at the start of the manifest or of the animation is passed over;
     // and so is the record's own mark in the comment at the end of the archive.)

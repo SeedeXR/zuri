@@ -87,8 +87,9 @@ pub fn import_with(path: &Path, options: Options) -> Result<(String, Vec<String>
     Ok((serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n", Vec::new()))
 }
 
-/// A dotLottie archive (`.lottie`): the animation it starts with, as `lottie::lottie`
-/// makes it, with its pictures from the archive. Read against the dotLottie
+/// A dotLottie archive (`.lottie`): an artboard for each of its animations, as
+/// `lottie::lottie` makes them, the one it starts with first, with their pictures from the
+/// archive. Read against the dotLottie
 /// specifications 1.0 and 2.0 (dotlottie.io/spec, 2026-11-29): a ZIP with a
 /// `manifest.json` that lists the animations by `id`, each a Lottie JSON in
 /// `animations/` (1.0) or `a/` (2.0), and pictures in `images/` or `i/`. The one to
@@ -102,20 +103,57 @@ fn dot_lottie(bytes: &[u8], name: &str) -> Result<(serde_json::Value, Vec<String
     let listed: Vec<&str> = manifest["animations"].as_array().into_iter().flatten().filter_map(|animation| animation["id"].as_str()).collect();
     let named = [&manifest["initial"]["animation"], &manifest["activeAnimationId"]].into_iter().find_map(|id| id.as_str());
     let id = named.filter(|id| listed.contains(id)).or(listed.first().copied()).ok_or_else(|| Error("this dotLottie's manifest lists no animation".into()))?;
-    let animation = ["a", "animations"]
-        .iter()
-        .find_map(|folder| zip.read(&format!("{folder}/{id}.json")))
+    let read = |id: &str| ["a", "animations"].iter().find_map(|folder| zip.read(&format!("{folder}/{id}.json")));
+    let animation = read(id)
         .ok_or_else(|| Error(format!("this dotLottie has no animation \"{id}\" (`a/{id}.json` or `animations/{id}.json`), or it cannot be unpacked")))?;
     // A picture is named from the root of the archive (`images/img.png`), or by its
     // file name (alone, or after a folder written some other way, `/images/`): it is
     // then in `i/` or in `images/`.
+    // (Each unpacked once, however many animations show it: what is unpacked counts against
+    // what an archive may hold.)
+    let unpacked = std::cell::RefCell::new(std::collections::HashMap::new());
     let file = |named: &str| {
         let last = named.rsplit('/').next().unwrap_or(named);
-        zip.read(named).or_else(|| zip.read(&format!("i/{last}"))).or_else(|| zip.read(&format!("images/{last}")))
+        let read = || zip.read(named).or_else(|| zip.read(&format!("i/{last}"))).or_else(|| zip.read(&format!("images/{last}")));
+        unpacked.borrow_mut().entry(named.to_string()).or_insert_with(read).clone()
     };
-    let (doc, mut notes) = lottie::lottie(&animation, name, &file)?;
-    if listed.len() > 1 {
-        notes.push(format!("the other animations of the archive ({} in all: \"{id}\" is the one it starts with)", listed.len()));
+    let (mut doc, mut notes) = lottie::lottie(&animation, name, &file)?;
+    // Each other animation is an artboard after it, by its id (once, and another name where
+    // that is taken). A picture of it that one before has is that one; another under a name
+    // taken is `{id}-{name}`, and its Images say so.
+    let mut seen = std::collections::HashSet::from([id]);
+    for other in listed.iter().copied().filter(|other| seen.insert(*other)) {
+        let made = read(other).ok_or_else(|| "it is not there".to_string()).and_then(|bytes| lottie::lottie(&bytes, other, &file).map_err(|e| e.0));
+        let (more, said) = match made {
+            Ok(made) => made,
+            Err(why) => {
+                notes.push(format!("the animation \"{other}\" of the archive ({why})"));
+                continue;
+            }
+        };
+        let children = doc["children"].as_array_mut().expect("a Lottie document has children");
+        let mut renamed = std::collections::HashMap::new();
+        for mut child in more["children"].as_array().cloned().unwrap_or_default() {
+            let kind = child["type"].clone();
+            let taken = |children: &[serde_json::Value], name: &str| children.iter().any(|have| have["type"] == kind && have["name"] == name);
+            let named = child["name"].as_str().unwrap_or("").to_string();
+            if kind == "ImageAsset" {
+                if let Some(same) = children.iter().find(|have| have["type"] == "ImageAsset" && have["bytes"] == child["bytes"]) {
+                    renamed.insert(named, same["name"].as_str().unwrap_or("").to_string());
+                    continue;
+                }
+                if taken(children, &named) {
+                    let to = free(format!("{other}-{named}"), |name| taken(children, name));
+                    child["name"] = serde_json::json!(to);
+                    renamed.insert(named, to);
+                }
+            } else {
+                rename_assets(&mut child, &renamed);
+                child["name"] = serde_json::json!(free(named, |name| taken(children, name)));
+            }
+            children.push(child);
+        }
+        notes.extend(said.into_iter().filter(|note| !notes.contains(note)).collect::<Vec<_>>());
     }
     // (`themes/` and `states/` too, where writers before 2.0 are said to put them: the 1.0
     // specification has neither, and this was not checked against such a file.)
@@ -123,6 +161,24 @@ fn dot_lottie(bytes: &[u8], name: &str) -> Result<(serde_json::Value, Vec<String
         notes.push("the themes and state machines of the archive".into());
     }
     Ok((doc, notes))
+}
+
+/// `name`, or where `taken` says it is, the first of `name-2`, `name-3` ... that is not.
+fn free(name: String, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(&name) {
+        return name;
+    }
+    (2..).map(|n| format!("{name}-{n}")).find(|name| !taken(name)).expect("one is free")
+}
+
+/// What under `o` shows a picture by a name `renamed` gives another, by that one.
+fn rename_assets(o: &mut serde_json::Value, renamed: &std::collections::HashMap<String, String>) {
+    if let Some(to) = o["asset"].as_str().and_then(|asset| renamed.get(asset)) {
+        o["asset"] = serde_json::json!(to);
+    }
+    for child in o.get_mut("children").and_then(serde_json::Value::as_array_mut).into_iter().flatten() {
+        rename_assets(child, renamed);
+    }
 }
 
 /// Compile JSON source into objects, doing everything a plain compile cannot:
