@@ -376,6 +376,9 @@ What is imported:
   the artboard's and the artboard has one (it hears every key here: Rive's, only while
   something in the artboard has focus). A letter is its lower case: with Caps Lock on the
   web names it in upper case, and the keypad's digits by what they do with Num Lock off.
+  A transition's condition on the focus being in an object (with a FocusData; a group or a
+  layout) is a Condition with `focused`, `eq` or `ne`; on one without a FocusData, where
+  the focus never is, `ne` holds (no Condition) and `eq` never does.
 - Events, by their names; one that opens a link has its address. An event keyed in
   an animation is a Cue of it; a transition and a listener report the one they fire.
 - The machine an artboard says is played is the first, which is the one Zuri plays.
@@ -445,7 +448,9 @@ What is not imported: the command says which of these a file has ("not imported:
   is not the first, keys held with a modifier and their repeats (Zuri's keys have neither),
   keys on what cannot have focus (they hear nothing in Rive), keys on a layout or a
   nested artboard (Zuri's key Listeners cannot target them), a listener for focus or blur that moves the focus (Zuri's does not), focus
-  given to another object than the listener's target, a Transition's condition on the focus, and what a listener does to a nested artboard, to a view model's string,
+  given to another object than the listener's target, a condition that the focus is in what has
+  no FocusData, or another test of it than `eq` and `ne` (its transition left out, as for
+  other conditions not imported), and what a listener does to a nested artboard, to a view model's string,
   color or picture, by a value it heard (a pointer's, a key's), by a converter, or by
   another property than the one it changes, or to an input of another kind, and what
   a listener for a change brings to the pointer (it has none); what an event holds for a host to read,

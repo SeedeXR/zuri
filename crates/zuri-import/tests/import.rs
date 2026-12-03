@@ -4598,6 +4598,22 @@ fn a_rive_file_comes_in_with_its_focus() {
         (57, vec![(138, S("main"))]),
         (62, vec![]),
         (63, vec![]),
+        // From the entry, out once the focus is in the group (Rive's condition on the focus),
+        // or once it is not in a, or not in s's rectangle (which the focus never is in, having
+        // no FocusData: so it holds, and the transition has no condition). Not on a test Rive
+        // does not make of the focus (2: said).
+        (65, vec![(151, U(2))]),
+        (1038, vec![(650, U(0))]),
+        (667, vec![(977, U(3))]),
+        (65, vec![(151, U(2))]),
+        (1038, vec![(650, U(1))]),
+        (667, vec![(977, U(1))]),
+        (65, vec![(151, U(2))]),
+        (1038, vec![(650, U(1))]),
+        (667, vec![(977, U(8))]),
+        (65, vec![(151, U(2))]),
+        (1038, vec![(650, U(2))]),
+        (667, vec![(977, U(3))]),
         (64, vec![]),
         // Focus into the group, which would move it on (Zuri's does not: left out, said).
         listener(3, 13),
@@ -4632,7 +4648,15 @@ fn a_rive_file_comes_in_with_its_focus() {
         (664, vec![(971, U(81)), (972, U(1)), (973, U(1))]),
     ];
     let (source, notes) = import_bytes("focus.riv", &riv_bytes(7, &[], &objects)).unwrap();
-    assert_eq!(notes, ["a listener for focus or blur that moves the focus itself", "keys held with a modifier (Zuri's keys have none)"], "{source}");
+    assert_eq!(
+        notes,
+        [
+            "a listener for focus or blur that moves the focus itself",
+            "keys held with a modifier (Zuri's keys have none)",
+            "transitions with a condition that is not imported"
+        ],
+        "{source}"
+    );
     let doc: serde_json::Value = serde_json::from_str(&source).unwrap();
     let mut focus = Vec::new();
     of_kind(&doc, "Focus", &mut focus);
@@ -4649,6 +4673,16 @@ fn a_rive_file_comes_in_with_its_focus() {
     let mut shapes = Vec::new();
     of_kind(&doc, "Shape", &mut shapes);
     assert!(shapes.iter().any(|shape| shape["name"] == "s" && shape["children"].as_array().unwrap().iter().any(|c| c["type"] == "Focus")), "{source}");
+    let mut conditions = Vec::new();
+    of_kind(&doc, "Condition", &mut conditions);
+    assert_eq!(
+        conditions,
+        [json!({ "type": "Condition", "focused": "group", "op": "eq" }), json!({ "type": "Condition", "focused": "a", "op": "ne" })],
+        "{source}"
+    );
+    let mut transitions = Vec::new();
+    of_kind(&doc, "Transition", &mut transitions);
+    assert_eq!(transitions.len(), 3, "{source}");
     let mut listeners = Vec::new();
     of_kind(&doc, "Listener", &mut listeners);
     let said: Vec<_> = listeners.iter().map(|l| (l["event"].clone(), l["target"].clone(), l["focus"].clone())).collect();

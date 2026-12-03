@@ -5,6 +5,31 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 08:57:14 - Session 4 (continued): a Rive file's focus condition comes in
+
+**Found at the start of this unit.** ed86c35 (a Rive file's keys) on `main`.
+
+**Done.** `riv.rs: transition`: Rive's TransitionFocusCondition (1038) is a Condition with
+`focused`, of the object its TransitionPropertyComponentComparator (667) names by `objectId`
+(977), where that object has a FocusData and the op is `eq` or `ne` (Rive's, read in its
+`transition_focus_condition.cpp`: the focus on it or inside it); else its transition is left
+out, as for other conditions not imported. importing.md, the todo.
+
+**Verified.** `a_rive_file_comes_in_with_its_focus` (a transition from the entry on the focus
+in the group: the Condition, and the file builds); the importer's 38 tests. Mutations killed:
+the condition dropped, the op ignored, the op's filter removed, `ne` on what has no FocusData
+dropped. Reviews: ponytail (lean), code review: a layout with a FocusData is a `focused` (and a
+key listener's target) by its name (`focusable`), where `group` had refused it; `ne` on what has
+no FocusData holds (Rive's `focused` is false there) and so has no Condition, `eq` its
+transition left out; the test has `ne`, an op 2, and the op under 650 (TransitionViewModel
+Condition's, which Rive's focus condition writes). Not tried: a layout's (a layout made by hand
+is a heavier .riv). Gates: verify.sh green here; CI and the engines by the waiter.
+
+**Open.** Keyboard: focus in nested artboards, Rive's capture and bubbling, an outside press
+that blurs, gamepad, text input.
+
+---
+
 ## 2026-12-03 08:20:49 - Session 4 (continued): a Rive file's keys come in
 
 **Found at the start of this unit.** 54d459d (the `.riv` importer's focus) on `main`.

@@ -827,6 +827,13 @@ impl<'a> Riv<'a> {
 
     /// The name in the document of the group or Shape at `at`, if it is in the document:
     /// what a listener is on, and what it may bring to the pointer.
+    /// The name of what has the keyboard's focus at `at`, as a Listener's target or a Condition's
+    /// `focused` names it: a group (`group`), or a layout.
+    fn focusable(&self, at: Option<usize>) -> Option<String> {
+        let layout = at.filter(|at| self.made.contains(at) && self.objects[*at].name() == "LayoutComponent");
+        self.group(at).or_else(|| layout.and_then(|at| self.names.get(&at).cloned()))
+    }
+
     fn group(&self, at: Option<usize>) -> Option<String> {
         let at =
             at.filter(|at| self.made.contains(at) && matches!(self.objects[*at].name(), "Node" | "Shape" | "Image" | "Text" | "RootBone" | "Bone" | "Solo"))?;
@@ -1047,13 +1054,13 @@ impl<'a> Riv<'a> {
             // there while the focus is in it; Zuri's artboard has no Focus, and its hear all.)
             // ponytail: an artboard's here hears every key, Rive's only while something in it has focus.
             let at = place(from, "targetId");
-            let keys_on = match (self.group(at), data) {
+            let keys_on = match (self.focusable(at), data) {
                 (_, None) => None,
                 (Some(name), Some(_)) => Some(name),
                 (None, Some(_)) if at == Some(0) => None,
                 (None, Some(_)) => {
                     if !keyed.is_empty() {
-                        self.leave("keys on what Zuri's Listeners cannot target (a layout, a nested artboard)");
+                        self.leave("keys on what Zuri's Listeners cannot target (a nested artboard)");
                     }
                     keyed.clear();
                     None
@@ -1221,6 +1228,23 @@ impl<'a> Riv<'a> {
                     tests.push(json!({ "type": "Condition", "input": input, "value": 1 - op }))
                 }
                 ("TransitionTriggerCondition", Some((input, "StateMachineTrigger"))) => tests.push(json!({ "type": "Condition", "input": input })),
+                // The focus being in an object (Rive's TransitionFocusCondition): Zuri's `focused`,
+                // of the object its component comparator names, which has a FocusData.
+                // (On what has no FocusData the focus never is: `ne` holds, as a condition on an
+                // input the machine has not, and `eq` never does.)
+                ("TransitionFocusCondition", _) => {
+                    let named = test.parts.iter().map(|part| &objects[part.at]).find(|of| of.name() == "TransitionPropertyComponentComparator");
+                    let at = named.and_then(|of| place_of(of, "objectId", places));
+                    let held = at.is_some_and(|at| self.inside[at].iter().any(|c| objects[*c].name() == "FocusData"));
+                    match (held, self.focusable(at).filter(|_| op < 2)) {
+                        (true, Some(name)) => tests.push(json!({ "type": "Condition", "focused": name, "op": OPS[op] })),
+                        (false, _) if at.is_some() && op == 1 => {}
+                        _ => {
+                            self.leave("transitions with a condition that is not imported");
+                            return None;
+                        }
+                    }
+                }
                 ("TransitionViewModelCondition", _) => match self.compared(test) {
                     Some(condition) => tests.push(condition),
                     None => {
