@@ -588,16 +588,21 @@ impl Instance {
     }
 
     /// What was set since this last looked, each counted once: a property set and set
-    /// back in the same frame (keyed and bound, posed and blended) is no change, so the
-    /// scene settles.
+    /// back in the same frame (keyed and bound, posed and blended, or bound out of range and
+    /// laid out back in it) is no change, so the scene settles.
     fn tally(&mut self) {
         for (n, key, old) in self.wrote.drain(..) {
             self.touched[n as usize] = 0;
-            if self.props[n as usize].iter().find(|(k, _)| *k == key).map(|(_, v)| v) != old.as_ref() {
-                self.dirty = true;
-                self.moved |= !matches!(key, p::COLOR | p::OPACITY);
-            }
+            self.dirty |= self.props[n as usize].iter().find(|(k, _)| *k == key).map(|(_, v)| v) != old.as_ref();
         }
+    }
+
+    /// Whether what was set since `tally` last looked places anything anew (all but colors
+    /// and opacities), each against what it was then. It leaves what was set for `tally`.
+    fn placed_anew(&self) -> bool {
+        self.wrote.iter().any(|(n, key, old)| {
+            !matches!(*key, p::COLOR | p::OPACITY) && self.props[*n as usize].iter().find(|(k, _)| k == key).map(|(_, v)| v) != old.as_ref()
+        })
     }
 
     // ---- playback --------------------------------------------------------------------
@@ -842,7 +847,7 @@ impl Instance {
         }
         // Transforms follow from properties: nothing was set, or only colors and opacities,
         // nothing moved.
-        self.tally();
+        self.moved |= self.placed_anew();
         if std::mem::take(&mut self.moved) {
             self.update_world();
             // A Joystick that follows an object has its handle where that object now is
@@ -869,10 +874,11 @@ impl Instance {
                 self.steer(ab);
                 self.update_world();
             }
-            // (What laying out and steering set here is placed: nothing more moved.)
-            self.tally();
-            self.moved = false;
         }
+        // The frame's changes, each against what it was before the frame: what laying out
+        // and steering set here is placed (nothing more moved), and a value they put back
+        // where it was, after a Bind set it out of range, is no change.
+        self.tally();
         // Shaders run on time, so a scene with one keeps redrawing, but only for hosts that
         // actually draw shaders (they have supplied a texture). Others settle normally.
         std::mem::take(&mut self.dirty) || active || (self.has_shader && !self.textures.is_empty())
@@ -1385,6 +1391,18 @@ impl Instance {
         }
     }
 
+    /// What a Bind writes to where a Layout has scrolled, within how far it can go (once it
+    /// has been laid out), as laying out would put it: what reads it back reads where it is,
+    /// and it is not laid out again at every step for nothing.
+    fn in_range(&self, l: u32, prop: u16, v: PVal) -> PVal {
+        let far = self.far.get(l as usize).copied().unwrap_or(0.0);
+        match (prop, v) {
+            (p::SCROLLED, PVal::F(x)) if far > 0.0 => PVal::F(geom::within(x, 0.0, far)),
+            (p::SCROLL_PROGRESS, PVal::F(x)) if far > 0.0 => PVal::F(geom::within(x, 0.0, 1.0)),
+            (_, v) => v,
+        }
+    }
+
     /// True while a Bind that is `smooth` is still on its way.
     fn apply_binds(&mut self, dt: f32) -> bool {
         let file = self.file.clone();
@@ -1478,7 +1496,10 @@ impl Instance {
                 }
             };
             match b.dir {
-                0 => self.set(b.node, b.prop, v),
+                0 => {
+                    let v = self.in_range(b.node, b.prop, v);
+                    self.set(b.node, b.prop, v);
+                }
                 1 => to_source(self),
                 // Two-way: the side that changed since the last frame wins, the Property first.
                 // (Nor is the Property written from the object: nothing moves till it is made.)

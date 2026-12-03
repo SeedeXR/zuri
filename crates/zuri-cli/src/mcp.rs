@@ -240,7 +240,10 @@ pub fn serve() {
     // Lines as bytes: one that is not UTF-8 is a message to refuse, not the end of the input.
     while input.read_until(b'\n', &mut line).is_ok_and(|read| read > 0) {
         // (Read as a source is, so a scene sent inline nests as deep as a file may.)
-        let read = std::str::from_utf8(&line).map_err(|e| e.to_string()).and_then(|text| zuri_core::json::parse(text).map_err(|e| e.0));
+        let read = std::str::from_utf8(&line).map_err(|e| e.to_string()).and_then(|text| match zuri_core::json::shallow(text) {
+            true => zuri_core::json::parse(text).map_err(|e| e.0),
+            false => Err("the message nests too deep".to_string()),
+        });
         let reply = match read {
             _ if line.iter().all(u8::is_ascii_whitespace) => None,
             Err(e) => unreadable(-32700, format!("Parse error: {e}")),

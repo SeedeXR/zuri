@@ -256,7 +256,7 @@ const JSON_DEPTH: usize = 2 * crate::format::MAX_DEPTH as usize + 8;
 /// Whether `src` nests no deeper than `JSON_DEPTH` (what is in strings aside). serde_json's
 /// own limit, 128, is off (a file may nest 256 levels, and its source twice that); this
 /// bounds the parser's recursion in its place, before it runs.
-fn shallow(src: &str) -> bool {
+pub fn shallow(src: &str) -> bool {
     let (mut depth, mut string, mut escaped) = (0usize, false, false);
     for b in src.bytes() {
         if escaped {

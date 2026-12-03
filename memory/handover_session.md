@@ -5,6 +5,35 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 03:08:56 - Session 4 (continued): a scroll bound out of range settles
+
+**Found at the start of this unit.** 21c0905 (deep sources) on `ci`, its waiter running.
+The Layout item's note: a one-way Bind onto `scrolled` or `scrollProgress` with a value out
+of range (or where nothing scrolls) never settled; confirmed, `advance` true at every step.
+
+**Done.** `step` judged the frame's writes in two tallies, before and after laying out, so
+a Bind's 500 and laying out's 55 back were two changes. Now `placed_anew` (which leaves the
+journal) says whether to lay out, and one `tally` at the end counts each property against
+what it was before the frame. And a one-way Bind's write to `scrolled` / `scrollProgress`
+is held within how far the Layout can go (`in_range`, once it has been laid out), so a Bind
+that reads it back reads where it is, and it is not laid out again at every step. Also
+from this unit's code review of 21c0905: docs/user/format.md says how the 520-bracket bound
+and the file's own check share the refusing, and that an unoptimized build needs more stack
+than Windows' main thread; the MCP server says "the message nests too deep" for a request
+past the bound (`json::shallow` public). Measured: the editor's wasm compiles every depth
+the bound lets through (255 to 257 groups: the deepest compiles, the two past it refused as
+a file is, no trap). Closed too: the "measure first" item on raw objects (not worth it).
+
+**Verified.** `features.rs: a_scroll_bound_out_of_range_settles` (four out of range, two
+where nothing scrolls; drawn at the end, read back, settled); against the old code it fails
+on settling; mutations killed (no clamp, the tally split). Reviews: ponytail (the closure
+folded), code review (the findings above; the bound kept, its slack for properties that hold
+lists). Gates: verify.sh green here; CI and the engines by the waiter.
+
+**Open.** A Layout that cannot scroll reads back what was bound (todo, Layout).
+
+---
+
 ## 2026-12-03 02:54:07 - Session 4 (continued): a source nests as deep as a file
 
 **Found at the start of this unit.** c3cec41 (the sandbox) on `main`. The efficiency

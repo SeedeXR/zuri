@@ -877,8 +877,10 @@ A file is refused where it nests deeper than 256 levels, counted down through it
 artboards too (each nested artboard's own depth adds to where it is, 8 levels of them,
 as if each were made: one whose `count` is 0 counts too): drawing and laying out go
 that deep, and the web players' stack (256 KB) is sized for it. A JSON source may nest as deep
-as a file (twice as many brackets, an object and its `children` to a level, and a few for
-the document); one deeper is refused before it is read ("the source nests deeper than a
-file may"). Compiling and decompiling a source that deep takes 256 KB of stack in a
-release build (measured 2026-12-03: the editor's wasm has that much, a system's main thread
-more); an unoptimized build takes about 2 MB.
+as a file: one nested past 520 brackets (twice a file's levels, an object and its
+`children` to a level, and a few for the document and for properties that hold lists) is
+refused before it is read ("the source nests deeper than a file may"), and one a level or
+two deeper than a file, within those, is refused as a file is. Compiling and decompiling a
+source that deep takes 256 KB of stack in a release build (measured 2026-12-03, natively and
+in the editor's wasm, which has that much); an unoptimized build takes about 2 MB, more than
+Windows gives a program's main thread (1 MB).

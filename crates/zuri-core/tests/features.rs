@@ -3528,6 +3528,36 @@ fn layouts_scroll_what_does_not_fit() {
 }
 
 #[test]
+fn a_scroll_bound_out_of_range_settles() {
+    // A list with 55 to scroll (four rows), or none (one), its `scrolled` or
+    // `scrollProgress` bound (one way) to a value past either end: laid out, it is at that
+    // end, a Bind that reads it back reads that (where it scrolls), and the scene settles (the Bind sets it at
+    // every step, within how far it can go; where it cannot go anywhere, laying out puts it
+    // back in the same step: no change).
+    let cases = [("scrolled", 500.0, 55.0, 3), ("scrolled", -20.0, 0.0, 3), ("scrollProgress", 2.0, 55.0, 3), ("scrollProgress", -1.0, 0.0, 3)];
+    for (property, value, at, more) in cases.into_iter().chain([("scrolled", 30.0, 0.0, 0), ("scrollProgress", 0.5, 0.0, 0)]) {
+        let row = r##"{ "type": "Shape", "children": [ { "type": "Rectangle", "width": 50, "height": 20 }, { "type": "Fill", "color": "#00ff00" } ] }"##;
+        let mut inst = play(&load(&format!(
+            r#"{{ "type": "Artboard", "width": 80, "height": 120, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "pos", "valueType": "number", "value": {value} }},
+                {{ "type": "Property", "name": "seen", "valueType": "number" }} ] }},
+              {{ "type": "Layout", "name": "list", "x": 10, "y": 10, "width": 60, "height": 50, "padding": 5, "gap": 5, "flow": "column", "scroll": true, "children": [
+                {{ "type": "Bind", "source": "pos", "property": "{property}" }}, {{ "type": "Bind", "source": "seen", "property": "scrolled", "direction": "toSource" }},
+                {}{} ] }} ] }}"#,
+            row.replace(r#""type": "Shape","#, r#""type": "Shape", "name": "first","#),
+            format!(", {row}").repeat(more)
+        )));
+        assert_eq!(boxes(&inst, &["first"])[0][1], 15.0 - at, "{property} {value}");
+        assert!(!inst.advance(1.0 / 60.0) && !inst.advance(1.0 / 60.0), "{property} {value}: settled");
+        // (Where it can go nowhere, a Bind that reads it back reads what was bound: before it
+        // is first laid out, how far it can go is not known, and nothing holds it then.)
+        if more > 0 {
+            assert_eq!(inst.number("seen"), Some(at), "{property} {value}");
+        }
+    }
+}
+
+#[test]
 fn a_layout_let_go_of_goes_on_and_snaps() {
     // The list of `layouts_scroll_what_does_not_fit`: 55 to scroll, its rows starting 25
     // apart. `pos` is how far it has gone and `part` what part of the way that is.
