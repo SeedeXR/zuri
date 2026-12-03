@@ -263,6 +263,21 @@ fn path(b: &[f64], closed: bool, flip: bool) -> String {
     d + if closed { " Z" } else { "" }
 }
 
+/// The corners of a Lottie star (with an `inner` radius) or polygon as a Lottie path, as
+/// lottie-web's PolystarShape places them: round `centre`, from the top, a whole number of
+/// `points` (no fewer than 3 nor more than 1000, as a Star is), turned `rotation` degrees,
+/// and the other way round where `back` (direction 3).
+fn polystar(points: f64, outer: f64, inner: Option<f64>, rotation: f64, centre: [f64; 2], back: bool) -> J {
+    let count = points.floor().clamp(3.0, 1e3) as usize * if inner.is_some() { 2 } else { 1 };
+    let step = std::f64::consts::TAU / count as f64 * if back { -1.0 } else { 1.0 };
+    let start = rotation.to_radians() - std::f64::consts::FRAC_PI_2;
+    let corner = |n: usize| {
+        let (r, angle) = (if n % 2 == 1 { inner.unwrap_or(outer) } else { outer }, start + step * n as f64);
+        [centre[0] + r * angle.cos(), centre[1] + r * angle.sin()]
+    };
+    json!({ "c": true, "v": (0..count).map(corner).collect::<Vec<_>>(), "i": vec![[0.0; 2]; count], "o": vec![[0.0; 2]; count] })
+}
+
 /// The numbers of a bezier with its corners rounded by `radius`, as lottie-web does it
 /// (its RoundCornersModifier, read 2026-11-29): where `corners` says a point is one
 /// (both its handles lie on it), two points take its place, each `radius` from it
@@ -543,6 +558,24 @@ impl Lottie<'_> {
     /// A Rectangle, Ellipse, Star, Polygon or Path for a Lottie shape.
     fn geometry(&mut self, item: &J, round: Option<&J>, time: &Time) -> J {
         let (ty, hint) = (item["ty"].as_str().unwrap_or(""), item["nm"].as_str().unwrap_or("path"));
+        // A star or a polygon whose corners are rounded, standing still (its points, radii,
+        // turn and place, without roundness of its own; its place not split into x and y): a
+        // Path of its points, rounded as a path's corners are, also by a rounding that is
+        // keyed. (Keyed, a star is a Star still, and it is said below.)
+        let still = |prop: &J| frames(prop).is_empty();
+        let flat = [&item["os"], &item["is"]].iter().all(|prop| still(prop) && keys(prop)[0].s.first().is_none_or(|v| *v == 0.0));
+        let held = ["pt", "or", "ir", "r", "p"].iter().all(|key| still(&item[*key])) && item["p"]["s"] != true;
+        if ty == "sr" && round.is_some() && flat && held {
+            // (Read as every property is, so that an expression on one is said.)
+            let mut first = |prop: &J| self.keys(prop)[0].s.first().copied().unwrap_or(0.0);
+            let (points, outer, inner, turn) = (first(&item["pt"]), first(&item["or"]), first(&item["ir"]), first(&item["r"]));
+            let at = self.keys(&item["p"])[0].s.clone();
+            let at = [at.first().copied().unwrap_or(0.0), at.get(1).copied().unwrap_or(0.0)];
+            let shape = polystar(points, outer, (item["sy"] != 2).then_some(inner), turn, at, item["d"] == 3);
+            let mut o = obj("Path");
+            self.bezier(&mut o, hint, &json!({ "k": shape }), true, false, round, time);
+            return J::Object(o);
+        }
         let mut o = obj(match ty {
             "rc" => "Rectangle",
             "el" => "Ellipse",
@@ -568,7 +601,7 @@ impl Lottie<'_> {
                 self.set(&mut o, hint, "rotation", &item["r"], 0, 0.0, time, 1.0);
                 let first = |l: &mut Self, prop: &J| l.keys(prop)[0].s.first().copied().unwrap_or(0.0);
                 let (points, outer, inner) = (first(self, &item["pt"]), first(self, &item["or"]), first(self, &item["ir"]));
-                o.insert("points".into(), json!(points.round().clamp(3.0, 1e3) as u32));
+                o.insert("points".into(), json!(points.floor().clamp(3.0, 1e3) as u32));
                 let star = o["type"] == "Star";
                 if star && outer > 0.0 {
                     o.insert("innerRadius".into(), num((inner / outer).clamp(0.0, 1.0)));

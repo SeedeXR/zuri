@@ -154,7 +154,7 @@ What is not imported: the command says which of these a file has ("not imported:
   and turns them (each is turned after it is sized); copies beyond 1,000 a repeater,
   or 20,000 copies or 16 MB of shapes written again a file, and repeaters more than 16
   deep; keys made by time remaps beyond 100,000 numbers a file (what is keyed past them
-  stands still), and layers that come and go through remaps more than 50,000 times; rounded corners on stars and polygons; keys on the rounding of a path that is keyed itself (it is as
+  stands still), and layers that come and go through remaps more than 50,000 times; rounded corners on stars and polygons that are keyed, have roundness of their own or a place split into x and y (one that stands still is a Path of its points, rounded, also by a keyed rounding, since 2026-12-03); keys on the rounding of a path that is keyed itself (it is as
   round as at the first), a keyed rounding's keys beyond those for the 32 shortest
   sides of a path, and a point of such a path that is a corner at some keys
   only (it is not rounded); a trim on a fill, or on some only of the shapes a stroke

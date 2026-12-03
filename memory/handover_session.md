@@ -5,6 +5,35 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 09:47:11 - Session 4 (continued): a Lottie star with rounded corners
+
+**Found at the start of this unit.** 62133d6 (a Rive file's focus condition) on `main`; the
+keyboard work done but for what is open (nested artboards, gamepad, text input), which grows
+the lite (decision 7). This unit is the importer's.
+
+**Done.** `lottie.rs`: a star or a polygon whose corners a Round Corners modifier rounds, and
+which stands still (its points, radii, turn, place, the radius; no roundness of its own), is a
+Path of its points (`polystar`, after lottie-web's PolystarShape: from the top, turned
+clockwise by `r`, a star's inner points between, direction 3 the other way), rounded by the
+path's `rounded`. A keyed one is a Star still, and said. importing.md, the todo.
+
+**Verified.** `a_lottie_path_has_its_corners_rounded` (a star: a Path, its middle filled, its
+tip no longer pointed, its path's first point as worked out by hand; a polygon turned 45 is a
+square with rounded corners; a triangle turned 90 starts on the right; a keyed star said).
+Mutations killed: the tip at the bottom, no inner points, the turn the other way, never made
+a Path; and after review: a split place taken as still, a keyed rounding refused. Not
+compared with lottie-web's pixels (none at hand). Reviews: ponytail (the star made a Lottie
+path and taken through `bezier`, which finds its corners and keys the path by a keyed
+rounding; the place read once), code review: no place, or a place split into x and y, no
+longer panics (`p.s`: a Star, said); points floored and held to 3..1000 (a billion points
+had allocated without end), the Star's too (it rounded them: lottie-web floors); read through
+`self.keys`, so an expression is said; importing.md says what is a Star still. Gates:
+verify.sh green here; CI and the engines by the waiter.
+
+**Open.** A keyed star rounded (it would want a path for each key, as a keyed path has).
+
+---
+
 ## 2026-12-03 08:57:14 - Session 4 (continued): a Rive file's focus condition comes in
 
 **Found at the start of this unit.** ed86c35 (a Rive file's keys) on `main`.

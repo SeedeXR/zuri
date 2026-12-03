@@ -517,8 +517,43 @@ fn a_lottie_path_has_its_corners_rounded() {
     let (source, notes) = round(keyed((0.0, json!([square.clone()])), (30.0, json!([bent])), None), v(8));
     assert!(source.contains(r#""d": "M-20 -20 C-20 -20 12 -20 12 -20 "#), "{source}");
     assert_eq!(notes, ["rounded corners on a point of a path that is a corner at some keys only (it is not rounded)"]);
-    let star = json!([{ "ty": "sr", "sy": 1, "p": v([0, 0]), "pt": v(5), "or": v(15), "ir": v(6), "r": v(0) }, { "ty": "rd", "r": v(3) }, fill(RED)]);
-    assert_eq!(imported("round.json", json!([]), json!([layer([100.0, 100.0], star)])).1, ["rounded corners on stars and polygons"]);
+    // A star (or a polygon) that stands still is a Path of its points, rounded: its tip
+    // (15 up) no longer pointed, its middle filled; keyed, it is a Star still, and it is said.
+    let star = |points: Value| json!([{ "ty": "sr", "sy": 1, "p": v([0, 0]), "pt": points, "or": v(15), "ir": v(6), "r": v(0) }, { "ty": "rd", "r": v(3) }, fill(RED)]);
+    let (source, notes) = imported("round.json", json!([]), json!([layer([100.0, 100.0], star(v(5)))]));
+    assert!(notes.is_empty() && !source.contains(r#""Star""#) && source.contains(r#""type": "Path""#), "{source} {notes:?}");
+    assert!(red(&source, 0.0, 100, 100) && !red(&source, 0.0, 100, 86), "{source}");
+    // (Its tip at the top, (0, -15), between inner points 6 out at -126 and -54 degrees: 3
+    // toward the first of those, worked out by hand, is (-0.985, -12.166).)
+    assert!(source.contains(r#""d": "M-0.985 -12.166 "#), "{source}");
+    let polygon = json!([{ "ty": "sr", "sy": 2, "p": v([0, 0]), "pt": v(4), "or": v(20), "r": v(45) }, { "ty": "rd", "r": v(4) }, fill(RED)]);
+    let (source, notes) = imported("round.json", json!([]), json!([layer([100.0, 100.0], polygon)]));
+    // (Four points turned 45: a square of sides 28.3, its corners at (+-14.1, +-14.1), rounded.)
+    assert!(notes.is_empty() && red(&source, 0.0, 100, 100) && red(&source, 0.0, 87, 100) && !red(&source, 0.0, 86, 86), "{source}");
+    // (A triangle turned 90, clockwise as Lottie turns: its first point on the right, (20, 0),
+    // 4 toward its last, at 240 degrees: (16.536, -2).)
+    let triangle = json!([{ "ty": "sr", "sy": 2, "p": v([0, 0]), "pt": v(3), "or": v(20), "r": v(90) }, { "ty": "rd", "r": v(4) }, fill(RED)]);
+    let (source, _) = imported("round.json", json!([]), json!([layer([100.0, 100.0], triangle)]));
+    assert!(source.contains(r#""d": "M16.536 -2 "#), "{source}");
+    // A rounding that is keyed keys its path, as a path's does.
+    let rounding = json!([{ "ty": "sr", "sy": 1, "p": v([0, 0]), "pt": v(5), "or": v(15), "ir": v(6), "r": v(0) },
+        { "ty": "rd", "r": keyed((0.0, json!([0])), (30.0, json!([3])), None) }, fill(RED)]);
+    let (source, notes) = imported("round.json", json!([]), json!([layer([100.0, 100.0], rounding)]));
+    assert!(notes.is_empty() && source.contains(r#""property": "d""#), "{source} {notes:?}");
+    // One with no place is at its layer's middle; one placed by x and y apart is a Star, and
+    // said; one of a billion points has a thousand (as a Star does).
+    let unplaced = json!([{ "ty": "sr", "sy": 2, "pt": v(4), "or": v(20), "r": v(45) }, { "ty": "rd", "r": v(4) }, fill(RED)]);
+    let (source, notes) = imported("round.json", json!([]), json!([layer([100.0, 100.0], unplaced)]));
+    assert!(notes.is_empty() && red(&source, 0.0, 100, 100), "{source} {notes:?}");
+    let split =
+        json!([{ "ty": "sr", "sy": 2, "p": { "s": true, "x": v(0), "y": v(0) }, "pt": v(4), "or": v(20), "r": v(45) }, { "ty": "rd", "r": v(4) }, fill(RED)]);
+    let (source, notes) = imported("round.json", json!([]), json!([layer([100.0, 100.0], split)]));
+    assert!(source.contains(r#""Polygon""#) && notes.contains(&"rounded corners on stars and polygons".to_string()), "{source} {notes:?}");
+    let many = json!([{ "ty": "sr", "sy": 2, "p": v([0, 0]), "pt": v(1e9), "or": v(20), "r": v(0) }, { "ty": "rd", "r": v(1) }, fill(RED)]);
+    let (source, _) = imported("round.json", json!([]), json!([layer([100.0, 100.0], many)]));
+    assert!(source.matches(" C").count() <= 2000, "{} curves", source.matches(" C").count());
+    let keyed_star = star(keyed((0.0, json!([5])), (30.0, json!([6])), None));
+    assert!(imported("round.json", json!([]), json!([layer([100.0, 100.0], keyed_star)])).1.contains(&"rounded corners on stars and polygons".to_string()));
 }
 
 #[test]
