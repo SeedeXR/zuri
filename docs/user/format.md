@@ -62,6 +62,8 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   [ { "type": "DrawTarget", "target": "door" }, ... ] }` draws the group over `door`.
   What is moved keeps its place on screen, its clips and its fading; what is in a
   smaller one with DrawTargets of its own goes by that one's `drawAt`. (Rive's draw rules.)
+  The pointer still goes by the document's order: where a moved thing is drawn over
+  another, a press on both is the other's first.
 - A **Clip** child clips its parent to another shape: `{ "type": "Clip", "source": "mask" }`.
   A `source` that is a group (a Node or Bone) clips to all the Shapes drawn in it, each
   where it stands, as one; a group with none drawn clips all away (as Rive's does).

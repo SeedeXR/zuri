@@ -5,6 +5,39 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 21:05:48 - Session 4 (continued): a run's text keyed, and the keys of hidden paints
+
+**Found at the start of this unit.** 144db98 on `main`; e4ced6b (draw rules) pushed to `ci`, its
+waiter running. Of the samples' notes the most were keys: of SolidColor (86), GradientStop (24
+and 24) and TextValueRun text (48), all in studiorun.
+
+**Done.** `riv.rs`: `Turn::Text`: keys of a TextValueRun's `text` (Rive's KeyFrameString) are
+keys of the Run's `text`, by the Key's `textValue` (a `value` that begins with # is a color);
+binds of it go the same way (`keyed`, not a case of their own). `unseen`: keys of a paint of a
+Shape that is hidden at rest and not keyed to show (129) are left out unsaid: Rive draws nothing
+of them either (the 86 and 48 were so); a hidden Shape's paths are not (it still clips and takes
+the pointer). From the review of e4ced6b: keys of an owner's DrawRules other than its last (which
+Rive keeps alone) are said, not put on `drawAt`; `drawAt` neither re-outlines a node nor counts
+as a move (instance.rs); format.md says the pointer goes by the document's order. importing.md;
+the studiorun notes 34 lines to 30 (the four keys gone; LinearGradient opacity 4 to 2).
+
+**Verified.** `a_rive_file_comes_in_with_its_text` (keyed III to IV), `..._animations` (a hidden
+Shape's paint key unsaid; said where the hiding is keyed), `..._draw_rules` (two DrawRules, an
+artboard's own). Mutations killed: text keys unmapped, text as `value`, paths of a hidden Shape
+quiet, its keyed hiding ignored, keys of any DrawRules. Reviews: ponytail (`unseen` by
+`successors`); code review (the earlier DrawRules, `drawAt` re-outlining, the pointer's order
+in format.md, the trail; refused: the artboard among the named holders, whose mutant lives:
+it takes no name from what is in it, so the filter is gone; `LITE_LIMIT`, which decision 7 (the
+owner's, 2026-12-03) lets a feature raise with its reason once its cost is cut, as it was).
+Gates: verify.sh green here (lite 97,406 brotli); CI and the engines by the waiter.
+
+**Open.** The pointer by the drawn order; the layout gaps (margins, right and bottom, absolute
+by the parent's flow: two samples; the lite has about 2.5 KB to the budget); keys of a round
+gradient's ends (59 in hard-choice), of nested inputs (56), of a nested animation's speed and
+play.
+
+---
+
 ## 2026-12-03 20:26:33 - Session 4 (continued): Rive's draw rules
 
 **Found at the start of this unit.** 0787505 on `main`; dcb83e9 and 144db98 (group clips,

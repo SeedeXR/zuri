@@ -508,12 +508,13 @@ What is not imported: the command says which of these a file has ("not imported:
   as one that writes every frame (said).
   A state machine's other binds (a blend or a listener by a view model's property).
 - In animations ("keys of ..." names the object and the property): keys that are not
-  numbers or colors (what is hidden, events; which of a Solo's groups shows is in since
+  numbers, colors or a run's text (what is hidden, events; which of a Solo's groups shows is in since
   2026-12-01: such a Solo holds all of them, and Zuri's `solo` says which), the
   ends of a round gradient, a gradient's own opacity, every key of a
   rectangle, ellipse, polygon or star that is not placed by its middle (its place is
-  worked out from its size and its turn), a triangle's size, the paints of a hidden
-  Shape; a curve of values between two keys of one value (it bulges away and back) and
+  worked out from its size and its turn), a triangle's size, the paints of a Shape
+  whose being hidden is keyed (of one hidden and not keyed so, they are of what Rive
+  draws nothing of either: left out, unsaid); a curve of values between two keys of one value (it bulges away and back) and
   eases that are scripted, which go straight; and
   an elastic ease of a state machine's transition (Zuri's Transition has no swing),
   which goes straight. An elastic ease of a key is Zuri's elastic, Rive's own curve (in,

@@ -580,6 +580,7 @@ impl Instance {
                     | p::ABSOLUTE
                     | p::OPAQUE_TARGET
                     | p::SOLO
+                    | p::DRAW_AT
                     | p::SCROLLED
                     | p::SCROLL_PROGRESS
             )
@@ -611,7 +612,7 @@ impl Instance {
     /// and opacities), each against what it was then. It leaves what was set for `tally`.
     fn placed_anew(&self) -> bool {
         self.wrote.iter().any(|(n, key, old)| {
-            !matches!(*key, p::COLOR | p::OPACITY) && self.props[*n as usize].iter().find(|(k, _)| k == key).map(|(_, v)| v) != old.as_ref()
+            !matches!(*key, p::COLOR | p::OPACITY | p::DRAW_AT) && self.props[*n as usize].iter().find(|(k, _)| k == key).map(|(_, v)| v) != old.as_ref()
         })
     }
 

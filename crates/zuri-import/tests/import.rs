@@ -1214,7 +1214,8 @@ fn a_rive_file_comes_in_with_its_animations() {
     assert!(source.contains(r#""target": "Fill""#) && source.contains(r#""property": "color""#), "{source}");
 
     // A hidden Shape is in the document as its outline, with no paint: a key of its
-    // paint is of nothing, and said, and the document is still one that builds. (Places
+    // paint is of nothing, which Rive draws nothing of either (unsaid), and the document
+    // is still one that builds; but said where its being hidden is keyed (129). (Places
     // 10 to 13: the Shape, its box, its paint, the paint's color.)
     let mut unseen =
         vec![(3, vec![(parent, U(0)), (129, U(1))]), (7, vec![(parent, U(10)), (20, F(9.0))]), (20, vec![(parent, U(10))]), (18, vec![(parent, U(12))])];
@@ -1223,9 +1224,12 @@ fn a_rive_file_comes_in_with_its_animations() {
     unseen.push((37, vec![(67, U(0))]));
     unseen.extend(keyed(11, 20));
     unseen.push(key(0, 5.0, vec![]));
-    let (source, notes) = scene(unseen);
-    assert_eq!((at(&source, 0.5, 20, 50), notes), (red, vec!["keys of SolidColor colorValue".to_string()]));
+    let (source, notes) = scene(unseen.clone());
+    assert_eq!((at(&source, 0.5, 20, 50), notes.len()), (red, 0));
     assert!(source.contains(r#""property": "width""#), "{source}");
+    unseen.extend(keyed(10, 129));
+    unseen.push(key(0, 0.0, vec![]));
+    assert!(scene(unseen).1.contains(&"keys of SolidColor colorValue".to_string()));
     // Ten thousand animations of one name are each given their own, and soon.
     let (source, _) = scene(vec![animation(vec![]); 10_000]);
     assert!(source.contains(r#""name": "move 10000""#));
@@ -2549,6 +2553,19 @@ fn a_rive_file_comes_in_with_its_text() {
     };
     let run = json!({ "type": "Run", "name": "label", "text": "III", "size": 40.0, "weight": heavy });
     let fill = json!({ "type": "Fill", "color": "#ff0000" });
+
+    // A run's text keyed (KeyFrameString, 142: its `value`, 280) is keyed on the Run, by
+    // the Key's `textValue`: from III to IV at half a second.
+    let mut keyed_text = plain(vec![]);
+    keyed_text.extend([
+        (31, vec![(55, S("count")), (56, U(10)), (57, U(10))]),
+        (25, vec![(51, U(5))]),
+        (26, vec![(53, U(268))]),
+        (142, vec![(67, U(0)), (280, S("III"))]),
+        (142, vec![(67, U(5)), (280, S("IV"))]),
+    ]);
+    let (_, notes, source) = scene(1, vec![], keyed_text);
+    assert!(notes.is_empty() && source.contains(r#""property": "text""#) && source.contains(r#""textValue": "IV""#), "{notes:?} {source}");
 
     // The font comes into the document with its bytes; the Text is where the file has
     // it, its lines as far apart as the font says, its one style's paint its own, and
@@ -5012,6 +5029,18 @@ fn a_rive_file_comes_in_with_its_draw_rules() {
     ];
     let (source, notes) = scene([0, 1], 10, keyed.clone());
     assert!(source.contains(r#""property": "drawAt""#) && notes.is_empty(), "{notes:?} {source}");
+    // Of two DrawRules in one object Rive keeps the last (12, to `B`): keys of the first
+    // are of nothing, and said.
+    let second = vec![(49, vec![(parent, U(1)), (121, U(13))]), (48, vec![(parent, U(12)), (119, U(5))])];
+    let (twice, twice_notes) = scene([0, 1], 10, [second, keyed.clone()].concat());
+    assert_eq!((all(&twice, "DrawTarget").len(), twice.contains(r#""property": "drawAt""#)), (1, false), "{twice}");
+    assert_eq!(twice_notes, ["keys of DrawRules drawTargetId"]);
+    // An artboard's own rules are said, and it takes no name from what is in it.
+    let board =
+        vec![(23, vec![]), (1, vec![(4, S("Menu")), (7, F(200.0)), (8, F(100.0))]), (49, vec![(parent, U(0))]), (2, vec![(parent, U(0)), (4, S("Menu"))])];
+    let (menu, menu_notes) = import_bytes("board.riv", &riv_bytes(7, &[], &board)).unwrap();
+    assert!(all(&menu, "Node").iter().any(|node| node["name"] == "Menu"), "{menu}");
+    assert_eq!(menu_notes, ["draw rules of an artboard (what it holds is drawn in its place)"]);
     // (Keys may put on the one under a Shape that holds others: said.)
     let notes = scene([0, 1], 10, [keyed.clone(), vec![(2, vec![(parent, U(5))])]].concat()).1;
     assert_eq!(notes, ["draw rules under a Shape that holds others (under what it holds too)"]);

@@ -412,6 +412,8 @@ enum Turn {
     Moved(f64),
     Color(f64),
     Outline,
+    /// A string: a text's.
+    Text,
 }
 
 /// How much the outlines keyed in one file may weigh: one that becomes a key weighs
@@ -618,6 +620,8 @@ impl<'a> Riv<'a> {
             }
             // A paint's color is the paint's own in Zuri; and so are its soft edges.
             ("SolidColor", "colorValue") => return Some((above(i)?.0, "color", Turn::Color(1.0))),
+            // (A run's text is its own.)
+            ("TextValueRun", "text") => return Some((i, "text", Turn::Text)),
             ("Feather", "strength") => return Some((above(i)?.0, "feather", Turn::Same)),
             // (An offset in the artboard's space of a shape turned or sized is not Zuri's: its
             // keys are left out.)
@@ -648,7 +652,11 @@ impl<'a> Riv<'a> {
 
     /// Whether `frames` are keyframes (one at least) of the kind of value `turn` is of.
     fn kinds(&self, frames: &[usize], turn: &Turn) -> bool {
-        let kind = if matches!(turn, Turn::Color(_)) { "KeyFrameColor" } else { "KeyFrameDouble" };
+        let kind = match turn {
+            Turn::Color(_) => "KeyFrameColor",
+            Turn::Text => "KeyFrameString",
+            _ => "KeyFrameDouble",
+        };
         !frames.is_empty() && frames.iter().all(|k| self.objects[*k].name() == kind)
     }
 
@@ -668,12 +676,14 @@ impl<'a> Riv<'a> {
             ("KeyFrameDouble", Turn::Nudged, _) => json!(turned(from.f("value", 0.0))),
             ("KeyFrameDouble", Turn::Same | Turn::Negated | Turn::Degrees | Turn::Moved(_), _) => num(turned(from.f("value", 0.0))),
             ("KeyFrameColor", Turn::Color(fade), color) => hex(if let Some(Val::Color(color)) = color { *color } else { 0 }, *fade),
+            ("KeyFrameString", Turn::Text, _) => json!(from.text("value").unwrap_or_default()),
             _ => return None,
         };
         let mut o = Map::new();
         o.insert("type".into(), json!("Key"));
         o.insert("frame".into(), num(from.u("frame", 0) as f64 - start));
-        o.insert("value".into(), value);
+        // (A string is a Key's `textValue`: as its `value` one that begins with # is a color.)
+        o.insert(if matches!(turn, Turn::Text) { "textValue" } else { "value" }.into(), value);
         if let Some(note) = self.eased(&mut o, k, next, places, 0, true) {
             self.leave(&note);
         }
@@ -1278,6 +1288,17 @@ impl<'a> Riv<'a> {
         }
         drawn.extend(constraints.into_iter().rev());
         drawn
+    }
+
+    /// Whether `i` is (in) a paint of a Shape that is hidden (the paints of which are not in
+    /// the document) and whose being hidden is not keyed.
+    // (Not its paths: a hidden Shape still clips, and takes the pointer.)
+    fn unseen(&self, i: usize) -> bool {
+        let mut up = std::iter::successors(Some(i), |at| self.up[*at]);
+        up.by_ref().any(|at| matches!(self.objects[at].name(), "Fill" | "Stroke"))
+            && up.next().is_some_and(|shape| {
+                self.objects[shape].name() == "Shape" && self.objects[shape].u("drawableFlags", 0) & 1 != 0 && !self.moving.contains(&(shape, 129))
+            })
     }
 
     /// Rive's draw rules of `i` (the last DrawRules it holds, as Rive keeps): in `o`, a
@@ -3130,9 +3151,7 @@ impl<'a> Riv<'a> {
         }
         let key = o.u("propertyKey", 0);
         let property = u16::try_from(key).ok().and_then(property).map_or("", |property| property.0);
-        let Some((target, zuri, turn)) =
-            self.keyed(to, property).or_else(|| (class == "TextValueRun" && property == "text").then_some((to, "text", Turn::Same)))
-        else {
+        let Some((target, zuri, turn)) = self.keyed(to, property) else {
             self.leave(&format!("binds of {class}'s {property}"));
             return None;
         };
@@ -4097,9 +4116,11 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 // place; Zuri's `solo` and `drawAt` (of what holds the rules) by its number.)
                 let chosen = match (object, of) {
                     (Some(solo), Some("activeComponentId")) => r.solos.contains_key(solo).then(|| r.target(*solo)).flatten().map(|target| (target, "solo")),
-                    (Some(rules), Some("drawTargetId")) => {
-                        r.up[*rules].filter(|owner| r.made.contains(owner)).and_then(|owner| r.target(owner)).map(|target| (target, "drawAt"))
-                    }
+                    // (Of an owner's last DrawRules only: Rive keeps no other.)
+                    (Some(rules), Some("drawTargetId")) => r.up[*rules]
+                        .filter(|owner| r.made.contains(owner) && r.inside[*owner].iter().rfind(|at| objects[**at].name() == "DrawRules") == Some(rules))
+                        .and_then(|owner| r.target(owner))
+                        .map(|target| (target, "drawAt")),
                     _ => None,
                 };
                 if let (Some((target, property)), Some(at)) = (chosen, *object) {
@@ -4140,6 +4161,9 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     .and_then(|(_, _, turn)| frames.iter().enumerate().map(|(n, k)| r.key(*k, frames.get(n + 1).copied(), turn, start, places)).collect());
                 match (to.and_then(|(to, property, _)| Some((r.target(to)?.clone(), property))), keys) {
                     (Some((target, property)), Some(keys)) => tracks.push(json!({ "type": "Track", "target": target, "property": property, "children": keys })),
+                    // (Keys of a paint of a Shape that is hidden, and not keyed to show, are of
+                    // what Rive draws nothing of either: no loss.)
+                    _ if object.is_some_and(|object| r.unseen(object)) => {}
                     _ => {
                         let what = object.map(|object| objects[object].name()).filter(|name| !name.is_empty()).unwrap_or("an object of no known kind");
                         r.leave(&format!("keys of {what} {}", of.map_or(key.to_string(), str::to_string)));
