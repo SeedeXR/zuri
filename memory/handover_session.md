@@ -5,6 +5,31 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 01:23:43 - Session 4 (continued): a Cue fires a trigger; Rive's keyed nested triggers
+
+**Found at the start of this unit.** 0435a35 (keyed Properties) on `main`. Keys of a nested
+artboard's trigger (Rive's NestedTrigger, key 401, KeyFrameCallback): 3 in studiorun.
+
+**Done.** A Cue's `input`: a trigger Property it fires as playback passes it (for the whole of
+the next frame, as a Transition's Action; a Bind takes it into a nested artboard): schema,
+`Anim::cues` (frame, event, slot; a non-trigger `input` refused at load), `cues()` noting the
+slots in `Instance::cued`, made pending before the frame's triggers turn over, the frame dirty.
+A one-shot's last frame is passed by the step that lands on it (it fired a step later, or
+never where a host stopped there), once. The importer: a keyed NestedTrigger is fed by a host
+trigger (`nested ...`), bound into it, fired by a Cue at each key. format.md, importing.md,
+schema.md. Lite 95,902 to 96,187 (a field for the fired, not a list collected each frame).
+
+**Verified.** `a_cue_fires_a_trigger` (a layer moved on by it; the last frame landed on, once,
+the step dirty; a number refused), the cue test, the nested artboards import test (a keyed
+trigger: a Property, a Bind, a Cue at frame 4). Mutations killed: 9. Reviews: ponytail (the
+fed Property shorter; refused: setting `pending` in `cues()` by the instance's values, which
+needs a list collected a frame and was more wasm); code review (a Cue's input checked, dirty,
+the last frame, the schema sentence and format.md's order, the trail). Gates: verify.sh green here (lite 96,233 brotli in the gate); CI and the engines by the waiter.
+
+**Open.** A nested animation's speed and play keyed (24 and 18 in two samples).
+
+---
+
 ## 2026-12-04 00:41:52 - Session 4 (continued): an animation keys a view-model Property; Rive's keyed nested inputs
 
 **Found at the start of this unit.** 3e5ceb0 (the HashMaps) on `main`. The first of Milestone 1's

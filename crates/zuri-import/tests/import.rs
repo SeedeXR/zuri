@@ -2433,6 +2433,18 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
         "{notes:?} {source}"
     );
     assert_eq!(track["children"][1]["interp"], "hold");
+    // A trigger of the Leaf's (`poke`, the first input, a StateMachineTrigger) keyed through its
+    // NestedTrigger (122; KeyFrameCallback, 171, at frame 4, key 401) is fired by a Cue of
+    // the host's own trigger, bound into it.
+    let mut poked = leaf(0.0);
+    let at = poked.iter().position(|o| o.0 == 53).unwrap();
+    poked.insert(at + 1, (58, vec![(138, S("poke"))]));
+    let mut fired = vec![nest(1, vec![]), (95, vec![(parent, U(1)), (198, U(0))]), (122, vec![(parent, U(2))])];
+    fired.extend([(31, vec![(55, S("pulse")), (56, U(10)), (57, U(10))]), (25, vec![(51, U(3))]), (26, vec![(53, U(401))]), (171, vec![(67, U(4))])]);
+    let (drawn, notes, source) = import(vec![host("Main", fired), poked]);
+    let trigger = all(&source, "Property").into_iter().find(|p| p["valueType"] == "trigger").expect(&source);
+    assert!(source.contains(r#""type": "Cue""#) && source.contains(r#""frame": 4.0"#), "{source}");
+    assert_eq!((&drawn[0]["children"][0]["source"], &drawn[0]["children"][0]["into"], notes.len()), (&trigger["name"], &json!("poke"), 0), "{notes:?}");
     // (A number given to that bool is of another kind: said, and no Start.)
     let wrong = vec![nest(1, vec![]), (95, vec![(parent, U(1)), (198, U(0))]), (124, vec![(parent, U(2)), (239, F(0.5))])];
     let (drawn, notes, _) = import(vec![host("Main", wrong), lit]);

@@ -3795,7 +3795,9 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 // the machine that holds it: a Start, once that input has its name.)
                 for play in r.inside[nest].clone().into_iter().filter(|play| objects[*play].name() == "NestedStateMachine") {
                     // (And one keyed, which has a value if not at rest: `fed`.)
-                    for input in r.inside[play].clone().into_iter().filter(|input| matches!(objects[*input].name(), "NestedNumber" | "NestedBool")) {
+                    for input in
+                        r.inside[play].clone().into_iter().filter(|input| matches!(objects[*input].name(), "NestedNumber" | "NestedBool" | "NestedTrigger"))
+                    {
                         let (of_input, value) = (&objects[input], objects[input].u("nestedValue", 0));
                         let value = if of_input.name() == "NestedBool" { json!(value != 0) } else { num(of_input.f("nestedValue", 0.0)) };
                         let said = of_input.get("nestedValue").is_some();
@@ -3967,12 +3969,20 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         // A nested artboard's input that is keyed is fed by a Property of this artboard's,
         // which the keys key, bound into it (`given`, at the end).
         for (_, _, _, _, _, kind, value, input, _) in given.iter().filter(|given| given.0 == board) {
-            if r.moving.contains(&(*input, 238)) || r.moving.contains(&(*input, 239)) {
+            if [238, 239, 401].iter().any(|key| r.moving.contains(&(*input, *key))) {
                 // (`nested` before it, so as to take no name an input of this artboard's wants.)
                 let wanted = format!("nested {}", r.called(*input).unwrap_or_else(|| "input".into()).replace('/', "-"));
                 let name = naming.0.give(&wanted, &|_| true);
-                let kind = if *kind == "NestedBool" { "bool" } else { "number" };
-                properties.push(json!({ "type": "Property", "name": name, "valueType": kind, "value": value }));
+                let kind = match *kind {
+                    "NestedBool" => "bool",
+                    "NestedTrigger" => "trigger",
+                    _ => "number",
+                };
+                let mut property = json!({ "type": "Property", "name": name, "valueType": kind });
+                if kind != "trigger" {
+                    property["value"] = value.clone();
+                }
+                properties.push(property);
                 r.fed.insert(*input, name);
             }
         }
@@ -4176,6 +4186,15 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     continue;
                 }
                 let of = u16::try_from(*key).ok().and_then(property).map(|property| property.0);
+                // (A nested artboard's trigger keyed is fired by a Cue of its Property's at each
+                // of the keys.)
+                if let (Some(fed), 401) = (object.and_then(|at| r.fed.get(&at)).cloned(), *key) {
+                    if frames.iter().all(|k| objects[*k].name() == "KeyFrameCallback") {
+                        let at = frames.iter().map(|k| objects[*k].u("frame", 0) as f64).filter(|frame| (start..=end).contains(frame));
+                        tracks.extend(at.map(|frame| json!({ "type": "Cue", "frame": num(frame - start), "input": fed })));
+                        continue;
+                    }
+                }
                 // (A nested artboard's input keyed is its Property's `value`: a bool's held.)
                 if let (Some(fed), Some("nestedValue")) = (object.and_then(|at| r.fed.get(&at)).cloned(), of) {
                     let held = objects[object.unwrap_or_default()].name() == "NestedBool";

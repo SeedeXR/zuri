@@ -547,12 +547,13 @@ A handle that poses the scene: `handleX` and `handleY`, each from -1 to 1, say h
 
 ## Cue
 
-Reports the `emit` Event to the host each time playback passes `frame`. Lives inside Animation.
+Each time playback passes `frame`: reports the `emit` Event to the host, and fires the trigger `input` (for the whole of the next frame, as a Transition's Action does; a Bind takes it into a nested artboard). Lives inside Animation.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `frame` | number | `0.0` | Frame this Key or Cue sits on. |
 | `emit` | reference |  | An Event to report to the host when this Transition or Listener fires, or this Cue is passed. |
+| `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by, or a Cue fires. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
 
 ## Key
 
@@ -598,7 +599,7 @@ A node of the state graph. Lives inside Layer.
 | `kind` | `animation` `entry` `any` `exit` `blend` `direct` | `animation` | What a state does. `blend` mixes its BlendAnimation children along `input`; `direct` lays each of them over the design values, at its own weight. |
 | `animation` | reference |  | The Animation a State or BlendAnimation plays. |
 | `speed` | number | `1.0` | Playback speed multiplier (an Animation's, or a State's on its animation). Below 0 it plays backwards: a one-shot from its end to its start, where it ends; a State's exit time counts what has been played either way. |
-| `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
+| `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by, or a Cue fires. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
 | `stack` | `none` `frame` `design` | `none` | A blend or direct State: how its animations are laid together. `none` (Zuri's): a blend mixes the two around its input, a direct lays each over the design values. `frame` (Rive's): each in turn, at its weight, over what is there, which the frame before left: the result hangs on their order and settles over frames. `design` (Rive's 1D blend with its Reset): the same, over the design values. |
 
 ## BlendAnimation
@@ -609,7 +610,7 @@ One animation of a `blend` State, placed at `value` on the input's axis; or of a
 |---|---|---|---|
 | `animation` | reference |  | The Animation a State or BlendAnimation plays. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
-| `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
+| `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by, or a Cue fires. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
 
 ## Transition
 
@@ -635,7 +636,7 @@ A test on a view-model Property (or, with `focused`, on where the keyboard's foc
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
-| `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
+| `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by, or a Cue fires. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
 | `op` | `eq` `ne` `lt` `le` `gt` `ge` | `eq` | Comparison a Condition applies between its input and `value`. Ignored for triggers. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
 | `colorValue` | color |  | Color value of a Key, a Property, a Start, a ScriptInput or a Condition. |
@@ -649,7 +650,7 @@ Changes a view-model Property when the Transition or Listener it is in fires. Li
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
-| `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
+| `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by, or a Cue fires. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
 | `action` | `set` `toggle` `fire` `add` | `set` | What a Listener or Action does to its input: set it to `value`, toggle a bool, fire a trigger, or add `value`. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
 
@@ -662,7 +663,7 @@ Turns a pointer event on `target`, a key, or a change of a view-model Property, 
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `target` | reference |  | Track: the object to animate, or a view-model Property (its `value`). Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under. |
 | `event` | `enter` `exit` `down` `up` `click` `move` `change` `keyDown` `keyUp` `drag` `focus` `blur` | `enter` | What a Listener reacts to: a pointer event on its `target`; `drag`: each move of the pointer after it was pressed on the `target`, wherever it has gone since, until it is let go; `change`: the Property named by `with` got a new value (or, for a trigger, fired); `keyDown` / `keyUp`: the host reported a key (see `key`), with a `target` (which has a Focus) only while the focus is on it or inside it; `focus` / `blur`: the focus came onto its `target` (or inside it) or left it. |
-| `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
+| `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by, or a Cue fires. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
 | `action` | `set` `toggle` `fire` `add` | `set` | What a Listener or Action does to its input: set it to `value`, toggle a bool, fire a trigger, or add `value`. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
 | `emit` | reference |  | An Event to report to the host when this Transition or Listener fires, or this Cue is passed. |

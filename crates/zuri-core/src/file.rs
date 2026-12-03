@@ -94,7 +94,8 @@ pub struct Anim {
     pub quantize: bool,
     pub tracks: Vec<Track>,
     /// (frame, Event file index): reported when playback passes the frame.
-    pub cues: Vec<(f32, u32)>,
+    /// Each Cue: its frame, its Event (or `NONE`) and the slot of the trigger it fires (or `NONE`).
+    pub cues: Vec<(f32, u32, u32)>,
 }
 
 pub struct Cond {
@@ -840,6 +841,15 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             }
             tracks.push(Track { node, prop: def.key, keys, slot });
         }
+        // (A Cue fires a trigger, as an Action's `fire` does: no other Property.)
+        let mut cues = Vec::new();
+        for c in kids(a, t::CUE) {
+            let fires = slot(c, p::INPUT)?;
+            if fires.is_some_and(|s| out.vm[s].ty != 2) {
+                bail!("{}: a Cue's `input` is a trigger Property", describe(objects, c as usize));
+            }
+            cues.push((f(o(c), p::FRAME), o(c).uint(p::EMIT).map_or(NONE, |e| e as u32), fires.map_or(NONE, |s| s as u32)));
+        }
         anim_of.insert(a, out.anims.len());
         out.anims.push(Anim {
             name: o(a).str(p::NAME).unwrap_or("").to_string(),
@@ -849,7 +859,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             speed: f(o(a), p::SPEED),
             quantize: u(o(a), p::QUANTIZE) != 0,
             tracks,
-            cues: kids(a, t::CUE).filter_map(|c| Some((f(o(c), p::FRAME), o(c).uint(p::EMIT)? as u32))).collect(),
+            cues,
         });
     }
     let anim = |owner: u32, key: u16| o(owner).uint(key).and_then(|r| anim_of.get(&(r as u32)).copied());

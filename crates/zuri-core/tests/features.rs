@@ -6660,3 +6660,52 @@ fn an_animation_keys_a_view_model_property() {
         assert!(error.contains("a Property is keyed by its `value`, and only a number"), "{error}");
     }
 }
+
+#[test]
+fn a_cue_fires_a_trigger() {
+    // `tick` plays in a layer of its own and fires `go` at half a second; the other layer
+    // waits in `idle` and goes to `done` (which puts `dot` at 50) when `go` fires.
+    let file = load(
+        r##"{ "type": "Artboard", "width": 100, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "go", "valueType": "trigger" } ] },
+          { "type": "Shape", "name": "dot" },
+          { "type": "Animation", "name": "tick", "fps": 10, "duration": 10, "children": [ { "type": "Cue", "frame": 5, "input": "go" } ] },
+          { "type": "Animation", "name": "show", "fps": 10, "duration": 1, "children": [
+            { "type": "Track", "target": "dot", "property": "x", "children": [ { "type": "Key", "frame": 0, "value": 50 } ] } ] },
+          { "type": "StateMachine", "children": [
+            { "type": "Layer", "children": [
+              { "type": "State", "name": "entry", "kind": "entry", "children": [ { "type": "Transition", "to": "idle" } ] },
+              { "type": "State", "name": "idle", "children": [ { "type": "Transition", "to": "done", "children": [ { "type": "Condition", "input": "go" } ] } ] },
+              { "type": "State", "name": "done", "animation": "show" } ] },
+            { "type": "Layer", "children": [
+              { "type": "State", "name": "entry", "kind": "entry", "children": [ { "type": "Transition", "to": "ticking" } ] },
+              { "type": "State", "name": "ticking", "animation": "tick" } ] } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    inst.advance(0.4);
+    assert_eq!(x_of(&inst, "dot"), 0.0, "not yet");
+    for _ in 0..3 {
+        inst.advance(0.1);
+    }
+    assert_eq!(x_of(&inst, "dot"), 50.0, "fired as playback passed it");
+    // On a one-shot's last frame, it fires as a step lands there (the animation finishing),
+    // once, and that step says there is more to come (the trigger's frame).
+    let last = load(
+        r##"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "go", "valueType": "trigger" } ] },
+          { "type": "Event", "name": "end" },
+          { "type": "Animation", "fps": 10, "duration": 10, "children": [ { "type": "Cue", "frame": 10, "input": "go", "emit": "end" } ] } ] }"##,
+    );
+    let mut inst = play(&last);
+    assert!(inst.advance(1.0), "the trigger's frame is still to come");
+    assert_eq!(inst.take_events(), ["end"]);
+    inst.advance(0.1);
+    assert!(inst.take_events().is_empty(), "once");
+    // A Cue fires a trigger: no other kind of Property.
+    let number = r##"{ "zuri": 1, "children": [ { "type": "Artboard", "children": [
+      { "type": "ViewModel", "children": [ { "type": "Property", "name": "n", "valueType": "number" } ] },
+      { "type": "Animation", "children": [ { "type": "Cue", "frame": 0, "input": "n" } ] } ] } ] }"##;
+    let objects = json::compile(number, &|_| unreachable!()).unwrap();
+    let error = File::load(&format::write(&objects, 0).unwrap()).map(|_| ()).expect_err("refused").to_string();
+    assert!(error.contains("a Cue's `input` is a trigger Property"), "{error}");
+}

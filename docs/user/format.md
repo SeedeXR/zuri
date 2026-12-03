@@ -350,6 +350,9 @@ and can paint its own box:
   backwards (a negative `speed`) or when the host seeks. In a state machine the current
   state reports its cues (in a blend state, the animations that have weight); a state
   that is being faded out is silent.
+- A Cue with an `input` fires that trigger Property when playback passes its frame (for
+  the whole of the next frame, as a Transition's Action does; a Bind takes it on into a
+  nested artboard): `{ "type": "Cue", "frame": 4, "input": "poke" }`.
 - A **Joystick** poses the scene with a handle:
   `{ "type": "Joystick", "name": "look", "xAnimation": "lookAcross", "yAnimation": "lookDown" }`.
   Its `handleX` and `handleY` go from -1 to 1, and each says how far into its animation

@@ -9,7 +9,6 @@ eases that are a CubicValueInterpolator (they go straight) (285)
 fonts that no text that is drawn is in
 keys of NestedSimpleAnimation isPlaying (2)
 keys of NestedSimpleAnimation speed (6)
-keys of NestedTrigger 401 (3)
 keys of Node x
 keys of Node y
 keys of PointsPath scaleX (2)

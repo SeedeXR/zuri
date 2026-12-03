@@ -273,6 +273,8 @@ pub struct Instance {
     depth: u32,
     by: Option<(usize, usize)>,
     events: Vec<u32>,
+    /// The triggers Cues fired this frame (their slots).
+    cued: Vec<u32>,
     /// Artboard -> surface pixels, from the last render. Pointer input is mapped through it.
     pub(crate) view: Mat,
     dirty: bool,
@@ -407,6 +409,7 @@ impl Instance {
             depth,
             by: None,
             events: Vec::new(),
+            cued: Vec::new(),
             view: Mat::IDENTITY,
             dirty: true,
             moved: true,
@@ -794,7 +797,7 @@ impl Instance {
                 let time = time + (dt * a.speed) as f64;
                 let (frame, finished) = map_frame(a, time * a.fps as f64, a.speed < 0.0);
                 self.apply(a, frame, 1.0);
-                cues(a, before * a.fps as f64, time * a.fps as f64, &mut self.events);
+                cues(a, before * a.fps as f64, time * a.fps as f64, &mut self.events, &mut self.cued);
                 self.player = Player::Anim { idx, time };
                 !finished
             }
@@ -812,6 +815,12 @@ impl Instance {
             for (at, child) in copies.iter_mut().enumerate() {
                 feed(&self.vm, nest, at, child, true);
             }
+        }
+        // (What Cues fired is fired for the whole of the next frame, as a Transition's Action,
+        // which is a frame more to come.)
+        self.dirty |= !self.cued.is_empty();
+        for s in self.cued.drain(..) {
+            self.vm[s as usize].pending = true;
         }
         for v in &mut self.vm {
             v.fired = std::mem::take(&mut v.pending);
@@ -1060,7 +1069,7 @@ impl Instance {
             let direct = st.blend.iter().filter(|d| st.kind == 5 && weight(&self.vm, d) > 0.0).map(|d| d.0);
             for a in heard.chain(direct).map(|a| &ab.anims[a]) {
                 let rate = (a.fps * a.speed) as f64;
-                cues(a, before * rate, rt.time * rate, &mut self.events);
+                cues(a, before * rate, rt.time * rate, &mut self.events, &mut self.cued);
             }
             if rt.mix_dur > 0.0 {
                 rt.mix += dt / rt.mix_dur;
@@ -3730,22 +3739,29 @@ fn map_frame(a: &Anim, frames: f64, back: bool) -> (f32, bool) {
 /// lap of a loop, and in both directions of a pingpong.
 // ponytail: a cue fires at most once per call, however many laps one long step covers,
 // and not at all when time runs backwards (negative speed).
-fn cues(a: &Anim, from: f64, to: f64, out: &mut Vec<u32>) {
+fn cues(a: &Anim, from: f64, to: f64, out: &mut Vec<u32>, fired: &mut Vec<u32>) {
     let d = a.duration as f64;
-    for &(frame, event) in &a.cues {
+    for &(frame, event, slot) in &a.cues {
         let frame = frame as f64;
         let passed = |at: f64, lap: f64| {
             // The first time at or after `from` that the playhead is on `at`.
             let next = if lap > 0.0 && from > at { at + ((from - at) / lap).ceil() * lap } else { at };
             from <= next && next < to
         };
+        // (A one-shot's last frame is passed by the step that lands on it, as it finishes.)
         let hit = match a.looping {
+            0 if frame == d => from < d && to >= d,
             0 => passed(frame, 0.0),
             1 => passed(frame, d),
             _ => passed(frame, 2.0 * d) || passed(2.0 * d - frame, 2.0 * d),
         };
         if hit && (0.0..=d).contains(&frame) {
-            out.push(event);
+            if event != NONE {
+                out.push(event);
+            }
+            if slot != NONE {
+                fired.push(slot);
+            }
         }
     }
 }

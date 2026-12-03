@@ -254,7 +254,8 @@ What is imported:
   artboard's (2026-12-02) starts it there: a Start, which the nested artboard's own
   listeners may change after, as Rive's. An input keyed by the host's animation is fed by
   a Property of the host's own (named as the input is in Rive, or `nested input`), which
-  the keys key (a bool's held) and a Bind carries into the nested artboard.
+  the keys key (a bool's held) and a Bind carries into the nested artboard; a trigger
+  keyed so is fired by a Cue of its Property's at each of its keys.
 - Text, with the fonts it is in: a font that is in the file comes into the document as
   a FontAsset with its bytes, whole (give it `glyphs` to keep only the letters the
   document uses: see the format), once however many texts are in it. A Text is
