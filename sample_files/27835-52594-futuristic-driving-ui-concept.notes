@@ -1,0 +1,40 @@
+BlendState1DViewModel (2)
+CustomPropertyGroup
+Feather (192)
+ListenerBoolChange
+ListenerViewModelChange (5)
+StateMachineFireTrigger
+TrimPath (3)
+binds by a name that is not one of the artboard's view model (no manifest gives it, or it is of a nested or a host's view model) (208)
+binds of CustomPropertyBoolean's propertyValue (2)
+binds of CustomPropertyColor's propertyValue (2)
+binds of CustomPropertyNumber's propertyValue (5)
+binds of CustomPropertyString's propertyValue
+binds of TrimPath's start
+binds of a color to a stop of a gradient that is faded (2)
+binds of what an animation keys (Rive's animation has it until the value changes; Zuri's bind, every frame) (2)
+binds of what is not in the document (4)
+binds through a converter that Zuri has no Bind for (a formula, a range, an interpolator and the like)
+clipping by what is not one Shape of the document (by several, or by one that holds others)
+constraints that follow what is not in the document
+dash offsets (before the offset, a path that is not a whole number of dashes and gaps long is dashed otherwise)
+elastic eases (Zuri's swing dies away a little otherwise than Rive's) (12)
+fonts that no text that is drawn is in (2)
+images whose picture is not in the file (2)
+keys of CustomPropertyBoolean propertyValue
+keys of CustomPropertyColor propertyValue (6)
+keys of CustomPropertyNumber propertyValue (10)
+keys of CustomPropertyString propertyValue
+keys of Feather strength (31)
+keys of LayoutComponent opacity (2)
+keys of LayoutComponent width (9)
+keys of RadialGradient opacity (3)
+keys of TrimPath start (4)
+layouts placed absolutely with no left or top (Rive places them as their parent places what it lays out; here from its corner)
+layouts placed from their parent's right or bottom
+pictures that nothing drawn shows (2)
+text in a font that is not in the file (16)
+text placed by a point that depends on how its lines are set (it is measured without kerning) (13)
+texts in a layout (Rive sets their box by it: they keep their own) (2)
+transitions with a condition that is not imported (6)
+view-model properties that are view models, artboards, pictures and the like

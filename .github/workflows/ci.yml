@@ -18,6 +18,25 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      # The sample files are in Git LFS (sample_files/CREDITS.md): fetched once and cached by
+      # their hashes, one cache for every system, saved as soon as it is pulled (a run that
+      # fails later keeps it), so a run takes none of the repository's LFS bandwidth unless
+      # they change. (GitHub drops a cache not used in 7 days: then it is pulled again.)
+      - id: lfs
+        run: echo "ids=$(git lfs ls-files --long | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - id: lfs-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .git/lfs
+          key: lfs-${{ steps.lfs.outputs.ids }}
+          enableCrossOsArchive: true
+      - run: git lfs pull
+      - if: steps.lfs-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .git/lfs
+          key: lfs-${{ steps.lfs.outputs.ids }}
+          enableCrossOsArchive: true
       # One compiler version: rustfmt and clippy change between releases, and the gate
       # treats their output as errors. Keep it in step with what developers use.
       - run: rustup toolchain install 1.98 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown && rustup default 1.98
@@ -31,6 +50,9 @@ jobs:
           dotnet-version: 10.0.x
 
       - run: bash scripts/verify.sh
+        env:
+          # (The sample files' test fails here, not skips, if they are LFS pointers.)
+          ZURI_SAMPLES: "1"
 
       # The Luau guest that `scripting-isolated` embeds is committed; this builds it again from
       # its source with the pinned SDK (a download, so not in verify.sh) and fails if it differs.

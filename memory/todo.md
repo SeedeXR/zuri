@@ -71,8 +71,8 @@ Last updated: 2026-11-30 (audited against the tree on 2026-11-16).
 3. ~~Unity package id~~ -> decided by the owner on 2026-11-17: `com.seedexr.zuri`, as it was.
 4. The memory budget figure that `research/memory_structure.md` leaves blank (see `memory/test.md`).
 5. ~~Whether to commit `research/`~~ -> decided by the owner on 2026-11-17: never. It stays in `.gitignore`.
-6. Whether the Unity and Unreal plugins ship scripts in the WebAssembly sandbox (`scripting-isolated`, built 2026-12-03) in place of native Luau: a Luau bug then reaches only the sandbox, at about 37 times the time in a tight loop and 3.5 MB more a library (docs/dev/scripting.md, "Isolated"). Native until the owner says.
-7. The lite wasm's budget: 100 KB brotli, and it is 95.7 KB (2026-12-03; that day's keyboard focus, arrows, focus condition and wheel snap took about 3 KB). What is left fits a few more player features: raise the budget, keep some features out of the lite (a build feature), or spend a unit on taking size out (`twiggy top`). Until the owner says, each feature raises `LITE_LIMIT` with its reason.
+6. ~~Sandboxed scripts in the plugins~~ -> decided by the owner on 2026-12-03: native Luau. `scripting-isolated` stays a build option, off.
+7. ~~The lite wasm's budget~~ -> decided by the owner on 2026-12-03: always look for how to make the lite smaller without lowering quality and without unnecessary dependencies (a standing rule, not a one-off: each feature is measured, and its cost cut where it can be). The budget is 100 KB brotli (95.7 KB on 2026-12-03); a feature that still passes `LITE_LIMIT` once its cost is cut raises it, with its reason, as before.
 
 ## Runtime API follow-ups (found by the editor agent)
 - [x] `seek(seconds)` on an instance: core, C ABI, web (`features.rs`, `smoke.c`, web test: seek(1) equals the golden reached by 64 steps)

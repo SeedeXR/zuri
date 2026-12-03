@@ -5,6 +5,42 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 18:33:48 - Session 4 (continued): the owner's sample files in the tests and CI
+
+**Found at the start of this unit.** caa9433 (every animation of a .lottie) on `main`. The
+owner decided (2026-12-03): native Luau in the plugins (decision 6); the lite always optimised
+without lowering quality or adding dependencies (decision 7, a standing rule); and added
+`sample_files/` (five .riv and a .lottie), Creative Commons, to be in the tests and CI, in Git
+LFS (asked: the repository is public; the owner confirmed the licences and chose LFS).
+
+**Done.** `.gitattributes`: `sample_files/*.riv` and `*.lottie` in LFS. `sample_files/CREDITS.md`:
+each file's title, author, licence (the four community files CC BY 4.0, read on their rive.app
+pages 2026-12-03; the other two Creative Commons as the owner states, sources not recorded).
+`crates/zuri-import/tests/samples.rs`: each imports, builds, loads, plays two seconds and draws;
+what each leaves out equals `sample_files/<name>.notes` (`ZURI_BLESS=1` writes them); an LFS
+pointer is skipped and said, unless `ZURI_SAMPLES=1`. CI (`ci.yml`): the LFS objects cached by
+the hash of `git lfs ls-files --long` (GitHub's free LFS bandwidth is 1 GB a month; three
+systems each push would spend it in days), `git lfs pull`, and `ZURI_SAMPLES=1` for the gate.
+importing.md says so. The todo: decisions 6 and 7.
+
+**Verified.** The test passes (9 s, debug), and fails on a notes file changed. All six import,
+build and draw (rendered at one second, looked at: each as its original at a glance; not yet
+compared with Rive's or lottie-web's pixels). Their notes are the gap list: Feather (in all
+three Rive files with it: 81 to 192), DrawRules, Joysticks, elastic eases, clips, layouts.
+Reviews: ponytail (the unpremultiply that changed no alpha; the test's workings out of
+the user docs), code review: `the_eyes.riv` and `sample_animation.lottie` have no author or
+source, which Creative Commons asks for, so they stay out of the repository (in
+`.git/info/exclude`, run by the test where they are on a disk) until the owner says who made
+them; the LFS cache restored, pulled, then saved at once (a red run keeps it), one key for
+every system; notes of no sample fail; extensions in any case; a hundredth of the frame drawn,
+and every artboard played; the budget's figures kept in decision 7. Gates: verify.sh green
+here; CI and the engines by the waiter.
+
+**Open.** The two files' authors and sources (asked of the owner). Next: Rive's Feather as a paint's `feather` (Zuri has it), against Rive's renders;
+a reference renderer (Rive's web runtime, lottie-web) for pixel comparisons.
+
+---
+
 ## 2026-12-03 10:16:10 - Session 4 (continued): every animation of a .lottie comes in
 
 **Found at the start of this unit.** 7c5d7e8 (a Lottie star rounded) on `main`.
