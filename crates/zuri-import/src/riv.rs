@@ -980,11 +980,20 @@ impl<'a> Riv<'a> {
             if from.name() == "StateMachineListenerSingle" {
                 heard.push(from.u("listenerTypeValue", 0));
             }
+            // (What hears the focus, or is given it, has a FocusData: Rive's without one hears nothing.)
+            let data = place(from, "targetId").and_then(|t| self.inside[t].iter().find(|c| objects[**c].name() == "FocusData")).map(|c| &objects[*c]);
+            if heard.iter().any(|kind| matches!(kind, 13 | 14)) && data.is_none() {
+                self.leave("a listener for focus or blur on what cannot have it (it hears nothing)");
+                heard.retain(|kind| !matches!(kind, 13 | 14));
+                if heard.is_empty() {
+                    continue;
+                }
+            }
             let kinds: Vec<&str> = heard
                 .iter()
                 .filter_map(|kind| {
                     Some(
-                        [(0, "enter"), (1, "exit"), (2, "down"), (3, "up"), (4, "move"), (6, "click"), (12, "drag")]
+                        [(0, "enter"), (1, "exit"), (2, "down"), (3, "up"), (4, "move"), (6, "click"), (12, "drag"), (13, "focus"), (14, "blur")]
                             .into_iter()
                             .find(|event| event.0 == *kind)?
                             .1,
@@ -1036,6 +1045,22 @@ impl<'a> Riv<'a> {
                         Some(event) => vec![("emit", json!(event))],
                         None => vec![],
                     },
+                    // What it does to the keyboard's focus: to the listener's own target (Zuri's
+                    // `target`; another object is not said), off everything, or on as Tab and the
+                    // arrows take it.
+                    // (Rive's on what cannot have focus does nothing: nor does it here.)
+                    ("FocusActionTarget", _) if data.is_none_or(|data| data.u("canFocus", 1) == 0) && place(does, "targetId") == place(from, "targetId") => {
+                        continue
+                    }
+                    ("FocusActionTarget", _) if !o.contains_key("focus") && place(does, "targetId") == place(from, "targetId") => {
+                        vec![("focus", json!("target"))]
+                    }
+                    ("FocusActionClear", _) if !o.contains_key("focus") => vec![("focus", json!("clear"))],
+                    ("FocusActionTraversal", _) if !o.contains_key("focus") => {
+                        // (A kind Rive added since is `next` there, as one it does not know.)
+                        let way = ["next", "previous", "up", "down", "left", "right"].get(does.u("traversalKind", 0) as usize).unwrap_or(&"next");
+                        vec![("focus", json!(way))]
+                    }
                     ("ListenerAlignTarget", _) => match self.group(place(does, "targetId")).filter(|_| !o.contains_key("alignTarget")) {
                         Some(to) => vec![("alignTarget", json!(to)), ("preserveOffset", json!(does.u("preserveOffset", 0) != 0))],
                         None => vec![],
@@ -1064,6 +1089,15 @@ impl<'a> Riv<'a> {
                 if o["event"] == "change" {
                     o.remove("alignTarget");
                     o.remove("preserveOffset");
+                    // (Nor a focus to its target: it has none.)
+                    if o.get("focus").is_some_and(|focus| focus == "target") {
+                        o.remove("focus");
+                        self.leave("focus given to the target of a listener for a change of the view model (it has no target)");
+                    }
+                }
+                // (Nor does Zuri's move the focus as it hears it move: Rive's does, a frame later.)
+                if (o["event"] == "focus" || o["event"] == "blur") && o.remove("focus").is_some() {
+                    self.leave("a listener for focus or blur that moves the focus itself");
                 }
                 children.push(J::Object(o));
             }
@@ -1172,7 +1206,8 @@ impl<'a> Riv<'a> {
         let (mut drawn, mut constraints, mut index) = (Vec::new(), Vec::new(), BTreeMap::new());
         for child in self.inside[i].clone().into_iter().rev() {
             match self.drawable(child, i) {
-                Some(o) if o["type"] == "Constraint" => constraints.push(o),
+                // (And a Focus, which is no more drawn than a Constraint.)
+                Some(o) if o["type"] == "Constraint" || o["type"] == "Focus" => constraints.push(o),
                 Some(o) => {
                     drawn.push(o);
                     index.insert(child, drawn.len() as u64);
@@ -1706,7 +1741,7 @@ impl<'a> Riv<'a> {
             self.stack.push(i);
         }
         // (Its Constraints are its own, in a group or not.)
-        let alone = own.as_ref().filter(|_| below.iter().all(|o| o["type"] == "Constraint") && !apart).map(|own| own.0);
+        let alone = own.as_ref().filter(|_| below.iter().all(|o| o["type"] == "Constraint" || o["type"] == "Focus") && !apart).map(|own| own.0);
         let mut placed = self.placed(alone.unwrap_or("Node"), i, true);
         match own {
             Some((ty, o)) if alone.is_some() => {
@@ -1918,6 +1953,17 @@ impl<'a> Riv<'a> {
                 self.layout(i).map(|(o, _)| o)
             }
             ty if CONSTRAINTS.contains(&ty) => self.constraint(i),
+            // (Its parent can have the keyboard's focus: Zuri's Focus, which says the same.)
+            "FocusData" => {
+                let mut o = Map::from_iter([("type".to_string(), json!("Focus"))]);
+                for (key, _) in [("canFocus", "canFocus"), ("traverse", "canTraverse")].into_iter().filter(|said| from.u(said.1, 1) == 0) {
+                    o.insert(key.into(), json!(false));
+                }
+                if let Some(edge) = ["loop", "stop"].get((from.u("edgeBehaviorValue", 0) as usize).wrapping_sub(1)) {
+                    o.insert("edge".into(), json!(edge));
+                }
+                Some(J::Object(o))
+            }
             // (Type 9 was the PathComposer of older files: every Shape has one, and it draws nothing.)
             "" if from.ty == 9 => None,
             _ => {
@@ -2121,7 +2167,7 @@ impl<'a> Riv<'a> {
                 _ => (self.drawable(at, i), None),
             };
             let Some(mut child) = made_child else { continue };
-            if child["type"] == "Constraint" {
+            if child["type"] == "Constraint" || child["type"] == "Focus" {
                 constraints.push(child);
                 continue;
             }
@@ -3141,7 +3187,8 @@ fn machines(objects: &[Obj], places: &[usize], end: usize) -> Vec<Part> {
             _ if name.starts_with("StateMachine") => 1,
             _ if name.ends_with("Transition") || name.starts_with("BlendAnimation") => 3,
             // (Every kind of state, known here or not: a transition counts them.)
-            _ if name.ends_with("State") || name.starts_with("BlendState") || name.starts_with("Listener") => 2,
+            // (A listener's actions: its changes, and what it does to the focus.)
+            _ if name.ends_with("State") || name.starts_with("BlendState") || name.starts_with("Listener") || name.starts_with("FocusAction") => 2,
             _ if name.ends_with("Condition") => 4,
             // (What a condition on a view model compares: each side a comparator, after the
             // property it reads and the bind of that, where it reads one.)
@@ -3307,7 +3354,8 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 let shown = places.get(objects[i].u("activeComponentId", 0) as usize);
                 for child in std::mem::take(&mut inside[i]) {
                     // (What clips it and what constrains it are not among what it chooses from.)
-                    if Some(&child) == shown || objects[child].name() == "ClippingShape" || objects[child].name().ends_with("Constraint") {
+                    if Some(&child) == shown || matches!(objects[child].name(), "ClippingShape" | "FocusData") || objects[child].name().ends_with("Constraint")
+                    {
                         inside[i].push(child);
                     } else {
                         up[child] = None;

@@ -5,6 +5,39 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 07:41:40 - Session 4 (continued): the `.riv` importer's focus
+
+**Found at the start of this unit.** 5da8b08 (arrow keys) on `main`. The lite at 95.7 of
+its 100 KB: recorded as the owner's open decision 7; this unit is the importer's (no lite).
+
+**Done.** `riv.rs`: a FocusData (653, as the key table of commit aa5f224b has it: canFocus
+953, canTouch 954, canTraverse 955, edgeBehaviorValue 956) is a Focus, set aside from what is
+drawn and laid out as a Constraint is; listener types 13 and 14 are `focus` and `blur` (only
+on a target with a FocusData: Rive's without one hears nothing, said); FocusActionTarget (on
+the listener's own target), FocusActionClear and FocusActionTraversal (next, previous, up,
+down, left, right) are the Listener's `focus`, and are nested under their listener as its
+other actions are (a class that begins `FocusAction`); a focus or blur listener's own move is
+left out and said. docs/user/importing.md, the todo.
+
+**Verified.** `import.rs: a_rive_file_comes_in_with_its_focus` (a .riv made in the test: three
+FocusData, five listeners, what is said; it builds and Tab stops where it should); the
+importer's 37 tests. Mutations killed: the focus events not read, a moving focus kept,
+FocusData not read. Not tried: a FocusData in a layout (the path is the Constraint's), a
+real file from Rive with focus (none at hand). Reviews: ponytail (the flags written as the
+`false` they are), code review: a FocusActionTarget on what cannot have focus is Rive's
+nothing (it broke the build); a Shape with a FocusData stays a Shape (a Focus beside it no
+longer makes it a group, which lost a Clip's source); a listener that hears a change too
+leaves `focus: target` off that one; a Solo keeps its FocusData; an unknown traversal is
+`next`; one note, not two. Tab runs the other way among one parent's children (the
+importer's reversal for drawing): written in importing.md and the todo. Not tried: the Solo
+and the change-and-pointer listener (heavier .riv to make by hand). Mutations killed too: a
+focusable Shape wrapped, `canFocus` not checked, an unknown kind not `next`. Gates:
+verify.sh green here; CI and the engines by the waiter.
+
+**Open.** Rive's keyboard listeners (its key codes to the web's names), its focus condition.
+
+---
+
 ## 2026-12-03 07:11:51 - Session 4 (continued): arrow keys move the focus
 
 **Found at the start of this unit.** a80c640 (the focus Condition; the sandbox's memory
@@ -60,7 +93,7 @@ seen). Mutations killed: `ne` ignored, only
 the focused object itself, a value allowed beside it, the editor keeping the Condition.
 Reviews: ponytail (`within_node` as a function, `op` read once), code review (the editor's
 removal, label and inspector; the refusal of what it does not compare; the docs). Gates:
-GATES_PLACEHOLDER
+verify.sh green here; CI and the engines by the waiter.
 
 **Open.** Keyboard: arrow keys between objects, focus in nested artboards, Rive's capture
 and bubbling, the `.riv` FocusData, an outside press that blurs.
@@ -95,7 +128,7 @@ review (the findings above; nested Layouts that snap the same way are not one: t
 goes on to the outer one only when the inner one is at an end, which is a stop). CI's Mac
 failed once on the sandbox's frame-budget test (a 2 s call limit for a loop that, unoptimized
 in the sandbox on that runner, came near it): 10 s now. Gates:
-GATES_PLACEHOLDER
+verify.sh green here; CI and the engines by the waiter.
 
 **Open.** As before (todo: Layout, Keyboard).
 

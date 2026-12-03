@@ -365,6 +365,11 @@ What is imported:
   Listener with `event` `change` and `with` that property. What a listener does to the
   view model: sets a number, a bool or an enum to a value, fires a trigger, or adds to a
   number what Rive adds to it (from itself, through a converter that adds).
+- The keyboard's focus (2026-12-03): a FocusData is a Focus (`canFocus`, `traverse`, its
+  edge); listeners for focus and blur on what has one; what a listener does to the focus,
+  to its own target, off everything, or on as Tab and the arrows take it. Tab goes in Zuri's
+  order, which is the reverse of Rive's among the children of one parent (Zuri draws the
+  last on top, Rive the first): a file's Tab order runs the other way there.
 - Events, by their names; one that opens a link has its address. An event keyed in
   an animation is a Cue of it; a transition and a listener report the one they fire.
 - The machine an artboard says is played is the first, which is the one Zuri plays.
@@ -429,9 +434,10 @@ What is not imported: the command says which of these a file has ("not imported:
   on a nested view model's, on a picture or an artboard, on two
   properties of different kinds, on what an object of the artboard holds, on anything
   else that is no input, or of another kind than its input (left out whole: they
-  would hold always); listeners for anything but the pointer and a change of the
-  artboard's view model (events, keys, a gamepad, focus) or for a button that is not
-  the first, and what a listener does to a nested artboard, to a view model's string,
+  would hold always); listeners for anything but the pointer, a change of the
+  artboard's view model and the focus (events, keys, a gamepad) or for a button that is
+  not the first, a listener for focus or blur that moves the focus (Zuri's does not), focus
+  given to another object than the listener's target, a Transition's condition on the focus, and what a listener does to a nested artboard, to a view model's string,
   color or picture, by a value it heard (a pointer's, a key's), by a converter, or by
   another property than the one it changes, or to an input of another kind, and what
   a listener for a change brings to the pointer (it has none); what an event holds for a host to read,

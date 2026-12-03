@@ -4564,3 +4564,90 @@ fn a_build_leaves_out_the_assets_nothing_refers_to() {
     let pic = file.objects.iter().find(|o| o.str(zuri_core::schema::p::NAME) == Some("pic")).unwrap();
     assert_eq!(pic.uint(zuri_core::schema::p::ASSET), Some(images[0] as u64));
 }
+
+#[test]
+fn a_rive_file_comes_in_with_its_focus() {
+    use serde_json::json;
+    use Rv::*;
+    let (parent, name) = (5, 4);
+    // An artboard (place 0) with `a` (1, which can have focus: 2), `group` (3, which cannot
+    // itself and loops: 4) holding `b` (5, which Tab passes by: 6); then a machine whose
+    // listeners hear the focus and move it.
+    let listener = |target: u64, kind: u64| (114, vec![(224, U(target)), (225, U(kind))]);
+    let objects = vec![
+        (1, vec![(7, F(100.0)), (8, F(100.0))]),
+        (2, vec![(parent, U(0)), (name, S("a"))]),
+        (653, vec![(parent, U(1))]),
+        (2, vec![(parent, U(0)), (name, S("group"))]),
+        (653, vec![(parent, U(3)), (953, B(false)), (956, U(1))]),
+        (2, vec![(parent, U(3)), (name, S("b"))]),
+        (653, vec![(parent, U(5)), (955, B(false))]),
+        // A square `s` (7, its rectangle 8, fill 9, color 10) that can have focus (11): a Shape still.
+        (3, vec![(parent, U(0)), (name, S("s")), (13, F(50.0)), (14, F(50.0))]),
+        (7, vec![(parent, U(7)), (20, F(10.0)), (21, F(10.0))]),
+        (20, vec![(parent, U(7))]),
+        (18, vec![(parent, U(9)), (37, C(0xffff_0000))]),
+        (653, vec![(parent, U(7))]),
+        (53, vec![(138, S("m"))]),
+        (57, vec![(138, S("main"))]),
+        (62, vec![]),
+        (63, vec![]),
+        (64, vec![]),
+        // Focus into the group, which would move it on (Zuri's does not: left out, said).
+        listener(3, 13),
+        (672, vec![(1011, U(0))]),
+        // A press on a gives it focus; blur on a; a press on b goes right; a release on a, off.
+        listener(1, 2),
+        (652, vec![(952, U(1))]),
+        listener(1, 14),
+        listener(5, 2),
+        (672, vec![(1011, U(5))]),
+        listener(1, 3),
+        (1037, vec![]),
+        // Focus given to the group, which cannot have it, does nothing (as Rive's); a kind
+        // of move this importer does not know is `next` (as Rive's).
+        listener(3, 2),
+        (652, vec![(952, U(3))]),
+        listener(7, 2),
+        (672, vec![(1011, U(9))]),
+    ];
+    let (source, notes) = import_bytes("focus.riv", &riv_bytes(7, &[], &objects)).unwrap();
+    assert_eq!(notes, ["a listener for focus or blur that moves the focus itself"], "{source}");
+    let doc: serde_json::Value = serde_json::from_str(&source).unwrap();
+    let mut focus = Vec::new();
+    of_kind(&doc, "Focus", &mut focus);
+    // (In the order Zuri draws, the last of Rive's first.)
+    assert_eq!(
+        focus,
+        [
+            json!({ "type": "Focus" }),
+            json!({ "type": "Focus", "traverse": false }),
+            json!({ "type": "Focus", "canFocus": false, "edge": "loop" }),
+            json!({ "type": "Focus" })
+        ]
+    );
+    let mut shapes = Vec::new();
+    of_kind(&doc, "Shape", &mut shapes);
+    assert!(shapes.iter().any(|shape| shape["name"] == "s" && shape["children"].as_array().unwrap().iter().any(|c| c["type"] == "Focus")), "{source}");
+    let mut listeners = Vec::new();
+    of_kind(&doc, "Listener", &mut listeners);
+    let said: Vec<_> = listeners.iter().map(|l| (l["event"].clone(), l["target"].clone(), l["focus"].clone())).collect();
+    assert_eq!(
+        said,
+        [
+            (json!("focus"), json!("group"), json!(null)),
+            (json!("down"), json!("a"), json!("target")),
+            (json!("blur"), json!("a"), json!(null)),
+            (json!("down"), json!("b"), json!("right")),
+            (json!("up"), json!("a"), json!("clear")),
+            (json!("down"), json!("group"), json!(null)),
+            (json!("down"), json!("s"), json!("next")),
+        ]
+    );
+    // It builds and plays: Tab stops at s and a (the group cannot have focus, b is passed by),
+    // in Zuri's order, which draws the last of Rive's first: Rive's Tab goes a, then s.
+    let file = File::load(&zuri_import::build(&source, &assets()).unwrap()).unwrap();
+    let mut inst = Instance::new(&file, 0).unwrap();
+    inst.autoplay();
+    assert!(inst.focus_next(false) && inst.focused() == Some("s") && inst.focus_next(false) && inst.focused() == Some("a"));
+}
