@@ -456,6 +456,22 @@ A state machine decides which animations play, in response to data.
   `key` is the key's name as the web's `KeyboardEvent.key` gives it (`"Enter"`,
   `"Escape"`, `"ArrowLeft"`, `" "` for space, or the character typed); leave it out to
   react to any key. Nested artboards hear keys too.
+- **Focus**, as Rive's FocusData: a `Focus` inside an object lets it have the keyboard's
+  focus. Tab goes from one to the next in the document's order (the host calls
+  `focus_next`; the web player does it for Tab and Shift-Tab), passing by one whose
+  Focus says `"traverse": false`; past the last, the focus leaves the scene and the
+  host moves its own on. A Focus with others inside it is a scope for them: its `edge`
+  says what Tab does past the last of them (`parent`, on to what follows; `loop`, back to
+  the first; `stop`, stays), and with `"canFocus": false` it is only that. A key
+  Listener with a `target` (which has a Focus) hears keys only while the focus is on
+  it or inside it; `focus` and `blur` Listeners hear the focus come onto their `target`
+  and leave it; a Listener's `focus` moves it when it fires (`target`, its own target;
+  `next`, `previous`, `clear`), which is how a press gives an object focus:
+  `{ "type": "Listener", "event": "down", "target": "field", "focus": "target" }` (a `focus` or
+  `blur` Listener does not move it: Rive's does, a frame later). `focus_next` is true while
+  the focus is in the scene after it (a `stop` keeps it), false where it left. Not yet:
+  arrow keys between objects, the focus inside nested artboards (there a key, `focus` or
+  `blur` Listener with a `target` never hears), a Transition's condition on the focus.
 - `emit` on a Transition or Listener reports a named **Event** to the host.
 
 ## Data binding

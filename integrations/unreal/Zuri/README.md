@@ -161,6 +161,12 @@ repeats are not sent, and stay the scene's if the first press was. A key still d
 widget loses the focus is released then. The example button listens for
 Enter, which clicks it.
 
+With objects that can have the keyboard's focus (a `Focus`), the widget's Tab and Shift-Tab move
+the scene's focus among them; past the last, Slate moves its own focus on, and when another
+widget takes Slate's focus the scene's is cleared. On the instance: `FocusNext(bBack)` (true
+while the focus is in the scene), `Focus(Name)` (empty: off everything) and `GetFocused()`. A key
+listener with a target hears keys only while the focus is on that target.
+
 ## Events
 
 A state machine emits named events (the example button emits `clicked`). `Advance` broadcasts

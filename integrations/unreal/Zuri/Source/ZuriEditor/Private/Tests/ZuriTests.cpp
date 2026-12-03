@@ -655,6 +655,44 @@ static void TestNearColor(FAutomationTestBase& Test, const TCHAR* What, FColor A
 static const FColor ButtonBlue(0x4f, 0x7c, 0xff);
 static const FColor ButtonPink(0xff, 0x33, 0x66);
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZuriFocusTest, "Zuri.Focus", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/** focus.zur: a and b can have the keyboard's focus; Enter, heard on b alone, adds 1 to n. Tab goes round, through the instance and the widget. */
+bool FZuriFocusTest::RunTest(const FString& Parameters)
+{
+	UZuriInstance* Instance = UZuriInstance::Create(GetTransientPackage(), ImportScene(*this, TEXT("focus.zur")));
+	if (!TestNotNull(TEXT("instance"), Instance))
+	{
+		return false;
+	}
+	TestTrue(TEXT("nothing has focus"), Instance->GetFocused().IsEmpty());
+	TestTrue(TEXT("Tab: a"), Instance->FocusNext() && Instance->GetFocused() == TEXT("a"));
+	TestFalse(TEXT("Enter is b's"), Instance->Key(TEXT("Enter"), true));
+	TestTrue(TEXT("Tab: b"), Instance->FocusNext() && Instance->GetFocused() == TEXT("b"));
+	TestTrue(TEXT("Enter on b"), Instance->Key(TEXT("Enter"), true));
+	TestEqual(TEXT("n"), Instance->GetNumber(TEXT("n")), 1.0f);
+	TestFalse(TEXT("past the last the focus leaves the scene"), Instance->FocusNext());
+	TestTrue(TEXT("Shift-Tab from nothing: b"), Instance->FocusNext(true) && Instance->GetFocused() == TEXT("b"));
+	TestTrue(TEXT("by name, and off"), Instance->Focus(TEXT("a")) && !Instance->Focus(TEXT("nope")) && Instance->Focus(FString()) && Instance->GetFocused().IsEmpty());
+
+	// The widget's Tab: on to a, then b, then out of the scene (Slate's to move on).
+	UZuriWidget* Widget = NewObject<UZuriWidget>();
+	Widget->File = ImportScene(*this, TEXT("focus.zur"));
+	const TSharedRef<SWidget> SlateWidget = Widget->TakeWidget();
+	UZuriInstance* Played = Widget->GetInstance();
+	if (!TestNotNull(TEXT("the widget's instance"), Played))
+	{
+		return false;
+	}
+	const FGeometry Geometry;
+	TestTrue(TEXT("Tab is the scene's"), SlateWidget->OnKeyDown(Geometry, KeyEvent(EKeys::Tab)).IsEventHandled() && Played->GetFocused() == TEXT("a"));
+	SlateWidget->OnKeyUp(Geometry, KeyEvent(EKeys::Tab));
+	TestTrue(TEXT("and again"), SlateWidget->OnKeyDown(Geometry, KeyEvent(EKeys::Tab)).IsEventHandled() && Played->GetFocused() == TEXT("b"));
+	SlateWidget->OnKeyUp(Geometry, KeyEvent(EKeys::Tab));
+	TestFalse(TEXT("past the last it is Slate's"), SlateWidget->OnKeyDown(Geometry, KeyEvent(EKeys::Tab)).IsEventHandled());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZuriScriptTest, "Zuri.Script", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 /** script.zur doubles `n` (3) through a Luau converter that prints what it got: `out` reads 6, and the print is logged. */

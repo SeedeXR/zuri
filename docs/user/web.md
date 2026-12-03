@@ -75,7 +75,12 @@ With a bundler or an import map that resolves the package's name:
 
 Attributes: `src`, `artboard`, `play`, `fit`, `align`, `background`. A scene with key
 Listeners gets its keys while the canvas has focus: give the canvas (or the element) a
-`tabindex`. A key the scene reacts to is not passed on to the page. It dispatches `load`, `error`
+`tabindex`. A key the scene reacts to is not passed on to the page. With objects that can
+have focus (a `Focus`), Tab into the element focuses the scene's first (Shift-Tab, its
+last), Tab and Shift-Tab move the scene's focus among them, and past the last the page's
+focus moves on; the scene's focus is cleared when another element takes the page's (not
+when the window only goes to the back). `instance.focusNext(back)`, `instance.focus(name)` (or `null`) and
+`instance.focused()` do the same from code. It dispatches `load`, `error`
 and `zuri-event` (`detail` is the event name, and `event.report` the whole report, as
 `onEvent` gets it: `event.report.from` is which nested artboard reported it); `element.player`
 is the `ZuriPlayer`.

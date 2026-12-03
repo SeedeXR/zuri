@@ -4,7 +4,7 @@
 //! transforms) and, if that returned `true`, `render(..)`. `false` means nothing changed
 //! and the previous frame is still valid, so idle scenes cost nothing.
 
-use crate::file::{Act, Anim, Artboard, File, Image, Layer, Listener, PVal, Play, State, Track, EVENT_KEY_DOWN, EVENT_KEY_UP, NONE};
+use crate::file::{Act, Anim, Artboard, File, Image, Layer, Listener, PVal, Play, State, Track, EVENT_BLUR, EVENT_FOCUS, EVENT_KEY_DOWN, EVENT_KEY_UP, NONE};
 use crate::format::Value;
 use crate::geom::{self, lerp_path, parse_svg_path, pt, Contour, Mat, Path, P};
 use crate::schema::{self, p, t, Kind};
@@ -326,6 +326,8 @@ pub struct Instance {
     pub(crate) requests: Vec<ShaderRequest>,
     /// A ShaderPaint here or in what is nested, as of the last advance.
     has_shader: bool,
+    /// The node that has the keyboard's focus.
+    focused: Option<u32>,
     /// A ShaderPaint in this artboard itself.
     shades: bool,
     /// At construction: a list here or below is shorter than its `count` says.
@@ -427,6 +429,7 @@ impl Instance {
             textures: HashMap::new(),
             requests: Vec::new(),
             has_shader: false,
+            focused: None,
             shades: ab.nodes.iter().any(|n| n.ty == t::SHADER_PAINT),
             short: false,
             room: 0,
@@ -2436,9 +2439,14 @@ impl Instance {
         self.nested = nested;
         let Player::Machine { idx, .. } = self.player else { return heard };
         let file = self.file.clone();
+        // Where the focus is as the key comes (a Listener that moves it does not change who
+        // hears this one), and only on what is shown.
+        let focused = self.focused.filter(|f| self.shown(*f));
         for l in &file.artboards[self.ab].machines[idx].listeners {
             // A key with no name (or one that was not text) is no key: not even "any key" hears it.
-            if l.event == if down { EVENT_KEY_DOWN } else { EVENT_KEY_UP } && !key.is_empty() && l.key.as_deref().is_none_or(|k| k == key) {
+            // One with a `target` hears it only while the focus is on that or inside it.
+            let heard_here = l.target.is_none_or(|n| focused.is_some_and(|f| self.within_node(f, n)));
+            if l.event == if down { EVENT_KEY_DOWN } else { EVENT_KEY_UP } && !key.is_empty() && l.key.as_deref().is_none_or(|k| k == key) && heard_here {
                 self.react(l);
                 heard = true;
             }
@@ -2951,6 +2959,120 @@ impl Instance {
         self.act(&l.acts, false);
         self.events.extend(l.emit);
         self.dirty = true;
+        // Where its `focus` puts the focus (where it is, if nowhere else).
+        let to = match l.focus {
+            0 => return,
+            crate::file::FOCUS_TARGET => l.target.filter(|n| self.focus_of(*n).is_some_and(|f| f.0) && self.shown(*n)).or(self.focused),
+            crate::file::FOCUS_NEXT | crate::file::FOCUS_PREVIOUS => self.next_stop(l.focus == crate::file::FOCUS_PREVIOUS).unwrap_or(self.focused),
+            _ => None,
+        };
+        self.set_focus(to);
+    }
+
+    // ---- the keyboard's focus (Rive's FocusData; docs/user/format.md, "Focus") ----------
+
+    /// Node `n`'s Focus: whether it can have focus, whether Tab stops at it, its `edge`.
+    fn focus_of(&self, n: u32) -> Option<(bool, bool, u32)> {
+        self.def().focus.iter().find(|f| f.0 == n).map(|f| (f.1, f.2, f.3))
+    }
+
+    /// Whether `inner` is `outer` or inside it.
+    fn within_node(&self, inner: u32, outer: u32) -> bool {
+        let mut n = inner;
+        while n != outer {
+            n = self.def().nodes[n as usize].parent;
+            if n == NONE {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The focus goes to `to`: `blur` Listeners hear it leave what it was in and is no
+    /// longer, then `focus` Listeners hear it come to what it is in and was not. (Neither
+    /// moves the focus itself: a file cannot say so.)
+    fn set_focus(&mut self, to: Option<u32>) {
+        let from = std::mem::replace(&mut self.focused, to);
+        if from == to {
+            return;
+        }
+        self.dirty = true;
+        let Player::Machine { idx, .. } = self.player else { return };
+        let file = self.file.clone();
+        for l in &file.artboards[self.ab].machines[idx].listeners {
+            let Some(n) = l.target else { continue };
+            let (was, is) = (from.is_some_and(|f| self.within_node(f, n)), to.is_some_and(|t| self.within_node(t, n)));
+            if (l.event == EVENT_BLUR && was && !is) || (l.event == EVENT_FOCUS && is && !was) {
+                self.react(l);
+            }
+        }
+    }
+
+    /// Where Tab goes from the focus (Shift-Tab with `back`): the next object in the
+    /// document's order that Tab stops at and is shown, or the first if nothing has focus.
+    /// Past the last of those inside a Focus, as its `edge` says: on to what follows it,
+    /// back to the first inside it, or nowhere (None: the focus stays). Past the last of
+    /// all, Some(None): the focus leaves the scene, for the host to move it on.
+    fn next_stop(&self, back: bool) -> Option<Option<u32>> {
+        let ab = self.def();
+        let mut stops: Vec<u32> = ab.focus.iter().filter(|f| f.1 && f.2 && self.shown(f.0)).map(|f| f.0).collect();
+        if back {
+            stops.reverse();
+        }
+        let Some(at) = self.focused else { return Some(stops.first().copied()) };
+        let mut next = stops.iter().copied().find(|n| if back { *n < at } else { *n > at });
+        // The scopes the focus is in, innermost first (the focused object itself, where
+        // others are inside it): where the next one is outside one, that one's `edge` says.
+        let mut scope = at;
+        while scope != NONE {
+            let holds = scope != at || stops.iter().any(|n| *n != at && self.within_node(*n, at));
+            if let Some((.., edge)) = self.focus_of(scope).filter(|_| holds) {
+                if next.is_some_and(|n| self.within_node(n, scope)) {
+                    break;
+                }
+                match edge {
+                    1 => {
+                        next = stops.iter().copied().find(|n| self.within_node(*n, scope));
+                        break;
+                    }
+                    2 => return None,
+                    _ => {}
+                }
+            }
+            scope = ab.nodes[scope as usize].parent;
+        }
+        Some(next)
+    }
+
+    /// Tab (or with `back`, Shift-Tab): the focus goes on to the next object in the
+    /// document's order whose Focus Tab stops at (see `next_stop`). True while the focus is
+    /// in the scene after it (it went on, or a scope's `stop` edge kept it); false where it
+    /// left the scene, past the last of all (nothing has focus: the host moves its own on).
+    pub fn focus_next(&mut self, back: bool) -> bool {
+        let Some(to) = self.next_stop(back) else { return true };
+        self.set_focus(to);
+        to.is_some()
+    }
+
+    /// The focus goes to the object named `name` (one that has a Focus that lets it, and is
+    /// shown), or with None off everything. False where there is no such object.
+    pub fn focus(&mut self, name: Option<&str>) -> bool {
+        let Some(name) = name else {
+            self.set_focus(None);
+            return true;
+        };
+        let ab = self.def();
+        let found =
+            ab.focus.iter().find(|f| f.1 && self.shown(f.0) && self.file.objects[ab.nodes[f.0 as usize].obj as usize].str(p::NAME) == Some(name)).map(|f| f.0);
+        if found.is_some() {
+            self.set_focus(found);
+        }
+        found.is_some()
+    }
+
+    /// The name of the object that has the keyboard's focus ("" for one without a name).
+    pub fn focused(&self) -> Option<&str> {
+        self.focused.map(|n| self.file.objects[self.def().nodes[n as usize].obj as usize].str(p::NAME).unwrap_or(""))
     }
 
     /// Outline of a Shape / Text / Artboard node in its own space.

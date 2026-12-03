@@ -135,6 +135,9 @@ int main(int argc, char **argv) {
     /* A key no Listener of the scene names: reported, and nothing reacts. */
     CHECK(!zuri_instance_key(inst, "q", 1, true) && !zuri_instance_key(NULL, "Enter", 5, true));
     CHECK(!zuri_instance_key(inst, "\xff", 1, true) && !zuri_instance_key(inst, NULL, 0, true)); /* not text, no name */
+    /* No Focus in this scene: Tab finds nothing, nothing has focus; a NULL name clears it. */
+    CHECK(!zuri_instance_focus_next(inst, false) && !zuri_instance_focus(inst, "a", 1) && zuri_instance_focus(inst, NULL, 0));
+    CHECK(zuri_instance_focused(inst, NULL, 0) == 0 && !zuri_instance_focus_next(NULL, true) && zuri_instance_focused(NULL, NULL, 0) == 0);
     /* Fit and alignment travel in one argument; values this runtime does not know fall back. */
     CHECK(zuri_instance_render(inst, px, W, H, ZURI_FIT_SCALE_DOWN | ZURI_ALIGN_BOTTOM_RIGHT, 0, false));
     CHECK(zuri_instance_render(inst, px, W, H, 0xffffu, 0, false));

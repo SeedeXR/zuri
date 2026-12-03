@@ -483,6 +483,29 @@ pub unsafe extern "C" fn zuri_instance_key(inst: *mut ZuriInstance, key: *const 
     guard(false, || inst.as_mut().is_some_and(|i| i.inst.key(str_in(key, key_len), down)))
 }
 
+/// Tab (`back`: Shift-Tab): the keyboard's focus goes on to the next object whose Focus Tab
+/// stops at. True while the focus is in the scene after it (a scope's `stop` edge may keep
+/// it); false where it left the scene, past the last (nothing has focus: move the host's
+/// own focus on).
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_focus_next(inst: *mut ZuriInstance, back: bool) -> bool {
+    guard(false, || inst.as_mut().is_some_and(|i| i.inst.focus_next(back)))
+}
+
+/// The focus goes to the object named `name` (`name_len` bytes) that has a Focus, or with a
+/// NULL name off everything. False where there is no such object to have it.
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_focus(inst: *mut ZuriInstance, name: *const u8, name_len: usize) -> bool {
+    guard(false, || inst.as_mut().is_some_and(|i| i.inst.focus((!name.is_null()).then(|| str_in(name, name_len)))))
+}
+
+/// The name of the object that has the focus, into `buf` (up to `cap` bytes): its length.
+/// 0 where nothing has it, or what has it has no name.
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_focused(inst: *const ZuriInstance, buf: *mut u8, cap: usize) -> usize {
+    inst.as_ref().and_then(|i| i.inst.focused()).map_or(0, |name| str_out(name, buf, cap))
+}
+
 /// The wheel turned with the pointer at (`x`, `y`): scroll by (`dx`, `dy`) surface pixels,
 /// down and right being further into the content. True when a Layout moved.
 #[no_mangle]

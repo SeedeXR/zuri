@@ -222,6 +222,17 @@ namespace Zuri
         public static extern bool zuri_instance_key(IntPtr inst, byte* key, nuint keyLen, [MarshalAs(UnmanagedType.U1)] bool down);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        public static extern bool zuri_instance_focus_next(IntPtr inst, [MarshalAs(UnmanagedType.U1)] bool back);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        public static extern bool zuri_instance_focus(IntPtr inst, byte* name, nuint nameLen);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern nuint zuri_instance_focused(IntPtr inst, byte* buf, nuint cap);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern uint zuri_instance_declared_event_count(IntPtr inst);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]

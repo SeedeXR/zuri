@@ -301,6 +301,28 @@ namespace Zuri
         }
 
         /// <summary>
+        /// Tab (<paramref name="back"/>: Shift-Tab) for the artboard's keyboard focus (objects with a
+        /// Focus): true while the focus is in the scene after it, false where it left (move your own
+        /// UI's focus on then). Keys are not forwarded automatically, Tab neither.
+        /// </summary>
+        public bool FocusNext(bool back = false)
+        {
+            return _instance != null && _instance.FocusNext(back);
+        }
+
+        /// <summary>Gives the focus to the object named <paramref name="name"/>, or with null takes it off everything.</summary>
+        public bool Focus(string name)
+        {
+            return _instance != null && _instance.Focus(name);
+        }
+
+        /// <summary>The name of the object that has the keyboard's focus: "" for none.</summary>
+        public string Focused()
+        {
+            return _instance != null ? _instance.Focused() : "";
+        }
+
+        /// <summary>
         /// The name <see cref="Key"/> expects for a key that does not type a character, or null for
         /// any other key (for those, pass the character typed).
         /// </summary>

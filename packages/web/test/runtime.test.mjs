@@ -130,6 +130,25 @@ test('a file says which scripts may run, as a native host does', () => {
   file.free();
 });
 
+test('the keyboard focus goes round by Tab and leaves at the end', () => {
+  const zur = editor.compile(`{ "zuri": 1, "children": [ { "type": "Artboard", "width": 10, "height": 10, "children": [
+    { "type": "ViewModel", "children": [ { "type": "Property", "name": "n", "valueType": "number" } ] },
+    { "type": "Node", "name": "a", "children": [ { "type": "Focus" } ] },
+    { "type": "Node", "name": "b", "children": [ { "type": "Focus" } ] },
+    { "type": "StateMachine", "children": [ { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+      { "type": "Listener", "event": "keyDown", "key": "Enter", "target": "b", "input": "n", "action": "add", "value": 1 } ] } ] } ] }`);
+  const file = editor.load(zur);
+  const inst = file.instantiate();
+  inst.play();
+  assert.equal(inst.focused(), '');
+  assert.deepEqual([inst.focusNext(), inst.focused(), inst.focusNext(), inst.focused()], [true, 'a', true, 'b']);
+  assert.ok(inst.key('Enter', true) && inst.getNumber('n') === 1);
+  assert.deepEqual([inst.focusNext(), inst.focused(), inst.focusNext(true), inst.focused()], [false, '', true, 'b']);
+  assert.deepEqual([inst.focus('a'), inst.focused(), inst.focus('nope'), inst.focus(null), inst.focused()], [true, 'a', false, true, '']);
+  inst.free();
+  file.free();
+});
+
 test('errors carry the JSON path and the fix', () => {
   assert.throws(() => editor.compile('{"children":[{"type":"Artboard","colour":"red"}]}'), /children\[0\]\.colour.*no property/);
   assert.throws(() => editor.load(new Uint8Array([1, 2, 3])), /not a \.zur file/);

@@ -294,6 +294,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Zuri|Input")
 	bool Key(const FString& KeyName, bool bDown);
 
+	/**
+	 * Tab (bBack: Shift-Tab): the keyboard's focus goes on to the next object with a Focus that Tab stops at. The
+	 * widget does this for Tab.
+	 * @return true while the focus is in the scene after it (a scope's "stop" edge may keep it); false where it left
+	 * the scene, past the last (nothing has focus): move your own focus on.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Zuri|Input")
+	bool FocusNext(bool bBack = false);
+
+	/** Gives the focus to the object named Name (one with a Focus); an empty name takes it off everything. @return false where none can have it. */
+	UFUNCTION(BlueprintCallable, Category = "Zuri|Input")
+	bool Focus(const FString& Name);
+
+	/** The name of the object that has the keyboard's focus: empty for none (or for one without a name). */
+	UFUNCTION(BlueprintPure, Category = "Zuri|Input")
+	FString GetFocused() const;
+
 	/** Broadcast from Advance for each event the state machine emitted. */
 	UPROPERTY(BlueprintAssignable, Category = "Zuri")
 	FOnZuriEvent OnZuriEvent;

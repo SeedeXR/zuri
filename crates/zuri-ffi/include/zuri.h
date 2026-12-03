@@ -207,6 +207,14 @@ bool zuri_instance_can_scroll(const ZuriInstance *inst);
  * as the web's KeyboardEvent.key gives it: "Enter", "Escape", "Tab", "ArrowLeft", " " (space),
  * or the character typed ("a", "A", "1"). Returns true when a Listener reacted. */
 bool zuri_instance_key(ZuriInstance *inst, const char *key, size_t key_len, bool down);
+/* The keyboard's focus (objects with a Focus). focus_next is Tab (back: Shift-Tab): true
+ * while the focus is in the scene after it (a `stop` edge may keep it), false where it left
+ * the scene (nothing has focus), and the host moves its own focus on. focus gives it to the object named (NULL: off
+ * everything); false where none can have it. focused writes the name of what has it into buf
+ * and returns its length: 0 for nothing, or for one without a name. */
+bool zuri_instance_focus_next(ZuriInstance *inst, bool back);
+bool zuri_instance_focus(ZuriInstance *inst, const char *name, size_t name_len);
+size_t zuri_instance_focused(const ZuriInstance *inst, char *buf, size_t cap);
 /* The events poll_events can report: the artboard's own and those of artboards nested in it. */
 uint32_t zuri_instance_declared_event_count(const ZuriInstance *inst);
 size_t zuri_instance_declared_event_name(const ZuriInstance *inst, uint32_t index, char *buf, size_t cap);

@@ -43,7 +43,10 @@ uint32_t n = zuri_instance_poll_events(inst);          /* then zuri_instance_eve
  * _SIGNED) and zuri_file_trust_script_key(file, key32); and how long and how much they may
  * take: zuri_file_set_script_limits(file, call_ms, frame_ms, memory_mb) (docs/dev/scripting.md). */
 /* The fit argument takes an alignment too: ZURI_FIT_COVER | ZURI_ALIGN_TOP_LEFT. */
-/* zuri_instance_key reports a key (named as the web's KeyboardEvent.key) to the scene. */
+/* zuri_instance_key reports a key (named as the web's KeyboardEvent.key) to the scene; with
+ * a Focus in the scene, zuri_instance_focus_next is Tab (false once the focus left the scene:
+ * move the host's own focus on), zuri_instance_focus gives the focus to an object by name
+ * (NULL: off everything), zuri_instance_focused says which has it. */
 /* zuri_instance_property_count / _name list properties, _option_count / _name an enum's Options:
  * by path, see below. */
 /* Also: zuri_instance_seek (scrub a directly played animation), zuri_instance_declared_event_*

@@ -537,6 +537,27 @@ export class Instance {
   }
 
   /**
+   * Tab (with `back`, Shift-Tab): the keyboard's focus goes on to the next object with a
+   * Focus that Tab stops at. True while the focus is in the scene after it (a scope's `stop`
+   * edge may keep it where it is); false where it left the scene, past the last (nothing has
+   * focus): the page should move its own focus on.
+   */
+  focusNext(back = false): boolean {
+    return this.x.zuri_instance_focus_next(this.handle, back ? 1 : 0) !== 0;
+  }
+
+  /** Give the focus to the object named `name` (one with a Focus), or with `null` take it off everything. False where none can have it. */
+  focus(name: string | null): boolean {
+    const [ptr, len] = name === null ? [0, 0] : this.name(name);
+    return this.x.zuri_instance_focus(this.handle, ptr, len) !== 0;
+  }
+
+  /** The name of the object that has the keyboard's focus: '' for none (or for one without a name). */
+  focused(): string {
+    return this.runtime.string((b, c) => this.x.zuri_instance_focused(this.handle, b, c));
+  }
+
+  /**
    * Pointer input in the pixel space of the last `render`. A press that moves a Layout
    * that scrolls is a scroll: until it is let go the scene's Listeners hear only that
    * the pointer has left. Report `up` or `exit` for every `down`: until then the press is
@@ -1013,26 +1034,39 @@ export class ZuriPlayer {
     const root = canvas.getRootNode();
     const focused = root instanceof ShadowRoot && root.host.localName === 'zuri-player' ? root.host : canvas;
     // The keys the scene reacted to and that are still down. Those are the scene's: they
-    // do not also scroll the page. Tab always moves the focus on, and keys held with
-    // Ctrl / Cmd / Alt stay the browser's shortcuts.
+    // do not also scroll the page. Tab moves the focus on (the scene's first, see below),
+    // and keys held with Ctrl / Cmd / Alt stay the browser's shortcuts.
     const held = new Set<string>();
     const keys = (e: Event) => {
-      const { key, type, repeat, ctrlKey, metaKey, altKey } = e as KeyboardEvent;
+      const { key, type, repeat, ctrlKey, metaKey, altKey, shiftKey } = e as KeyboardEvent;
       if (ctrlKey || metaKey || altKey) return;
       if (type === 'keyup') held.delete(key);
       // A key that is held down repeats; the scene hears it once. (No redraw to ask for:
       // a key the scene reacts to makes its next advance report a change.)
       if (!repeat && instance.key(key, type === 'keydown') && type === 'keydown') held.add(key);
       if (held.has(key) && key !== 'Tab') e.preventDefault();
+      // Tab moves the scene's focus while it has somewhere to go (objects with a Focus); past
+      // the last (or with Shift the first) it leaves the scene, and the page's focus moves on.
+      if (key === 'Tab' && type === 'keydown' && instance.focusNext(shiftKey)) e.preventDefault();
     };
     focused.addEventListener('keydown', keys, { signal });
     focused.addEventListener('keyup', keys, { signal });
     // A key still down when the focus leaves would never be released.
+    // (Nor does the scene keep its focus when the page's has gone to another element; it
+    // does when the window has only gone to the back.)
     const release = () => {
       for (const key of held) instance.key(key, false);
       held.clear();
+      if (document.hasFocus()) instance.focus(null);
     };
     focused.addEventListener('blur', release, { signal });
+    // Tab from the page into the element goes on to the scene's first object, and Shift-Tab
+    // (from what follows the element) to its last. (Not a press: Listeners give focus then.)
+    const enter = (e: Event) => {
+      const from = (e as FocusEvent).relatedTarget;
+      if (from instanceof Node && !instance.focused()) instance.focusNext(!!(focused.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING));
+    };
+    focused.addEventListener('focus', enter, { signal });
 
     const resize = new ResizeObserver(() => this.resize());
     resize.observe(canvas);

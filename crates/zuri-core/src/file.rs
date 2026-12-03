@@ -122,6 +122,12 @@ pub const EVENT_CHANGE: u32 = 6;
 pub const EVENT_KEY_DOWN: u32 = 7;
 pub const EVENT_KEY_UP: u32 = 8;
 pub const EVENT_DRAG: u32 = 9;
+pub const EVENT_FOCUS: u32 = 10;
+pub const EVENT_BLUR: u32 = 11;
+/// What a Listener's `focus` does to the keyboard's focus.
+pub const FOCUS_TARGET: u32 = 1;
+pub const FOCUS_NEXT: u32 = 2;
+pub const FOCUS_PREVIOUS: u32 = 3; // (4: clear)
 
 pub struct Listener {
     pub target: Option<u32>,
@@ -134,6 +140,8 @@ pub struct Listener {
     pub emit: Option<u32>,
     /// The object it moves to the pointer, and whether that keeps its distance from it.
     pub align: Option<(u32, bool)>,
+    /// What it does to the keyboard's focus (`FOCUS_*`; 0 nothing).
+    pub focus: u32,
 }
 pub struct Machine {
     pub name: String,
@@ -269,6 +277,9 @@ pub struct Artboard {
     pub joysticks: Vec<(u32, u16, usize)>,
     /// Each Joystick whose handle follows an object, with that object.
     pub steered: Vec<(u32, u32)>,
+    /// The nodes that have a Focus, in the document's order (Tab's): each with whether it
+    /// can have focus, whether Tab stops at it, and its `edge`.
+    pub focus: Vec<(u32, bool, bool, u32)>,
 }
 
 pub struct File {
@@ -617,6 +628,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         layouts: Vec::new(),
         joysticks: Vec::new(),
         steered: Vec::new(),
+        focus: Vec::new(),
     };
 
     // A font's other axes: four-letter tags, each with a number. (Only where text is set:
@@ -662,6 +674,12 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         (out.order, out.rank) = order(&out, objects, children);
     }
     out.layouts = (0..out.nodes.len() as u32).filter(|n| out.nodes[*n as usize].ty == t::LAYOUT).collect();
+    // (Its first Focus, as Rive takes a node's first FocusData.)
+    for (n, node) in out.nodes.iter().enumerate() {
+        if let Some(focus) = kids(node.obj, t::FOCUS).next() {
+            out.focus.push((n as u32, u(o(focus), p::CAN_FOCUS) != 0, u(o(focus), p::TRAVERSE) != 0, u(o(focus), p::EDGE)));
+        }
+    }
     out.bent = (0..out.nodes.len() as u32).filter(|n| o(out.nodes[*n as usize].obj).uint(p::FOLLOW).is_some()).collect();
 
     // Skins: each binds a Path to a Bone. No weights = the bone holds every point alike.
@@ -934,10 +952,25 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             if event == EVENT_CHANGE && watch.is_none() {
                 bail!("{}: a `change` Listener needs 'with': the Property to watch", describe(objects, l as usize));
             }
-            // A key Listener hears the whole artboard's keys; only it has a `key`.
+            // A key Listener hears the whole artboard's keys, or, with a `target`, those while the
+            // focus is in it; only it has a `key`.
             let keyed = matches!(event, EVENT_KEY_DOWN | EVENT_KEY_UP);
-            if if keyed { target.is_some() || key == Some("") } else { key.is_some() } {
-                bail!("{}: 'key' (not empty) is for a keyDown or keyUp Listener, and those take no 'target'", describe(objects, l as usize));
+            if if keyed { key == Some("") } else { key.is_some() } {
+                bail!("{}: 'key' (not empty) is for a keyDown or keyUp Listener", describe(objects, l as usize));
+            }
+            // What hears the focus, or is given it, has a Focus.
+            let focus = u(o(l), p::FOCUS_MOVE);
+            let focused = target.is_some_and(|n| out.focus.iter().any(|f| f.0 == n));
+            if (keyed && target.is_some() || matches!(event, EVENT_FOCUS | EVENT_BLUR) || focus == FOCUS_TARGET) && !focused {
+                bail!(
+                    "{}: this Listener's 'target' needs a Focus inside it (a key, `focus` or `blur` Listener, or `focus: target`)",
+                    describe(objects, l as usize)
+                );
+            }
+            // ponytail: Rive lets one move the focus as it hears it move (it defers the move to
+            // after the frame); refused until a file needs it.
+            if matches!(event, EVENT_FOCUS | EVENT_BLUR) && focus != 0 {
+                bail!("{}: a `focus` or `blur` Listener does not move the focus itself ('focus')", describe(objects, l as usize));
             }
             // What it moves to the pointer: an object of this artboard, for a Listener that hears the pointer.
             let align = match o(l).uint(p::ALIGN_TARGET) {
@@ -945,7 +978,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                     bail!("{}: 'preserveOffset' is for a Listener with 'alignTarget'", describe(objects, l as usize))
                 }
                 None => None,
-                Some(_) if keyed || event == EVENT_CHANGE => {
+                Some(_) if keyed || matches!(event, EVENT_CHANGE | EVENT_FOCUS | EVENT_BLUR) => {
                     bail!("{}: 'alignTarget' is for a Listener of a pointer event (there is no pointer to go to)", describe(objects, l as usize))
                 }
                 Some(r) => match out.local.get(&(r as u32)) {
@@ -953,7 +986,16 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                     None => bail!("{}: 'alignTarget' must be an object of this artboard", describe(objects, l as usize)),
                 },
             };
-            listeners.push(Listener { target, watch, key: key.map(Arc::from), event, acts: acts(l)?, emit: o(l).uint(p::EMIT).map(|e| e as u32), align });
+            listeners.push(Listener {
+                target,
+                watch,
+                key: key.map(Arc::from),
+                event,
+                acts: acts(l)?,
+                emit: o(l).uint(p::EMIT).map(|e| e as u32),
+                align,
+                focus,
+            });
         }
         out.machines.push(Machine { name: o(m).str(p::NAME).unwrap_or("").to_string(), layers, listeners });
     }

@@ -17,8 +17,9 @@ mkdirSync(dist, { recursive: true });
 // (Raised from 91,000 on 2026-12-02 for Start, a value a nested artboard starts with:
 // 91,523 then, a player feature. Raised from 92,000 the same day: Start's checks (two of
 // one copy, a bool's value) and the refusal of a script in a player without scripting
-// made it 91,902 here and 92,027 in CI, whose build is about 125 bytes larger.)
-const LITE_LIMIT = 93_000; // bytes, brotli: a tripwire, not the budget (100 KB)
+// made it 91,902 here and 92,027 in CI, whose build is about 125 bytes larger. Raised
+// from 93,000 on 2026-12-03 for the keyboard's focus, a player feature: 94,328 here.)
+const LITE_LIMIT = 95_000; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

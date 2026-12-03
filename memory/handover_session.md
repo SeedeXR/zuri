@@ -5,6 +5,48 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 03:49:42 - Session 4 (continued): the keyboard's focus
+
+**Found at the start of this unit.** c8226c3 (scroll settles) gating, then on `main`. The
+Keyboard item's next part: focus. Rive's model read first (a research agent through `gh` in
+rive-runtime: FocusData 653 with focusFlags canFocus/canTouch/canTraverse and an
+edgeBehavior, a FocusManager, focus/blur Listener types, FocusAction target/clear/traversal,
+TransitionFocusCondition, keys that capture and bubble).
+
+**Done.** Schema: `Focus` (58) inside an object, `canFocus` (189), `traverse` (190), `edge`
+(191: parent, loop, stop); Listener events `focus`, `blur`; a Listener's `focus` (192:
+target, next, previous, clear). Runtime (`instance.rs`): one focused node; Tab's walk in
+document order through the shown stops, each scope's `edge` (the focused object itself a
+scope where others are inside it); `focus` / `blur` Listeners along what changed; a
+Listener's `focus` in `react`; key Listeners with a `target` heard only where the focus is
+(as the key came, and on what is shown); `focus_next` (true while the focus is in the
+scene), `focus(name)`, `focused()`. Compile checks: what hears or is given focus has a Focus;
+a `focus` / `blur` Listener does not move it (Rive's does, a frame later: refused until a
+file needs it). C ABI (three calls, zuri.h, smoke.c); web (`focusNext`, `focus`, `focused`;
+the player's Tab, Tab into the element, a blur that clears only for another element);
+Unity (`ZuriInstance` / `ZuriPlayer`: three calls; Tab is the host's, as every key); Unreal
+(three calls; `SZuriWidget`'s Tab, and focus cleared when another widget takes Slate's).
+Fixture `integrations/unreal/fixtures/focus.json` for both engines. Lite 92,674 to 94,328
+(`LITE_LIMIT` 95,000). Docs: format.md, web.md, abi.md, both READMEs, parity, schema reference.
+
+**Verified.** `features.rs: focus_goes_round_by_tab_and_by_listeners` (order, a scope that
+cannot have focus and loops, `stop`, `parent`, Tab past the end and back, by name, a press
+that gives focus, one Enter that moves the focus heard once, a hidden object hearing no
+keys, a scope that has focus itself keeping Shift-Tab in its loop, the compile errors); the
+web test; `smoke.c`; Unity's and Unreal's tests by the engines gate. Mutations killed:
+keys not scoped, the focus read per Listener, hidden still heard, the scope walk from the
+parent, `stop` said as left, no loop edge, no stop edge, canFocus or traverse ignored, blur
+without leaving, the focus action ignored. Reviews: ponytail (the re-focus loop cut by the
+compile check, `destination` inlined, two shrinks, the limit sized), code review (the four
+bugs above, the web's Tab in and blur, `focus(name)` past a hidden one, the wrappers, the MCP
+double scan reverted). Gates: verify.sh green here; CI and the engines (Unity, Unreal) by the waiter.
+
+**Open.** Arrow keys between objects, focus in nested artboards (a targeted key or focus
+Listener there never hears; documented), a Transition's focus condition, Rive's capture and
+bubbling, the `.riv` importer's FocusData, an outside press that blurs (todo, Keyboard).
+
+---
+
 ## 2026-12-03 03:08:56 - Session 4 (continued): a scroll bound out of range settles
 
 **Found at the start of this unit.** 21c0905 (deep sources) on `ci`, its waiter running.

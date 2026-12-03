@@ -198,6 +198,16 @@ One color along a gradient. Lives inside LinearGradient, RadialGradient.
 | `color` | color |  | Color as #rrggbb or #rrggbbaa. |
 | `position` | number | `0.0` | Gradient stop position, 0..1. `followPath` Constraint: where along the target's outline, 0..1 (it wraps, so it can be animated past 1). Text with `follow`: where along the outline the text sits. |
 
+## Focus
+
+Its parent can have the keyboard's focus: Tab goes from one to the next in the document's order, a key Listener on it hears keys while it has focus, and `focus` / `blur` Listeners hear focus come and go. One with others inside it is a scope for them (`edge`). Rive's FocusData. Lives inside Node, Shape, Image, Text, Model, Bone, Layout.
+
+| Property | Kind | Default | Description |
+|---|---|---|---|
+| `canFocus` | boolean | `true` | Focus: its object can have the keyboard's focus (a Listener's `focus` action, the host's `focus`). Off, it is only a scope for what is inside it. |
+| `traverse` | boolean | `true` | Focus: Tab (the host's `focus_next`) stops at its object. Off, only a Listener's `focus: target` or the host gives it focus. |
+| `edge` | `parent` `loop` `stop` | `parent` | Focus with others inside it: what Tab does past the last of them (or Shift-Tab past the first). `parent`: goes on to what follows it; `loop`: back to the first of them; `stop`: stays on the last. |
+
 ## Clip
 
 Clips its parent (and everything inside it) to the outline of `source`: a Shape, a Text, or the box of an Image or Model. With `fillRule` `evenodd`, to where an odd number of the outline's paths overlap: one path in another cuts a hole; `clockwise`, to what is wound clockwise (the path's own way round). With `invert`, to everything but the outline. Lives inside Node, Shape, Image, Text, NestedArtboard, Model, Bone, Layout.
@@ -625,7 +635,7 @@ Turns a pointer event on `target`, a key, or a change of a view-model Property, 
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `target` | reference |  | Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. |
-| `event` | `enter` `exit` `down` `up` `click` `move` `change` `keyDown` `keyUp` `drag` | `enter` | What a Listener reacts to: a pointer event on its `target`; `drag`: each move of the pointer after it was pressed on the `target`, wherever it has gone since, until it is let go; `change`: the Property named by `with` got a new value (or, for a trigger, fired); `keyDown` / `keyUp`: the host reported a key (see `key`). |
+| `event` | `enter` `exit` `down` `up` `click` `move` `change` `keyDown` `keyUp` `drag` `focus` `blur` | `enter` | What a Listener reacts to: a pointer event on its `target`; `drag`: each move of the pointer after it was pressed on the `target`, wherever it has gone since, until it is let go; `change`: the Property named by `with` got a new value (or, for a trigger, fired); `keyDown` / `keyUp`: the host reported a key (see `key`), with a `target` (which has a Focus) only while the focus is on it or inside it; `focus` / `blur`: the focus came onto its `target` (or inside it) or left it. |
 | `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
 | `action` | `set` `toggle` `fire` `add` | `set` | What a Listener or Action does to its input: set it to `value`, toggle a bool, fire a trigger, or add `value`. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
@@ -634,6 +644,7 @@ Turns a pointer event on `target`, a key, or a change of a view-model Property, 
 | `key` | string |  | Listener with event `keyDown` or `keyUp`: the key to react to, named as the web's KeyboardEvent.key names it ("Enter", "ArrowLeft", " ", "a"). Omit to react to any key. |
 | `alignTarget` | reference |  | Listener for a pointer event: an object that is moved to where the pointer is each time the Listener fires (its `x` and `y` are set, within its parent): a cursor of your own with `move`, something to drag about with `drag`. Not where the pointer leaves: it is nowhere then. |
 | `preserveOffset` | boolean | `false` | Listener with `alignTarget`: the object keeps the distance it had from the pointer when the Listener began to fire, instead of jumping to it (a thumb that is taken hold of by its edge is not pulled to its middle). |
+| `focus` | `none` `target` `next` `previous` `clear` | `none` | Listener: also moves the keyboard's focus when it fires: to its `target` (which needs a Focus), to the next or previous object in Tab's order, or off everything. |
 
 ## Event
 

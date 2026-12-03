@@ -255,6 +255,13 @@ if (Input.GetKeyDown(KeyCode.Return)) player.Key(ZuriPlayer.KeyName(KeyCode.Retu
 if (Keyboard.current != null && Keyboard.current.enterKey.wasPressedThisFrame) player.Key("Enter", true);
 ```
 
+An artboard whose objects can have the keyboard's focus (a `Focus`) moves it with
+`ZuriPlayer.FocusNext(back)` (Tab; with `back`, Shift-Tab): it returns true while the focus is
+in the scene, false once it has left past the last, when your UI moves its own focus on.
+`Focus(name)` (null: off everything) and `Focused()` set and read it. A key listener with a
+target hears keys only while the focus is on that target. Tab, like every key, is yours to
+forward.
+
 ## Events
 
 Artboards emit named events, for example from a state-machine transition. The player collects

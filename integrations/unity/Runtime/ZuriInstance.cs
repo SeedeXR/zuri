@@ -493,6 +493,54 @@ namespace Zuri
         }
 
         /// <summary>
+        /// Tab (<paramref name="back"/>: Shift-Tab): the keyboard's focus goes on to the next object
+        /// with a Focus that Tab stops at. True while the focus is in the scene after it (a scope's
+        /// <c>stop</c> edge may keep it); false where it left the scene, past the last (nothing has
+        /// focus): move your own focus on.
+        /// </summary>
+        public bool FocusNext(bool back = false)
+        {
+            bool inScene = ZuriNative.zuri_instance_focus_next(Ptr, back);
+            GC.KeepAlive(this);
+            return inScene;
+        }
+
+        /// <summary>
+        /// Gives the focus to the object named <paramref name="name"/> (one with a Focus), or with
+        /// null takes it off everything. False where none can have it.
+        /// </summary>
+        public bool Focus(string name)
+        {
+            bool done;
+            if (name == null)
+            {
+                done = ZuriNative.zuri_instance_focus(Ptr, null, 0);
+            }
+            else
+            {
+                fixed (byte* utf8 = Utf8(name, out nuint length))
+                {
+                    done = ZuriNative.zuri_instance_focus(Ptr, utf8, length);
+                }
+            }
+            GC.KeepAlive(this);
+            return done;
+        }
+
+        /// <summary>The name of the object that has the keyboard's focus: "" for none (or for one without a name).</summary>
+        public string Focused()
+        {
+            nuint length = ZuriNative.zuri_instance_focused(Ptr, null, 0);
+            var bytes = new byte[(int)length];
+            fixed (byte* buf = bytes)
+            {
+                ZuriNative.zuri_instance_focused(Ptr, buf, length);
+            }
+            GC.KeepAlive(this);
+            return System.Text.Encoding.UTF8.GetString(bytes);
+        }
+
+        /// <summary>
         /// Replaces the contents of <paramref name="events"/> with the names of the events emitted
         /// since the last call, in order, and returns how many there are.
         /// </summary>

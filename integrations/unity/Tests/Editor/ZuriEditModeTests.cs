@@ -233,6 +233,24 @@ namespace Zuri.Tests
         }
 
         [Test]
+        public void Player_FocusGoesRoundByTabAndKeysFollowIt()
+        {
+            // focus.zur: a and b can have focus; Enter, heard on b alone, adds 1 to n.
+            ZuriPlayer player = Play("focus.zur");
+            Assert.AreEqual("", player.Focused());
+            Assert.IsTrue(player.FocusNext() && player.Focused() == "a");
+            Assert.IsFalse(player.Key("Enter", true), "Enter is b's");
+            Assert.IsTrue(player.FocusNext() && player.Focused() == "b");
+            Assert.IsTrue(player.Key("Enter", true));
+            Assert.AreEqual(1f, player.GetNumber("n"));
+            Assert.IsFalse(player.FocusNext(), "past the last the focus leaves the scene");
+            Assert.AreEqual("", player.Focused());
+            Assert.IsTrue(player.FocusNext(true) && player.Focused() == "b");
+            Assert.IsTrue(player.Focus("a") && !player.Focus("nope") && player.Focus(null));
+            Assert.AreEqual("", player.Focused());
+        }
+
+        [Test]
         public void KeyName_NamesKeysAsTheWebDoes()
         {
             var names = new Dictionary<KeyCode, string>

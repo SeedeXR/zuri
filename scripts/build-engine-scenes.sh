@@ -23,6 +23,7 @@ scenes=(
   "examples/sound.json $unity/Tests/Editor/sound.zur"
   "$unreal/fixtures/scroll.json $unity/Tests/Editor/scroll.zur"
   "$unreal/fixtures/script.json $unity/Tests/Editor/script.zur"
+  "$unreal/fixtures/focus.json $unity/Tests/Editor/focus.zur"
   "examples/button.json $unreal/Zuri/Resources/button.zur"
   "examples/sound.json $unreal/Zuri/Resources/sound.zur"
   "$unreal/fixtures/image.json $unreal/Zuri/Resources/image.zur"
@@ -30,6 +31,7 @@ scenes=(
   "$unreal/fixtures/keys.json $unreal/Zuri/Resources/keys.zur"
   "$unreal/fixtures/scroll.json $unreal/Zuri/Resources/scroll.zur"
   "$unreal/fixtures/script.json $unreal/Zuri/Resources/script.zur"
+  "$unreal/fixtures/focus.json $unreal/Zuri/Resources/focus.zur"
 )
 
 cargo build -q -p zuri-cli --release

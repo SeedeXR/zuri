@@ -2649,6 +2649,115 @@ fn a_bind_that_is_smooth_takes_its_time() {
 }
 
 #[test]
+fn focus_goes_round_by_tab_and_by_listeners() {
+    // a, then `group` (which cannot have focus itself, and loops) holding b and c, then d
+    // (Tab passes it by), then e, a square that a press gives focus. Enter on b adds 1 and
+    // moves the focus on, on c 10; x, heard anywhere, 100; focus coming into the group and
+    // leaving it are counted.
+    let scene = |edge: &str| {
+        load(&format!(
+            r##"{{ "type": "Artboard", "width": 40, "height": 40, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", "valueType": "number" }},
+                {{ "type": "Property", "name": "into", "valueType": "number" }}, {{ "type": "Property", "name": "out", "valueType": "number" }} ] }},
+              {{ "type": "Node", "name": "a", "children": [ {{ "type": "Focus" }} ] }},
+              {{ "type": "Node", "name": "group", "children": [ {{ "type": "Focus", "canFocus": false, "edge": "{edge}" }},
+                {{ "type": "Node", "name": "b", "children": [ {{ "type": "Focus" }} ] }}, {{ "type": "Node", "name": "c", "children": [ {{ "type": "Focus" }} ] }} ] }},
+              {{ "type": "Node", "name": "d", "children": [ {{ "type": "Focus", "traverse": false }} ] }},
+              {{ "type": "Shape", "name": "e", "x": 30, "y": 30, "children": [ {{ "type": "Rectangle", "width": 10, "height": 10 }},
+                {{ "type": "Fill", "color": "#ff0000" }}, {{ "type": "Focus" }} ] }},
+              {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [ {{ "type": "State", "name": "idle" }} ] }},
+                {{ "type": "Listener", "event": "keyDown", "key": "Enter", "target": "b", "input": "n", "action": "add", "value": 1, "focus": "next" }},
+                {{ "type": "Listener", "event": "keyDown", "key": "Enter", "target": "c", "input": "n", "action": "add", "value": 10 }},
+                {{ "type": "Listener", "event": "keyDown", "key": "x", "input": "n", "action": "add", "value": 100 }},
+                {{ "type": "Listener", "event": "focus", "target": "group", "input": "into", "action": "add", "value": 1 }},
+                {{ "type": "Listener", "event": "blur", "target": "group", "input": "out", "action": "add", "value": 1 }},
+                {{ "type": "Listener", "event": "down", "target": "e", "focus": "target" }} ] }} ] }}"##
+        ))
+    };
+    let mut inst = play(&scene("loop"));
+    let tab = |inst: &mut Instance, back: bool| (inst.focus_next(back), inst.focused().map(str::to_string));
+    assert_eq!(inst.focused(), None);
+    assert_eq!(tab(&mut inst, false), (true, Some("a".into())));
+    // Into the group, past the group itself: its focus Listener hears it once.
+    assert_eq!(tab(&mut inst, false), (true, Some("b".into())));
+    assert_eq!(tab(&mut inst, false), (true, Some("c".into())));
+    assert_eq!((inst.number("into"), inst.number("out")), (Some(1.0), Some(0.0)));
+    // A loop: past c, b again, and the focus never left the group.
+    assert_eq!(tab(&mut inst, false), (true, Some("b".into())));
+    assert_eq!((inst.number("into"), inst.number("out")), (Some(1.0), Some(0.0)));
+    // Enter on b: heard there, and it moves the focus to c, whose own Listener does not
+    // hear that same key; the next Enter is c's. x is heard anywhere.
+    assert!(inst.key("Enter", true) && inst.number("n") == Some(1.0) && inst.focused() == Some("c"));
+    assert!(inst.advance(0.0), "a focus that moved, and a key heard, are changes");
+    assert!(inst.key("Enter", true) && inst.key("x", true) && inst.number("n") == Some(111.0));
+    // A press on e gives it focus; the group hears the focus leave.
+    inst.render(&mut Raster::default(), &mut vec![0; 40 * 40 * 4], 40, 40, inst.fit(Fit::None, 0.5, 0.5, 40.0, 40.0));
+    inst.pointer(Pointer::Down, 31.0, 31.0);
+    assert_eq!((inst.focused(), inst.number("out")), (Some("e"), Some(1.0)));
+    // Past the last of all, the focus leaves the scene (for the host to move on); back
+    // from nothing, the last; d, which Tab passes by, is not one; the host names one.
+    assert_eq!(tab(&mut inst, false), (false, None));
+    assert_eq!(tab(&mut inst, true), (true, Some("e".into())));
+    assert_eq!(tab(&mut inst, true), (true, Some("c".into())));
+    assert!(inst.focus(Some("d")) && inst.focused() == Some("d"));
+    assert!(!inst.focus(Some("group")) && !inst.focus(Some("nothing")) && inst.focused() == Some("d"));
+    assert!(inst.focus(None) && inst.focused().is_none() && !inst.key("Enter", true));
+
+    // `stop`: past c the focus stays (in the scene: true); `parent`: past c it goes on,
+    // past d, to e.
+    let mut stops = play(&scene("stop"));
+    assert!(stops.focus(Some("c")) && stops.focus_next(false) && stops.focused() == Some("c"));
+    let mut goes = play(&scene("parent"));
+    assert!(goes.focus(Some("c")) && goes.focus_next(false) && goes.focused() == Some("e"));
+    assert!(goes.focus(Some("b")) && goes.focus_next(true) && goes.focused() == Some("a"));
+
+    // A scope that can have focus itself: Tab from it goes inside, and Shift-Tab from it
+    // keeps to the loop as Tab does (from it, back to the last inside it).
+    let looped = load(
+        r#"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "Node", "name": "a", "children": [ { "type": "Focus" } ] },
+          { "type": "Node", "name": "g", "children": [ { "type": "Focus", "edge": "loop" },
+            { "type": "Node", "name": "b", "children": [ { "type": "Focus" } ] }, { "type": "Node", "name": "c", "children": [ { "type": "Focus" } ] } ] } ] }"#,
+    );
+    let mut ring = play(&looped);
+    let order: Vec<_> = (0..5).map(|_| tab(&mut ring, false).1.unwrap()).collect();
+    assert_eq!(order, ["a", "g", "b", "c", "g"]);
+    assert_eq!(tab(&mut ring, true), (true, Some("c".into())));
+
+    // An object that is no longer shown (a `solo` turned to another) hears no keys.
+    let solo = load(
+        r#"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "which", "valueType": "number", "value": 1 },
+            { "type": "Property", "name": "n", "valueType": "number" } ] },
+          { "type": "Node", "solo": 1, "children": [ { "type": "Bind", "source": "which", "property": "solo" },
+            { "type": "Node", "name": "b", "children": [ { "type": "Focus" } ] }, { "type": "Node" } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+            { "type": "Listener", "event": "keyDown", "key": "Enter", "target": "b", "input": "n", "action": "add", "value": 1 } ] } ] }"#,
+    );
+    let mut picked = play(&solo);
+    assert!(picked.focus(Some("b")) && picked.key("Enter", true));
+    picked.set_number("which", 2.0);
+    picked.advance(0.0);
+    assert!(!picked.key("Enter", true) && picked.number("n") == Some(1.0));
+
+    // What hears the focus, or is given it, needs a Focus; and what hears it move does not
+    // move it.
+    for (bad, said) in [
+        (r#""event": "focus", "target": "n""#, "needs a Focus inside it"),
+        (r#""event": "blur""#, "needs a Focus inside it"),
+        (r#""event": "down", "target": "n", "focus": "target""#, "needs a Focus inside it"),
+        (r#""event": "focus", "target": "f", "focus": "next""#, "does not move the focus itself"),
+    ] {
+        let src = format!(
+            r#"{{ "children": [ {{ "type": "Artboard", "children": [ {{ "type": "Node", "name": "n" }}, {{ "type": "Node", "name": "f", "children": [ {{ "type": "Focus" }} ] }},
+              {{ "type": "StateMachine", "children": [ {{ "type": "Listener", {bad} }} ] }} ] }} ] }}"#
+        );
+        let err = File::from_objects(json::compile(&src, &|_| unreachable!()).unwrap()).err().unwrap().0;
+        assert!(err.contains(said), "{bad}: {err}");
+    }
+}
+
+#[test]
 fn key_listeners_react_to_the_keys_the_host_reports() {
     let keys = r##"{ "type": "ViewModel", "children": [
             { "type": "Property", "name": "presses", "valueType": "number" },
@@ -2688,12 +2797,18 @@ fn key_listeners_react_to_the_keys_the_host_reports() {
     assert!(!inst.key("Enter", true) && inst.take_events().is_empty());
     // Mistakes are load errors; a key without a name is not a key.
     assert!(!inst.key("", true));
-    for bad in [r#""event": "click", "key": "Enter""#, r#""event": "keyDown", "key": """#, r#""event": "keyDown", "target": "n""#] {
+    // (A key Listener with a `target` hears keys while the focus is in it: one without a
+    // Focus can never have it.)
+    for (bad, said) in [
+        (r#""event": "click", "key": "Enter""#, "is for a keyDown or keyUp Listener"),
+        (r#""event": "keyDown", "key": """#, "is for a keyDown or keyUp Listener"),
+        (r#""event": "keyDown", "target": "n""#, "needs a Focus inside it"),
+    ] {
         let src = format!(
             r#"{{ "children": [ {{ "type": "Artboard", "children": [ {{ "type": "Node", "name": "n" }}, {{ "type": "StateMachine", "children": [ {{ "type": "Listener", {bad} }} ] }} ] }} ] }}"#
         );
         let err = File::from_objects(json::compile(&src, &|_| unreachable!()).unwrap()).err().unwrap().0;
-        assert!(err.contains("is for a keyDown or keyUp Listener"), "{bad}: {err}");
+        assert!(err.contains(said), "{bad}: {err}");
     }
     // Without a state machine playing there are no Listeners (the Child artboard, not started).
     let mut idle = Instance::new(&file, 1).unwrap();

@@ -209,6 +209,12 @@ FReply SZuriWidget::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKe
 	{
 		return FReply::Unhandled();
 	}
+	// Tab moves the scene's focus while it has somewhere to go (objects with a Focus); past the last, Slate moves its own on.
+	if (InKeyEvent.GetKey() == EKeys::Tab && !InKeyEvent.IsRepeat() && Instance)
+	{
+		const FReply Pressed = PressKey(InKeyEvent.GetKey(), Name);
+		return Instance->FocusNext(InKeyEvent.IsShiftDown()) ? FReply::Handled() : Pressed;
+	}
 	return InKeyEvent.IsRepeat() ? RepeatKey(InKeyEvent.GetKey()) : PressKey(InKeyEvent.GetKey(), Name);
 }
 
@@ -249,4 +255,9 @@ void SZuriWidget::OnFocusLost(const FFocusEvent& InFocusEvent)
 		}
 	}
 	HeldKeys.Reset();
+	// Nor does the scene keep its focus when another widget has taken Slate's (it does when the window only went to the back).
+	if (Instance && InFocusEvent.GetCause() != EFocusCause::WindowActivate)
+	{
+		Instance->Focus(FString());
+	}
 }

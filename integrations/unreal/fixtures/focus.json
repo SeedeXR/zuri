@@ -1,0 +1,19 @@
+{
+  "zuri": 1,
+  "children": [
+    {
+      "type": "Artboard", "name": "Focus", "width": 10, "height": 10,
+      "children": [
+        { "type": "ViewModel", "name": "vm", "children": [
+          { "type": "Property", "name": "n", "valueType": "number", "value": 0 }
+        ] },
+        { "type": "Node", "name": "a", "children": [ { "type": "Focus" } ] },
+        { "type": "Node", "name": "b", "children": [ { "type": "Focus" } ] },
+        { "type": "StateMachine", "name": "Focus", "children": [
+          { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+          { "type": "Listener", "event": "keyDown", "key": "Enter", "target": "b", "input": "n", "action": "add", "value": 1 }
+        ] }
+      ]
+    }
+  ]
+}
