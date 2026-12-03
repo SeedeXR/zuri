@@ -559,13 +559,14 @@ What is not imported: the command says which of these a file has ("not imported:
   (it would never end: the one nested artboard that closes the ring is left out, and
   the rest are kept); those past the 4096 that one instance may hold, at every level
   together, and those more than 8 deep, below which Zuri makes none; all but the
-  first thing that one is said to play, and the speed and the mix of an animation it
-  plays; a value given to an input that is none of its machines', and what a
+  first thing that one is said to play, and the mix of an animation it plays (its speed,
+  and whether it plays, keyed or not, are the nested artboard's `speed`: one that is not
+  playing holds its first frame, at 0; below 0 it stands still, said; keys that stop it
+  beside keys of its speed go at its speed, said); a value given to an input that is none of its machines', and what a
   listener or a key does to one (they are as that artboard has them: a host sets them
   by the nested artboard's name); a time that is remapped; a blend mode; nested artboards
-  in layouts; an animation that is not playing (Rive holds its first frame), or one at
-  a remapped time with nothing playing (Rive shows that frame): it stands as its
-  artboard has it, which is said. One that is hidden is a group of what it holds.
+  in layouts; an animation at a remapped time with nothing playing (Rive shows that
+  frame): it stands as its artboard has it, which is said. One that is hidden is a group of what it holds.
 - Of text: justified lines (set from the left); keys of a font's axes other than its
   weight, an axis whose tag is no four letters, and what a style has besides its
   paints and its axes (OpenType features

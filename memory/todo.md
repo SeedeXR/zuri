@@ -29,10 +29,11 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
 - Audio: compressed formats in Unity, a cooked Unreal game, looping, stopping and pitch.
 - Not started or open: skinning's rest (a bone overlay and weights in the editor); scripting
   past converters (the other script kinds, the plugins' mobile and web builds); the editor's
-  unexplained bone; the lite budget (95.8 KB of 100 KB after the HashMaps went, kept under it by savings
+  unexplained bone; the lite budget (95.8 KB of 100 KB after the HashMaps went, 96,160 in the gate with a nested
+  artboard's `speed` on 2026-12-04, tripwire 96,400; kept under it by savings
   first: the owner, 2026-12-03).
-The way forward: the importer gaps the samples show (nested inputs keyed, a nested animation's
-speed and play), then each partly done item's lack above, smallest player cost first, each
+The way forward: the importer gaps the samples show (nested inputs keyed and a nested
+animation's speed and play are done, 2026-12-04), then each partly done item's lack above, smallest player cost first, each
 measured against the lite budget.
 
 **Milestone 2 (GPU rendering).** Not started: the renderer trait or draw list, sparse strips,

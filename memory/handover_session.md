@@ -5,6 +5,49 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 02:17:00 - Session 4 (continued): a nested artboard's `speed`; Rive's nested animation speed and play
+
+**Found at the start of this unit.** 307140e (Cue triggers) on `main`. Keys of a nested
+animation's speed and isPlaying: hard-choice 18 and 16, studiorun 6 and 2.
+
+**Done.** A NestedArtboard's keyable `speed` (schema: SPEED on NESTED_ARTBOARD): each nested
+instance steps `dt * speed` (step already holds below 0 at 0), a seek runs them at the speed
+keyed at the time it goes to (the host animation is applied there first, so a scrub does not
+depend on where it came from), and a step of no time (an animation or a state machine) is no
+movement: what it set is `dirty`, so a nest held at 0 lets the host settle. The importer: what
+a nest plays is a state machine, a playing animation, or one keyed to play; else one not
+playing, held at speed 0 (Rive holds its first frame: the old note gone; two held: said).
+Its `speed` is the file's speed where it plays, else 0; keys of isPlaying become held keys of
+`speed` (0 or its speed), keys of speed are the Track where it plays or is keyed to play
+anywhere (Rive's stays playing), else said; both in one animation: the speed's keys, the play's
+passed over only where the speed's are taken, a stop among them said. Target: the nest's own
+name (`names`, not its wrapper's). Below 0 stands still, said (not for a held one). format.md,
+importing.md, parity.md, schema.md, todo. Lite 96,233 to 96,160 in the gate (96,284 by hand, cut
+from 96,302: one no-time check for both players); `LITE_LIMIT` stays 96,400 (a raise to
+96,600 was taken back: the gate's figure, plus CI's 125, is under it).
+
+**Verified.** `a_nested_artboard_goes_at_its_speed` (at 0 an animation and a state machine are
+no new picture; keyed 0 then 2; a seek at the speed of its time from either side; a seek at
+half). The nested artboards import test (static speed; not playing at 0; play keyed; both keyed
+as one Track; a stop beside said; held speed keys said; refused speed keys keep the play's;
+a wrapped nest by its own name; two held said; a held negative speed unsaid). Against Rive
+(rive.html, 60ths): hard-choice 5.83/7.12/6.27 % at 1/2/3 s on `main` to 5.69/7.07/6.16 %
+(the smoke and the toggles; an early cut had lost the toggles' machine, caught by this);
+studiorun unchanged (0.17/0.15/0.15 %: its keyed one is beside a machine, played second, still
+said); the other samples' JSON identical. hard-choice's notes lose 3 lines. Mutations killed:
+17 of 17. Reviews: ponytail (a filter that did nothing, the held match as a note, `other` only
+where read, held worked out once, the speed as the file says; and a naming line that did
+nothing, found by a surviving mutation); code review (the wrapper target, a seek's speed, a
+state machine at 0 redrawing, two held unsaid, play keys lost beside refused speed keys, the
+stop note's animation, the backwards note on a held one, the trail). Gates: verify.sh green
+here (lite 96,160 brotli in the gate); CI and the engines by the waiter.
+
+**Open.** A nest at speed 0 in the middle of a wheel's snap still reports a change each step
+(`wheeled` waits on time: refused for the bytes, rare). A nested animation played backwards
+stands still. Rive plays all of a nest's animations and machines; Zuri the first (studiorun).
+
+---
+
 ## 2026-12-04 01:23:43 - Session 4 (continued): a Cue fires a trigger; Rive's keyed nested triggers
 
 **Found at the start of this unit.** 0435a35 (keyed Properties) on `main`. Keys of a nested

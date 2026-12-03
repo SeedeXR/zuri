@@ -177,6 +177,51 @@ fn nested_artboards_are_live_instances() {
 }
 
 #[test]
+fn a_nested_artboard_goes_at_its_speed() {
+    let scene = |speed: &str, keys: &str| {
+        format!(
+            r##"{{ "type": "Artboard", "name": "Parent", "width": 100, "height": 100, "children": [
+              {{ "type": "NestedArtboard", "name": "nest", "artboard": "Child", "x": 40, "y": 40, "scaleX": 2, "scaleY": 2{speed} }}{keys} ] }},
+            {{ "type": "Artboard", "name": "Child", "width": 20, "height": 20, "children": [
+              {{ "type": "Shape", "name": "dot", "x": 5, "y": 10, "children": [ {{ "type": "Rectangle", "width": 4, "height": 4 }}, {{ "type": "Fill", "color": "#ff0000" }} ] }},
+              {{ "type": "Animation", "name": "slide", "fps": 60, "duration": 60, "loop": "loop", "children": [
+                {{ "type": "Track", "target": "dot", "property": "x", "children": [ {{ "type": "Key", "frame": 0, "value": 5 }}, {{ "type": "Key", "frame": 60, "value": 15 }} ] }} ] }},
+              {{ "type": "StateMachine", "name": "m", "children": [ {{ "type": "Layer", "children": [
+                {{ "type": "State", "name": "entry", "kind": "entry", "children": [ {{ "type": "Transition", "to": "go" }} ] }},
+                {{ "type": "State", "name": "go", "animation": "slide" }} ] }} ] }} ] }}"##
+        )
+    };
+    // At 0 it holds where it is, and is no new picture: an animation or a state machine.
+    for what in ["slide", "m"] {
+        let mut inst = play(&load(&scene(&format!(r#", "speed": 0, "play": "{what}""#), "")));
+        inst.advance(0.0);
+        assert!(!inst.advance(0.5), "{what}: a nested artboard held still is no new picture");
+        assert_eq!(pixels(&mut inst)(50, 60), RED, "{what}: the dot is at its first frame");
+    }
+    // Keyed: still for half a second, then twice as fast (each step at the speed it ends at).
+    let keys = r#", { "type": "Animation", "name": "go", "fps": 60, "duration": 60, "children": [
+      { "type": "Track", "target": "nest", "property": "speed", "children": [
+        { "type": "Key", "frame": 0, "value": 0, "interp": "hold" }, { "type": "Key", "frame": 30, "value": 2, "interp": "hold" } ] } ] }"#;
+    let mut inst = play(&load(&scene("", keys)));
+    inst.advance(0.0);
+    inst.advance(0.4);
+    assert_eq!(pixels(&mut inst)(50, 60), RED, "still before the half second");
+    inst.advance(0.4);
+    let at = pixels(&mut inst);
+    assert_eq!((at(50, 60), at(66, 60), at(70, 60)), (CLEAR, RED, CLEAR), "then 0.4 s at twice the speed: the dot at child x = 13");
+    // A seek takes the speed keyed at the time it goes to, wherever it came from.
+    assert!(inst.seek(0.2));
+    inst.advance(0.0);
+    assert_eq!(pixels(&mut inst)(50, 60), RED, "at 0.2 s it is still: the dot at its first frame");
+    // A seek runs it at its speed too: at half, a second of the host's is half of its.
+    let mut inst = play(&load(&scene(r#", "speed": 0.5"#, r#", { "type": "Animation", "name": "idle", "duration": 60 }"#)));
+    assert!(inst.seek(1.0));
+    inst.advance(0.0);
+    let at = pixels(&mut inst);
+    assert_eq!((at(50, 60), at(60, 60)), (CLEAR, RED), "the dot at child x = 10");
+}
+
+#[test]
 fn images_draw_host_decoded_pixels() {
     let file = load(
         r##"{ "type": "ImageAsset", "name": "quad", "bytes": "AAAA", "width": 2, "height": 2 },

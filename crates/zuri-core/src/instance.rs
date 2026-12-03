@@ -687,17 +687,22 @@ impl Instance {
         };
         *time = f64::from(at);
         let played = if a.speed != 0.0 { played / a.speed.abs() } else { 0.0 };
+        // (Its keys are where they are at that time, a nested artboard's `speed` among them.)
+        self.apply(a, map_frame(a, f64::from(at) * f64::from(a.fps), a.speed < 0.0).0, 1.0);
         // Nested artboards run on their own clocks: restart them and run them to the same
         // time, so a scrubbed or exported frame does not depend on what was shown before.
         // ponytail: one step of `seconds`. A nested state machine that needs several frames
         // to settle (chained transitions, exit times) can differ from real playback.
+        // ponytail: at the `speed` each has at that time, all the way; one the animation keys
+        // along the way is not followed (run them a frame at a time if one must match).
         // ponytail: a `count` that the animation keys is followed at the next advance, and
         // the copies made then start from their beginning.
         let mut room = self.room;
-        for (nest, (_, copies)) in file.artboards[self.ab].nests.iter().zip(&mut self.nested) {
-            for child in copies {
+        for (i, nest) in file.artboards[self.ab].nests.iter().enumerate() {
+            let pace = self.f(nest.node, p::SPEED);
+            for child in &mut self.nested[i].1 {
                 child.start(nest.play);
-                child.step(played, &mut room);
+                child.step(played * pace, &mut room);
                 child.take_events(); // a seek is a jump: nothing on the way is reported
             }
         }
@@ -806,8 +811,9 @@ impl Instance {
                 let active = self.advance_machine(idx, &mut layers, dt);
                 self.player = Player::Machine { idx, layers };
                 active
-            }
-        };
+            } // (A step of no time, as a nested artboard's at a speed of 0 is, moves nothing: what
+              // it set is `dirty`.)
+        } && dt != 0.0;
         // Data goes down into nested artboards before they advance; a trigger fired here
         // fires there in the same frame.
         let file = self.file.clone();
@@ -880,9 +886,13 @@ impl Instance {
         self.resize(room);
         // A ShaderPaint at any level keeps the root redrawing (see below), while it is there.
         self.has_shader = self.shades;
-        for child in self.nested.iter_mut().flat_map(|(_, copies)| copies) {
-            active |= child.step(dt, room);
-            self.has_shader |= child.has_shader;
+        // (Each nested artboard at its own `speed`.)
+        for i in 0..self.nested.len() {
+            let pace = self.f(self.nested[i].0, p::SPEED);
+            for child in &mut self.nested[i].1 {
+                active |= child.step(dt * pace, room);
+                self.has_shader |= child.has_shader;
+            }
         }
         // Transforms follow from properties: nothing was set, or only colors and opacities,
         // nothing moved.

@@ -243,6 +243,10 @@ struct Riv<'a> {
     /// The nested artboards' inputs that are keyed, each with the host's Property that keys
     /// them (bound into them).
     fed: BTreeMap<usize, String>,
+    /// The NestedSimpleAnimations that nested artboards play, each with its nested artboard,
+    /// its speed, and whether it is held (not playing, and keyed to play by no animation):
+    /// Zuri's `speed` of the nested artboard is its speed and its play.
+    paced: BTreeMap<usize, (usize, f64, bool)>,
     /// Of each artboard, the artboards its nested artboards that are made are of.
     nested: Vec<Vec<usize>>,
     /// For each of those, a name for the group it is in where it is in one (a host
@@ -3635,6 +3639,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         ranged: BTreeMap::new(),
         nests: BTreeMap::new(),
         fed: BTreeMap::new(),
+        paced: BTreeMap::new(),
         nested: Vec::new(),
         aside: BTreeMap::new(),
         aims: BTreeMap::new(),
@@ -3756,37 +3761,53 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 (sum, tall[board]) = (sum + more, tall[board].max(tall[of] + 1));
                 let (inner, to) = (&objects[boards[of][0]], &titles[of]);
                 let mut o = Map::from_iter([("artboard".to_string(), json!(to.0))]);
-                // What it plays: a state machine or an animation of its artboard, by number.
-                let mut said = r.inside[nest].iter().map(|play| &objects[*play]).filter_map(|play| {
-                    let by = play.get("animationId").map(|_| play.u("animationId", 0) as usize)?;
-                    match play.name() {
-                        "NestedStateMachine" => Some((play, to.3.get(by)?)),
-                        "NestedSimpleAnimation" if play.u("isPlaying", 0) != 0 => Some((play, to.4.get(by)?)),
+                // What it plays: a state machine or an animation of its artboard, by number. (An
+                // animation that is playing, or that its host keys to play; else one that is
+                // not, which Rive's holds at its first frame: Zuri's plays it at a speed of 0.)
+                let keyed = |play: usize| titles[board].1.iter().flat_map(|anim| &anim.tracks).any(|track| track.0 == Some(play) && track.1 == 201);
+                let still = |play: &usize| {
+                    let from = &objects[*play];
+                    from.name() == "NestedSimpleAnimation" && from.u("isPlaying", 0) == 0 && !keyed(*play) && from.f("mix", 1.0) != 0.0
+                };
+                let named = |play: &usize| {
+                    let by = objects[*play].get("animationId").map(|_| objects[*play].u("animationId", 0) as usize)?;
+                    match objects[*play].name() {
+                        "NestedStateMachine" => Some((*play, to.3.get(by)?)),
+                        "NestedSimpleAnimation" => Some((*play, to.4.get(by)?)),
                         _ => None,
                     }
+                };
+                let mut said = r.inside[nest].iter().filter_map(named).filter(|(play, _)| {
+                    let from = &objects[*play];
+                    from.name() == "NestedStateMachine" || from.u("isPlaying", 0) != 0 || keyed(*play)
                 });
                 // (Zuri's plays one thing, as it is: the first that is said.)
                 let plays = said.next();
                 if said.next().is_some() {
                     r.leave("nested artboards that play more than one thing (the first is played)");
                 }
-                if plays.is_some_and(|(play, _)| play.name() == "NestedSimpleAnimation" && (play.f("speed", 1.0), play.f("mix", 1.0)) != (1.0, 1.0)) {
-                    r.leave("the speed and the mix of an animation that a nested artboard plays");
+                let mut held = r.inside[nest].iter().copied().filter(still);
+                let (held, more) = (held.next(), held.next().is_some());
+                if plays.is_some() && held.is_some() {
+                    r.leave("animations of a nested artboard that are not playing, beside one that is (Rive holds the first frame of one under it)");
+                } else if more {
+                    r.leave("animations of a nested artboard that are not playing, more than one (Rive holds the first frame of each: the first is held)");
                 }
-                // (Where nothing is said to play, Rive's plays nothing: `""` is Zuri's nothing. An
-                // animation that is not playing, Rive's holds where it is, at its start.)
+                let plays = plays.or_else(|| held.as_ref().and_then(named));
+                if let Some((play, _)) = plays.filter(|(play, _)| objects[*play].name() == "NestedSimpleAnimation") {
+                    let (pace, playing) = (objects[play].f("speed", 1.0), objects[play].u("isPlaying", 0) != 0);
+                    // (`held`: not playing, and nothing keys it to play.)
+                    if objects[play].f("mix", 1.0) != 1.0 {
+                        r.leave("the mix of an animation that a nested artboard plays");
+                    }
+                    if pace < 0.0 && (playing || keyed(play)) {
+                        r.leave("animations that a nested artboard plays backwards (they stand still)");
+                    }
+                    put(&mut o, "speed", num(if playing { pace } else { 0.0 }), 1.0);
+                    r.paced.insert(play, (nest, pace, !playing && !keyed(play)));
+                }
+                // (Where nothing is said to play, Rive's plays nothing: `""` is Zuri's nothing.)
                 o.insert("play".into(), json!(plays.map_or("", |(_, name)| name.as_str())));
-                let held = r.inside[nest]
-                    .iter()
-                    .map(|play| &objects[*play])
-                    .any(|play| play.name() == "NestedSimpleAnimation" && play.u("isPlaying", 0) == 0 && play.f("mix", 1.0) != 0.0);
-                if held {
-                    r.leave(if plays.is_some() {
-                        "animations of a nested artboard that are not playing, beside one that is (Rive holds the first frame of one under it)"
-                    } else {
-                        "animations of a nested artboard that are not playing (Rive holds the first frame of one: it stands as its artboard has it)"
-                    });
-                }
                 let remapped = r.inside[nest].iter().any(|play| objects[*play].name() == "NestedRemapAnimation" && objects[*play].f("mix", 1.0) != 0.0);
                 if plays.is_none() && remapped {
                     r.leave("animations of a nested artboard at a time that is remapped (Rive shows that frame: it stands as its artboard has it)");
@@ -4212,6 +4233,54 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     match keys {
                         Some(keys) => tracks.push(json!({ "type": "Track", "target": fed, "property": "value", "children": keys })),
                         None => r.leave("keys of a nested artboard's input of another kind (they are as the input is)"),
+                    }
+                    continue;
+                }
+                // (The speed of an animation that a nested artboard plays, and whether it plays,
+                // are the nested artboard's `speed`. Keys of its play are of the speed it has,
+                // or where its speed is keyed too, those keys say it. Keys of its speed are
+                // taken where it plays, or where any animation keys it to play: Rive's stays
+                // playing once keyed so.)
+                // ponytail: a key of its play is of the speed the file gives it, not one that
+                // another animation keyed; keep the last keyed speed if a file mixes the two.
+                if let (Some(&(nest, pace, held)), 199 | 201) = (object.and_then(|at| r.paced.get(&at)), *key) {
+                    // (Only keys of its play in this animation are passed over for its speed's.)
+                    let beside = |of: u64| anim.tracks.iter().find(|track| track.0 == *object && track.1 == of);
+                    let stops = beside(201).is_some_and(|play| play.2.iter().any(|k| objects[*k].u("value", 0) == 0));
+                    if *key == 199 && stops && r.kinds(frames, &Turn::Same) {
+                        r.leave("keys that stop an animation a nested artboard plays, beside keys of its speed (it goes at its speed)");
+                    }
+                    let keys: Option<Vec<J>> = match *key {
+                        // (Of its play, where its speed is keyed too: those keys say it.)
+                        201 if beside(199).is_some_and(|speed| r.kinds(&speed.2, &Turn::Same)) => continue,
+                        201 => frames
+                            .iter()
+                            .map(|k| match objects[*k].name() {
+                                "KeyFrameBool" => Some(json!({
+                                    "type": "Key",
+                                    "frame": num(objects[*k].u("frame", 0) as f64 - start),
+                                    "value": num(if objects[*k].u("value", 0) != 0 { pace } else { 0.0 }),
+                                    "interp": "hold"
+                                })),
+                                _ => None,
+                            })
+                            .collect(),
+                        _ if held => {
+                            r.leave("keys of the speed of an animation that a nested artboard holds (it stays still)");
+                            continue;
+                        }
+                        _ if r.kinds(frames, &Turn::Same) => {
+                            if frames.iter().any(|k| objects[*k].f("value", 0.0) < 0.0) {
+                                r.leave("animations that a nested artboard plays backwards (they stand still)");
+                            }
+                            frames.iter().enumerate().map(|(n, k)| r.key(*k, frames.get(n + 1).copied(), &Turn::Same, start, places)).collect()
+                        }
+                        _ => None,
+                    };
+                    // (The NestedArtboard's own name: `target` is its wrapper's, where it has one.)
+                    match (keys, r.names.get(&nest).filter(|_| r.made.contains(&nest)).cloned()) {
+                        (Some(keys), Some(target)) => tracks.push(json!({ "type": "Track", "target": target, "property": "speed", "children": keys })),
+                        _ => r.leave(&format!("keys of NestedSimpleAnimation {}", of.unwrap_or_default())),
                     }
                     continue;
                 }

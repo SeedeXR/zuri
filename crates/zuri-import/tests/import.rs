@@ -2372,14 +2372,55 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
     assert_eq!(drawn[0], json!({ "type": "Node", "name": "badge place", "x": 50.0, "y": 30.0, "children": [inner] }));
     assert!(source.contains(r#""target": "badge place""#), "{source}");
     assert_eq!((at(&source, 40, 25), at(&source, 75, 45), notes.len()), (red, none, 0));
-    // More than one thing said to play: the first is played, and that is said, as is
-    // the speed of an animation (199), which Zuri's has not here.
+    // More than one thing said to play: the first is played, and that is said. The speed
+    // of an animation (199) is the nested artboard's.
     let both = vec![nest(1, vec![]), (96, vec![(parent, U(1)), (198, U(0)), (201, B(true)), (199, F(2.0))]), (95, vec![(parent, U(1)), (198, U(0))])];
     let (drawn, notes, _) = import(vec![host("Main", both), leaf(0.0)]);
-    assert_eq!(drawn[0]["play"], "spin");
+    assert_eq!((&drawn[0]["play"], &drawn[0]["speed"]), (&json!("spin"), &json!(2.0)));
+    assert_eq!(notes, ["nested artboards that play more than one thing (the first is played)"]);
+    // Its play keyed (201, KeyFrameBool 84: off, then on from frame 5) is the nested
+    // artboard's speed keyed: 0, then its own (1.5), held. With its speed keyed as well
+    // (KeyFrameDouble 30: 1 to 3), those keys say it, as one Track.
+    let held = vec![nest(1, vec![]), (96, vec![(parent, U(1)), (198, U(0)), (199, F(1.5))])];
+    let played = [(31, vec![(55, S("run")), (56, U(10)), (57, U(10))]), (25, vec![(51, U(2))]), (26, vec![(53, U(201))])];
+    let on = [(84, vec![(67, U(0)), (181, B(false))]), (84, vec![(67, U(5)), (181, B(true))])];
+    let (drawn, notes, source) = import(vec![host("Main", [held.clone(), played.to_vec(), on.to_vec()].concat()), leaf(0.0)]);
+    let track = all(&source, "Track").remove(0);
+    let keys: Vec<_> = track["children"].as_array().unwrap().iter().map(|key| (key["value"].clone(), key["interp"].clone())).collect();
+    assert_eq!((&drawn[0]["speed"], &track["target"], &track["property"], notes.len()), (&json!(0.0), &json!("nested"), &json!("speed"), 0), "{notes:?}");
+    assert_eq!(keys, [(json!(0.0), json!("hold")), (json!(1.5), json!("hold"))]);
+    let paced = [(26, vec![(53, U(199))]), (30, vec![(67, U(0)), (70, F(1.0))]), (30, vec![(67, U(10)), (70, F(3.0))])];
+    let (_, notes, source) = import(vec![host("Main", [held.clone(), played.to_vec(), on[1..].to_vec(), paced.to_vec()].concat()), leaf(0.0)]);
+    let tracks = all(&source, "Track");
+    assert_eq!((tracks.len(), &tracks[0]["children"][1]["value"], notes.len()), (1, &json!(3.0), 0), "{notes:?} {source}");
+    // (Where its play is keyed off too, it goes at its speed, said; its speed keyed where
+    // nothing keys it to play, Rive's stays still: said, and no Track.)
+    let (_, notes, _) = import(vec![host("Main", [held.clone(), played.to_vec(), on.to_vec(), paced.to_vec()].concat()), leaf(0.0)]);
+    assert_eq!(notes, ["keys that stop an animation a nested artboard plays, beside keys of its speed (it goes at its speed)"]);
+    let (_, notes, source) = import(vec![host("Main", [held.clone(), played[..2].to_vec(), paced.to_vec()].concat()), leaf(0.0)]);
+    assert!(all(&source, "Track").is_empty(), "{source}");
+    assert_eq!(notes, ["keys of the speed of an animation that a nested artboard holds (it stays still)"]);
+    // (Its speed keyed by what is no number is said, and its play's keys are kept.)
+    let odd = [(26, vec![(53, U(199))]), (84, vec![(67, U(0)), (181, B(true))])];
+    let (_, notes, source) = import(vec![host("Main", [held.clone(), played.to_vec(), on.to_vec(), odd.to_vec()].concat()), leaf(0.0)]);
+    assert_eq!((all(&source, "Track").len(), notes), (1, vec!["keys of NestedSimpleAnimation speed".to_string()]), "{source}");
+    // A nested artboard in a group of its place is keyed by its own name, not the group's.
+    let wrapped = [nest(1, vec![(4, S("badge"))]), held[1].clone()];
+    let (_, notes, source) = import(vec![host("Main", [wrapped.to_vec(), played.to_vec(), on.to_vec()].concat()), leaf(0.5)]);
+    assert_eq!((&all(&source, "Track")[0]["target"], notes.len()), (&json!("badge"), 0), "{notes:?} {source}");
+    // (Held, a speed below 0 is nothing: it stands still all the same, and nothing is said.)
+    let back = vec![nest(1, vec![]), (96, vec![(parent, U(1)), (198, U(0)), (199, F(-1.0))])];
+    let (drawn, notes, _) = import(vec![host("Main", back), leaf(0.0)]);
+    assert_eq!((&drawn[0]["speed"], notes.len()), (&json!(0.0), 0), "{notes:?}");
+    // (Two that are not playing: the first is held, and that is said.)
+    let two = vec![nest(1, vec![]), (96, vec![(parent, U(1)), (198, U(0))]), (96, vec![(parent, U(1)), (198, U(0))])];
+    let (drawn, notes, _) = import(vec![host("Main", two), leaf(0.0)]);
     assert_eq!(
-        notes,
-        ["nested artboards that play more than one thing (the first is played)", "the speed and the mix of an animation that a nested artboard plays"]
+        (&drawn[0]["play"], notes),
+        (
+            &json!("spin"),
+            vec!["animations of a nested artboard that are not playing, more than one (Rive holds the first frame of each: the first is held)".to_string()]
+        )
     );
     // An animation that is called what a state machine of its artboard is has a number
     // after it (Zuri looks among the state machines first): that is the one played.
@@ -2388,10 +2429,10 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
     let (drawn, notes, source) = import(vec![host("Main", vec![nest(1, vec![]), (96, vec![(parent, U(1)), (198, U(0)), (201, B(true))])]), twins]);
     assert!(drawn[0]["play"] == "idle 2" && source.contains(r#""name": "idle 2""#), "{source}");
     assert_eq!(notes, ["animations called what a state machine of their artboard is (they have a number after it)"]);
-    // With nothing said to play, or an animation that is not playing, Rive's plays
-    // nothing, and so does Zuri's (`play` that names none); Rive holds the first frame of
-    // an animation that is not playing, which is said. A value given to an input of no
-    // machine of the Leaf's (its `go` has none) is said too.
+    // With nothing said to play, Rive's plays nothing, and so does Zuri's (`play` that
+    // names none); an animation that is not playing, Rive's holds at its first frame, as
+    // Zuri's plays it at a speed of 0. A value given to an input of no machine of the
+    // Leaf's (its `go` has none) is said.
     let quiet = vec![
         nest(1, vec![]),
         (96, vec![(parent, U(1)), (198, U(0))]),
@@ -2400,12 +2441,11 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
         (123, vec![(parent, U(4)), (238, B(true))]),
     ];
     let (drawn, notes, _) = import(vec![host("Main", quiet), leaf(0.0)]);
-    assert_eq!((drawn[0]["play"].clone(), drawn[1]["play"].clone()), (json!("go"), json!("")));
-    let said = [
-        "animations of a nested artboard that are not playing (Rive holds the first frame of one: it stands as its artboard has it)",
-        "values given to the inputs of a nested artboard that are none of its machines', or of another kind (they are as that artboard has them)",
-    ];
-    assert_eq!(notes, said);
+    assert_eq!((&drawn[0]["play"], &drawn[1]["play"], &drawn[1]["speed"]), (&json!("go"), &json!("spin"), &json!(0.0)));
+    assert_eq!(
+        notes,
+        ["values given to the inputs of a nested artboard that are none of its machines', or of another kind (they are as that artboard has them)"]
+    );
     // A value given to an input of the Leaf's machine (its bool `lit`, the first) starts
     // it, in the nested artboard: a Start.
     let mut lit = leaf(0.0);

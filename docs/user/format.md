@@ -802,6 +802,10 @@ takes pointer input, and its events reach the host.
   `"play": ""` plays nothing: the nested artboard stands as its artboard has it. (Before
   2026-12-01 `""` was the same as no `play`, the first. This is the NestedArtboard's
   property alone: what a host's own `play` on an instance does is in that host's docs.)
+- `speed` is how fast time goes in the nested artboard (default 1): for what it plays and
+  for all else in it. At 0 it holds where it is (an animation at the frame it is at, its
+  first until it has played); below 0 is 0. Key it to start, stop or speed up what a
+  nested artboard plays: `{ "type": "Track", "target": "wheel", "property": "speed", ... }`.
 - A **Bind** with `into` writes a view-model Property of this artboard into the nested
   artboard's Property of that name, every frame. The two must have the same `valueType`.
   A trigger fired here fires there in the same frame.

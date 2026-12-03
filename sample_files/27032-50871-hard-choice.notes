@@ -1,7 +1,4 @@
-animations of a nested artboard that are not playing (Rive holds the first frame of one: it stands as its artboard has it) (2)
 feather offsets in the artboard's space on a shape turned or sized by keys (they turn and size with it) (4)
-keys of NestedSimpleAnimation isPlaying (16)
-keys of NestedSimpleAnimation speed (18)
 keys of PointsPath scaleX (9)
 keys of PointsPath scaleY (9)
 keys of Rectangle cornerRadiusBL (9)
