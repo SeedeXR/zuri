@@ -125,7 +125,7 @@ props! {
     DURATION = 38, "duration", Float, 60.0, "Animation length in frames.";
     LOOP = 39, "loop", Enum(names(&["oneshot", "loop", "pingpong"])), 0.0, "What happens when the animation reaches its end.";
     SPEED = 40, "speed", Float, 1.0, "Playback speed multiplier (an Animation's, or a State's on its animation). Below 0 it plays backwards: a one-shot from its end to its start, where it ends; a State's exit time counts what has been played either way.";
-    TARGET = 41, "target", Ref, 0.0, "Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path.";
+    TARGET = 41, "target", Ref, 0.0, "Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under.";
     PROPERTY = 42, "property", PropKey, 0.0, "Name of the property to animate or bind.";
     FRAME = 43, "frame", Float, 0.0, "Frame this Key or Cue sits on.";
     VALUE = 44, "value", Float, 0.0, "Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue.";
@@ -275,6 +275,8 @@ props! {
     EDGE = 191, "edge", Enum(names(&["parent", "loop", "stop"])), 0.0, "Focus with others inside it: what Tab does past the last of them (or Shift-Tab past the first). `parent`: goes on to what follows it; `loop`: back to the first of them; `stop`: stays on the last.";
     FOCUS_MOVE = 192, "focus", Enum(names(&["none", "target", "next", "previous", "clear", "left", "right", "up", "down"])), 0.0, "Listener: also moves the keyboard's focus when it fires: to its `target` (which needs a Focus), to the next or previous object in Tab's order, off everything, or to the nearest object that way on the screen (`left` ... `down`: an arrow key's, with a key Listener).";
     FOCUSED = 193, "focused", Ref, 0.0, "Condition, in place of an `input`: holds while the keyboard's focus is on this object (which has a Focus) or inside it; with `op` `ne`, while it is not. Rive's focus condition.";
+    DRAW_AT = 194, "drawAt", Uint, 0.0, "Drawn: where what is in it is drawn, by its DrawTargets: 0 in its place, 1 by the first DrawTarget it holds, 2 by the second, and so on (Rive's draw rules). What a DrawTarget moves is all that is drawn in it, but what is in a smaller one that holds DrawTargets of its own: that one says for it. Key it to switch.";
+    PLACE = 195, "place", Enum(names(&["over", "under"])), 0.0, "DrawTarget: whether what it moves is drawn just over its `target` (and what is in it) or just under.";
     AXES = 182, "axes", Str, 0.0, "Text, Run: where a variable font is set on its axes other than the weight (`weight` is that), each a four-letter tag and a number: `opsz 14 slnt -10`. An axis it does not name, or the font has not, is as the font is; a `wght` here is set after `weight`, and wins. A Run's are set over its Text's (what it names is its own, the rest its Text's), but for the Text's `wght`: a Run has its own `weight`.";
     ALIGN_CONTENT = 181, "alignContent", Enum(names(&["start", "center", "end"])), 0.0, "Layout that wraps: where its lines go across the room: from the start (the top of a row), in the middle, or against the end.";
     SOLO = 85, "solo", Uint, 0.0, "Draw only this child: 1 is the first drawable child, 2 the second, and so on. 0 draws all. Key it to switch between children.";
@@ -284,8 +286,9 @@ use p::*;
 const NAMED: &[u16] = &[NAME];
 const XF: &[u16] = &[X, Y, ROTATION, SCALE_X, SCALE_Y];
 // What anything drawn has: how it fades and where it is among its siblings, its place in a
-// Layout (`absolute`), and whether it keeps the pointer from what is under it (`opaque`).
-const DRAWN: &[u16] = &[OPACITY, ORDER, ABSOLUTE, OPAQUE_TARGET];
+// Layout (`absolute`), whether it keeps the pointer from what is under it (`opaque`), and
+// where what is in it is drawn (`drawAt`).
+const DRAWN: &[u16] = &[OPACITY, ORDER, ABSOLUTE, OPAQUE_TARGET, DRAW_AT];
 const SIZED: &[u16] = &[WIDTH, HEIGHT];
 
 use t::*;
@@ -305,6 +308,7 @@ types! {
     RADIAL_GRADIENT = 12, "RadialGradient", [NAMED, &[X0, Y0, RADIUS]], [FILL, STROKE], "Gradient outward from a center. Needs GradientStop children.";
     GRADIENT_STOP = 13, "GradientStop", [NAMED, &[COLOR, POSITION]], [LINEAR_GRADIENT, RADIAL_GRADIENT], "One color along a gradient.";
     FOCUS = 58, "Focus", [&[CAN_FOCUS, TRAVERSE, EDGE]], [NODE, SHAPE, IMAGE, TEXT_NODE, MODEL, BONE, LAYOUT], "Its parent can have the keyboard's focus: Tab goes from one to the next in the document's order, a key Listener on it hears keys while it has focus, and `focus` / `blur` Listeners hear focus come and go. One with others inside it is a scope for them (`edge`). Rive's FocusData.";
+    DRAW_TARGET = 59, "DrawTarget", [NAMED, &[TARGET, PLACE]], [NODE, SHAPE, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, BONE, LAYOUT], "Where its parent's `drawAt` can draw what is in the parent: just over (or under) another object of the artboard, wherever that is, instead of in its own place. What is moved keeps its own place on screen, its clips and its fading. Rive's DrawTarget.";
     CLIP_NODE = 14, "Clip", [&[SOURCE, FILL_RULE, INVERT]], [NODE, SHAPE, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, BONE, LAYOUT], "Clips its parent (and everything inside it) to the outline of `source`: a Shape, a Text, or the box of an Image or Model; a group (a Node or Bone) clips to all the Shapes drawn in it, each where it stands, as one (none: all is clipped away, as Rive's). With `fillRule` `evenodd`, to where an odd number of the outline's paths overlap: one path in another cuts a hole; `clockwise`, to what is wound clockwise (the path's own way round). With `invert`, to everything but the outline.";
     IMAGE = 15, "Image", [NAMED, XF, DRAWN, SIZED, &[ASSET, SLICE_LEFT, SLICE_TOP, SLICE_RIGHT, SLICE_BOTTOM]], [ARTBOARD, NODE, SHAPE, BONE, LAYOUT], "A bitmap from an ImageAsset, centered on its position. Width/height 0 = the image's own size.";
     TEXT_NODE = 16, "Text", [NAMED, XF, DRAWN, &[TEXT, ASSET, SIZE, WIDTH, HEIGHT, ALIGN, VERTICAL_ALIGN, OVERFLOW, NO_WRAP, LINE_HEIGHT, LETTER_SPACING, PARAGRAPH_SPACING, WEIGHT, AXES, FOLLOW, POSITION]], [ARTBOARD, NODE, SHAPE, BONE, LAYOUT], "Text set in a FontAsset, painted by its Fill/Stroke children. `width` > 0 wraps lines.";
@@ -432,6 +436,7 @@ pub fn ref_types(owner: u16, prop: u16) -> &'static [u16] {
         (EVENT_NODE, ASSET) => &[AUDIO_ASSET],
         (BIND, SCRIPT) => &[SCRIPT_ASSET],
         (LISTENER, TARGET) | (CONDITION, FOCUSED) => &[NODE, SHAPE, TEXT_NODE, IMAGE, MODEL, BONE, LAYOUT],
+        (DRAW_TARGET, TARGET) => &[NODE, SHAPE, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, BONE, LAYOUT],
         (CLIP_NODE, SOURCE) => &[NODE, SHAPE, TEXT_NODE, IMAGE, MODEL, BONE, LAYOUT],
         (CONSTRAINT, TARGET) | (LISTENER, ALIGN_TARGET) | (JOYSTICK, HANDLE_SOURCE) => &[NODE, SHAPE, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, BONE, LAYOUT],
         (TEXT_NODE, FOLLOW) => &[SHAPE],

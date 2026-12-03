@@ -1,5 +1,4 @@
 AudioAsset (40)
-DrawRules (13)
 Joystick (15)
 ListenerNumberChange (10)
 ListenerTriggerChange (5)
@@ -8,7 +7,6 @@ blend states (Rive mixes each animation into what the frame before left, so a bl
 clipping by what has no Shape that shows (Rive draws nothing of what is clipped: it is drawn whole) (12)
 eases that are a CubicValueInterpolator (they go straight) (285)
 fonts that no text that is drawn is in
-keys of DrawRules drawTargetId (5)
 keys of GradientStop colorValue (24)
 keys of GradientStop position (24)
 keys of NestedNumber nestedValue (56)

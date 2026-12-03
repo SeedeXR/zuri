@@ -72,7 +72,7 @@ impl Instance {
                     self.geo[n as usize] = Some(self.geometry(n));
                 }
             }
-            self.draw_node(ab, 0, r, px, &view, opacity);
+            self.draw_list(ab, r, px, &view, opacity);
         }
         if clipped {
             r.pop_clip();
@@ -80,16 +80,109 @@ impl Instance {
         r.set_scissor(saved);
     }
 
-    fn draw_node(&mut self, ab: &Artboard, n: u32, r: &mut Raster, px: &mut [u8], view: &Mat, opacity: f32) {
-        let node = &ab.nodes[n as usize];
-        let opacity = if schema::is_drawable(node.ty) { opacity * self.f(n, p::OPACITY).clamp(0.0, 1.0) } else { opacity };
-        if opacity <= 0.0 {
-            return;
+    /// An artboard is drawn from a list, as Rive's is: all that is in it in drawing order
+    /// (how opaque each is where it stands: 0 where it is faded away, or not what a `solo`
+    /// shows), with what each draw rule that is on moves taken out and put back just over
+    /// (or under) its target and all that is in that. A rule whose target another moves goes
+    /// after that one, to follow its target there; one whose target is in what it moves is
+    /// not kept. Each thing is drawn under the clips of all it is in, which are kept from
+    /// one thing to the next as far as they share them (a list costs about 2 % over a walk
+    /// of the tree, measured 2026-12-03, and one way of drawing is 400 bytes less wasm).
+    // ponytail: rules over (or under) one target go in the document's order (Rive's sorts
+    // them by what holds whose targets), and the pointer goes by the document's order, not
+    // the drawn one; follow Rive's if a file shows the difference.
+    fn draw_list(&mut self, ab: &Artboard, r: &mut Raster, px: &mut [u8], view: &Mat, opacity: f32) {
+        // (Loops rather than iterator chains here: each chain is code of its own in the wasm.)
+        let (mut list, mut alpha, mut todo) = (Vec::new(), vec![0.0f32; ab.nodes.len()], vec![(0u32, opacity)]);
+        while let Some((n, under)) = todo.pop() {
+            let a = if schema::is_drawable(ab.nodes[n as usize].ty) { under * self.f(n, p::OPACITY).clamp(0.0, 1.0) } else { under };
+            alpha[n as usize] = a;
+            list.push(n);
+            // (A `solo` shows one, or none past the last: the others are listed, faded away.)
+            let (node, solo) = (&ab.nodes[n as usize], self.u(n, p::SOLO) as usize);
+            let shown = if node.ty == t::NODE && solo > 0 { Some(node.draws.get(solo - 1).copied()) } else { None };
+            for &c in self.children_drawn(ab, n, true).iter().rev() {
+                todo.push((c, if shown.is_none_or(|shown| shown == Some(c)) { a } else { 0.0 }));
+            }
         }
-        let m = view.mul(&self.world[n as usize]);
+        // (The one that is on of each holder's: its `drawAt` counts them.)
+        let (mut rules, mut nth) = (Vec::new(), 0);
+        for (k, &(owner, target, over)) in ab.rules.iter().enumerate() {
+            nth = if k > 0 && ab.rules[k - 1].0 == owner { nth + 1 } else { 1 };
+            if self.u(owner, p::DRAW_AT) == nth && target != crate::file::NONE && ab.ruled[target as usize] != owner {
+                rules.push((owner, target, over));
+            }
+        }
+        while !rules.is_empty() {
+            let mut next = 0;
+            for (k, rule) in rules.iter().enumerate() {
+                if !rules.iter().any(|other| ab.ruled[rule.1 as usize] == other.0) {
+                    next = k;
+                    break;
+                }
+            }
+            let (owner, target, over) = rules.remove(next);
+            let (mut moved, mut rest) = (Vec::new(), Vec::new());
+            for &n in &list {
+                if ab.ruled[n as usize] == owner { &mut moved } else { &mut rest }.push(n);
+            }
+            let mut at = if over { rest.len() } else { 0 };
+            for (k, &n) in rest.iter().enumerate() {
+                if crate::instance::within_node(ab, n, target) {
+                    at = if over { k + 1 } else { k };
+                    if !over {
+                        break;
+                    }
+                }
+            }
+            list = rest[..at].to_vec();
+            list.extend_from_slice(&moved);
+            list.extend_from_slice(&rest[at..]);
+        }
+        // The clips that last, by what pushed them, each with how many: its Clips, and, after
+        // it is painted, a Layout's scroll clip for what is in it.
+        let (mut held, mut chain): (Vec<(u32, u32)>, Vec<u32>) = (Vec::new(), Vec::new());
+        for n in list {
+            if alpha[n as usize] <= 0.0 {
+                continue;
+            }
+            chain.clear();
+            let mut a = n;
+            while a != crate::file::NONE {
+                chain.insert(0, a);
+                a = ab.nodes[a as usize].parent;
+            }
+            // (What is kept of the last's is of what this is in: its own, where it is drawn
+            // after what is in it, as a rule may have it, is pushed again, its paint before
+            // its scroll clip.)
+            let mut keep = 0;
+            while keep + 1 < chain.len() && keep < held.len() && held[keep].0 == chain[keep] {
+                keep += 1;
+            }
+            while held.len() > keep {
+                for _ in 0..held.pop().map_or(0, |h| h.1) {
+                    r.pop_clip();
+                }
+            }
+            for &a in &chain[keep..] {
+                let (mut clips, m) = (self.clip_to(ab, a, view, r), view.mul(&self.world[a as usize]));
+                if a == n {
+                    clips += self.paint_self(ab, n, r, px, &m, alpha[n as usize]);
+                }
+                held.push((a, clips + self.scroll_clip(ab, a, &m, r)));
+            }
+        }
+        for h in held {
+            for _ in 0..h.1 {
+                r.pop_clip();
+            }
+        }
+    }
 
+    /// Pushes the Clips of `n`, which clip it and all that is in it; how many.
+    fn clip_to(&mut self, ab: &Artboard, n: u32, view: &Mat, r: &mut Raster) -> u32 {
         let mut clips = 0;
-        for &c in &node.children {
+        for &c in &ab.nodes[n as usize].children {
             if ab.nodes[c as usize].ty == t::CLIP_NODE {
                 if let Some(src) = self.node_ref(c, p::SOURCE) {
                     let mut cs = Vec::new();
@@ -107,6 +200,29 @@ impl Instance {
             }
         }
 
+        clips
+    }
+
+    /// A Layout that scrolls shows its children inside its box only: pushes that clip (1),
+    /// or none (0).
+    // ponytail: a mask for each (the clip narrows the scissor to the box, and a nested
+    // artboard out of it is passed over, but a shape in it is outlined before its fill
+    // gives up); a box that is upright with square corners needs no mask at all, as
+    // the artboard has none.
+    fn scroll_clip(&mut self, ab: &Artboard, n: u32, m: &Mat, r: &mut Raster) -> u32 {
+        if ab.nodes[n as usize].ty != t::LAYOUT || self.u(n, p::SCROLL) == 0 {
+            return 0;
+        }
+        let mut cs = self.contours(n, TOLERANCE / m.max_scale().max(1e-6));
+        geom::transform_contours(&mut cs, m);
+        r.push_clip(&cs, 0, false);
+        1
+    }
+
+    /// Paints `n` itself (not what is in it), placed by `m`; how many clips it leaves for
+    /// what is in it to be drawn under.
+    fn paint_self(&mut self, ab: &Artboard, n: u32, r: &mut Raster, px: &mut [u8], m: &Mat, opacity: f32) -> u32 {
+        let (node, m, mut clips) = (&ab.nodes[n as usize], *m, 0);
         match node.ty {
             t::ARTBOARD | t::SHAPE | t::LAYOUT => self.paint_shape(ab, &[n], n, r, px, &m, opacity),
             // Without the text feature a Text has no outline: nothing to paint.
@@ -218,23 +334,7 @@ impl Instance {
             _ => {}
         }
 
-        // A Layout that scrolls shows its children inside its box only.
-        // ponytail: a mask for each (the clip narrows the scissor to the box, and a nested
-        // artboard out of it is passed over, but a shape in it is outlined before its fill
-        // gives up); a box that is upright with square corners needs no mask at all, as
-        // the artboard has none.
-        if node.ty == t::LAYOUT && self.u(n, p::SCROLL) != 0 {
-            let mut cs = self.contours(n, TOLERANCE / m.max_scale().max(1e-6));
-            geom::transform_contours(&mut cs, &m);
-            r.push_clip(&cs, 0, false);
-            clips += 1;
-        }
-        for &c in self.drawn_children(ab, n).iter() {
-            self.draw_node(ab, c, r, px, view, opacity);
-        }
-        for _ in 0..clips {
-            r.pop_clip();
-        }
+        clips
     }
 
     /// Paint the outlines of `outlines`, taken together, with the Fill and Stroke children of `n`, in order.

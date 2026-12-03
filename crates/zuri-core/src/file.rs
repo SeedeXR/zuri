@@ -284,6 +284,11 @@ pub struct Artboard {
     /// The nodes that have a Focus, in the document's order (Tab's): each with whether it
     /// can have focus, whether Tab stops at it, and its `edge`.
     pub focus: Vec<(u32, bool, bool, u32)>,
+    /// Draw rules: each DrawTarget, in order, with the node that holds it, its target (or
+    /// `NONE`) and whether over it; and for each node the nearest that holds any that it
+    /// is, or is in (`NONE`: none).
+    pub rules: Vec<(u32, u32, bool)>,
+    pub ruled: Vec<u32>,
 }
 
 pub struct File {
@@ -633,6 +638,8 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         joysticks: Vec::new(),
         steered: Vec::new(),
         focus: Vec::new(),
+        rules: Vec::new(),
+        ruled: Vec::new(),
     };
 
     // A font's other axes: four-letter tags, each with a number. (Only where text is set:
@@ -685,6 +692,18 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         }
     }
     out.bent = (0..out.nodes.len() as u32).filter(|n| o(out.nodes[*n as usize].obj).uint(p::FOLLOW).is_some()).collect();
+    // (Parents come first: a node's nearest rule-holder is itself, or its parent's.)
+    for n in 0..out.nodes.len() {
+        let held = out.rules.len();
+        for &dt in &children[out.nodes[n].obj as usize] {
+            if o(dt).type_key == t::DRAW_TARGET {
+                let target = o(dt).uint(p::TARGET).and_then(|obj| out.local.get(&(obj as u32)).copied());
+                out.rules.push((n as u32, target.unwrap_or(NONE), u(o(dt), p::PLACE) == 0));
+            }
+        }
+        let up = out.ruled.get(out.nodes[n].parent as usize).copied().unwrap_or(NONE);
+        out.ruled.push(if out.rules.len() > held { n as u32 } else { up });
+    }
 
     // Skins: each binds a Path to a Bone. No weights = the bone holds every point alike.
     for (path, node) in out.nodes.iter().enumerate().filter(|(_, n)| n.ty == t::PATH) {

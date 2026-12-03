@@ -6389,3 +6389,145 @@ fn a_host_sets_how_long_and_how_much_scripts_may_take() {
     // A call limit or a memory of 0 is none.
     assert!(!file.set_script_limits(0, 0, 64) && !file.set_script_limits(200, 0, 0));
 }
+
+#[test]
+fn draw_targets_draw_a_group_over_or_under_another_object() {
+    // `a` (red, in a group that fades and clips it) and `b` (blue) overlap from 40 to 60;
+    // `b`, later in the document, is on top unless the group's `drawAt` says otherwise.
+    let scene = |group: &str, more: &str| {
+        load(&format!(
+            r##"{{ "type": "Artboard", "width": 100, "height": 40, "children": [
+              {{ "type": "Shape", "name": "window", "x": 50, "y": 20, "children": [ {{ "type": "Rectangle", "width": 100, "height": 20 }} ] }},
+              {{ "type": "Node", "name": "group" {group}, "children": [
+                {{ "type": "Clip", "source": "window" }},
+                {{ "type": "DrawTarget", "target": "b" }}, {{ "type": "DrawTarget", "target": "b", "place": "under" }},
+                {{ "type": "Shape", "name": "a", "x": 30, "y": 20, "children": [ {{ "type": "Rectangle", "width": 60, "height": 40 }}, {{ "type": "Fill", "color": "#ff0000" }} ] }} {more} ] }},
+              {{ "type": "Shape", "name": "b", "x": 70, "y": 20, "children": [ {{ "type": "Rectangle", "width": 60, "height": 40 }}, {{ "type": "Fill", "color": "#0000ff" }} ] }} ] }}"##
+        ))
+    };
+    let at = |file: &Arc<File>, x: u32, y: u32| pixels(&mut play(file))(x, y);
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    // In place, under `b`; over it by the first DrawTarget; under it again by the second.
+    assert_eq!([0, 1, 2].map(|at_| at(&scene(&format!(r#", "drawAt": {at_}"#), ""), 50, 20)), [BLUE, RED, BLUE]);
+    // Moved, `a` keeps its group's clip (to the window, 10 to 30 down) and fading.
+    let over = scene(r#", "drawAt": 1"#, "");
+    assert_eq!((at(&over, 50, 5), at(&over, 50, 20), at(&over, 20, 5)), (BLUE, RED, CLEAR), "cut by the window where it is drawn over b");
+    let faded = at(&scene(r#", "drawAt": 1, "opacity": 0.5"#, ""), 50, 20);
+    assert!(faded[0].abs_diff(128) <= 1 && faded[2].abs_diff(127) <= 1, "{faded:?}");
+    // A smaller one in the group with DrawTargets of its own says for what is in it: here
+    // in its place (0), so its green square stays under `b` while `a` goes over.
+    let inner = r##", { "type": "Node", "children": [ { "type": "DrawTarget", "target": "a" },
+      { "type": "Shape", "x": 65, "y": 20, "children": [ { "type": "Rectangle", "width": 10, "height": 10 }, { "type": "Fill", "color": "#00ff00" } ] } ]  }"##;
+    let shadowed = scene(r#", "drawAt": 1"#, inner);
+    assert_eq!((at(&shadowed, 65, 20), at(&shadowed, 45, 20)), (BLUE, RED));
+    // Later in the document (on top in its place), moved under `b`: under, and not also on
+    // top. A rule whose target is in what it moves is not kept: `a` stays in its place.
+    let later = |rule: &str| {
+        load(&format!(
+            r##"{{ "type": "Artboard", "width": 100, "height": 40, "children": [
+              {{ "type": "Shape", "name": "b", "x": 70, "y": 20, "children": [ {{ "type": "Rectangle", "width": 60, "height": 40 }}, {{ "type": "Fill", "color": "#0000ff" }} ] }},
+              {{ "type": "Node", "drawAt": 1, "children": [ {rule},
+                {{ "type": "Shape", "name": "a", "x": 30, "y": 20, "children": [ {{ "type": "Rectangle", "width": 60, "height": 40 }}, {{ "type": "Fill", "color": "#ff0000" }} ] }} ] }} ] }}"##
+        ))
+    };
+    assert_eq!(at(&later(r#"{ "type": "DrawTarget", "target": "b", "place": "under" }"#), 50, 20), BLUE);
+    assert_eq!(at(&later(r#"{ "type": "DrawTarget", "target": "a", "place": "under" }"#), 50, 20), RED);
+    // What is drawn over a thing that is itself moved goes with it: `c` over `a`, which is
+    // under `b`, is under `b` too (not where `a` would have been, over it).
+    for place in ["over", "under"] {
+        let chained = load(&format!(
+            r##"{{ "type": "Artboard", "width": 100, "height": 40, "children": [
+              {{ "type": "Shape", "name": "b", "x": 70, "y": 20, "children": [ {{ "type": "Rectangle", "width": 60, "height": 40 }}, {{ "type": "Fill", "color": "#0000ff" }} ] }},
+              {{ "type": "Node", "drawAt": 1, "children": [ {{ "type": "DrawTarget", "target": "b", "place": "under" }},
+                {{ "type": "Shape", "name": "a", "x": 30, "y": 20, "children": [ {{ "type": "Rectangle", "width": 60, "height": 40 }}, {{ "type": "Fill", "color": "#ff0000" }} ] }} ] }},
+              {{ "type": "Node", "drawAt": 1, "children": [ {{ "type": "DrawTarget", "target": "a", "place": "{place}" }},
+                {{ "type": "Shape", "name": "c", "x": 55, "y": 20, "children": [ {{ "type": "Rectangle", "width": 10, "height": 10 }}, {{ "type": "Fill", "color": "#00ff00" }} ] }} ] }} ] }}"##
+        ));
+        assert_eq!((at(&chained, 55, 20), at(&chained, 30, 20)), (BLUE, RED), "{place}");
+    }
+    // Three shapes, 60 across, `p` at 30 (red), `q` at 70 (blue) and `s` at 50 (green, a
+    // small one), each in a group of its own, `{x}` saying what each group is.
+    let three = |p: &str, q: &str, s: &str| {
+        let shape = |name: &str, x: u32, w: u32, color: &str| {
+            format!(
+                r##"{{ "type": "Shape", "name": "{name}", "x": {x}, "y": 20, "children": [ {{ "type": "Rectangle", "width": {w}, "height": 40 }}, {{ "type": "Fill", "color": "{color}" }} ] }}"##
+            )
+        };
+        load(&format!(
+            r##"{{ "type": "Artboard", "width": 100, "height": 40, "children": [ {{ "type": "Node", "name": "P" {p} {} ] }}, {{ "type": "Node", "name": "Q" {q} {} ] }}, {{ "type": "Node", "name": "S" {s} {} ] }} ] }}"##,
+            shape("p", 30, 60, "#ff0000"),
+            shape("q", 70, 60, "#0000ff"),
+            shape("s", 50, 10, "#00ff00")
+        ))
+    };
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+    let none = r#", "children": ["#;
+    assert_eq!((at(&three(none, none, none), 50, 20), at(&three(none, none, none), 42, 20)), (GREEN, BLUE));
+    // What a `solo` does not show is not drawn, moved or not: `S` in a group that shows
+    // `P` only (its first) is drawn nowhere, though its rule draws it over `q`.
+    let solo = load(
+        r##"{ "type": "Artboard", "width": 100, "height": 40, "children": [
+          { "type": "Shape", "name": "q", "x": 70, "y": 20, "children": [ { "type": "Rectangle", "width": 60, "height": 40 }, { "type": "Fill", "color": "#0000ff" } ] },
+          { "type": "Node", "solo": 1, "children": [ { "type": "Node" },
+            { "type": "Node", "drawAt": 1, "children": [ { "type": "DrawTarget", "target": "q" },
+              { "type": "Shape", "x": 50, "y": 20, "children": [ { "type": "Rectangle", "width": 10, "height": 10 }, { "type": "Fill", "color": "#00ff00" } ] } ] } ] } ] }"##,
+    );
+    assert_eq!(at(&solo, 50, 20), BLUE);
+    // A target faded to nothing still has what is moved by it drawn there: `P` under `q`,
+    // whose group is faded away, is drawn (where `q` would have been over it, `s` over).
+    let faded = three(r#", "drawAt": 1, "children": [ { "type": "DrawTarget", "target": "q", "place": "under" },"#, r#", "opacity": 0, "children": ["#, none);
+    assert_eq!((at(&faded, 42, 20), at(&faded, 50, 20)), (RED, GREEN));
+    // Over a group that is moved is over all that is in it: `S` over `P`, which is moved
+    // over `q` (so drawn after `S` in its place): `s` on top.
+    let over_moved = three(
+        r#", "drawAt": 1, "children": [ { "type": "DrawTarget", "target": "q" },"#,
+        none,
+        r#", "drawAt": 1, "children": [ { "type": "DrawTarget", "target": "P" },"#,
+    );
+    assert_eq!((at(&over_moved, 50, 20), at(&over_moved, 42, 20)), (GREEN, RED));
+    // Two rules that move each other's targets are both drawn (each by the other's place).
+    let both = three(
+        r#", "drawAt": 1, "children": [ { "type": "DrawTarget", "target": "q" },"#,
+        r#", "drawAt": 1, "children": [ { "type": "DrawTarget", "target": "p" },"#,
+        none,
+    );
+    assert_eq!((at(&both, 20, 20), at(&both, 80, 20)), (RED, BLUE));
+    // A rule whose target another moves follows it there: `P` over `S`, which is moved under
+    // `q`, is under `q` too (by the document's order, `P` would be put by `S` before `S` goes).
+    let follows = three(
+        r#", "drawAt": 1, "children": [ { "type": "DrawTarget", "target": "S" },"#,
+        none,
+        r#", "drawAt": 1, "children": [ { "type": "DrawTarget", "target": "q", "place": "under" },"#,
+    );
+    assert_eq!((at(&follows, 50, 20), at(&follows, 20, 20)), (BLUE, RED));
+    // What a rule moves under the Shape it is in is drawn before that Shape, which is then
+    // drawn over it (with what it holds already under its clips).
+    let inside = load(
+        r##"{ "type": "Artboard", "width": 100, "height": 40, "children": [
+          { "type": "Shape", "name": "s", "x": 50, "y": 20, "children": [ { "type": "Rectangle", "width": 60, "height": 40 }, { "type": "Fill", "color": "#ff0000" },
+            { "type": "Shape", "drawAt": 1, "children": [ { "type": "DrawTarget", "target": "s", "place": "under" },
+              { "type": "Rectangle", "width": 10, "height": 10 }, { "type": "Fill", "color": "#00ff00" } ] } ] } ] }"##,
+    );
+    assert_eq!(at(&inside, 50, 20), RED);
+    // A Layout that scrolls drawn after what is in it (moved under it) is not cut by its own
+    // scroll clip: its stroke, half outside its box (at 20), shows there.
+    let stroked = load(
+        r##"{ "type": "Artboard", "width": 100, "height": 40, "children": [
+          { "type": "Layout", "name": "list", "x": 20, "y": 5, "width": 50, "height": 30, "scroll": true, "children": [ { "type": "Stroke", "color": "#ff0000", "thickness": 10 },
+            { "type": "Node", "drawAt": 1, "children": [ { "type": "DrawTarget", "target": "list", "place": "under" } ] } ] } ] }"##,
+    );
+    assert_eq!(at(&stroked, 17, 20), RED);
+    // Keyed, it switches: in place at first, over `b` from half a second.
+    let keyed = load(
+        r##"{ "type": "Artboard", "width": 100, "height": 40, "children": [
+          { "type": "Node", "name": "group", "children": [ { "type": "DrawTarget", "target": "b" },
+            { "type": "Shape", "name": "a", "x": 30, "y": 20, "children": [ { "type": "Rectangle", "width": 60, "height": 40 }, { "type": "Fill", "color": "#ff0000" } ] } ] },
+          { "type": "Shape", "name": "b", "x": 70, "y": 20, "children": [ { "type": "Rectangle", "width": 60, "height": 40 }, { "type": "Fill", "color": "#0000ff" } ] },
+          { "type": "Animation", "fps": 10, "duration": 10, "children": [ { "type": "Track", "target": "group", "property": "drawAt", "children": [
+            { "type": "Key", "frame": 0, "value": 0, "interp": "hold" }, { "type": "Key", "frame": 5, "value": 1 } ] } ] } ] }"##,
+    );
+    let mut inst = play(&keyed);
+    assert_eq!(pixels(&mut inst)(50, 20), BLUE);
+    inst.advance(0.6);
+    assert_eq!(pixels(&mut inst)(50, 20), RED);
+}

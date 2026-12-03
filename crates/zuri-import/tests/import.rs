@@ -4961,3 +4961,107 @@ fn a_clip_to_a_group_is_of_its_own_artboard() {
     assert!(notes.iter().any(|note| note.starts_with("clipping by what is not in the document")), "{notes:?}");
     zuri_import::build(&source, std::path::Path::new(".")).unwrap();
 }
+
+#[test]
+fn a_rive_file_comes_in_with_its_draw_rules() {
+    use Rv::*;
+    let parent = 5;
+    // Red `A` at 90 and blue `B` at 110, 60 across, overlapping from 80 to 120; `A` is first
+    // in the file, so on top. `A` holds draw rules (9) whose targets (10, 11) are `B`, with a
+    // placement each, and `on` is the one that is on; `more` follows.
+    let scene_of = |placements: [u64; 2], drawables: [u64; 2], on: u64, more: Vec<(u64, Vec<(u64, Rv)>)>| {
+        let boxed = |first: u64, x: f32, name: &'static str, color: u32| {
+            [
+                (3, vec![(parent, U(0)), (4, S(name)), (13, F(x)), (14, F(50.0))]),
+                (7, vec![(parent, U(first)), (20, F(60.0)), (21, F(60.0))]),
+                (20, vec![(parent, U(first)), (40, U(2))]),
+                (18, vec![(parent, U(first + 2)), (37, C(color))]),
+            ]
+        };
+        let mut objects = vec![(23, vec![]), (1, vec![(7, F(200.0)), (8, F(100.0))])];
+        objects.extend([boxed(1, 90.0, "A", 0xffff_0000), boxed(5, 110.0, "B", 0xff00_00ff)].concat());
+        objects.push((49, vec![(parent, U(1)), (121, U(on))]));
+        objects.extend((0..2).map(|n| (48, vec![(parent, U(9)), (119, U(drawables[n])), (120, U(placements[n]))])));
+        objects.extend(more);
+        import_bytes("rules.riv", &riv_bytes(7, &[], &objects)).unwrap()
+    };
+    let scene = |placements: [u64; 2], on: u64, more: Vec<(u64, Vec<(u64, Rv)>)>| scene_of(placements, [5, 5], on, more);
+    let top = |source: &str, seconds: f32| {
+        let px = pixel(&render(source, 200, 100, seconds), 200, 100, 50);
+        if px[0] > 200 {
+            "A"
+        } else {
+            "B"
+        }
+    };
+    // Before (0) is over the target, after (1) under it, as Rive's draws them; none on (an
+    // id of nothing) is in place.
+    let (source, notes) = scene([0, 1], 10, vec![]);
+    assert_eq!((top(&source, 0.0), notes.len()), ("A", 0), "{source}");
+    let targets = all(&source, "DrawTarget");
+    assert_eq!((targets.len(), &targets[0]["target"], &targets[1]["place"]), (2, &serde_json::json!("B"), &serde_json::json!("under")));
+    assert_eq!(top(&scene([0, 1], 11, vec![]).0, 0.0), "B");
+    assert_eq!(top(&scene([1, 1], 99, vec![]).0, 0.0), "A");
+    // Keyed (KeyFrameId, 50: the id of the target), it switches: under from half a second.
+    let keyed = vec![
+        (31, vec![(55, S("switch")), (56, U(10)), (57, U(10))]),
+        (25, vec![(51, U(9))]),
+        (26, vec![(53, U(121))]),
+        (50, vec![(67, U(0)), (122, U(10))]),
+        (50, vec![(67, U(5)), (122, U(11))]),
+    ];
+    let (source, notes) = scene([0, 1], 10, keyed.clone());
+    assert!(source.contains(r#""property": "drawAt""#) && notes.is_empty(), "{notes:?} {source}");
+    // (Keys may put on the one under a Shape that holds others: said.)
+    let notes = scene([0, 1], 10, [keyed.clone(), vec![(2, vec![(parent, U(5))])]].concat()).1;
+    assert_eq!(notes, ["draw rules under a Shape that holds others (under what it holds too)"]);
+    assert_eq!((top(&source, 0.0), top(&source, 0.6)), ("A", "B"));
+    // A target that is no object keeps its place among them (`drawAt` counts it), with no
+    // target: on, it draws in place.
+    let (source, _) = scene_of([0, 0], [99, 5], 10, vec![]);
+    let targets = all(&source, "DrawTarget");
+    assert_eq!((targets[0].get("target"), &targets[1]["target"], top(&source, 0.0)), (None, &serde_json::json!("B"), "A"));
+    assert_eq!(top(&scene_of([1, 1], [99, 5], 11, vec![]).0, 0.0), "B");
+    // So does one that is an object left out of the document (a group held by nothing,
+    // 12), which is said.
+    let (source, notes) = scene_of([0, 0], [12, 5], 10, vec![(2, vec![(parent, U(99))])]);
+    assert_eq!((all(&source, "DrawTarget")[0].get("target"), top(&source, 0.0)), (None, "A"));
+    assert_eq!(notes, ["draw rules over or under what is not in the document (drawn in place)", "objects that nothing of their artboard holds"]);
+    // Under a Shape that holds a group (13) is under all it holds too: said.
+    let notes = scene([1, 1], 11, vec![(2, vec![(parent, U(5))])]).1;
+    assert_eq!(notes, ["draw rules under a Shape that holds others (under what it holds too)"]);
+    // (Not of one that is never on: none is, here, which is `drawAt` 0, left out.)
+    let (source, notes) = scene([1, 1], 99, vec![(2, vec![(parent, U(5))])]);
+    assert_eq!((notes.len(), source.contains("drawAt")), (0, false));
+
+    // Draw rules of what a layout (1) holds, and of a RootBone in a bone (keyed: the Track
+    // is of the RootBone, which has the DrawTargets).
+    let boxed = |first: u64, within: u64, x: f32| {
+        [
+            (3, vec![(parent, U(within)), (13, F(x)), (14, F(50.0))]),
+            (7, vec![(parent, U(first)), (20, F(60.0)), (21, F(60.0))]),
+            (20, vec![(parent, U(first)), (40, U(2))]),
+            (18, vec![(parent, U(first + 2)), (37, C(0xff00_0000))]),
+        ]
+    };
+    let mut laid = vec![(23, vec![]), (1, vec![(7, F(200.0)), (8, F(100.0))]), (409, vec![(parent, U(0)), (7, F(200.0)), (8, F(100.0))])];
+    laid.extend([boxed(2, 1, 90.0), boxed(6, 0, 110.0)].concat());
+    laid.extend([(49, vec![(parent, U(2)), (121, U(11))]), (48, vec![(parent, U(10)), (119, U(6))])]);
+    let (source, notes) = import_bytes("laid.riv", &riv_bytes(7, &[], &laid)).unwrap();
+    assert_eq!((all(&source, "DrawTarget").len(), source.contains(r#""drawAt": 1"#)), (1, true), "{notes:?} {source}");
+    let mut boned = vec![(23, vec![]), (1, vec![(7, F(200.0)), (8, F(100.0))]), (40, vec![(parent, U(0)), (89, F(40.0))])];
+    boned.extend([(41, vec![(parent, U(1)), (4, S("root"))]), (49, vec![(parent, U(2))]), (48, vec![(parent, U(3)), (119, U(5))])]);
+    boned.extend(boxed(5, 0, 110.0));
+    boned.extend([
+        (31, vec![(55, S("switch")), (56, U(10)), (57, U(10))]),
+        (25, vec![(51, U(3))]),
+        (26, vec![(53, U(121))]),
+        (50, vec![(67, U(0)), (122, U(4))]),
+    ]);
+    let (source, notes) = import_bytes("boned.riv", &riv_bytes(7, &[], &boned)).unwrap();
+    let ruled = all(&source, "Bone")
+        .into_iter()
+        .find(|bone| bone.get("drawAt").is_some() || bone["children"].as_array().is_some_and(|c| c.iter().any(|c| c["type"] == "DrawTarget")));
+    let track = all(&source, "Track").remove(0);
+    assert_eq!((ruled.map(|bone| bone["name"].clone()), track["property"].as_str()), (Some(track["target"].clone()), Some("drawAt")), "{notes:?} {source}");
+}

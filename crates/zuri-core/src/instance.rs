@@ -3407,10 +3407,14 @@ impl Instance {
     }
 
     /// The children of `n` that are drawn, bottom first: document order, rearranged by
-    /// `order`, and only the `solo` child when the node has one.
+    /// `order`, and only the `solo` child when the node has one (with `all`, every one).
     pub(crate) fn drawn_children<'a>(&self, ab: &'a Artboard, n: u32) -> Cow<'a, [u32]> {
+        self.children_drawn(ab, n, false)
+    }
+
+    pub(crate) fn children_drawn<'a>(&self, ab: &'a Artboard, n: u32, all: bool) -> Cow<'a, [u32]> {
         let node = &ab.nodes[n as usize];
-        let solo = if node.ty == t::NODE { self.u(n, p::SOLO) as usize } else { 0 };
+        let solo = if node.ty == t::NODE && !all { self.u(n, p::SOLO) as usize } else { 0 };
         let shown = if solo > 0 { node.draws.get(solo - 1..solo).unwrap_or(&[]) } else { &node.draws[..] };
         if shown.iter().all(|c| self.f(*c, p::ORDER) == 0.0) {
             return Cow::Borrowed(shown);
@@ -3540,7 +3544,7 @@ impl Instance {
 }
 
 /// Whether node `inner` is `outer` or inside it.
-fn within_node(ab: &Artboard, inner: u32, outer: u32) -> bool {
+pub(crate) fn within_node(ab: &Artboard, inner: u32, outer: u32) -> bool {
     let mut n = inner;
     while n != outer {
         n = ab.nodes[n as usize].parent;

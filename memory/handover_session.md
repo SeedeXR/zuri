@@ -5,6 +5,65 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 20:26:33 - Session 4 (continued): Rive's draw rules
+
+**Found at the start of this unit.** 0787505 on `main`; dcb83e9 and 144db98 (group clips,
+elastic eases) pushed to `ci` together, their waiter running. Draw rules were noted in three
+samples (13, 9, 4, and keys of their target in all three).
+
+**Done.** Rive's draw rules read (rive-runtime `sortDrawOrder`, MIT) and tried on its WebGL2
+runtime with tiny files (`target/scratch/tools/rulesriv.py`): placement 0 (before) is over the
+target, 1 (after) under. Zuri: a `DrawTarget` (`target`, `place` over or under) in what holds the
+rule, and `drawAt` on anything drawn (0 in place, n the nth DrawTarget; keyable, as `solo`).
+`file.rs`: each artboard's `rules` and each node's nearest rule-holder (`ruled`). `draw.rs`:
+an artboard with rules is drawn from a list, as Rive's: all in drawing order with how opaque
+each is (0 for what a `solo` hides), each rule that is on taking out what it moves and putting
+it just over (under) its target and all in it, a rule whose target another moves after that
+one; drawn under the clips of all each is in, kept on a stack that changes only where the
+chain does; every artboard is drawn so (one way of drawing: 400 bytes less wasm than two;
+about 2 % slower than the tree walk on card and studiorun at 1080p, faster on hello, release
+`zuri bench`). `draw_node` gone into `draw_list`, `clip_to`, `paint_self`, `scroll_clip`. The
+lite went 95,883 to 98,903 brotli, cut to 97,498 (loops for iterator chains, rules in one flat
+list, one way of drawing, the review's trims); `LITE_LIMIT` 96,400 to 97,900, with its reason
+(decision 7). `instance.rs: children_drawn` (with what a solo hides). The
+importer: a DrawRules is its holder's DrawTargets and `drawAt` (`ruled`, in `drawn` and
+`flowed`; a RootBone's wrapper passes them in), its targets named through `aims`, a target not
+in the document kept with no target (said), keys of `drawTargetId` as keys of `drawAt` (one
+block with the Solo's), an artboard's own rules said, under a Shape that holds others said.
+Schema, schema.md, format.md, importing.md, parity.md, the todo. The samples' draw-rule notes
+gone: against Rive at one second hard-choice 30.8 % to 5.8 % of pixels, studiorun 25.2 % to
+0.17 % (with the clips and the eases).
+
+**Verified.** The five tiny files draw as Rive's in Zuri. `draw_targets_draw...` (over, under,
+none; the moved keep their clip and fading; a smaller rule-holder keeps its own; later in the
+document moved under; a target in what it moves; chained over and under; a solo; a faded
+target; over a moved group; two rules moving each other's targets; a rule following its moved
+target; the list drawn the same as the tree with a scroll, a clip and fading; keyed),
+`a_rive_file_comes_in_with_its_draw_rules` (placements, the one on, none, keyed, a target that
+is nothing or left out, under a holding Shape, a layout's child, a RootBone in a bone). Mutations
+killed: 19; equivalent: a Text's clip popped at once (a Text holds nothing drawn), a scrolling
+Layout's clip on its own box, clips rebuilt for each (cost only). Reviews: ponytail (draw_here
+merged, `away` always sized, one key block, shorter `ruled`); code review (the list drawing,
+which fixed: a solo hiding the holder, a hidden target, over a moved group, rules moving each
+other's targets, clips per thing; the importer's layouts, RootBone, notes; refused: under a
+Shape that holds others aims at the group, now said, `ponytail:` in `ruled`). Reviewed again
+after the list rework: ponytail (`within_node` shared, the scroll clip pushed after its own
+paint, `ruled` one loop (which also said the note twice for a RootBone), `ruling` an iterator,
+the tree-against-list test gone; refused: `splice`, which costs 338 bytes of wasm, and cutting
+build.mjs's history, its own convention); code review (a node drawn after what is in it is
+pushed again, not painted under its own scroll clip; the `solo` child read directly, not
+looked for among all; the under-Shape note only for a target on or keyed; `drawAt` 0 left out;
+memory/instruction.md's recipe; refused: the pointer by the drawn order, a change of its own,
+named in the `ponytail:` and parity.md). The mutation harness over all test binaries counted
+one binary's pass as a pass: re-run failure-aware (two survivors were caught). Gates:
+verify.sh green here (lite 97,498 brotli); CI and the engines by the waiter.
+
+**Open.** The pointer goes by the document's order where rules move things; several rules at
+one target in the document's order. Next: the layout gaps (margins, right and bottom, absolute
+placed by the parent: character-selection's title, futuristic's layout).
+
+---
+
 ## 2026-12-03 19:57:30 - Session 4 (continued): elastic eases as Rive's
 
 **Found at the start of this unit.** dcb83e9 (group clips) committed, waiting behind 0787505's

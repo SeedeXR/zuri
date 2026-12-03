@@ -1264,7 +1264,8 @@ impl<'a> Riv<'a> {
             match self.drawable(child, i) {
                 // (And a Focus, which is no more drawn than a Constraint.)
                 Some(o) if o["type"] == "Constraint" || o["type"] == "Focus" => constraints.push(o),
-                Some(o) => {
+                Some(mut o) => {
+                    self.ruled(child, &mut o);
                     drawn.push(o);
                     index.insert(child, drawn.len() as u64);
                 }
@@ -1277,6 +1278,57 @@ impl<'a> Riv<'a> {
         }
         drawn.extend(constraints.into_iter().rev());
         drawn
+    }
+
+    /// Rive's draw rules of `i` (the last DrawRules it holds, as Rive keeps): in `o`, a
+    /// DrawTarget for each of its targets (named once the artboard is drawn: `aim`), and
+    /// `drawAt`, the one that is on.
+    fn ruled(&mut self, i: usize, o: &mut J) {
+        let Some(&rules) = self.inside[i].iter().rfind(|at| self.objects[**at].name() == "DrawRules") else { return };
+        // (A RootBone in a bone is in a group of its own, which places it: the rules are its.)
+        if o.get("name").is_none() && o["children"].as_array().is_some_and(|inside| inside.len() == 1) {
+            return self.ruled(i, &mut o["children"][0]);
+        }
+        // ponytail: a Shape that holds drawn things is a group of those and then itself in
+        // Zuri, and under the group is under them too (Rive's is between them and the Shape):
+        // said; a name of its own for the Shape inside, if it matters.
+        let drawn = |at: &usize| matches!(self.objects[*at].name(), "Node" | "Shape" | "Image" | "Text" | "NestedArtboard" | "Bone" | "RootBone" | "Solo");
+        // (Said of one that is on, or that keys put on.)
+        let on = self.draw_at(rules, self.objects[rules].u("drawTargetId", u64::MAX));
+        let keyed = self.moving.contains(&(rules, 121));
+        let mut targets = Vec::new();
+        for at in self.inside[rules].clone() {
+            if self.objects[at].name() != "DrawTarget" {
+                continue;
+            }
+            let mut target = json!({ "type": "DrawTarget" });
+            if let Some(&drawable) = self.aims.get(&at) {
+                target["target"] = json!({ "place": drawable });
+            }
+            if self.objects[at].u("placementValue", 0) == 1 {
+                target["place"] = json!("under");
+                let used = keyed || on == targets.len() as u64 + 1;
+                if used && self.aims.get(&at).is_some_and(|shape| self.objects[*shape].name() == "Shape" && self.inside[*shape].iter().any(drawn)) {
+                    self.leave("draw rules under a Shape that holds others (under what it holds too)");
+                }
+            }
+            targets.push(target);
+        }
+        let Some(o) = o.as_object_mut().filter(|_| !targets.is_empty()) else { return };
+        if on > 0 {
+            o.insert("drawAt".into(), json!(on));
+        }
+        if let Some(children) = o.entry("children").or_insert_with(|| json!([])).as_array_mut() {
+            children.extend(targets);
+        }
+    }
+
+    /// Zuri's `drawAt` of the DrawRules `rules` where the DrawTarget of the id `id` is on:
+    /// its number among them, or 0 (none).
+    fn draw_at(&self, rules: usize, id: u64) -> u64 {
+        let on = self.places.get(id as usize);
+        let mut targets = self.inside[rules].iter().filter(|at| self.objects[**at].name() == "DrawTarget");
+        targets.position(|at| Some(at) == on).map_or(0, |at| at as u64 + 1)
     }
 
     /// Zuri's `solo` of the Solo `solo` (one whose shown group is keyed) where it shows what
@@ -1437,7 +1489,7 @@ impl<'a> Riv<'a> {
     /// left out (counted in `gone`). A Transform constraint is put at a point of a
     /// Text's own box, and a FollowPath one goes along a Shape's own outline: the Text
     /// or Shape inside its group, where it is in one.
-    fn aim(&self, o: &mut J, gone: &mut usize) {
+    fn aim(&self, o: &mut J, gone: &mut [usize; 2]) {
         let Some(children) = o.get_mut("children").and_then(J::as_array_mut) else { return };
         children.retain_mut(|child| {
             let Some(place) = child.get("target").and_then(|target| target.get("place")).and_then(J::as_u64).map(|place| place as usize) else { return true };
@@ -1448,8 +1500,15 @@ impl<'a> Riv<'a> {
                     child["target"] = json!(name);
                     true
                 }
+                // (A DrawTarget keeps its place among its parent's, which `drawAt` counts:
+                // with no target it draws all in place.)
+                None if child["type"] == "DrawTarget" => {
+                    child.as_object_mut().map(|o| o.remove("target"));
+                    gone[1] += 1;
+                    true
+                }
                 None => {
-                    *gone += 1;
+                    gone[0] += 1;
                     false
                 }
             }
@@ -2012,6 +2071,12 @@ impl<'a> Riv<'a> {
             // (Its parent can have the keyboard's focus: Zuri's Focus, which says the same.)
             // (The artboard's says where its keys are heard: Zuri's artboard has no Focus.)
             "FocusData" if self.objects[under].name() == "Artboard" => None,
+            // (Draw rules are what holds them's: `ruled`. Zuri's artboard has no `drawAt`.)
+            "DrawRules" if self.objects[under].name() == "Artboard" => {
+                self.leave("draw rules of an artboard (what it holds is drawn in its place)");
+                None
+            }
+            "DrawRules" => None,
             "FocusData" => {
                 let mut o = Map::from_iter([("type".to_string(), json!("Focus"))]);
                 for (key, _) in [("canFocus", "canFocus"), ("traverse", "canTraverse")].into_iter().filter(|said| from.u(said.1, 1) == 0) {
@@ -2225,6 +2290,7 @@ impl<'a> Riv<'a> {
                 _ => (self.drawable(at, i), None),
             };
             let Some(mut child) = made_child else { continue };
+            self.ruled(at, &mut child);
             if child["type"] == "Constraint" || child["type"] == "Focus" {
                 constraints.push(child);
                 continue;
@@ -3484,7 +3550,9 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 let shown = places.get(objects[i].u("activeComponentId", 0) as usize);
                 for child in std::mem::take(&mut inside[i]) {
                     // (What clips it and what constrains it are not among what it chooses from.)
-                    if Some(&child) == shown || matches!(objects[child].name(), "ClippingShape" | "FocusData") || objects[child].name().ends_with("Constraint")
+                    if Some(&child) == shown
+                        || matches!(objects[child].name(), "ClippingShape" | "FocusData" | "DrawRules")
+                        || objects[child].name().ends_with("Constraint")
                     {
                         inside[i].push(child);
                     } else {
@@ -3808,6 +3876,12 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         for &constraint in places.iter().filter(|at| CONSTRAINTS.contains(&objects[**at].name())) {
             r.aims.extend(place_of(&objects[constraint], "targetId", places).map(|target| (constraint, target)));
         }
+        // (What a draw rule draws over or under is found by name too, and so is what holds
+        // the rule, which keys of it are on.)
+        for &target in places.iter().filter(|at| objects[**at].name() == "DrawTarget") {
+            r.aims.extend(place_of(&objects[target], "drawableId", places).map(|drawable| (target, drawable)));
+        }
+
         // (What a constraint that comes in places is placed in the document as well.)
         let brought: BTreeSet<usize> = places.iter().copied().filter(|at| CONSTRAINTS.contains(&objects[*at].name()) && r.dropped(*at).is_none()).collect();
         for &constraint in places.iter().filter(|at| objects[**at].name().ends_with("Constraint") && !brought.contains(at)) {
@@ -3851,7 +3925,9 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         let bound = binds.iter().map(|bind| bind.0);
         // (A layout that clips is clipped to itself, by name.)
         let clipping = places.iter().copied().filter(|at| objects[*at].name() == "LayoutComponent" && objects[*at].u("clip", 0) != 0);
+        let ruling = places.iter().filter(|at| objects[**at].name() == "DrawRules").filter_map(|rules| r.up[*rules]);
         let found: Vec<usize> = keyed
+            .chain(ruling)
             .chain(listened)
             .chain(clipped)
             .chain(jointed.iter().copied())
@@ -3943,7 +4019,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         // a Skin before its bone was.
         let bones: BTreeSet<String> =
             jointed.iter().filter(|bone| r.made.contains(bone)).filter_map(|bone| r.names.get(bone).cloned()).chain(r.still.clone()).collect();
-        let (mut whole, mut gone, mut unaimed) = (std::mem::take(&mut r.whole), [0; 2], 0);
+        let (mut whole, mut gone, mut unaimed) = (std::mem::take(&mut r.whole), [0; 2], [0; 2]);
         // (What holds several Shapes is clipped to as it is in the document: of this
         // artboard's clips, whose names are this artboard's.)
         let sources = r.sources.iter().filter(|(clip, _)| places.contains(clip)).filter_map(|(_, source)| source.ok());
@@ -3954,8 +4030,10 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         }
         // (`dropped` has left out, before drawing, what follows what is not made: what is
         // left out here follows what has no name, which nothing does that is made.)
-        if unaimed > 0 {
-            *r.left.entry(UNSEEN.into()).or_default() += unaimed;
+        for (unaimed, why) in unaimed.into_iter().zip([UNSEEN, "draw rules over or under what is not in the document (drawn in place)"]) {
+            if unaimed > 0 {
+                *r.left.entry(why.into()).or_default() += unaimed;
+            }
         }
         for (gone, why) in gone.into_iter().zip([NOT_ONE, "skins to bones that are not in the document"]) {
             if gone > 0 {
@@ -4015,17 +4093,24 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     continue;
                 }
                 let of = u16::try_from(*key).ok().and_then(property).map(|property| property.0);
-                // (Which group a Solo shows: by its place, Zuri's `solo` by its number.)
-                if let (Some(solo), Some("activeComponentId")) = (object, of) {
-                    if let (true, Some(target)) = (r.solos.contains_key(solo), r.target(*solo)) {
-                        let keys: Vec<J> = frames
-                            .iter()
-                            .filter(|k| objects[**k].name() == "KeyFrameId")
-                            .map(|k| json!({ "type": "Key", "frame": num(objects[*k].u("frame", 0) as f64 - start), "value": r.shown(*solo, objects[*k].u("value", 0)) }))
-                            .collect();
-                        tracks.push(json!({ "type": "Track", "target": target, "property": "solo", "children": keys }));
-                        continue;
+                // (Which group a Solo shows, and which DrawTarget a DrawRules has on: by its
+                // place; Zuri's `solo` and `drawAt` (of what holds the rules) by its number.)
+                let chosen = match (object, of) {
+                    (Some(solo), Some("activeComponentId")) => r.solos.contains_key(solo).then(|| r.target(*solo)).flatten().map(|target| (target, "solo")),
+                    (Some(rules), Some("drawTargetId")) => {
+                        r.up[*rules].filter(|owner| r.made.contains(owner)).and_then(|owner| r.target(owner)).map(|target| (target, "drawAt"))
                     }
+                    _ => None,
+                };
+                if let (Some((target, property)), Some(at)) = (chosen, *object) {
+                    let value = |id: u64| if property == "solo" { r.shown(at, id) } else { r.draw_at(at, id) };
+                    let keys: Vec<J> = frames
+                        .iter()
+                        .filter(|k| objects[**k].name() == "KeyFrameId")
+                        .map(|k| json!({ "type": "Key", "frame": num(objects[*k].u("frame", 0) as f64 - start), "value": value(objects[*k].u("value", 0)) }))
+                        .collect();
+                    tracks.push(json!({ "type": "Track", "target": target, "property": property, "children": keys }));
+                    continue;
                 }
                 let to = object.zip(of).and_then(|(object, of)| r.keyed(object, of)).filter(|to| r.made.contains(&to.0) && r.kinds(frames, &to.2));
                 if let (Some((path, _, Turn::Outline)), Some(point), Some(of)) = (&to, object, of) {

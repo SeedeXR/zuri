@@ -55,6 +55,13 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
 - `blendMode` on a Shape: `multiply`, `screen`, `overlay`, `darken`, `lighten`,
   `colorDodge`, `colorBurn`, `hardLight`, `softLight`, `difference`, `exclusion`, `hue`,
   `saturation`, `color`, `luminosity`.
+- A **DrawTarget** child lets its parent's `drawAt` draw what is in the parent somewhere
+  else in the artboard: just over (or, with `"place": "under"`, under) its `target`,
+  wherever that is, instead of in its own place. `drawAt` 1 picks the first DrawTarget,
+  2 the second, 0 none (key it to switch): `{ "type": "Node", "drawAt": 1, "children":
+  [ { "type": "DrawTarget", "target": "door" }, ... ] }` draws the group over `door`.
+  What is moved keeps its place on screen, its clips and its fading; what is in a
+  smaller one with DrawTargets of its own goes by that one's `drawAt`. (Rive's draw rules.)
 - A **Clip** child clips its parent to another shape: `{ "type": "Clip", "source": "mask" }`.
   A `source` that is a group (a Node or Bone) clips to all the Shapes drawn in it, each
   where it stands, as one; a group with none drawn clips all away (as Rive's does).

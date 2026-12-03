@@ -62,7 +62,7 @@ The JSON twin, validation, CLI schema output and the editor inspector pick it up
 1. `schema.rs`: add a line to `types!` (next free key, name, property groups, allowed
    parents, doc). Scene types must stay inside the `ARTBOARD..=SHADER_PAINT` key range used
    by `is_scene`, or extend that function.
-2. If it draws: handle it in `draw.rs` (`draw_node`), and in `instance.rs` `contours` /
+2. If it draws: handle it in `draw.rs` (`paint_self`; a clip it makes in `clip_to`), and in `instance.rs` `contours` /
    `hit_node` / `bounds` if it has an outline.
 3. If it is logic (animation, state machine, data): compile it in `file.rs::build_artboard`.
 4. If other objects refer to it by name, give it a class in `schema::ref_class`.

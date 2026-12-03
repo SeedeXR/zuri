@@ -537,7 +537,8 @@ What is not imported: the command says which of these a file has ("not imported:
   are as bound until it moves, which is said: so are the
   bones above an IK constraint that is left out. A chain that bends one way at its
   top and the other further down is told by its top. Sounds and the other assets; layouts;
-  a trim path on a fill; draw rules (a shape drawn out of the order of the file).
+  a trim path on a fill; the draw rules of an artboard itself (Zuri's Artboard has no
+  `drawAt`: what it holds is drawn in its place).
 - Of images: one whose picture is not in the file (it is hosted elsewhere), which
   draws nothing; a mesh that bends a picture and the slices that stretch one (the
   picture is drawn whole and flat); a blend mode; how it is fitted and sampled; and

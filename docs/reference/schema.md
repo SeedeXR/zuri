@@ -31,6 +31,7 @@ A group: transforms and fades everything inside it. With `solo` it shows one chi
 | `order` | number | `0.0` | Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable. |
 | `absolute` | boolean | `false` | Inside a Layout: it takes no room there and is not placed; it stays where its own `x` and `y` put it, from the Layout's corner (a badge on a card, a header over a list that scrolls under it). A Layout that scrolls still cuts it to its box. |
 | `opaque` | boolean | `false` | Where the pointer is on it (or, for a group, on anything in it; for a NestedArtboard, in its box), nothing drawn under it has the pointer: Listeners there hear it leave, nested artboards there too, and a Layout there is not scrolled. Without it a pointer event is for everything under the pointer. What is not drawn (faded to nothing, or cut off by its artboard) shields nothing. |
+| `drawAt` | integer | `0.0` | Drawn: where what is in it is drawn, by its DrawTargets: 0 in its place, 1 by the first DrawTarget it holds, 2 by the second, and so on (Rive's draw rules). What a DrawTarget moves is all that is drawn in it, but what is in a smaller one that holds DrawTargets of its own: that one says for it. Key it to switch. |
 | `solo` | integer | `0.0` | Draw only this child: 1 is the first drawable child, 2 the second, and so on. 0 draws all. Key it to switch between children. |
 
 ## Shape
@@ -49,6 +50,7 @@ Geometry children (Rectangle, Ellipse, Polygon, Star, Path) painted by Fill and 
 | `order` | number | `0.0` | Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable. |
 | `absolute` | boolean | `false` | Inside a Layout: it takes no room there and is not placed; it stays where its own `x` and `y` put it, from the Layout's corner (a badge on a card, a header over a list that scrolls under it). A Layout that scrolls still cuts it to its box. |
 | `opaque` | boolean | `false` | Where the pointer is on it (or, for a group, on anything in it; for a NestedArtboard, in its box), nothing drawn under it has the pointer: Listeners there hear it leave, nested artboards there too, and a Layout there is not scrolled. Without it a pointer event is for everything under the pointer. What is not drawn (faded to nothing, or cut off by its artboard) shields nothing. |
+| `drawAt` | integer | `0.0` | Drawn: where what is in it is drawn, by its DrawTargets: 0 in its place, 1 by the first DrawTarget it holds, 2 by the second, and so on (Rive's draw rules). What a DrawTarget moves is all that is drawn in it, but what is in a smaller one that holds DrawTargets of its own: that one says for it. Key it to switch. |
 | `blendMode` | `normal` `multiply` `screen` `overlay` `darken` `lighten` `colorDodge` `colorBurn` `hardLight` `softLight` `difference` `exclusion` `hue` `saturation` `color` `luminosity` | `normal` | How the shape's paints combine with what is beneath. |
 
 ## Rectangle
@@ -208,6 +210,16 @@ Its parent can have the keyboard's focus: Tab goes from one to the next in the d
 | `traverse` | boolean | `true` | Focus: Tab (the host's `focus_next`) stops at its object. Off, only a Listener's `focus: target` or the host gives it focus. |
 | `edge` | `parent` `loop` `stop` | `parent` | Focus with others inside it: what Tab does past the last of them (or Shift-Tab past the first). `parent`: goes on to what follows it; `loop`: back to the first of them; `stop`: stays on the last. |
 
+## DrawTarget
+
+Where its parent's `drawAt` can draw what is in the parent: just over (or under) another object of the artboard, wherever that is, instead of in its own place. What is moved keeps its own place on screen, its clips and its fading. Rive's DrawTarget. Lives inside Node, Shape, Image, Text, NestedArtboard, Model, Bone, Layout.
+
+| Property | Kind | Default | Description |
+|---|---|---|---|
+| `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
+| `target` | reference |  | Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under. |
+| `place` | `over` `under` | `over` | DrawTarget: whether what it moves is drawn just over its `target` (and what is in it) or just under. |
+
 ## Clip
 
 Clips its parent (and everything inside it) to the outline of `source`: a Shape, a Text, or the box of an Image or Model; a group (a Node or Bone) clips to all the Shapes drawn in it, each where it stands, as one (none: all is clipped away, as Rive's). With `fillRule` `evenodd`, to where an odd number of the outline's paths overlap: one path in another cuts a hole; `clockwise`, to what is wound clockwise (the path's own way round). With `invert`, to everything but the outline. Lives inside Node, Shape, Image, Text, NestedArtboard, Model, Bone, Layout.
@@ -234,6 +246,7 @@ A bitmap from an ImageAsset, centered on its position. Width/height 0 = the imag
 | `order` | number | `0.0` | Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable. |
 | `absolute` | boolean | `false` | Inside a Layout: it takes no room there and is not placed; it stays where its own `x` and `y` put it, from the Layout's corner (a badge on a card, a header over a list that scrolls under it). A Layout that scrolls still cuts it to its box. |
 | `opaque` | boolean | `false` | Where the pointer is on it (or, for a group, on anything in it; for a NestedArtboard, in its box), nothing drawn under it has the pointer: Listeners there hear it leave, nested artboards there too, and a Layout there is not scrolled. Without it a pointer event is for everything under the pointer. What is not drawn (faded to nothing, or cut off by its artboard) shields nothing. |
+| `drawAt` | integer | `0.0` | Drawn: where what is in it is drawn, by its DrawTargets: 0 in its place, 1 by the first DrawTarget it holds, 2 by the second, and so on (Rive's draw rules). What a DrawTarget moves is all that is drawn in it, but what is in a smaller one that holds DrawTargets of its own: that one says for it. Key it to switch. |
 | `width` | number | `0.0` | Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds. |
 | `height` | number | `0.0` | Height in artboard units. |
 | `asset` | reference |  | The ImageAsset, FontAsset, MeshAsset or ShaderAsset this object uses, or the AudioAsset an Event plays. |
@@ -258,6 +271,7 @@ Text set in a FontAsset, painted by its Fill/Stroke children. `width` > 0 wraps 
 | `order` | number | `0.0` | Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable. |
 | `absolute` | boolean | `false` | Inside a Layout: it takes no room there and is not placed; it stays where its own `x` and `y` put it, from the Layout's corner (a badge on a card, a header over a list that scrolls under it). A Layout that scrolls still cuts it to its box. |
 | `opaque` | boolean | `false` | Where the pointer is on it (or, for a group, on anything in it; for a NestedArtboard, in its box), nothing drawn under it has the pointer: Listeners there hear it leave, nested artboards there too, and a Layout there is not scrolled. Without it a pointer event is for everything under the pointer. What is not drawn (faded to nothing, or cut off by its artboard) shields nothing. |
+| `drawAt` | integer | `0.0` | Drawn: where what is in it is drawn, by its DrawTargets: 0 in its place, 1 by the first DrawTarget it holds, 2 by the second, and so on (Rive's draw rules). What a DrawTarget moves is all that is drawn in it, but what is in a smaller one that holds DrawTargets of its own: that one says for it. Key it to switch. |
 | `text` | string |  | The text to display. Newlines start new lines. |
 | `asset` | reference |  | The ImageAsset, FontAsset, MeshAsset or ShaderAsset this object uses, or the AudioAsset an Event plays. |
 | `size` | number | `16.0` | Font size in artboard units. |
@@ -291,6 +305,7 @@ A live instance of another artboard (a reusable component). Bind children with `
 | `order` | number | `0.0` | Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable. |
 | `absolute` | boolean | `false` | Inside a Layout: it takes no room there and is not placed; it stays where its own `x` and `y` put it, from the Layout's corner (a badge on a card, a header over a list that scrolls under it). A Layout that scrolls still cuts it to its box. |
 | `opaque` | boolean | `false` | Where the pointer is on it (or, for a group, on anything in it; for a NestedArtboard, in its box), nothing drawn under it has the pointer: Listeners there hear it leave, nested artboards there too, and a Layout there is not scrolled. Without it a pointer event is for everything under the pointer. What is not drawn (faded to nothing, or cut off by its artboard) shields nothing. |
+| `drawAt` | integer | `0.0` | Drawn: where what is in it is drawn, by its DrawTargets: 0 in its place, 1 by the first DrawTarget it holds, 2 by the second, and so on (Rive's draw rules). What a DrawTarget moves is all that is drawn in it, but what is in a smaller one that holds DrawTargets of its own: that one says for it. Key it to switch. |
 | `artboard` | reference |  | The Artboard a NestedArtboard instantiates. |
 | `play` | string |  | Name of the StateMachine or Animation of the nested artboard to play. Omit to play its first state machine, or failing that its first animation; `""` plays nothing (it stands as its artboard has it). |
 | `count` | number | `1.0` | NestedArtboard: how many copies of the artboard there are, one after the other along `flow` with `gap` between them: a list. Key it, or bind it to a number Property that the host sets. Each copy has a view model of its own, which the host reaches by the copy's position, from 0: `rows/2/title`. A part of one is none (default 1). An instance holds 4096 nested instances in all: a list stops growing there until there is room, and one that does not fit when the file is instantiated is an error. |
@@ -316,6 +331,7 @@ A 3D mesh (imported from OBJ, glTF/GLB or FBX) rendered inside a width x height 
 | `order` | number | `0.0` | Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable. |
 | `absolute` | boolean | `false` | Inside a Layout: it takes no room there and is not placed; it stays where its own `x` and `y` put it, from the Layout's corner (a badge on a card, a header over a list that scrolls under it). A Layout that scrolls still cuts it to its box. |
 | `opaque` | boolean | `false` | Where the pointer is on it (or, for a group, on anything in it; for a NestedArtboard, in its box), nothing drawn under it has the pointer: Listeners there hear it leave, nested artboards there too, and a Layout there is not scrolled. Without it a pointer event is for everything under the pointer. What is not drawn (faded to nothing, or cut off by its artboard) shields nothing. |
+| `drawAt` | integer | `0.0` | Drawn: where what is in it is drawn, by its DrawTargets: 0 in its place, 1 by the first DrawTarget it holds, 2 by the second, and so on (Rive's draw rules). What a DrawTarget moves is all that is drawn in it, but what is in a smaller one that holds DrawTargets of its own: that one says for it. Key it to switch. |
 | `width` | number | `0.0` | Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds. |
 | `height` | number | `0.0` | Height in artboard units. |
 | `asset` | reference |  | The ImageAsset, FontAsset, MeshAsset or ShaderAsset this object uses, or the AudioAsset an Event plays. |
@@ -356,7 +372,7 @@ Animates one property of one object through its Key children. Lives inside Anima
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
-| `target` | reference |  | Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. |
+| `target` | reference |  | Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under. |
 | `property` | property-name |  | Name of the property to animate or bind. |
 
 ## Constraint
@@ -367,7 +383,7 @@ Makes its parent follow another object: its position, rotation or scale, a dista
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `constrain` | `translation` `rotation` `scale` `transform` `distance` `followPath` `ik` | `translation` | What a Constraint takes from its target: its position, rotation, scale or all three; a `distance` to keep from it; a place along its outline (`followPath`); or, on a Bone, `ik`: turn this bone and its parents so that its far end reaches the target. |
-| `target` | reference |  | Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. |
+| `target` | reference |  | Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under. |
 | `strength` | number | `1.0` | How much of the constraint applies, 0..1. Animate it to blend a constraint in and out. Modifier: how much of its change applies. |
 | `axis` | `both` `x` `y` | `both` | `translation` and `scale` Constraints: the axis to take from the target. The other keeps its own value. |
 | `factor` | number | `1.0` | `translation`, `rotation` and `scale` Constraints (not `transform`): what is copied is multiplied by this. 0.5 follows at half the rate, -1 goes the other way. |
@@ -402,6 +418,7 @@ A joint of a skeleton: it carries what is inside it, as a Node does, and a Bone 
 | `order` | number | `0.0` | Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable. |
 | `absolute` | boolean | `false` | Inside a Layout: it takes no room there and is not placed; it stays where its own `x` and `y` put it, from the Layout's corner (a badge on a card, a header over a list that scrolls under it). A Layout that scrolls still cuts it to its box. |
 | `opaque` | boolean | `false` | Where the pointer is on it (or, for a group, on anything in it; for a NestedArtboard, in its box), nothing drawn under it has the pointer: Listeners there hear it leave, nested artboards there too, and a Layout there is not scrolled. Without it a pointer event is for everything under the pointer. What is not drawn (faded to nothing, or cut off by its artboard) shields nothing. |
+| `drawAt` | integer | `0.0` | Drawn: where what is in it is drawn, by its DrawTargets: 0 in its place, 1 by the first DrawTarget it holds, 2 by the second, and so on (Rive's draw rules). What a DrawTarget moves is all that is drawn in it, but what is in a smaller one that holds DrawTargets of its own: that one says for it. Key it to switch. |
 | `length` | number | `0.0` | Length of a Bone, along its x axis. A Bone inside a Bone starts at its parent's far end. |
 
 ## Skin
@@ -410,7 +427,7 @@ Binds its parent Path to a Bone, so that the outline bends when the bone moves: 
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
-| `target` | reference |  | Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. |
+| `target` | reference |  | Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under. |
 | `weights` | string |  | Skin: how firmly the bone holds each point of the Path, from 0 to 1, as numbers separated by spaces: one per point, in the order of the path data. A line (`M`, `L`, `H`, `V`) has one point; every curve has three, its two handles and then its end (`C`; `S`, `Q` and `T` each become one such curve, an arc `A` one per quarter turn). A point goes with its bones in proportion to their weights. Without `weights` the bone holds every point alike. `auto`, in the source: the numbers are worked out when the file is built, each point held by the Path's Skins, which are then all `auto`, the more the nearer their bones are to it (as the document's own values place them, before Constraints). |
 | `bind` | string |  | Skin: how the Path was bound to the bone: six numbers, `a b c d tx ty`, of the matrix that takes a point of the Path, in its own space as it was then, into the bone's space as it was then (a point is at `a·x + c·y + tx`, `b·x + d·y + ty`). The Path's points are where they were then, and each goes with its bones from there. Without it the Path is bound as the document's own values pose it. |
 
@@ -474,6 +491,7 @@ A box that arranges what is inside it in a row or a column, like a CSS flex cont
 | `order` | number | `0.0` | Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable. |
 | `absolute` | boolean | `false` | Inside a Layout: it takes no room there and is not placed; it stays where its own `x` and `y` put it, from the Layout's corner (a badge on a card, a header over a list that scrolls under it). A Layout that scrolls still cuts it to its box. |
 | `opaque` | boolean | `false` | Where the pointer is on it (or, for a group, on anything in it; for a NestedArtboard, in its box), nothing drawn under it has the pointer: Listeners there hear it leave, nested artboards there too, and a Layout there is not scrolled. Without it a pointer event is for everything under the pointer. What is not drawn (faded to nothing, or cut off by its artboard) shields nothing. |
+| `drawAt` | integer | `0.0` | Drawn: where what is in it is drawn, by its DrawTargets: 0 in its place, 1 by the first DrawTarget it holds, 2 by the second, and so on (Rive's draw rules). What a DrawTarget moves is all that is drawn in it, but what is in a smaller one that holds DrawTargets of its own: that one says for it. Key it to switch. |
 | `width` | number | `0.0` | Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds. |
 | `height` | number | `0.0` | Height in artboard units. |
 | `minWidth` | number | `0.0` | Layout: the least it is wide, whatever it holds or is given. |
@@ -635,7 +653,7 @@ Turns a pointer event on `target`, a key, or a change of a view-model Property, 
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
-| `target` | reference |  | Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. |
+| `target` | reference |  | Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under. |
 | `event` | `enter` `exit` `down` `up` `click` `move` `change` `keyDown` `keyUp` `drag` `focus` `blur` | `enter` | What a Listener reacts to: a pointer event on its `target`; `drag`: each move of the pointer after it was pressed on the `target`, wherever it has gone since, until it is let go; `change`: the Property named by `with` got a new value (or, for a trigger, fired); `keyDown` / `keyUp`: the host reported a key (see `key`), with a `target` (which has a Focus) only while the focus is on it or inside it; `focus` / `blur`: the focus came onto its `target` (or inside it) or left it. |
 | `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
 | `action` | `set` `toggle` `fire` `add` | `set` | What a Listener or Action does to its input: set it to `value`, toggle a bool, fire a trigger, or add `value`. |
