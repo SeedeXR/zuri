@@ -22,8 +22,10 @@ mkdirSync(dist, { recursive: true });
 // from 95,000 the same day for the wheel's snap and a Transition's condition on the focus:
 // 94,938 here, 95,019 in CI. Raised from 95,600 the same day for arrow keys that move the
 // focus: about 750 bytes (a loop, where iterator chains were a third more), 95,674 here.
-// Raised from 96,400 the same day for Rive's draw rules: 97,498 here, cut from 98,903.)
-const LITE_LIMIT = 97_900; // bytes, brotli: a tripwire, not the budget (100 KB)
+// Raised from 96,400 the same day for Rive's draw rules: 97,498 here, cut from 98,903.
+// Raised from 97,900 the same day for a Layout's margins and absolute places by its
+// parent's end or flow: 98,014 here, cut from 98,066.)
+const LITE_LIMIT = 98_400; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

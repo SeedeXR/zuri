@@ -4444,14 +4444,7 @@ fn a_rive_file_comes_in_with_its_layouts() {
     };
     let (source, notes) = read(0);
     zuri_import::build(&source, &assets()).unwrap();
-    assert_eq!(
-        notes,
-        [
-            "layouts placed absolutely with no left or top (Rive places them as their parent places what it lays out; here from its corner)",
-            "lengths of layouts that are shares of the room (percent)",
-            "margins of layouts"
-        ]
-    );
+    assert_eq!(notes, ["lengths of layouts that are shares of the room (percent)"]);
     let b = &all(&source, "Layout")[4];
     assert!(b["children"].as_array().unwrap().iter().any(|o| o["type"] == "Clip"), "{b}");
     let root = &all(&source, "Layout")[0];
@@ -5149,4 +5142,65 @@ fn a_rive_round_gradient_keyed_by_its_ends_is_keyed_by_its_radius() {
     objects.extend([(26, vec![(53, U(42))]), (30, vec![(67, U(0)), (70, F(0.0))]), (30, vec![(67, U(10)), (70, F(4.0))])]);
     let (_, notes) = import_bytes("empty.riv", &riv_bytes(7, &[], &objects)).unwrap();
     assert_eq!(notes, ["keys of RadialGradient endX"]);
+}
+
+#[test]
+fn a_rive_layout_comes_in_with_its_margins_and_where_it_stands() {
+    use Rv::*;
+    let parent = 5;
+    let points = |key: u64, units: u64, value: f32| [(key, F(value)), (units, U(1))];
+    // A layout of 200 by 100 (1, its style 2) laying out a row from its top left; in it
+    // `e` (3, style 4), 20 by 20, red, whose style says `style`.
+    let scene = |style: Vec<(u64, Rv)>, more: Vec<(u64, Vec<(u64, Rv)>)>| {
+        let mut objects = vec![(23, vec![]), (1, vec![(7, F(200.0)), (8, F(100.0))])];
+        objects.extend([(409, vec![(parent, U(0)), (7, F(200.0)), (8, F(100.0))]), (420, vec![(parent, U(1))])]);
+        objects.extend([(409, vec![(parent, U(1)), (4, S("e")), (7, F(20.0)), (8, F(20.0))]), (420, [vec![(parent, U(3))], style].concat())]);
+        objects.extend([(20, vec![(parent, U(3))]), (18, vec![(parent, U(5)), (37, C(0xffff_0000))])]);
+        objects.extend(more);
+        import_bytes("stand.riv", &riv_bytes(7, &[], &objects)).unwrap()
+    };
+    let at = |source: &str, x: u32, y: u32| pixel(&render(source, 200, 100, 0.0), 200, x, y)[0];
+    // Its left margin (10) is its own: it starts 10 in.
+    let (source, notes) = scene(points(508, 613, 10.0).to_vec(), vec![]);
+    assert_eq!((at(&source, 15, 10), at(&source, 5, 10), notes.len()), (255, 0, 0), "{notes:?} {source}");
+    // Absolute (597: 2), 10 from its parent's right and 5 from its bottom: against them.
+    let mut against = vec![(597, U(2))];
+    against.extend(points(517, 622, 10.0));
+    against.extend(points(519, 624, 5.0));
+    let (source, notes) = scene(against, vec![]);
+    assert_eq!((at(&source, 180, 85), at(&source, 195, 85), at(&source, 180, 70), notes.len()), (255, 0, 0, 0), "{notes:?} {source}");
+    // Absolute with no left, top, right or bottom: where its parent places what it holds
+    // (at the start each way, as the row places its children; were it from a corner of its
+    // own it would be too, so: its `placeX` and `placeY` say it).
+    let (source, _) = scene(vec![(597, U(2))], vec![]);
+    assert!(source.contains(r#""placeX": "flow""#) && source.contains(r#""placeY": "flow""#) && at(&source, 5, 10) == 255, "{source}");
+    // A left that is auto (units 3) is not said: against the right it is.
+    let mut auto = vec![(597, U(2)), (621, U(3))];
+    auto.extend(points(517, 622, 10.0));
+    assert!(scene(auto, vec![]).0.contains(r#""placeX": "end""#));
+    // Said: an auto margin (it is none); both sides of one with no width of its own (655:
+    // 2, as large as what it holds: it keeps its own); one placed where the flow puts it
+    // across, beside one that fills across (656: 1) a row in the middle down (632: 5),
+    // which is then stretched (at its start).
+    assert_eq!(scene(vec![(614, U(3))], vec![]).1, ["auto margins of layouts (they are none)"]);
+    let mut both = vec![(597, U(2)), (655, U(2))];
+    both.extend(points(516, 621, 10.0));
+    both.extend(points(517, 622, 10.0));
+    assert_eq!(scene(both, vec![]).1, ["layouts placed absolutely by both sides that have no size of their own (they keep theirs)"]);
+    let mut centered = vec![(23, vec![]), (1, vec![(7, F(200.0)), (8, F(100.0))])];
+    centered.extend([(409, vec![(parent, U(0)), (7, F(200.0)), (8, F(100.0))]), (420, vec![(parent, U(1)), (632, U(5))])]);
+    centered.extend([(409, vec![(parent, U(1)), (7, F(20.0))]), (420, vec![(parent, U(3)), (656, U(1))])]);
+    centered.extend([(409, vec![(parent, U(1)), (7, F(20.0)), (8, F(20.0))]), (420, vec![(parent, U(5)), (597, U(2))])]);
+    let (_, notes) = import_bytes("centered.riv", &riv_bytes(7, &[], &centered)).unwrap();
+    assert!(notes.contains(&"layouts placed absolutely where their parent puts them across, beside ones that fill it (at its start)".to_string()), "{notes:?}");
+    // Its margin keyed (510: the top's) is its own `marginTop`.
+    let keys = vec![
+        (31, vec![(55, S("drop")), (56, U(10)), (57, U(10))]),
+        (25, vec![(51, U(4))]),
+        (26, vec![(53, U(510))]),
+        (30, vec![(67, U(0)), (70, F(0.0))]),
+        (30, vec![(67, U(10)), (70, F(20.0))]),
+    ];
+    let (source, notes) = scene(points(510, 615, 0.0).to_vec(), keys);
+    assert!(source.contains(r#""property": "marginTop""#) && notes.is_empty(), "{notes:?} {source}");
 }

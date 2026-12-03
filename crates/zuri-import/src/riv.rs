@@ -620,6 +620,10 @@ impl<'a> Riv<'a> {
             }
             // A paint's color is the paint's own in Zuri; and so are its soft edges.
             ("SolidColor", "colorValue") => return Some((above(i)?.0, "color", Turn::Color(1.0))),
+            // (A layout's margins in points are its own.)
+            ("LayoutComponentStyle", "marginLeft" | "marginTop" | "marginRight" | "marginBottom") if from.u(&format!("{property}UnitsValue"), 0) == 1 => {
+                return above(i).filter(|layout| layout.1.name() == "LayoutComponent").map(|layout| (layout.0, property, Turn::Same));
+            }
             // (A run's text is its own.)
             ("TextValueRun", "text") => return Some((i, "text", Turn::Text)),
             ("Feather", "strength") => return Some((above(i)?.0, "feather", Turn::Same)),
@@ -2236,28 +2240,40 @@ impl<'a> Riv<'a> {
             }
         }
         if let Some(style) = style {
-            for side in ["minWidth", "maxWidth", "minHeight", "maxHeight"] {
+            for side in ["minWidth", "maxWidth", "minHeight", "maxHeight", "marginLeft", "marginTop", "marginRight", "marginBottom"] {
+                // (Yoga's auto margin (3) takes the room to spare: Zuri's none.)
+                if side.starts_with("margin") && style.u(&format!("{side}UnitsValue"), 0) == 3 {
+                    self.leave("auto margins of layouts (they are none)");
+                }
                 let length = self.points(style, side);
                 put(&mut o, side, num(length), 0.0);
             }
-            if ["Left", "Top", "Right", "Bottom"].iter().any(|side| self.points(style, &format!("margin{side}")) != 0.0) {
-                self.leave("margins of layouts");
-            }
-            // (Absolute (2): placed from its parent's corner by its left and top.)
+            // Absolute (2): each way, from its parent's left (top) where it says one, else
+            // against its right (bottom) where it says that, else where its parent places
+            // what it lays out (as Yoga).
             if style.u("positionTypeValue", 1) == 2 {
                 o.insert("absolute".into(), json!(true));
-                let (left, top) = (self.points(style, "positionLeft"), self.points(style, "positionTop"));
-                // (With no left or top, Yoga places it as its parent places its children.)
-                if style.u("positionLeftUnitsValue", 0) == 0 || style.u("positionTopUnitsValue", 0) == 0 {
-                    self.leave(
-                        "layouts placed absolutely with no left or top (Rive places them as their parent places what it lays out; here from its corner)",
-                    );
-                }
                 let (x, y) = if self.composes { (from.f("x", 0.0), from.f("y", 0.0)) } else { (0.0, 0.0) };
-                o.insert("x".into(), num(x + left));
-                o.insert("y".into(), num(y + top));
-                if self.points(style, "positionRight") != 0.0 || self.points(style, "positionBottom") != 0.0 {
-                    self.leave("layouts placed from their parent's right or bottom");
+                for (start, end, place, at, own, scale) in
+                    [("Left", "Right", "placeX", "x", x, "layoutWidthScaleType"), ("Top", "Bottom", "placeY", "y", y, "layoutHeightScaleType")]
+                {
+                    // (In points or a share; none (0) and auto (3) are not said.)
+                    let said = |side: &str| matches!(style.u(&format!("position{side}UnitsValue"), 0), 1 | 2);
+                    // (Yoga stretches one of no size of its own between both: Zuri's keeps its size.)
+                    if said(start) && said(end) && style.u(scale, 0) != 0 {
+                        self.leave("layouts placed absolutely by both sides that have no size of their own (they keep theirs)");
+                    }
+                    let (by, how) = if said(start) {
+                        (self.points(style, &format!("position{start}")), None)
+                    } else if said(end) {
+                        (-self.points(style, &format!("position{end}")), Some("end"))
+                    } else {
+                        (0.0, Some("flow"))
+                    };
+                    o.insert(at.into(), num(own + by));
+                    if let Some(how) = how {
+                        o.insert(place.into(), json!(how));
+                    }
                 }
             }
             let corners = ["cornerRadiusTL", "cornerRadiusTR", "cornerRadiusBR", "cornerRadiusBL"].map(|corner| style.f(corner, 0.0));
@@ -2350,7 +2366,15 @@ impl<'a> Riv<'a> {
             made[at] = child;
         }
         match across {
-            (all, filling) if filling > 0 && filling == all => drop(o.insert("alignItems".into(), json!("stretch"))),
+            (all, filling) if filling > 0 && filling == all => {
+                // (What is placed absolutely where the flow puts it, across, would take the
+                // stretch for the start.)
+                let cross = if row { "placeY" } else { "placeX" };
+                if o.get("alignItems").is_some_and(|align| align != "start") && made.iter().any(|child| child[cross] == "flow") {
+                    self.leave("layouts placed absolutely where their parent puts them across, beside ones that fill it (at its start)");
+                }
+                o.insert("alignItems".into(), json!("stretch"));
+            }
             (_, filling) if filling > 0 => self.leave("layouts that fill the room across beside others that do not"),
             _ => {}
         }

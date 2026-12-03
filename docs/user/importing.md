@@ -405,7 +405,9 @@ What is imported:
   style: a row or a column, wrapping, where its children go (one of Rive's nine points
   of the box, or spread out: `justify`, `alignItems`, and for its lines
   `alignContent`), its gap along the flow, its padding, its least and most sizes, its
-  corners' radius, placed absolutely by its left and top. Its fills and strokes paint
+  corners' radius, its margins, placed absolutely by its left and top (else against its
+  right and bottom, else where its parent places what it lays out: `placeX`, `placeY`;
+  keys of its margins too). Its fills and strokes paint
   its box, and one that clips is clipped to it (and to the Shapes it is clipped to, as a
   group is). Its style is the one its `styleId` names. What a layout holds that is not a layout
   (a Shape, a Text, a group) Rive does not lay out: it is `absolute`, where its own
@@ -473,9 +475,8 @@ What is not imported: the command says which of these a file has ("not imported:
   and in Rive only where it is allowed to leave early: that is not told apart.
 - Of layouts: lengths that are shares of the room (percent), a row or a column in
   reverse, wrapping in reverse, a gap between the lines it wraps into other than the
-  one along them, margins, borders, grids and stacks, right to left, a ratio of the
-  sides kept, a place from the parent's right or bottom, or none from its left or top
-  (Rive places it as its parent places what it lays out), corners of different radii, a
+  one along them, borders, grids and stacks, right to left, a ratio of the
+  sides kept, keys of where one is placed absolutely, corners of different radii, a
   layout turned or scaled, one that goes to where it is laid out over time, a layout
   in a group (Rive lays it out as if the group were not there), layouts that fill
   across beside others that do not, an artboard of layouts placed by another point than

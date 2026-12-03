@@ -285,7 +285,14 @@ and can paint its own box:
   own `x` and `y` put it, from the Layout's corner, and does not go with what scrolls
   (a badge on a card, a header over a list). A Layout that scrolls still cuts it to
   its box, and a press on it there can still drag the Layout. It is for a direct
-  child of a Layout: anywhere else it is a compile error.
+  child of a Layout: anywhere else it is a compile error. One that is a Layout stands
+  each way as its `placeX` and `placeY` say: from the corner (`start`, the default),
+  against the far side (`end`: `x` back from it with a negative number), or where the
+  parent's `justify` and `alignItems` put what it holds (`flow`); `x` and `y` move it
+  from there.
+- A Layout inside a Layout keeps its margins clear about it (`margin`, and `marginLeft`
+  ... `marginBottom` added to it): it takes that much more room in the flow and stands
+  that far in, as CSS's margin; stretched, it is the room less its margins.
 - A Layout inside a Layout can take the spare room: `grow` is its share of it (an empty
   Layout with `"grow": 1` is a spacer), and `"alignItems": "stretch"` on the parent
   makes it as large as the room across, whatever its own size. Only Layouts change

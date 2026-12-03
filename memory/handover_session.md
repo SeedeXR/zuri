@@ -5,6 +5,43 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 22:14:56 - Session 4 (continued): a Layout's margins, and where an absolute one stands
+
+**Found at the start of this unit.** f6c67cf on `main`. Two samples left layouts out:
+margins, places from a parent's right or bottom, absolute ones with no left or top (Yoga's
+static place); character-selection's title stood at the top left for it.
+
+**Done.** Schema: `margin`, `marginLeft` .. `marginBottom`, `placeX`, `placeY` (`start`, `end`,
+`flow`) on Layout; `absolute`'s text. `instance.rs: lay_out`: a child Layout's margins take room
+in the flow (hugging, the room to spare, its line), it stands its leading margins in, stretched it
+is the room less them, and a snap stops at its own box; an absolute one stands each way from
+the corner (as before, with its margin), against the far side, or where the parent's
+`justify` / `alignItems` put it (`stands`; spread and stretch are the start); padding and
+margins read by one `sides`. The importer: margins (in points; auto said), Rive's absolute
+left / top, else right / bottom (`end`, `x` back), else `flow` (auto insets are none), keys of a
+style's margins on its layout; said: both sides of one with no size of its own, and an absolute
+one by its parent's flow across where the importer stretches that parent. format.md,
+importing.md, parity.md, schema.md, the todo. Lite 97,406 to 98,066, cut to 98,014 (one `sides`,
+`stands` not inlined, a fraction table); `LITE_LIMIT` 97,900 to 98,400, with its reason (decision 7:
+the feature still over once cut). character-selection now draws as Rive's bound player does,
+title under the panels; its and futuristic's layout notes are gone (futuristic still shows its
+intro where Rive's bound player shows its dashboard: its state, not its layout).
+
+**Verified.** `layouts_keep_their_margins_and_absolute_ones_stand_where_they_say` (margins in a
+row, end with a margin, flow, `x` from there, hugging, stretching, justify across and alignItems
+down), `a_layout_snaps_to_its_childrens_own_boxes`, `a_rive_layout_comes_in_with_its_margins_and_
+where_it_stands` (margin, right and bottom, none, keyed margin, auto inset, the three notes),
+the layouts test. Mutations killed: 15. Reviews: ponytail (one `sides` for padding and margins,
+one fraction table, the margin loop with min and max, `stands` renamed from a name a method had);
+code review (the stretched parent, auto insets, both sides, auto margins, snap at the box, the
+`absolute` text, the trail; refused: `LITE_LIMIT`, as decision 7 lets a feature raise it with its
+reason once cut, which it was). Gates: verify.sh green here (lite 97,924 brotli in the gate); CI and the engines by the waiter.
+
+**Open.** futuristic's state at one second; the pointer by draw order; nested inputs keyed; the
+lite has about 2 KB to its budget.
+
+---
+
 ## 2026-12-03 21:18:46 - Session 4 (continued): a round gradient keyed by its start and end
 
 **Found at the start of this unit.** c666620 committed behind e4ced6b (in its waiter). Keys of a

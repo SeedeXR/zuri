@@ -1647,6 +1647,19 @@ impl Instance {
         }
     }
 
+    /// The sides of `n` by `keys` (all, left, top, right, bottom: its padding or its
+    /// margins): before it and both together, each along and across a `column`'s flow.
+    #[inline(never)]
+    fn sides(&self, n: u32, keys: [u16; 5], column: bool) -> ((f32, f32), (f32, f32)) {
+        let side = |key: u16| self.f(n, keys[0]) + self.f(n, key);
+        let (lead, sum) = ((side(keys[1]), side(keys[2])), (side(keys[1]) + side(keys[3]), side(keys[2]) + side(keys[4])));
+        if column {
+            ((lead.1, lead.0), (sum.1, sum.0))
+        } else {
+            (lead, sum)
+        }
+    }
+
     /// Arrange what is inside every Layout: `sizes` (what each Layout came to) and `slots`
     /// (where each child goes, to which its own x / y are added).
     // ponytail: every Layout is arranged again whenever anything in the artboard moved (a
@@ -1682,11 +1695,11 @@ impl Instance {
             geom::bounds(&cs)
         };
         // The padding of a Layout before its children and on both sides together, each along and across.
-        let pads = |this: &Instance, l: u32, column: bool| {
-            let side = |key: u16| this.f(l, p::PADDING) + this.f(l, key);
-            let lead = (side(p::PADDING_LEFT), side(p::PADDING_TOP));
-            (axes(column, lead), axes(column, (lead.0 + side(p::PADDING_RIGHT), lead.1 + side(p::PADDING_BOTTOM))))
-        };
+        let pads =
+            |this: &Instance, l: u32, column: bool| this.sides(l, [p::PADDING, p::PADDING_LEFT, p::PADDING_TOP, p::PADDING_RIGHT, p::PADDING_BOTTOM], column);
+        // A child's margins, the same way.
+        let margins =
+            |this: &Instance, c: u32, column: bool| this.sides(c, [p::MARGIN, p::MARGIN_LEFT, p::MARGIN_TOP, p::MARGIN_RIGHT, p::MARGIN_BOTTOM], column);
         // A width or a height kept within the Layout's least and most (the most wins),
         // and a size kept so both ways.
         let fit = |this: &Instance, l: u32, v: f32, tall: bool| {
@@ -1722,7 +1735,8 @@ impl Instance {
                         continue;
                     }
                     let Some(b) = boxed(self, c) else { continue };
-                    let size = axes(column, (b[2] - b[0], b[3] - b[1]));
+                    let around = margins(self, c, column).1;
+                    let size = axes(column, (b[2] - b[0] + around.0, b[3] - b[1] + around.1));
                     if held.len() > ends.last().copied().unwrap_or(0) && line.0 + size.0 > room {
                         ends.push(held.len());
                         (done, line) = (done + line.1 + gap, (0.0, 0.0));
@@ -1771,8 +1785,9 @@ impl Instance {
                     // the largest child on this line takes.
                     let (mut spare, mut shares, mut tall) = (room.0 - gap * line.len().saturating_sub(1) as f32, 0.0, 0.0f32);
                     for &(c, b) in line {
+                        let around = margins(self, c, column).1;
                         let size = axes(column, (b[2] - b[0], b[3] - b[1]));
-                        (spare, tall) = (spare - size.0, tall.max(size.1));
+                        (spare, tall) = (spare - size.0 - around.0, tall.max(size.1 + around.1));
                         if scale(self, c).is_some() {
                             shares += self.f(c, p::GROW).max(0.0);
                         }
@@ -1791,6 +1806,7 @@ impl Instance {
                     let between = if justify == 3 && line.len() > 1 { gap + spare.max(0.0) / (line.len() - 1) as f32 } else { gap };
                     let mut at = lead.0 + [0.0, spare * 0.5, spare, 0.0][justify.min(3) as usize];
                     for &(c, mut b) in line {
+                        let (lead_m, around) = margins(self, c, column);
                         if let Some(by) = scale(self, c) {
                             // Its share of the room to spare, and with `stretch` all of the room across.
                             // ponytail: what its least or most takes back from that share is
@@ -1799,18 +1815,36 @@ impl Instance {
                             let mut size = axes(column, self.sizes[c as usize]);
                             size.0 += share * self.f(c, p::GROW).max(0.0) / by.0;
                             if align == 3 {
-                                size.1 = (tall / by.1).max(0.0);
+                                size.1 = ((tall - around.1) / by.1).max(0.0);
                             }
                             self.sizes[c as usize] = bounded(self, c, axes(column, size));
                             b = boxed(self, c).unwrap_or(b);
                         }
-                        let (low, size) = (axes(column, (b[0], b[1])), axes(column, (b[2] - b[0], b[3] - b[1])));
+                        let (low, size) = (axes(column, (b[0], b[1])), axes(column, (b[2] - b[0] + around.0, b[3] - b[1] + around.1)));
                         let across = top + [0.0, (tall - size.1) * 0.5, tall - size.1, 0.0][align.min(3) as usize];
-                        self.slots[c as usize] = axes(column, (at - low.0, across - low.1));
-                        self.starts[c as usize] = if wraps { top - lead.1 } else { at - lead.0 };
+                        self.slots[c as usize] = axes(column, (at + lead_m.0 - low.0, across + lead_m.1 - low.1));
+                        self.starts[c as usize] = if wraps { top - lead.1 } else { at + lead_m.0 - lead.0 };
                         at += size.0 + between;
                     }
                     top += tall + gap;
+                }
+                // One that is `absolute` stands, each way, from the start (with its margin, and
+                // as it always has), against the end, or where the flow puts what it holds.
+                let (inner_lead, inner_sum) = pads(self, l, false);
+                let (w, h) = self.sizes[l as usize];
+                for &c in &ab.nodes[l as usize].draws {
+                    if self.u(c, p::ABSOLUTE) == 0 || ab.nodes[c as usize].ty != t::LAYOUT {
+                        continue;
+                    }
+                    let Some(b) = boxed(self, c) else { continue };
+                    let ((ml, mt), (mw, mh)) = margins(self, c, false);
+                    // (Across: `justify` in a row and `alignItems` in a column; down the other. Alone,
+                    // spread out (3) or stretched (3) is at the start.)
+                    let how = |key: u16, flowed: bool| (self.u(c, key), [0.0, 0.5, 1.0, 0.0][[justify, align][usize::from(column != flowed)].min(3) as usize]);
+                    self.slots[c as usize] = (
+                        stands(how(p::PLACE_X, false), [b[0], b[2], w, inner_lead.0, inner_sum.0, ml, mw]),
+                        stands(how(p::PLACE_Y, true), [b[1], b[3], h, inner_lead.1, inner_sum.1, mt, mh]),
+                    );
                 }
                 if scrolls {
                     // What does not fit, along the flow or (lines, in one that wraps) across
@@ -3714,6 +3748,19 @@ fn lerp_color(a: u32, b: u32, t: f32) -> u32 {
 pub fn elastic_key(amplitude: f32, period: f32, way: u32) -> [f32; 4] {
     let turn = std::f32::consts::TAU * if way == 2 { 0.5 } else { 1.0 } / if period == 0.0 { 0.5 } else { period };
     [amplitude, turn, (1.0 / amplitude.max(1.0)).asin() / turn, 0.0]
+}
+
+/// Where an `absolute` Layout stands one way in its parent (`place`: from the start, against
+/// the end, or where the parent's flow puts it: `by` that far into the room to spare): its box from
+/// `lo` to `hi`, the parent `edge` long with `pad` before its content and `pads` in all, and
+/// its own margins `lead` before it and `sum` in all.
+#[inline(never)]
+fn stands((place, by): (u32, f32), [lo, hi, edge, pad, pads, lead, sum]: [f32; 7]) -> f32 {
+    match place {
+        1 => edge - hi - (sum - lead),
+        2 => pad + (edge - pads - (hi - lo) - sum) * by + lead - lo,
+        _ => lead,
+    }
 }
 
 /// Elastic easing, as Rive's `ElasticEase`: the value swings past the next key's and back,

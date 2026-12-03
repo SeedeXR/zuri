@@ -27,8 +27,6 @@ keys of LayoutComponent opacity (2)
 keys of LayoutComponent width (9)
 keys of RadialGradient opacity (3)
 keys of TrimPath start (4)
-layouts placed absolutely with no left or top (Rive places them as their parent places what it lays out; here from its corner)
-layouts placed from their parent's right or bottom
 pictures that nothing drawn shows (2)
 text in a font that is not in the file (16)
 text placed by a point that depends on how its lines are set (it is measured without kerning) (13)

@@ -6531,3 +6531,76 @@ fn draw_targets_draw_a_group_over_or_under_another_object() {
     inst.advance(0.6);
     assert_eq!(pixels(&mut inst)(50, 20), RED);
 }
+
+#[test]
+fn layouts_keep_their_margins_and_absolute_ones_stand_where_they_say() {
+    // A row 100 across and 40 down, things in the middle down: `a` (red, 20 by 20) with 10
+    // of margin on its left, `b` (blue) with 5 all round; and `c` (green, 10 by 10), absolute,
+    // standing as `place` says.
+    let scene = |place: &str| {
+        load(&format!(
+            r##"{{ "type": "Artboard", "width": 100, "height": 40, "children": [
+              {{ "type": "Layout", "width": 100, "height": 40, "alignItems": "center", "justify": "center", "children": [
+                {{ "type": "Layout", "width": 20, "height": 20, "marginLeft": 10, "children": [ {{ "type": "Fill", "color": "#ff0000" }} ] }},
+                {{ "type": "Layout", "width": 20, "height": 20, "margin": 5, "children": [ {{ "type": "Fill", "color": "#0000ff" }} ] }},
+                {{ "type": "Layout", "width": 10, "height": 10, "absolute": true {place}, "children": [ {{ "type": "Fill", "color": "#00ff00" }} ] }} ] }} ] }}"##
+        ))
+    };
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+    // In the flow: 10 + 20 + 5 + 20 + 5 = 60 of room taken, 20 to spare each side: `a` from
+    // 30 to 50, `b` from 55 to 75; and in the middle down, 10 to 30.
+    let at = pixels(&mut play(&scene("")));
+    assert_eq!((at(25, 20), at(35, 20), at(52, 20), at(60, 20), at(60, 8)), (CLEAR, RED, CLEAR, BLUE, CLEAR));
+    // `c`, absolute: from the corner (0, 0), as it always has; against the end each way,
+    // 5 in by its margin; where the flow puts it (in the middle: 45 to 55 across).
+    assert_eq!(at(5, 5), GREEN);
+    let at = pixels(&mut play(&scene(r#", "placeX": "end", "placeY": "end", "marginRight": 5"#)));
+    assert_eq!((at(90, 35), at(97, 35), at(5, 5)), (GREEN, CLEAR, CLEAR));
+    let at = pixels(&mut play(&scene(r#", "placeX": "flow", "placeY": "flow""#)));
+    assert_eq!((at(50, 20), at(43, 20)), (GREEN, RED));
+    // (`x` moves it from where it stands.)
+    let at = pixels(&mut play(&scene(r#", "placeX": "end", "x": -20"#)));
+    assert_eq!((at(75, 5), at(95, 5)), (GREEN, CLEAR));
+    // One as large as what it holds holds the margins too: 20 and 5 each side is 30. One
+    // stretched across is the room less its margins: 5 to 35 down. And by its flow, across a
+    // row is by `justify` (here at the end) and down by `alignItems` (here at the start).
+    let at = pixels(&mut play(&load(
+        r##"{ "type": "Artboard", "width": 100, "height": 40, "children": [
+          { "type": "Layout", "children": [ { "type": "Fill", "color": "#0000ff" },
+            { "type": "Layout", "width": 20, "height": 20, "margin": 5 } ] },
+          { "type": "Layout", "x": 50, "width": 50, "height": 40, "alignItems": "stretch", "justify": "end", "children": [
+            { "type": "Layout", "width": 10, "marginTop": 5, "marginBottom": 5, "children": [ { "type": "Fill", "color": "#ff0000" } ] },
+            { "type": "Layout", "width": 5, "height": 5, "absolute": true, "placeX": "flow", "placeY": "flow", "children": [ { "type": "Fill", "color": "#00ff00" } ] } ] } ] }"##,
+    )));
+    assert_eq!((at(28, 15), at(32, 15)), (BLUE, CLEAR));
+    assert_eq!((at(95, 20), at(91, 2), at(91, 37)), (RED, CLEAR, CLEAR));
+    assert_eq!((at(97, 2), at(52, 2)), (GREEN, CLEAR));
+}
+
+#[test]
+fn a_layout_snaps_to_its_childrens_own_boxes() {
+    // A column that scrolls and snaps, of rows 20 down with 10 of margin above each: their
+    // own boxes start at 10, 40, 70 of the way, their margins at 0, 30, 60. Taken 15 and let
+    // go of, it comes to rest with a row's own box at its top (green there, not a margin).
+    let row = r##"{ "type": "Layout", "width": 50, "height": 20, "marginTop": 10, "children": [ { "type": "Fill", "color": "#00ff00" } ] }"##;
+    let file = load(&format!(
+        r##"{{ "type": "Artboard", "width": 80, "height": 120, "children": [
+          {{ "type": "Layout", "width": 60, "height": 50, "flow": "column", "scroll": true, "snap": true, "children": [ {row}, {row}, {row}, {row} ] }} ] }}"##
+    ));
+    let mut inst = play(&file);
+    drop(pixels(&mut inst));
+    inst.pointer(Pointer::Down, 30.0, 40.0);
+    inst.advance(0.0);
+    for y in [32.0, 25.0] {
+        inst.pointer(Pointer::Move, 30.0, y);
+        inst.advance(0.1);
+    }
+    inst.pointer(Pointer::Up, 30.0, 25.0);
+    for _ in 0..40 {
+        if !inst.advance(1.0) {
+            break;
+        }
+    }
+    assert_eq!(pixels(&mut inst)(30, 1), [0, 255, 0, 255]);
+}
