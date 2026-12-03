@@ -473,7 +473,10 @@ A state machine decides which animations play, in response to data.
   the focus is in the scene after it (a `stop` keeps it), false where it left. An object
   that is no longer shown (a `solo` turned away) loses the focus, and its scopes hear `blur`. Not yet:
   arrow keys between objects, the focus inside nested artboards (there a key, `focus` or
-  `blur` Listener with a `target` never hears), a Transition's condition on the focus.
+  `blur` Listener with a `target` never hears). A Transition can wait on the focus: a
+  Condition with `"focused": "field"` (in place of an `input`) holds while the focus is on
+  `field` or inside it, and with `"op": "ne"` while it is not (a focus ring as a state); in
+  a nested artboard it sees no focus (`eq` never holds), as its Listeners hear none.
 - `emit` on a Transition or Listener reports a named **Event** to the host.
 
 ## Data binding

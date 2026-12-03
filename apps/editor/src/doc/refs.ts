@@ -84,8 +84,8 @@ export function uniquifyNames(roots: readonly Node[], subtreeId: string, schema:
   return out;
 }
 
-/** References an object cannot exist without; when one dangles the object goes too. */
-const REQUIRED: Record<string, string> = { Track: 'target', Transition: 'to', Condition: 'input', Bind: 'source', Clip: 'source', BlendAnimation: 'animation' };
+/** References an object cannot exist without; when one dangles the object goes too (a Condition tests a Property or the focus). */
+const REQUIRED: Record<string, string[]> = { Track: ['target'], Transition: ['to'], Condition: ['input', 'focused'], Bind: ['source'], Clip: ['source'], BlendAnimation: ['animation'] };
 
 function dangling(roots: readonly Node[], schema: Schema): Set<string> {
   const out = new Set<string>();
@@ -112,7 +112,7 @@ export function removeWithDependents(roots: readonly Node[], ids: ReadonlySet<st
       if (before.has(key)) continue;
       const [id, prop] = key.split(':');
       const n = find(out, id)!;
-      if (REQUIRED[n.type] === prop) dead.add(id);
+      if (REQUIRED[n.type]?.includes(prop)) dead.add(id);
       else next = setProps(next, id, { [prop]: undefined });
     }
     for (const n of walk(out)) if (n.type === 'Track' && n.children.length === 0) dead.add(n.id);

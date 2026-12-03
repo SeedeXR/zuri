@@ -40,7 +40,12 @@ cargo check -q -p zuri-core --lib --features scripting
 # Luau in the WebAssembly sandbox (`scripting-isolated`): the same script tests, run in it,
 # and its own; lint-clean; and no native Luau in that build.
 cargo clippy -q -p zuri-core --all-targets --features scripting-isolated,json,text -- -D warnings
-cargo test -p zuri-core --features scripting-isolated,json,text --lib --test features --test script_fuzz -q 2>&1 | grep -E "^test result|FAILED|panicked|^error" ; [[ ${PIPESTATUS[0]} == 0 ]]
+if out=$(cargo test -p zuri-core --features scripting-isolated,json,text --lib --test features --test script_fuzz -q 2>&1); then
+  grep -E "^test result" <<<"$out"
+else
+  echo "$out"
+  exit 1
+fi
 # (The tree is read whole first: a `grep -q` that stops early would leave cargo a broken pipe.)
 tree=$(cargo tree -q -p zuri-core --features scripting-isolated -e normal --prefix none)
 if grep -q '^mlua' <<<"$tree"; then

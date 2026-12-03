@@ -21,11 +21,16 @@ import { type Placed, STATE_H, STATE_W, layoutLayer } from './graph.ts';
 const KIND_COLORS: Record<string, string> = { entry: 'fill-success', any: 'fill-warning', exit: 'fill-danger', blend: 'fill-accent' };
 const OPS: Record<string, string> = { eq: '=', ne: '≠', lt: '<', le: '≤', gt: '>', ge: '≥' };
 
-/** "hover = 1 & pulse": what has to hold for a transition to fire. Triggers have no comparison; one with `with` compares with that Property. */
+/** "hover = 1 & pulse": what has to hold for a transition to fire. Triggers have no comparison; one with `with` compares with that Property; one on the focus says where. */
 function conditionText(transition: Node, triggers: ReadonlySet<unknown>): string {
+  const text = (c: Node) => {
+    if (c.props.focused !== undefined) return `focus ${c.props.op === 'ne' ? 'not in' : 'in'} ${String(c.props.focused)}`;
+    if (triggers.has(c.props.input)) return String(c.props.input);
+    return `${String(c.props.input ?? '?')} ${OPS[String(c.props.op ?? 'eq')]} ${String(c.props.with ?? valueOf(c) ?? 0)}`;
+  };
   return transition.children
     .filter((c) => c.type === 'Condition')
-    .map((c) => (triggers.has(c.props.input) ? String(c.props.input) : `${String(c.props.input ?? '?')} ${OPS[String(c.props.op ?? 'eq')]} ${String(c.props.with ?? valueOf(c) ?? 0)}`))
+    .map(text)
     .join(' & ');
 }
 

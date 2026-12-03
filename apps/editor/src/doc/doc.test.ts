@@ -170,6 +170,15 @@ test('deleting removes what depended on it and nothing else', () => {
   const idle = byName(button, 'idle');
   const lastKey = idle.children[0].children[0];
   assert.equal(find(removeWithDependents(button, new Set([lastKey.id]), schema), idle.id)!.children.length, 2);
+  // A Condition on the focus goes with the object it names (it cannot be without it).
+  const focusing = fromSource(`{ "zuri": 1, "children": [ { "type": "Artboard", "width": 10, "height": 10, "children": [
+    { "type": "Node", "name": "field", "children": [ { "type": "Focus" } ] },
+    { "type": "StateMachine", "children": [ { "type": "Layer", "children": [ { "type": "State", "name": "a", "kind": "entry", "children": [
+      { "type": "Transition", "to": "a", "children": [ { "type": "Condition", "focused": "field" } ] } ] } ] } ] } ] } ] }`);
+  compiles(focusing);
+  const unfocused = removeWithDependents(focusing, new Set([byName(focusing, 'field').id]), schema);
+  assert.ok(![...walk(unfocused)].some((n) => n.type === 'Condition'));
+  compiles(unfocused);
 });
 
 test('the live value is what the runtime draws at the playhead', () => {

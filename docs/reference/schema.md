@@ -606,7 +606,7 @@ Leaves the parent State for `to` when all its Condition children hold. Action ch
 
 ## Condition
 
-A test on a view-model Property. One of a string or a color is `eq` or `ne` its `value` (a string, a #color) or its `with`; other tests of them are false, as in Rive. Lives inside Transition.
+A test on a view-model Property (or, with `focused`, on where the keyboard's focus is). One of a string or a color is `eq` or `ne` its `value` (a string, a #color) or its `with`; other tests of them are false, as in Rive. Lives inside Transition.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
@@ -616,6 +616,7 @@ A test on a view-model Property. One of a string or a color is `eq` or `ne` its 
 | `colorValue` | color |  | Color value of a Key, a Property, a Start, a ScriptInput or a Condition. |
 | `textValue` | string |  | String value of a Key, a Property, a Start, a ScriptInput or a Condition (also path data for `d` tracks). |
 | `with` | reference |  | Condition: compare `input` against this view-model Property instead of against `value`. Listener with event `change`: the Property to watch. |
+| `focused` | reference |  | Condition, in place of an `input`: holds while the keyboard's focus is on this object (which has a Focus) or inside it; with `op` `ne`, while it is not. Rive's focus condition. |
 
 ## Action
 

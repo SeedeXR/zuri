@@ -67,7 +67,8 @@ pub struct Anim {
 }
 
 pub struct Cond {
-    /// What it compares: a color (3), a string (4), or numbers (0).
+    /// What it compares: a color (3), a string (4), or numbers (0); or where the focus is (5,
+    /// with the node in `slot`).
     pub kind: u32,
     pub slot: usize,
     pub op: u32,
@@ -866,6 +867,17 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                     let Some(to) = to else { bail!("{}: a Transition's 'to' must name a State in the same Layer", describe(objects, s as usize)) };
                     let mut conds = Vec::new();
                     for c in kids(tr, t::CONDITION) {
+                        // On the focus (kind 5, its node where a Property's slot would be): an
+                        // object with a Focus, the same or not.
+                        if let Some(r) = o(c).uint(p::FOCUSED) {
+                            let node = out.local.get(&(r as u32)).copied().filter(|n| out.focus.iter().any(|f| f.0 == *n));
+                            let compares = [p::INPUT, p::WITH, p::VALUE, p::COLOR_VALUE, p::TEXT_VALUE].iter().any(|k| o(c).get(*k).is_some());
+                            let (Some(node), false, op @ 0..=1) = (node, compares, u(o(c), p::OP)) else {
+                                bail!("{}: a Condition on the focus names an object of this artboard with a Focus ('focused'), compares nothing else (no 'input', value or 'with'), and is `eq` or `ne`", describe(objects, s as usize));
+                            };
+                            conds.push(Cond { kind: 5, slot: node as usize, op, value: 0.0, color: 0, text: "".into(), with: None });
+                            continue;
+                        }
                         let Some(input) = slot(c, p::INPUT)? else { bail!("{}: a Condition needs an 'input'", describe(objects, s as usize)) };
                         let with = slot(c, p::WITH)?;
                         // (`with` is a number, a bool or an enum, as ever, or a string or a color

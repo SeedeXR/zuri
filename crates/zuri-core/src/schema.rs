@@ -274,6 +274,7 @@ props! {
     TRAVERSE = 190, "traverse", Bool, 1.0, "Focus: Tab (the host's `focus_next`) stops at its object. Off, only a Listener's `focus: target` or the host gives it focus.";
     EDGE = 191, "edge", Enum(names(&["parent", "loop", "stop"])), 0.0, "Focus with others inside it: what Tab does past the last of them (or Shift-Tab past the first). `parent`: goes on to what follows it; `loop`: back to the first of them; `stop`: stays on the last.";
     FOCUS_MOVE = 192, "focus", Enum(names(&["none", "target", "next", "previous", "clear"])), 0.0, "Listener: also moves the keyboard's focus when it fires: to its `target` (which needs a Focus), to the next or previous object in Tab's order, or off everything.";
+    FOCUSED = 193, "focused", Ref, 0.0, "Condition, in place of an `input`: holds while the keyboard's focus is on this object (which has a Focus) or inside it; with `op` `ne`, while it is not. Rive's focus condition.";
     AXES = 182, "axes", Str, 0.0, "Text, Run: where a variable font is set on its axes other than the weight (`weight` is that), each a four-letter tag and a number: `opsz 14 slnt -10`. An axis it does not name, or the font has not, is as the font is; a `wght` here is set after `weight`, and wins. A Run's are set over its Text's (what it names is its own, the rest its Text's), but for the Text's `wght`: a Run has its own `weight`.";
     ALIGN_CONTENT = 181, "alignContent", Enum(names(&["start", "center", "end"])), 0.0, "Layout that wraps: where its lines go across the room: from the start (the top of a row), in the middle, or against the end.";
     SOLO = 85, "solo", Uint, 0.0, "Draw only this child: 1 is the first drawable child, 2 the second, and so on. 0 draws all. Key it to switch between children.";
@@ -326,7 +327,7 @@ types! {
     STATE = 32, "State", [NAMED, &[KIND, ANIMATION_REF, SPEED, INPUT, STACK]], [LAYER], "A node of the state graph.";
     BLEND_ANIMATION = 33, "BlendAnimation", [&[ANIMATION_REF, VALUE, INPUT]], [STATE], "One animation of a `blend` State, placed at `value` on the input's axis; or of a `direct` State, where `value` (or `input`) is its weight.";
     TRANSITION = 34, "Transition", [&[TO, BLEND, EXIT_TIME, EMIT, INTERP, EASE_X1, EASE_Y1, EASE_X2, EASE_Y2, PAUSE, CHANCE]], [STATE], "Leaves the parent State for `to` when all its Condition children hold. Action children run when it fires.";
-    CONDITION = 35, "Condition", [&[INPUT, OP, VALUE, COLOR_VALUE, TEXT_VALUE, WITH]], [TRANSITION], "A test on a view-model Property. One of a string or a color is `eq` or `ne` its `value` (a string, a #color) or its `with`; other tests of them are false, as in Rive.";
+    CONDITION = 35, "Condition", [&[INPUT, OP, VALUE, COLOR_VALUE, TEXT_VALUE, WITH, FOCUSED]], [TRANSITION], "A test on a view-model Property (or, with `focused`, on where the keyboard's focus is). One of a string or a color is `eq` or `ne` its `value` (a string, a #color) or its `with`; other tests of them are false, as in Rive.";
     ACTION_NODE = 38, "Action", [&[INPUT, ACTION, VALUE]], [TRANSITION, LISTENER], "Changes a view-model Property when the Transition or Listener it is in fires.";
     LISTENER = 36, "Listener", [NAMED, &[TARGET, EVENT, INPUT, ACTION, VALUE, EMIT, WITH, KEY_NAME, ALIGN_TARGET, PRESERVE_OFFSET, FOCUS_MOVE]], [STATE_MACHINE], "Turns a pointer event on `target`, a key, or a change of a view-model Property, into changes of view-model Properties and an Event for the host.";
     EVENT_NODE = 37, "Event", [NAMED, &[ASSET, VOLUME, URL, URL_TARGET]], [ARTBOARD], "A named signal reported to the host application. With an `asset` (an AudioAsset) the host also plays that sound each time the event is reported; with a `url` it is asked to open that address.";
@@ -430,7 +431,7 @@ pub fn ref_types(owner: u16, prop: u16) -> &'static [u16] {
         (SHADER_PAINT, ASSET) => &[SHADER_ASSET],
         (EVENT_NODE, ASSET) => &[AUDIO_ASSET],
         (BIND, SCRIPT) => &[SCRIPT_ASSET],
-        (LISTENER, TARGET) => &[NODE, SHAPE, TEXT_NODE, IMAGE, MODEL, BONE, LAYOUT],
+        (LISTENER, TARGET) | (CONDITION, FOCUSED) => &[NODE, SHAPE, TEXT_NODE, IMAGE, MODEL, BONE, LAYOUT],
         (CLIP_NODE, SOURCE) => &[SHAPE, TEXT_NODE, IMAGE, MODEL, LAYOUT],
         (CONSTRAINT, TARGET) | (LISTENER, ALIGN_TARGET) | (JOYSTICK, HANDLE_SOURCE) => &[NODE, SHAPE, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, BONE, LAYOUT],
         (TEXT_NODE, FOLLOW) => &[SHAPE],

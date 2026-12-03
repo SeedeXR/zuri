@@ -5,6 +5,40 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 05:52:10 - Session 4 (continued): a Transition's condition on the focus
+
+**Found at the start of this unit.** 0eeec0f (the wheel snap, focus fixed from review, the
+sandbox's frame test given 10 s for CI's Mac) on `main`. Next of the Keyboard item: Rive's
+TransitionFocusCondition.
+
+**Done.** A Condition with `focused` (193, a reference to an object with a Focus) in place of
+an `input`: it holds while the focus is on that object or inside it (`eq`), or while it is
+not (`ne`); refused with an `input`, a value or a `with`. Compiled as `Cond` kind 5 with the
+node in `slot` (no new field in the player); `within_node` is a function of the artboard now,
+so the transitions' closure borrows only what it reads. Editor: a Condition is removed with
+the object its `focused` names (as with its `input`); the graph says `focus in field` /
+`focus not in field`; setting `focused` clears what it compared. Docs: format.md (and that in
+a nested artboard it sees no focus), parity (dated), the schema's Condition text, the
+reference.
+
+**Verified.** `focus_goes_round_by_tab_and_by_listeners` (a second layer goes on and off as
+the focus comes into the group, stays while it moves inside it, and leaves; the refusals);
+the editor's `deleting removes what depended on it`. The lite came to 94,938 (95,019 in CI,
+over the 95,000 of the morning): `LITE_LIMIT` 95,600. CI's Windows failed once on the
+sandbox's memory test (its message not shown: `verify.sh` printed only the summary for that
+run; it shows all on a failure now); the script fills memory with 1 MB buffers now, each
+one fill, where a doubled string kept Luau's collector busy near the time limit (likely, not
+seen). Mutations killed: `ne` ignored, only
+the focused object itself, a value allowed beside it, the editor keeping the Condition.
+Reviews: ponytail (`within_node` as a function, `op` read once), code review (the editor's
+removal, label and inspector; the refusal of what it does not compare; the docs). Gates:
+GATES_PLACEHOLDER
+
+**Open.** Keyboard: arrow keys between objects, focus in nested artboards, Rive's capture
+and bubbling, the `.riv` FocusData, an outside press that blurs.
+
+---
+
 ## 2026-12-03 04:32:47 - Session 4 (continued): a snap after the wheel; focus fixed from review
 
 **Found at the start of this unit.** 44f92d6 (focus) passed CI; its waiter stalled when

@@ -958,6 +958,7 @@ impl Instance {
             // so a transition that fires now already blends by `dt` in this same frame.
             // A trigger drives at most one transition per layer per frame.
             let mut spent: Vec<usize> = Vec::new();
+            let focused = self.focused;
             // Bounded so a cycle of unconditional transitions cannot hang the frame.
             for _ in 0..8 {
                 let candidates = layer.any.iter().flat_map(|s| &layer.states[*s].transitions).filter(|tr| tr.to != rt.cur);
@@ -969,6 +970,9 @@ impl Instance {
                         });
                     waited
                         && tr.conds.iter().all(|c| {
+                            if c.kind == 5 {
+                                return focused.is_some_and(|f| within_node(ab, f, c.slot as u32)) == (c.op == 0);
+                            }
                             let v = &self.vm[c.slot];
                             if ab.vm[c.slot].ty == 2 {
                                 return v.fired && !spent.contains(&c.slot);
@@ -1006,7 +1010,7 @@ impl Instance {
                         }
                     }
                 }
-                spent.extend(tr.conds.iter().map(|c| c.slot).filter(|s| ab.vm[*s].ty == 2));
+                spent.extend(tr.conds.iter().filter(|c| c.kind != 5).map(|c| c.slot).filter(|s| ab.vm[*s].ty == 2));
                 self.events.extend(tr.emit);
                 self.act(&tr.acts, true);
                 // What a fade starts from. Normally the state being left keeps playing
@@ -2474,7 +2478,7 @@ impl Instance {
         for l in &file.artboards[self.ab].machines[idx].listeners {
             // A key with no name (or one that was not text) is no key: not even "any key" hears it.
             // One with a `target` hears it only while the focus is on that or inside it.
-            let heard_here = l.target.is_none_or(|n| focused.is_some_and(|f| self.within_node(f, n)));
+            let heard_here = l.target.is_none_or(|n| focused.is_some_and(|f| within_node(self.def(), f, n)));
             if l.event == if down { EVENT_KEY_DOWN } else { EVENT_KEY_UP } && !key.is_empty() && l.key.as_deref().is_none_or(|k| k == key) && heard_here {
                 self.react(l);
                 heard = true;
@@ -3012,18 +3016,6 @@ impl Instance {
         self.def().focus.iter().find(|f| f.0 == n).map(|f| (f.1, f.2, f.3))
     }
 
-    /// Whether `inner` is `outer` or inside it.
-    fn within_node(&self, inner: u32, outer: u32) -> bool {
-        let mut n = inner;
-        while n != outer {
-            n = self.def().nodes[n as usize].parent;
-            if n == NONE {
-                return false;
-            }
-        }
-        true
-    }
-
     /// The focus goes to `to`: `blur` Listeners hear it leave what it was in and is no
     /// longer, then `focus` Listeners hear it come to what it is in and was not. (Neither
     /// moves the focus itself: a file cannot say so.)
@@ -3037,7 +3029,7 @@ impl Instance {
         let file = self.file.clone();
         for l in &file.artboards[self.ab].machines[idx].listeners {
             let Some(n) = l.target else { continue };
-            let (was, is) = (from.is_some_and(|f| self.within_node(f, n)), to.is_some_and(|t| self.within_node(t, n)));
+            let (was, is) = (from.is_some_and(|f| within_node(self.def(), f, n)), to.is_some_and(|t| within_node(self.def(), t, n)));
             if (l.event == EVENT_BLUR && was && !is) || (l.event == EVENT_FOCUS && is && !was) {
                 self.react(l);
             }
@@ -3061,14 +3053,14 @@ impl Instance {
         // others are inside it): where the next one is outside one, that one's `edge` says.
         let mut scope = at;
         while scope != NONE {
-            let holds = scope != at || stops.iter().any(|n| *n != at && self.within_node(*n, at));
+            let holds = scope != at || stops.iter().any(|n| *n != at && within_node(self.def(), *n, at));
             if let Some((.., edge)) = self.focus_of(scope).filter(|_| holds) {
-                if next.is_some_and(|n| self.within_node(n, scope)) {
+                if next.is_some_and(|n| within_node(self.def(), n, scope)) {
                     break;
                 }
                 match edge {
                     1 => {
-                        next = stops.iter().copied().find(|n| self.within_node(*n, scope));
+                        next = stops.iter().copied().find(|n| within_node(self.def(), *n, scope));
                         break;
                     }
                     2 => return None,
@@ -3472,6 +3464,18 @@ impl Instance {
         self.dirty = true;
         true
     }
+}
+
+/// Whether node `inner` is `outer` or inside it.
+fn within_node(ab: &Artboard, inner: u32, outer: u32) -> bool {
+    let mut n = inner;
+    while n != outer {
+        n = ab.nodes[n as usize].parent;
+        if n == NONE {
+            return false;
+        }
+    }
+    true
 }
 
 /// What a number or a color that is not set is (as `get` reads it), for what it is set from.

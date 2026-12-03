@@ -2665,7 +2665,13 @@ fn focus_goes_round_by_tab_and_by_listeners() {
               {{ "type": "Node", "name": "d", "children": [ {{ "type": "Focus", "traverse": false }} ] }},
               {{ "type": "Shape", "name": "e", "x": 30, "y": 30, "children": [ {{ "type": "Rectangle", "width": 10, "height": 10 }},
                 {{ "type": "Fill", "color": "#ff0000" }}, {{ "type": "Focus" }} ] }},
+              {{ "type": "Event", "name": "ring" }}, {{ "type": "Event", "name": "unring" }},
               {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [ {{ "type": "State", "name": "idle" }} ] }},
+                {{ "type": "Layer", "children": [
+                  {{ "type": "State", "name": "off", "kind": "entry", "children": [ {{ "type": "Transition", "to": "on", "emit": "ring", "children": [
+                    {{ "type": "Condition", "focused": "group" }} ] }} ] }},
+                  {{ "type": "State", "name": "on", "children": [ {{ "type": "Transition", "to": "off", "emit": "unring", "children": [
+                    {{ "type": "Condition", "focused": "group", "op": "ne" }} ] }} ] }} ] }},
                 {{ "type": "Listener", "event": "keyDown", "key": "Enter", "target": "b", "input": "n", "action": "add", "value": 1, "focus": "next" }},
                 {{ "type": "Listener", "event": "keyDown", "key": "Enter", "target": "c", "input": "n", "action": "add", "value": 10 }},
                 {{ "type": "Listener", "event": "keyDown", "key": "x", "input": "n", "action": "add", "value": 100 }},
@@ -2680,7 +2686,13 @@ fn focus_goes_round_by_tab_and_by_listeners() {
     assert_eq!(tab(&mut inst, false), (true, Some("a".into())));
     // Into the group, past the group itself: its focus Listener hears it once.
     assert_eq!(tab(&mut inst, false), (true, Some("b".into())));
+    // A Transition's Condition on the focus being in the group: with b, the second layer
+    // goes to `on`, and stays there with c (inside it too); out of it, back (below).
+    inst.advance(0.0);
+    assert_eq!(inst.take_events(), ["ring"]);
     assert_eq!(tab(&mut inst, false), (true, Some("c".into())));
+    inst.advance(0.0);
+    assert!(inst.take_events().is_empty());
     assert_eq!((inst.number("into"), inst.number("out")), (Some(1.0), Some(0.0)));
     // A loop: past c, b again, and the focus never left the group.
     assert_eq!(tab(&mut inst, false), (true, Some("b".into())));
@@ -2694,6 +2706,8 @@ fn focus_goes_round_by_tab_and_by_listeners() {
     inst.render(&mut Raster::default(), &mut vec![0; 40 * 40 * 4], 40, 40, inst.fit(Fit::None, 0.5, 0.5, 40.0, 40.0));
     inst.pointer(Pointer::Down, 31.0, 31.0);
     assert_eq!((inst.focused(), inst.number("out")), (Some("e"), Some(1.0)));
+    inst.advance(0.0);
+    assert_eq!(inst.take_events(), ["unring"]);
     // Past the last of all, the focus leaves the scene (for the host to move on); back
     // from nothing, the last; d, which Tab passes by, is not one; the host names one.
     assert_eq!(tab(&mut inst, false), (false, None));
@@ -2758,6 +2772,16 @@ fn focus_goes_round_by_tab_and_by_listeners() {
         );
         let err = File::from_objects(json::compile(&src, &|_| unreachable!()).unwrap()).err().unwrap().0;
         assert!(err.contains(said), "{bad}: {err}");
+    }
+    // A Condition on the focus names an object with a Focus, and compares nothing else.
+    for bad in [r#""focused": "n""#, r#""focused": "f", "value": 1"#] {
+        let src = format!(
+            r#"{{ "children": [ {{ "type": "Artboard", "children": [ {{ "type": "Node", "name": "n" }}, {{ "type": "Node", "name": "f", "children": [ {{ "type": "Focus" }} ] }},
+              {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [ {{ "type": "State", "name": "a", "kind": "entry", "children": [
+                {{ "type": "Transition", "to": "a", "children": [ {{ "type": "Condition", {bad} }} ] }} ] }} ] }} ] }} ] }} ] }}"#
+        );
+        let err = File::from_objects(json::compile(&src, &|_| unreachable!()).unwrap()).err().unwrap().0;
+        assert!(err.contains("a Condition on the focus names an object"), "{bad}: {err}");
     }
 }
 
@@ -5366,7 +5390,7 @@ fn a_bind_goes_through_its_script() {
     endless.advance(0.0);
     assert!(at.elapsed() < Duration::from_millis(100) && endless.script_errors().is_empty(), "{:?}", at.elapsed());
     assert_eq!(endless.string("out"), Some("4"));
-    let mut greedy = scene(&converter(r#"convert = function(self, n) local t, s = {}, "x" for i = 1, 1e9 do s ..= s t[i] = s end return 0 end"#), three);
+    let mut greedy = scene(&converter(r#"convert = function(self, n) local t = {} for i = 1, 1e9 do t[i] = buffer.create(1e6) end return 0 end"#), three);
     assert_eq!(greedy.string("out"), Some("3"));
     assert!(greedy.script_errors().iter().any(|e| e.contains("memory")), "{:?}", greedy.script_errors());
     // The sandbox: no files, no system, no coroutines, no debug library, no other code

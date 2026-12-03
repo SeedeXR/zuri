@@ -122,6 +122,9 @@ export function PropControl({ node, prop, shown }: { node: Node; prop: string; s
             const kept = typeof play !== 'string' || play === '' || playChoices(doc, { ...node, props: { ...node.props, artboard: v } }).includes(play);
             if (node.type === 'NestedArtboard' && def.name === 'artboard' && !kept) setPropsMany([[node.id, { artboard: v || undefined, play: undefined }]]);
             else if (node.type === 'Condition' && def.name === 'input') setPropsMany([[node.id, conditionInput(schema, doc, node, v)]]);
+            // (A Condition on the focus tests no Property: what it compared goes.)
+            else if (node.type === 'Condition' && def.name === 'focused' && v)
+              setPropsMany([[node.id, { focused: v, input: undefined, value: undefined, colorValue: undefined, textValue: undefined, with: undefined, ...(['eq', 'ne', undefined].includes(node.props.op as string | undefined) ? {} : { op: 'eq' }) }]]);
             else set(v || undefined);
           }}
         />
