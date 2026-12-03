@@ -310,8 +310,10 @@ What is imported:
   feathers outward). Keys of the three are keys of the paint. Rive's offset is in the
   artboard's space unless it says the shape's, Zuri's in the shape's: it is turned
   back by the shape's turn and size where it stands in the design, and keys of it on
-  a shape turned or scaled are said and left out. A softened fill that is not
-  clockwise is left out, and said: Rive draws nothing of it. To within a few levels of
+  a shape turned or scaled are said and left out; on a shape turned or sized by keys
+  (or in one that is) it turns and sizes with it, which is said. A strength below
+  nothing softens as the same above it (as Rive's). A softened fill that is not
+  clockwise (at rest or by keys) is left out, and said: Rive draws nothing of it. To within a few levels of
   255 of Rive's renderer on a fill; where a stroke's softness overlaps itself, Zuri's
   adds up and Rive's does not.
 - A stroke's trim path: where it starts and ends, how far it is shifted, and whether

@@ -33,7 +33,7 @@ fn frame(inst: &mut Instance, w: u32, h: u32) -> Vec<u8> {
 /// Tolerance absorbs last-bit differences in libm trig between platforms, nothing more.
 fn golden(name: &str, w: u32, h: u32, px: &[u8]) {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden").join(format!("{name}.png"));
-    if std::env::var_os("ZURI_BLESS").is_some() {
+    if std::env::var("ZURI_BLESS").as_deref() == Ok("1") {
         let mut enc = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(&path).unwrap()), w, h);
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);

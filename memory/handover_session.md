@@ -5,6 +5,34 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 19:13:26 - Session 4 (continued): the last two sample files, and the Feather's review
+
+**Found at the start of this unit.** beeb0ae (Rive's Feather) pushed to `ci`, its waiter
+running. The owner said `the_eyes.riv` and `sample_animation.lottie` are Creative Commons.
+
+**Done.** Both in the repository (LFS), with their notes; CREDITS.md rows (author not recorded,
+CC BY 4.0 as the owner states) and the Cal Sans font inside the
+.lottie (SIL OFL 1.1, Copyright 2021 The Cal Sans Project Authors: embedding allowed). The
+code review of beeb0ae, fixed in `riv.rs`: a strength below nothing is its size (Rive's
+runtime: -5 draws as 5, checked); a fill not clockwise whose softness is keyed is left out
+too; `feather_space` upright within 1e-5 (a full turn), and a shape of no size not turned;
+`feather_turns`: an offset in the artboard's space on a shape turned or sized by keys (or in
+one) is said, and its keys left out (two samples now say it: hard-choice 4, futuristic 1).
+runtime.rs blesses on `ZURI_BLESS=1` only, as samples.rs. importing.md. The todo: the
+references bound (Rive's player with `autoBind`): character-selection as Zuri's but for its
+title's place, futuristic-driving's layout differs.
+
+**Verified.** The feather test (five more cases); mutations killed: no absolute value, exact
+upright, a shape of no size turned, keyed turns ignored, keyed softness ignored, keyed offsets
+on a spun box kept. Left as they are: keys of a left-out fill's Feather are said as keys of
+Feather too (true); the CC variant is CC BY 4.0 (the owner). Reviews: ponytail
+(the credits shortened), code review (above). Gates: verify.sh green here; CI and the engines by the waiter (after beeb0ae's).
+
+**Open.** The two files' authors (CC BY asks for them). Next: the title's place in
+character-selection, futuristic-driving's layout, draw rules.
+
+---
+
 ## 2026-12-03 19:00:21 - Session 4 (continued): Rive's Feather comes in
 
 **Found at the start of this unit.** 8f70b85 (the sample files in the tests and CI) pushed to

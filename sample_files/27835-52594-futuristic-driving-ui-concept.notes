@@ -18,6 +18,7 @@ clipping by what is not one Shape of the document (by several, or by one that ho
 constraints that follow what is not in the document
 dash offsets (before the offset, a path that is not a whole number of dashes and gaps long is dashed otherwise)
 elastic eases (Zuri's swing dies away a little otherwise than Rive's) (12)
+feather offsets in the artboard's space on a shape turned or sized by keys (they turn and size with it)
 fonts that no text that is drawn is in (2)
 images whose picture is not in the file (2)
 keys of CustomPropertyBoolean propertyValue

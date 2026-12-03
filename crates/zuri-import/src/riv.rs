@@ -653,10 +653,11 @@ impl<'a> Riv<'a> {
             // A paint's color is the paint's own in Zuri; and so are its soft edges.
             ("SolidColor", "colorValue") => return Some((above(i)?.0, "color", Turn::Color(1.0))),
             ("Feather", "strength") => return Some((above(i)?.0, "feather", Turn::Same)),
-            // (An offset in the artboard's space of a shape turned or scaled is not Zuri's:
-            // its keys are left out.)
-            ("Feather", "offsetX") if self.feather_space(i).is_none() => return Some((above(i)?.0, "featherX", Turn::Same)),
-            ("Feather", "offsetY") if self.feather_space(i).is_none() => return Some((above(i)?.0, "featherY", Turn::Same)),
+            // (An offset in the artboard's space of a shape turned or sized is not Zuri's: its
+            // keys are left out.)
+            ("Feather", "offsetX" | "offsetY") if self.feather_space(i).is_some() || self.feather_turns(i) => return None,
+            ("Feather", "offsetX") => return Some((above(i)?.0, "featherX", Turn::Same)),
+            ("Feather", "offsetY") => return Some((above(i)?.0, "featherY", Turn::Same)),
             // A point of a path is not an object of Zuri's: the path's outline is keyed.
             (name, _) if name.ends_with("Vertex") => return above(i).filter(|path| path.1.name() == "PointsPath").map(|path| (path.0, "d", Turn::Outline)),
             _ => return None,
@@ -2482,12 +2483,21 @@ impl<'a> Riv<'a> {
 
     /// How a Feather's offset in the artboard's space (Rive's, unless its `spaceValue` says
     /// the shape's) is turned into its shape's (Zuri's): back by the shape's turn and size
-    /// where it stands in the design. None where the two are one.
+    /// where it stands in the design. None where the two are one (or the shape is of no
+    /// size, and draws nothing).
     fn feather_space(&self, feather: usize) -> Option<Mat> {
         let shape = self.up[feather].and_then(|paint| self.up[paint]).filter(|_| self.objects[feather].u("spaceValue", 0) == 0)?;
         let turned = Mat { tx: 0.0, ty: 0.0, ..self.world(shape) };
-        // (A shape of no size draws nothing.)
-        (turned != Mat::IDENTITY).then(|| turned.invert().unwrap_or(Mat::IDENTITY))
+        let upright = [turned.a - 1.0, turned.b, turned.c, turned.d - 1.0].iter().all(|off| off.abs() < 1e-5);
+        turned.invert().filter(|_| !upright)
+    }
+
+    /// Whether a Feather's offset is in the artboard's space and its shape, or what the shape
+    /// is in, is turned or sized by keys: Zuri's offset turns and sizes with it, Rive's not.
+    fn feather_turns(&self, feather: usize) -> bool {
+        let shape = self.up[feather].and_then(|paint| self.up[paint]).filter(|_| self.objects[feather].u("spaceValue", 0) == 0);
+        let mut chain = std::iter::successors(shape, |at| self.up[*at]).take(2 * DEEPEST + 1);
+        chain.any(|at| [15, 16, 17].iter().any(|key| self.moving.contains(&(at, *key))))
     }
 
     /// Reads how the Skin `skin` binds the path `path` to bones (`bent`, `tendons`), an
@@ -2667,10 +2677,12 @@ impl<'a> Riv<'a> {
             return None;
         }
         // Rive draws nothing of a softened fill that is not clockwise (its editor makes
-        // them clockwise).
-        // ponytail: one whose softness is keyed to nothing at times shows then in Rive;
-        // left out whole, if a file has such.
-        let softened = |feather: &usize| self.objects[*feather].name() == "Feather" && self.objects[*feather].f("strength", 12.0) != 0.0;
+        // them clockwise), at rest or by keys.
+        // ponytail: one whose softness is keyed to nothing, or from it, at times shows then
+        // in Rive; left out whole, if a file has such.
+        let softened = |feather: &usize| {
+            self.objects[*feather].name() == "Feather" && (self.objects[*feather].f("strength", 12.0) != 0.0 || self.moving.contains(&(*feather, 749)))
+        };
         if ty == "Fill" && from.u("fillRule", 0) != 2 && self.inside[i].iter().any(softened) {
             self.leave("fills softened that are not clockwise (Rive draws nothing of them)");
             return None;
@@ -2755,8 +2767,14 @@ impl<'a> Riv<'a> {
                 // Soft edges (Rive's Feather): the paint's `feather`, by its strength (Rive gives
                 // that to its renderer as the feather), its offset in the shape's space, and
                 // inward on a fill (Rive's stroke always feathers outward).
+                // (Rive softens by a strength below nothing as by the same above it.)
+                // ponytail: keys below nothing are none in Zuri; made their size, if a file
+                // has such.
                 "Feather" => {
-                    o.insert("feather".into(), num(with.f("strength", 12.0)));
+                    o.insert("feather".into(), num(with.f("strength", 12.0).abs()));
+                    if self.feather_turns(child) && (with.f("offsetX", 0.0), with.f("offsetY", 0.0)) != (0.0, 0.0) {
+                        self.leave("feather offsets in the artboard's space on a shape turned or sized by keys (they turn and size with it)");
+                    }
                     let offset = pt(with.f("offsetX", 0.0) as f32, with.f("offsetY", 0.0) as f32);
                     let offset = self.feather_space(child).map_or(offset, |back| back.apply(offset));
                     put(&mut o, "featherX", num(f64::from(offset.x)), 0.0);
