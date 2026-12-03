@@ -6,7 +6,6 @@ use crate::geom::{self, parse_svg_path, sort_keyed, Mat, Path};
 use crate::model::Mesh;
 use crate::schema::{self, p, t, Kind};
 use crate::{Error, Result};
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -27,6 +26,35 @@ pub struct Image {
     pub w: u32,
     pub h: u32,
     pub px: Vec<u8>,
+}
+
+/// A map from small numbers (file indices) to values: pairs kept in order of their
+/// number, found by halving. In place of a HashMap, whose hashing was 8.6 KB of the player's
+/// wasm; this is a few hundred bytes, and for the thousands of objects of a scene it finds
+/// one in as many steps as a hash takes to work out.
+// ponytail: one out of order moves those after it (a host's pictures and shader textures,
+// which come as it sends them): fine for the hundreds a scene has; a BTreeMap if a host
+// sends thousands out of order.
+pub struct Ids<V>(Vec<(u32, V)>);
+
+impl<V> Ids<V> {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Ids(Vec::new())
+    }
+    pub fn get(&self, key: &u32) -> Option<&V> {
+        self.0.binary_search_by_key(key, |(k, _)| *k).ok().map(|at| &self.0[at].1)
+    }
+    /// (One in order, as most are, goes on the end.)
+    pub fn insert(&mut self, key: u32, value: V) {
+        match self.0.binary_search_by_key(&key, |(k, _)| *k) {
+            Ok(at) => self.0[at].1 = value,
+            Err(at) => self.0.insert(at, (key, value)),
+        }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
 pub struct NodeDef {
@@ -258,7 +286,7 @@ pub struct Artboard {
     /// Scene nodes in file order; node 0 is the artboard. Parents precede children.
     pub nodes: Vec<NodeDef>,
     /// File index -> node index.
-    pub local: HashMap<u32, u32>,
+    pub local: Ids<u32>,
     pub anims: Vec<Anim>,
     pub machines: Vec<Machine>,
     pub vm: Vec<VmProp>,
@@ -295,17 +323,17 @@ pub struct File {
     pub objects: Vec<RawObject>,
     pub artboards: Vec<Artboard>,
     /// Decoded image pixels by ImageAsset file index, supplied by the host.
-    pub images: Mutex<HashMap<u32, Arc<Image>>>,
+    pub images: Mutex<Ids<Arc<Image>>>,
     /// Bumped by `set_image`, so instances that already settled draw the new pixels.
     pub image_gen: AtomicU32,
-    pub meshes: HashMap<u32, Arc<Mesh>>,
+    pub meshes: Ids<Arc<Mesh>>,
     /// Something in the file is `opaque`, or can become so (a Bind or a Track of it).
     pub veils: bool,
     /// Each ScriptAsset's bytecode, by file index, compiled from its source when the file
     /// is loaded (empty in an authoring build without scripting; a player without it has
     /// no scripts).
     #[cfg(any(scripts, feature = "json"))]
-    pub scripts: HashMap<u32, Vec<u8>>,
+    pub scripts: std::collections::HashMap<u32, Vec<u8>>,
     /// Which scripts a host lets run (`set_scripts`), and the keys it trusts to sign them.
     #[cfg(scripts)]
     trust: Mutex<(u32, Vec<[u8; 32]>)>,
@@ -393,7 +421,7 @@ impl File {
 
     pub fn from_objects(objects: Vec<RawObject>) -> Result<Arc<File>> {
         let (children, root) = format::tree(&objects)?;
-        let mut meshes = HashMap::new();
+        let mut meshes = Ids::new();
         for (i, o) in objects.iter().enumerate() {
             if o.type_key == t::MESH_ASSET && o.parent().is_none() {
                 let mesh = Mesh::parse(o.bytes(p::BYTES).unwrap_or(&[]));
@@ -441,7 +469,7 @@ impl File {
         Ok(Arc::new(File {
             objects,
             artboards,
-            images: Mutex::new(HashMap::new()),
+            images: Mutex::new(Ids::new()),
             image_gen: AtomicU32::new(0),
             meshes,
             veils,
@@ -623,7 +651,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         obj: ab,
         name: o(ab).str(p::NAME).unwrap_or("").to_string(),
         nodes: Vec::new(),
-        local: HashMap::new(),
+        local: Ids::new(),
         anims: Vec::new(),
         machines: Vec::new(),
         vm: Vec::new(),
@@ -733,7 +761,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
     }
 
     // View-model properties (state machines and binds refer to them by slot).
-    let mut slot_of = HashMap::new();
+    let mut slot_of = Ids::new();
     for vm in kids(ab, t::VIEW_MODEL) {
         for pr in kids(vm, t::PROPERTY_NODE) {
             slot_of.insert(pr, out.vm.len());
@@ -775,7 +803,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         }
     };
 
-    let mut anim_of = HashMap::new();
+    let mut anim_of = Ids::new();
     for a in kids(ab, t::ANIMATION) {
         let mut tracks = Vec::new();
         for tr in kids(a, t::TRACK) {
@@ -1296,6 +1324,18 @@ mod tests {
 mod refusals {
     use super::*;
     use crate::format::{Value, PARENT};
+
+    #[test]
+    fn ids_find_what_was_put_in_any_order_and_put_again() {
+        let mut ids = Ids::new();
+        assert!(ids.is_empty() && ids.get(&3).is_none());
+        for (key, value) in [(5, "e"), (1, "a"), (9, "i"), (3, "c")] {
+            ids.insert(key, value);
+        }
+        ids.insert(5, "E");
+        assert_eq!([1, 3, 5, 9, 4].map(|key| ids.get(&key).copied()), [Some("a"), Some("c"), Some("E"), Some("i"), None]);
+        assert!(!ids.is_empty());
+    }
 
     // A player says only where it refused a file, and to ask `zuri validate`; an authoring
     // build says why.

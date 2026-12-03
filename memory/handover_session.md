@@ -5,6 +5,31 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 23:52:37 - Session 4 (continued): the player's HashMaps become sorted lists, 2.3 KB back
+
+**Found at the start of this unit.** ea4c7f6 (margins, places) on `main`; the lite at 97.9 KB of
+its 100 KB. The owner decided (2026-12-03): savings elsewhere in the player first, without
+lowering quality, speed, performance or other resources; else raise the budget. Then: review
+the todo (done, not done, the way forward), finish Milestone 1, then 2, then 3.
+
+**Done.** twiggy over the lite: hashing (hashbrown, SipHash, RandomState) was 8.6 KB of code
+for six maps of small numbers. `file::Ids<V>`: pairs kept in order, found by halving (`get`,
+`insert`, `is_empty`, as the callers used); `Artboard::local`, `File::images`, `File::meshes`,
+`Instance::textures`, and the load's `slot_of` and `anim_of` (scripts, not in the player,
+stays a HashMap). Lite 97,924 to 95,763 brotli; `LITE_LIMIT` 98,400 down to 96,200. The todo's
+status section (done, not done, the way forward, by milestone).
+
+**Verified.** All core tests; `ids_find_what_was_put_in_any_order_and_put_again` (mutations
+killed: pushed out of order, not replaced). Speed, release `zuri bench`, old against new: hello
+0.479 / 0.480 (three runs each, within noise), card 0.379 / 0.378, hard-choice 53.0 / 52.3,
+studiorun 61.7 / 61.3 ms a frame; advance the same. Reviews: ponytail (no Debug, no Default);
+code review (the ceiling as a `ponytail:`, the test, the tripwire lowered to the size, the
+numbers, this entry). Gates: verify.sh green here (lite 95,590 brotli in the gate); CI and the engines by the waiter.
+
+**Open.** Milestone 1's partly done items, as the todo's status section lists them.
+
+---
+
 ## 2026-12-03 22:14:56 - Session 4 (continued): a Layout's margins, and where an absolute one stands
 
 **Found at the start of this unit.** f6c67cf on `main`. Two samples left layouts out:

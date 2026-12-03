@@ -10,6 +10,39 @@ Conventions:
 
 Last updated: 2026-11-30 (audited against the tree on 2026-11-16).
 
+## Status, 2026-12-03 (the owner's ask: done, not done, the way forward; the order of work
+## is Milestone 1 to the end, then 2, then 3)
+
+**Milestone 1 (Rive parity, core).** Done: nested data, cues, draw order and solos, draw
+rules, blend modes, feathers, fit, font subsetting, blend states and transitions, bones and IK,
+nine-slice, elastic keys as Rive's, clips by a group, margins and absolute places, scripting's
+safety, the owner's fidelity study. Partly done, and what each lacks:
+- Rich text: shaping for complex scripts and ligatures; several ranges of a modifier with
+  Rive's modes; justified lines.
+- View-model depth: a list Property that holds its items; nested view models as properties.
+- Keyboard: focus through nested artboards; Rive's capture and bubbling; an outside press
+  that blurs; gamepad and text input.
+- Constraints: an IK chain on top of another constraint; overlapping chains in Rive's order.
+- Joysticks: the handle on the editor's stage.
+- Layout: a spring at the ends, a thumb's size, a scroll index, a carousel, two scrolling
+  layouts at once; the pointer by draw rules' order.
+- Audio: compressed formats in Unity, a cooked Unreal game, looping, stopping and pitch.
+- Not started or open: skinning's rest (a bone overlay and weights in the editor); scripting
+  past converters (the other script kinds, the plugins' mobile and web builds); the editor's
+  unexplained bone; the lite budget (95.8 KB of 100 KB after the HashMaps went, kept under it by savings
+  first: the owner, 2026-12-03).
+The way forward: the importer gaps the samples show (nested inputs keyed, a nested animation's
+speed and play), then each partly done item's lack above, smallest player cost first, each
+measured against the lite budget.
+
+**Milestone 2 (GPU rendering).** Not started: the renderer trait or draw list, sparse strips,
+the WebGL2 / WebGPU compositor, the engines' GPU backends, vello_hybrid, a worker. The way
+forward: the draw list first (the list drawing of 2026-12-03 is its seed), then WebGL2.
+
+**Milestone 3 (Reach).** Done: `zuri mcp`, the Unity and Unreal players. Not done: the
+engines' shader paints, 3D textures and skinning, the Lottie and `.riv` importers' rest
+(ongoing), iOS / Android / Flutter / React Native wrappers, the editor's collaboration.
+
 ## Milestone 0 - Foundation (open work is in Milestone 1)
 
 ### Runtime core (`crates/zuri-core`)
@@ -72,7 +105,7 @@ Last updated: 2026-11-30 (audited against the tree on 2026-11-16).
 4. The memory budget figure that `research/memory_structure.md` leaves blank (see `memory/test.md`).
 5. ~~Whether to commit `research/`~~ -> decided by the owner on 2026-11-17: never. It stays in `.gitignore`.
 6. ~~Sandboxed scripts in the plugins~~ -> decided by the owner on 2026-12-03: native Luau. `scripting-isolated` stays a build option, off.
-7. ~~The lite wasm's budget~~ -> decided by the owner on 2026-12-03: always look for how to make the lite smaller without lowering quality and without unnecessary dependencies (a standing rule, not a one-off: each feature is measured, and its cost cut where it can be). The budget is 100 KB brotli (95.7 KB on 2026-12-03; 97.5 KB with Rive's draw rules the same day, cut from 98.9, `LITE_LIMIT` 97,900); a feature that still passes `LITE_LIMIT` once its cost is cut raises it, with its reason, as before.
+7. ~~The lite wasm's budget~~ -> decided by the owner on 2026-12-03: always look for how to make the lite smaller without lowering quality and without unnecessary dependencies (a standing rule, not a one-off: each feature is measured, and its cost cut where it can be). The budget is 100 KB brotli (95.7 KB on 2026-12-03; 97.5 KB with Rive's draw rules the same day, cut from 98.9; 98.0 KB with a Layout's margins and places; 95.8 KB once the player's HashMaps became sorted lists, `LITE_LIMIT` 96,200); a feature that still passes `LITE_LIMIT` once its cost is cut raises it, with its reason, as before. The owner, 2026-12-03 (at 97.9 KB): before the budget itself is raised, find savings elsewhere in the player first, without lowering quality, speed, performance or any other resource; only where that is not possible, raise the budget.
 
 ## Runtime API follow-ups (found by the editor agent)
 - [x] `seek(seconds)` on an instance: core, C ABI, web (`features.rs`, `smoke.c`, web test: seek(1) equals the golden reached by 64 steps)

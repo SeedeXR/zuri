@@ -374,7 +374,7 @@ fn auto_weights(objects: &mut [RawObject]) -> Result<()> {
     autos.iter().for_each(|&i| objects[i].props.retain(|(k, _)| *k != p::WEIGHTS));
     let file = crate::File::from_objects(objects.to_vec())?;
     let mut insts = Vec::new();
-    for (ab, def) in file.artboards.iter().enumerate().filter(|(_, def)| paths.iter().any(|path| def.local.contains_key(&(*path as u32)))) {
+    for (ab, def) in file.artboards.iter().enumerate().filter(|(_, def)| paths.iter().any(|path| def.local.get(&(*path as u32)).is_some())) {
         let mut inst = crate::Instance::new(&file, ab)?;
         inst.rest(def);
         insts.push(inst);

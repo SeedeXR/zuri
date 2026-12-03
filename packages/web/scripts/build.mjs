@@ -24,8 +24,10 @@ mkdirSync(dist, { recursive: true });
 // focus: about 750 bytes (a loop, where iterator chains were a third more), 95,674 here.
 // Raised from 96,400 the same day for Rive's draw rules: 97,498 here, cut from 98,903.
 // Raised from 97,900 the same day for a Layout's margins and absolute places by its
-// parent's end or flow: 98,014 here, cut from 98,066.)
-const LITE_LIMIT = 98_400; // bytes, brotli: a tripwire, not the budget (100 KB)
+// parent's end or flow: 98,014 here, cut from 98,066. Lowered to 96,200 the same day: the
+// player's HashMaps became sorted lists (`file::Ids`), 2.3 KB of hashing gone, as fast:
+// 95,763 here.)
+const LITE_LIMIT = 96_200; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

@@ -4,13 +4,14 @@
 //! transforms) and, if that returned `true`, `render(..)`. `false` means nothing changed
 //! and the previous frame is still valid, so idle scenes cost nothing.
 
-use crate::file::{Act, Anim, Artboard, File, Image, Layer, Listener, PVal, Play, State, Track, EVENT_BLUR, EVENT_FOCUS, EVENT_KEY_DOWN, EVENT_KEY_UP, NONE};
+use crate::file::{
+    Act, Anim, Artboard, File, Ids, Image, Layer, Listener, PVal, Play, State, Track, EVENT_BLUR, EVENT_FOCUS, EVENT_KEY_DOWN, EVENT_KEY_UP, NONE,
+};
 use crate::format::Value;
 use crate::geom::{self, lerp_path, parse_svg_path, pt, Contour, Mat, Path, P};
 use crate::schema::{self, p, t, Kind};
 use crate::{Raster, Result};
 use std::borrow::Cow;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 /// How an artboard is scaled into a surface (always centered).
@@ -328,7 +329,7 @@ pub struct Instance {
     pub(crate) time: f64,
     /// `File::image_gen` as last seen: a late `set_image` must redraw a settled scene.
     image_gen: u32,
-    pub(crate) textures: HashMap<u32, Arc<Image>>,
+    pub(crate) textures: Ids<Arc<Image>>,
     pub(crate) requests: Vec<ShaderRequest>,
     /// A ShaderPaint here or in what is nested, as of the last advance.
     has_shader: bool,
@@ -433,7 +434,7 @@ impl Instance {
             waited: ab.binds.iter().map(|_| false).collect(),
             time: 0.0,
             image_gen: 0,
-            textures: HashMap::new(),
+            textures: Ids::new(),
             requests: Vec::new(),
             has_shader: false,
             focused: None,
