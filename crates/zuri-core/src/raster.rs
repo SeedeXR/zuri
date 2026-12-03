@@ -193,6 +193,8 @@ impl Raster {
             return;
         }
         // Three box blurs of radius r approximate a gaussian of sigma = feather / 2.
+        // ponytail: a feather is at most 256 pixels (Rive's has no limit): wider glows are
+        // tighter than Rive's; blur at a lower resolution, if a file shows it.
         let sigma = feather.clamp(0.0, 256.0) * 0.5;
         let r = if sigma > 0.0 { (((4.0 * sigma * sigma + 1.0).sqrt() - 1.0) * 0.5).round() as i32 } else { 0 };
         let pad = 3 * r;

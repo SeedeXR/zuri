@@ -1,6 +1,5 @@
 AudioAsset (40)
 DrawRules (13)
-Feather (178)
 Joystick (15)
 ListenerNumberChange (10)
 ListenerTriggerChange (5)
@@ -11,7 +10,6 @@ clipping by what is not one Shape of the document (by several, or by one that ho
 eases that are a CubicValueInterpolator (they go straight) (285)
 fonts that no text that is drawn is in
 keys of DrawRules drawTargetId (5)
-keys of Feather strength (106)
 keys of GradientStop colorValue (24)
 keys of GradientStop position (24)
 keys of NestedNumber nestedValue (56)

@@ -2643,12 +2643,12 @@ fn a_rive_file_comes_in_with_its_text() {
         (vec![placed.to_string()], vec![placed.to_string()])
     );
     // (A paint the file leaves something of says so once, however many Runs have it.)
-    // (A Feather (533) of the first style's fill, the last thing of the artboard before
-    // what is keyed.)
-    let mut feathered = styles.clone();
-    let keys_from = feathered.iter().position(|object| object.0 == 31).unwrap();
-    feathered.insert(keys_from, (533, vec![(parent, U(3))]));
-    assert_eq!(scene(2, vec![], feathered).1, ["Feather"]);
+    // (A trim path (47) of the first style's fill, which a fill has not in Zuri: the last
+    // thing of the artboard before what is keyed.)
+    let mut trimmed = styles.clone();
+    let keys_from = trimmed.iter().position(|object| object.0 == 31).unwrap();
+    trimmed.insert(keys_from, (47, vec![(parent, U(3))]));
+    assert_eq!(scene(2, vec![], trimmed).1, ["TrimPath"]);
     let (text, notes, source) = scene(2, vec![], styles);
     let named = json!({ "type": "Fill", "name": "Fill", "color": "#ff0000" });
     let runs = json!([
@@ -4823,4 +4823,82 @@ fn a_rive_file_comes_in_with_its_focus() {
     // Enter is heard on a, and only where the focus is; x anywhere.
     assert!(inst.key("Enter", true) && inst.key("x", true));
     assert!(inst.focus(None) && !inst.key("Enter", true) && inst.key("x", true));
+}
+
+#[test]
+fn a_rive_file_comes_in_with_its_feathers() {
+    use Rv::*;
+    let parent = 5;
+    // A black box of 40 by 20 at (100, 50), its paint (place 3: a Fill, or `paint`) given
+    // soft edges (Rive's Feather, place 5) as `soft` says. (A feathered fill is clockwise,
+    // as Rive's editor makes it: Rive draws no other.)
+    let objects = |paint: u64, soft: Vec<(u64, Rv)>| {
+        vec![
+            (23, vec![]),
+            (1, vec![(7, F(200.0)), (8, F(100.0))]),
+            (3, vec![(parent, U(0)), (4, S("box")), (13, F(100.0)), (14, F(50.0))]),
+            (7, vec![(parent, U(1)), (20, F(40.0)), (21, F(20.0))]),
+            (paint, vec![(parent, U(1)), (40, U(2)), (47, F(4.0))]),
+            (18, vec![(parent, U(3)), (37, C(0xff00_0000))]),
+            (533, [vec![(parent, U(3))], soft].concat()),
+        ]
+    };
+    let scene = |objects: Vec<(u64, Vec<(u64, Rv)>)>| import_bytes("soft.riv", &riv_bytes(7, &[], &objects)).unwrap();
+    let alpha = |source: &str, x: u32| pixel(&render(source, 200, 100, 0.0), 200, x, 50)[3];
+    let fill = |source: &str| all(source, "Fill").remove(0);
+    let offset = |source: &str| ["featherX", "featherY"].map(|key| fill(source)[key].as_f64());
+
+    // Rive's strength (12 unless it says) is the feather: the edge, at 120, is half
+    // covered, and the paint reaches past it.
+    let (source, notes) = scene(objects(20, vec![]));
+    assert_eq!((fill(&source)["feather"].as_f64(), fill(&source).get("featherX"), notes.len()), (Some(12.0), None, 0), "{source}");
+    let edge = alpha(&source, 120);
+    assert!((100..156).contains(&edge) && alpha(&source, 100) > 200 && alpha(&source, 126) > 0, "{edge}");
+    // Its offset moves it; inward is a fill's.
+    let (source, _) = scene(objects(20, vec![(749, F(20.0)), (750, F(5.0)), (751, F(-3.0)), (752, B(true))]));
+    assert_eq!(
+        (fill(&source)["feather"].as_f64(), offset(&source), fill(&source)["featherInner"].as_bool()),
+        (Some(20.0), [Some(5.0), Some(-3.0)], Some(true))
+    );
+    let (source, _) = scene(objects(24, vec![(752, B(true))]));
+    assert!(all(&source, "Stroke")[0].get("featherInner").is_none() && source.contains(r#""feather": 12.0"#), "{source}");
+    // Rive's offset is in the artboard's space (as Rive's runtime draws it), unless it says
+    // the shape's (1); Zuri's is the shape's: on a box turned a quarter, 30 to the right is
+    // 30 up of the box's.
+    let turned = |soft: Vec<(u64, Rv)>| {
+        let mut turned = objects(20, [vec![(750, F(30.0))], soft].concat());
+        turned[2].1.push((15, F(std::f32::consts::FRAC_PI_2)));
+        turned
+    };
+    assert_eq!(offset(&scene(turned(vec![])).0), [None, Some(-30.0)]);
+    assert_eq!(offset(&scene(turned(vec![(748, U(1))])).0), [Some(30.0), None]);
+    // A softened fill that is not clockwise Rive draws nothing of: none, and said.
+    // (One of no softness Rive draws.)
+    let unwound = |soft: Vec<(u64, Rv)>| {
+        let mut unwound = objects(20, soft);
+        unwound[4].1.remove(1);
+        scene(unwound)
+    };
+    let (source, notes) = unwound(vec![]);
+    assert_eq!((all(&source, "Fill").len(), notes), (0, vec!["fills softened that are not clockwise (Rive draws nothing of them)".to_string()]));
+    let (source, notes) = unwound(vec![(749, F(0.0))]);
+    assert_eq!((all(&source, "Fill").len(), notes.len()), (1, 0));
+    // Each of the three keyed is the paint's: from no softness to 30 over a second.
+    let keys = |key: u64| {
+        vec![
+            (31, vec![(55, S("soften")), (56, U(10)), (57, U(10))]),
+            (25, vec![(51, U(5))]),
+            (26, vec![(53, U(key))]),
+            (30, vec![(67, U(0)), (70, F(0.0)), (68, U(1))]),
+            (30, vec![(67, U(10)), (70, F(30.0))]),
+        ]
+    };
+    for (key, to) in [(749, "feather"), (750, "featherX"), (751, "featherY")] {
+        let (source, notes) = scene([objects(20, vec![]), keys(key)].concat());
+        let track = all(&source, "Track").remove(0);
+        assert_eq!((&track["target"], track["property"].as_str(), notes.len()), (&fill(&source)["name"], Some(to), 0), "{source}");
+    }
+    // (Keys of an offset in the artboard's space of a turned box are not Zuri's: left out.)
+    let (source, notes) = scene([turned(vec![]), keys(750)].concat());
+    assert_eq!((all(&source, "Track").len(), notes), (0, vec!["keys of Feather offsetX".to_string()]), "{source}");
 }

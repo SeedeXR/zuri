@@ -1,6 +1,5 @@
 BlendState1DViewModel (2)
 CustomPropertyGroup
-Feather (192)
 ListenerBoolChange
 ListenerViewModelChange (5)
 StateMachineFireTrigger
@@ -25,7 +24,6 @@ keys of CustomPropertyBoolean propertyValue
 keys of CustomPropertyColor propertyValue (6)
 keys of CustomPropertyNumber propertyValue (10)
 keys of CustomPropertyString propertyValue
-keys of Feather strength (31)
 keys of LayoutComponent opacity (2)
 keys of LayoutComponent width (9)
 keys of RadialGradient opacity (3)

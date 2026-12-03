@@ -18,10 +18,11 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      # The sample files are in Git LFS (sample_files/CREDITS.md): fetched once and cached by
-      # their hashes, one cache for every system, saved as soon as it is pulled (a run that
-      # fails later keeps it), so a run takes none of the repository's LFS bandwidth unless
-      # they change. (GitHub drops a cache not used in 7 days: then it is pulled again.)
+      # The sample files are in Git LFS (sample_files/CREDITS.md): cached by their hashes, one
+      # cache for every system, saved as soon as it is pulled (a run that fails later keeps
+      # it), so a run takes none of the repository's LFS bandwidth while it is there. Where it
+      # is not (the files changed, or GitHub dropped it after 7 days unused), each system
+      # pulls them once (about 24 MB each) and the first to finish saves it.
       - id: lfs
         run: echo "ids=$(git lfs ls-files --long | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - id: lfs-cache

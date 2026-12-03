@@ -305,6 +305,15 @@ What is imported:
   several paths (Rive's pattern runs on from one to the next, Zuri's starts again) are
   said. A stroke whose DashPath has no length at all is left out, and said: Rive draws
   nothing of it.
+- A paint's soft edges (a Feather): its strength is the paint's `feather`, its offset
+  `featherX` and `featherY`, and inward is `featherInner` (on a fill: Rive's stroke
+  feathers outward). Keys of the three are keys of the paint. Rive's offset is in the
+  artboard's space unless it says the shape's, Zuri's in the shape's: it is turned
+  back by the shape's turn and size where it stands in the design, and keys of it on
+  a shape turned or scaled are said and left out. A softened fill that is not
+  clockwise is left out, and said: Rive draws nothing of it. To within a few levels of
+  255 of Rive's renderer on a fill; where a stroke's softness overlaps itself, Zuri's
+  adds up and Rive's does not.
 - A stroke's trim path: where it starts and ends, how far it is shifted, and whether
   the paths of the Shape are trimmed as one or each by itself. They are keyed on the
   stroke (`trimStart`, `trimEnd`, `trimOffset`). Zuri's start and end are within
@@ -528,9 +537,8 @@ What is not imported: the command says which of these a file has ("not imported:
   taken to have stood where the document has it when its paths were bound, so they
   are as bound until it moves, which is said: so are the
   bones above an IK constraint that is left out. A chain that bends one way at its
-  top and the other further down is told by its top. Sounds and the other assets; layouts; and
-  feathers; a trim path on a fill; draw rules (a shape drawn out of the order of the
-  file).
+  top and the other further down is told by its top. Sounds and the other assets; layouts;
+  a trim path on a fill; draw rules (a shape drawn out of the order of the file).
 - Of images: one whose picture is not in the file (it is hosted elsewhere), which
   draws nothing; a mesh that bends a picture and the slices that stretch one (the
   picture is drawn whole and flat); a blend mode; how it is fitted and sampled; and

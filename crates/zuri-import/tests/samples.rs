@@ -21,7 +21,8 @@ fn the_sample_files_come_in() {
     files.retain(|f| kind(f, &["riv", "lottie"]));
     files.sort();
     assert!(!files.is_empty(), "no sample files in {}", dir.display());
-    let (bless, required) = (std::env::var_os("ZURI_BLESS").is_some(), std::env::var_os("ZURI_SAMPLES").is_some());
+    let set = |name: &str| std::env::var(name).as_deref() == Ok("1");
+    let (bless, required) = (set("ZURI_BLESS"), set("ZURI_SAMPLES"));
     let mut failed = Vec::new();
     for file in &files {
         let name = file.file_stem().unwrap().to_string_lossy().to_string();

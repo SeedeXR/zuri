@@ -5,6 +5,46 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 19:00:21 - Session 4 (continued): Rive's Feather comes in
+
+**Found at the start of this unit.** 8f70b85 (the sample files in the tests and CI) pushed to
+`ci`, its waiter running (CI's first LFS pull).
+
+**Done.** `riv.rs: paint`: a Feather is the paint's `feather` (its strength, 12 unless it says),
+`featherX` / `featherY` and, on a fill, `featherInner`; an offset in the artboard's space
+(`spaceValue` 0, Rive's default) is turned into the shape's by the shape's turn and size at rest
+(`feather_space`); keys of strength and offset are keys of the paint, except an offset in the
+artboard's space on a turned or scaled shape (left out, said). A softened fill that is not
+clockwise is left out and said (Rive draws nothing of it; its editor makes them clockwise).
+`raster.rs`: the 256-pixel ceiling of a feather named (`ponytail:`). samples.rs: `ZURI_BLESS`
+and `ZURI_SAMPLES` only when `1`. `.gitattributes`: the LFS patterns in any case. ci.yml: the
+cache comment says what a miss costs. importing.md (a Feather bullet), the todo, three notes
+lists (Feather and keys of its strength gone).
+
+**Verified.** Against Rive's own runtime (@rive-app/webgl2 2.57.1, low level, in Chromium on
+this Mac's GPU; page and tiny files of `target/scratch/tools/softriv.py`, not kept): a box of
+feather 12 at 4x across its edge, Rive `2 3 6 10 16 26 38 54 73 95 116 139 160` and Zuri
+`1 3 5 11 18 28 40 56 75 95 115 137 156` (of 255); inward likewise; sigma = feather / 2 holds.
+Found there: Rive draws nothing of a feathered fill that is not clockwise; its `spaceValue` 0
+is the artboard's space (a box turned a quarter, offset 30: moved right in Rive); a feathered
+stroke peaks alike (66 to 76 with the neighbouring sides) but overlapping softness adds up in
+Zuri and not in Rive (the analytic feather; parity.md says so). The sample renders against
+Rive's, stepped in 60ths as `zuri render` is: studiorun near the same; hard-choice's toggles
+and car now as Rive's (the earlier difference was one step of a second); character-selection
+and futuristic show other states at one second (todo). `a_rive_file_comes_in_with_its_feathers`;
+mutations killed: no default, inner on strokes, keyed offset X as Y, offset Y dropped, Feather
+not read, offset not turned, space ignored, always turned, unclockwise kept, keyed world offset
+kept, strength 0 as softened. The text test's example of a paint's left-out child is now a
+fill's trim path. Reviews: ponytail (the keyed arms as three lines), code review (the fill
+rule, the offset's space, inner on a stroke is Rive's own, the 256 ceiling, docs, env values,
+LFS case, the CI comment). Gates: verify.sh green here (after `cargo fmt`); CI and the engines by the waiter. 8f70b85 reached `main` (CI green on all three with the LFS pull).
+
+**Open.** The two files' authors (asked). Next: why character-selection and futuristic-driving
+are in other states at one second; draw rules (in three samples); a kept Rive reference check
+(Rive's web runtime would be a test tool).
+
+---
+
 ## 2026-12-03 18:33:48 - Session 4 (continued): the owner's sample files in the tests and CI
 
 **Found at the start of this unit.** caa9433 (every animation of a .lottie) on `main`. The

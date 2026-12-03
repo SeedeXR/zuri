@@ -650,8 +650,13 @@ impl<'a> Riv<'a> {
                 let stroke = above(dashes).filter(|stroke| stroke.1.name() == "Stroke" && self.dashed(dashes))?.0;
                 return ["dash", "gap"].get(at).map(|to| (stroke, *to, Turn::Same));
             }
-            // A paint's color is the paint's own in Zuri.
+            // A paint's color is the paint's own in Zuri; and so are its soft edges.
             ("SolidColor", "colorValue") => return Some((above(i)?.0, "color", Turn::Color(1.0))),
+            ("Feather", "strength") => return Some((above(i)?.0, "feather", Turn::Same)),
+            // (An offset in the artboard's space of a shape turned or scaled is not Zuri's:
+            // its keys are left out.)
+            ("Feather", "offsetX") if self.feather_space(i).is_none() => return Some((above(i)?.0, "featherX", Turn::Same)),
+            ("Feather", "offsetY") if self.feather_space(i).is_none() => return Some((above(i)?.0, "featherY", Turn::Same)),
             // A point of a path is not an object of Zuri's: the path's outline is keyed.
             (name, _) if name.ends_with("Vertex") => return above(i).filter(|path| path.1.name() == "PointsPath").map(|path| (path.0, "d", Turn::Outline)),
             _ => return None,
@@ -2475,6 +2480,16 @@ impl<'a> Riv<'a> {
         world
     }
 
+    /// How a Feather's offset in the artboard's space (Rive's, unless its `spaceValue` says
+    /// the shape's) is turned into its shape's (Zuri's): back by the shape's turn and size
+    /// where it stands in the design. None where the two are one.
+    fn feather_space(&self, feather: usize) -> Option<Mat> {
+        let shape = self.up[feather].and_then(|paint| self.up[paint]).filter(|_| self.objects[feather].u("spaceValue", 0) == 0)?;
+        let turned = Mat { tx: 0.0, ty: 0.0, ..self.world(shape) };
+        // (A shape of no size draws nothing.)
+        (turned != Mat::IDENTITY).then(|| turned.invert().unwrap_or(Mat::IDENTITY))
+    }
+
     /// Reads how the Skin `skin` binds the path `path` to bones (`bent`, `tendons`), an
     /// id being a place among `places`. Whether a point of it is held by no bone, in part.
     fn bind(&mut self, path: usize, skin: usize, places: &[usize]) -> bool {
@@ -2651,6 +2666,15 @@ impl<'a> Riv<'a> {
         if from.u("isVisible", 1) == 0 {
             return None;
         }
+        // Rive draws nothing of a softened fill that is not clockwise (its editor makes
+        // them clockwise).
+        // ponytail: one whose softness is keyed to nothing at times shows then in Rive;
+        // left out whole, if a file has such.
+        let softened = |feather: &usize| self.objects[*feather].name() == "Feather" && self.objects[*feather].f("strength", 12.0) != 0.0;
+        if ty == "Fill" && from.u("fillRule", 0) != 2 && self.inside[i].iter().any(softened) {
+            self.leave("fills softened that are not clockwise (Rive draws nothing of them)");
+            return None;
+        }
         // (Rive draws nothing of a stroke whose dashes have no length, or that has none.)
         let undashed = |dashes: &usize| self.objects[*dashes].name() == "DashPath" && !self.dash_lengths(*dashes).iter().any(|length| length.0 > 0.0);
         if let Some(&dashes) = self.inside[i].iter().find(|dashes| ty == "Stroke" && undashed(dashes)) {
@@ -2728,6 +2752,19 @@ impl<'a> Riv<'a> {
                     gradients.push(J::Object(gradient));
                 }
                 "DashPath" if ty == "Stroke" => self.dashes(child, &mut o),
+                // Soft edges (Rive's Feather): the paint's `feather`, by its strength (Rive gives
+                // that to its renderer as the feather), its offset in the shape's space, and
+                // inward on a fill (Rive's stroke always feathers outward).
+                "Feather" => {
+                    o.insert("feather".into(), num(with.f("strength", 12.0)));
+                    let offset = pt(with.f("offsetX", 0.0) as f32, with.f("offsetY", 0.0) as f32);
+                    let offset = self.feather_space(child).map_or(offset, |back| back.apply(offset));
+                    put(&mut o, "featherX", num(f64::from(offset.x)), 0.0);
+                    put(&mut o, "featherY", num(f64::from(offset.y)), 0.0);
+                    if ty == "Fill" && with.u("inner", 0) != 0 {
+                        o.insert("featherInner".into(), json!(true));
+                    }
+                }
                 _ => self.pass(child),
             }
         }
