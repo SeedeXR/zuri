@@ -5,6 +5,37 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 19:57:30 - Session 4 (continued): elastic eases as Rive's
+
+**Found at the start of this unit.** dcb83e9 (group clips) committed, waiting behind 0787505's
+waiter. Elastic eases were noted in three samples (53, 32, 12, and 22 under 1 or too fast).
+
+**Done.** Rive's `ElasticEase` read (rive-runtime, MIT): 2^-10t, its phase (a quarter swing
+under an amplitude of 1, and the amplitude coming down to its own over it), period 0 as 0.5.
+Zuri's `elastic_ease` is that curve now (`geom::exp2`: a power of two from its bits times a
+series, no math library in the wasm), built by one `elastic_key` (file.rs, the importer's
+`along`, the test); amplitude and period unclamped (schema texts, schema.md, format.md). A key's
+own value at its own time (`sample`), as Rive's KeyedProperty: an elastic ease has not quite
+left its key at 0. The importer brings elastic keys in as they are, said no more; its own f64
+copy of the curve is gone. Also from the review of dcb83e9: a clip source kept by name is of
+its own artboard's clips (`a_clip_to_a_group_is_of_its_own_artboard`). parity.md,
+importing.md, the todo; the samples' elastic notes gone.
+
+**Verified.** `elastic_easing_is_rives` (every way, amplitudes 0 to 1000, periods 0.05 to 1,
+to Rive's formulas within 2e-5), `exp2_agrees_with_the_math_library` (within a step of an f32,
+2^-126 to 2^127), `elastic_keys_swing...` (Rive's numbers; a key of amplitude 1000 at its own
+time). Mutations killed: the old decay, no amplitude ramp, the period floor back, a shorter
+series, no key-time rule, the clip sources of every artboard (one equivalent: the quarter
+shift as `asin(1 / max(a, 1))`, taken as the code). Reviews: ponytail (one builder, the
+importer's copy and the drawn-box check gone, the ramp shorter); code review (the key's own
+value, the artboard leak, schema.md, the trail; refused: a mirrored Shape in a group under the
+clockwise rule, which the `ponytail:` in draw.rs names; `feather_turns` by constraints and
+bones, a `ponytail:` now). Gates: verify.sh green here (lite 95,883 brotli, 184 more for the curve); CI and the engines by the waiter.
+
+**Open.** Draw rules (a flat draw order in the runtime); the layout gaps.
+
+---
+
 ## 2026-12-03 19:42:24 - Session 4 (continued): clipping by a group of Shapes
 
 **Found at the start of this unit.** beeb0ae (Feather) on `main`; 0787505 (the last two sample

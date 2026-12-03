@@ -3702,13 +3702,21 @@ fn lerp_color(a: u32, b: u32, t: f32) -> u32 {
     ch(24) | ch(16) | ch(8) | ch(0)
 }
 
-/// Elastic easing: the value swings past the next key's and back, each swing smaller,
-/// and is there exactly at the end. `reach` is how far a swing goes, `turn` how fast it
-/// turns and `shift` what makes it start at 0 (see where a Key is built); `way` is where
-/// it swings: on arriving (0), on leaving (1), or both (2).
-// ponytail: the swings die away as (1 - t)^6, which is close to the usual 2^(-10 t)
-// and needs no exp in the wasm; use that if a curve has to match another tool's.
-fn elastic_ease([reach, turn, shift, _]: [f32; 4], way: u32, t: f32) -> f32 {
+/// What an elastic Key eases by (`elastic_ease`), from its `amplitude` and `period` and
+/// the way it swings: how far, how fast it turns (an angle per unit of the curve, which
+/// both ways runs twice in the segment) and the shift that makes it start at 0 (a
+/// quarter swing, under an amplitude of 1), as Rive's. (A period of 0 is 0.5, as Rive's.)
+pub fn elastic_key(amplitude: f32, period: f32, way: u32) -> [f32; 4] {
+    let turn = std::f32::consts::TAU * if way == 2 { 0.5 } else { 1.0 } / if period == 0.0 { 0.5 } else { period };
+    [amplitude, turn, (1.0 / amplitude.max(1.0)).asin() / turn, 0.0]
+}
+
+/// Elastic easing, as Rive's `ElasticEase`: the value swings past the next key's and back,
+/// each swing smaller (by 2^-10t), and has all but come to it at the end. `reach` is how
+/// far a swing goes, `turn` how fast it turns and `shift` what makes it start at 0
+/// (`elastic_key`); `way` is where it swings: on arriving (0, Rive's out), on leaving (1,
+/// Rive's in), or both (2).
+pub fn elastic_ease([reach, turn, shift, _]: [f32; 4], way: u32, t: f32) -> f32 {
     // Arriving is the curve itself; leaving is it turned around; both is half of each.
     let (t, from, by) = match way {
         0 => (t, 0.0, 1.0),
@@ -3716,7 +3724,10 @@ fn elastic_ease([reach, turn, shift, _]: [f32; 4], way: u32, t: f32) -> f32 {
         _ if t < 0.5 => (1.0 - 2.0 * t, 0.5, -0.5),
         _ => (2.0 * t - 1.0, 0.5, 0.5),
     };
-    from + by * (1.0 + reach * (1.0 - t).powi(6) * geom::sin_cos((t - shift) * turn).0)
+    // (A reach under 1 starts at all of it and comes down to it over a quarter swing.)
+    let q = t / shift.abs();
+    let reach = if reach < 1.0 && q < 1.0 { 1.0 + (reach - 1.0) * q } else { reach };
+    from + by * (1.0 + reach * geom::exp2(-10.0 * t) * geom::sin_cos((t - shift) * turn).0)
 }
 
 /// Cubic-bezier easing (CSS's): y where the curve's x is `x`, found as Rive's
@@ -3777,6 +3788,10 @@ fn sample(tr: &Track, frame: f32) -> Option<PVal> {
     }
     let hi = tr.keys.partition_point(|k| k.frame <= frame);
     let (k0, k1) = (&tr.keys[hi - 1], &tr.keys[hi]);
+    // At a key's own time, its own value, as Rive's (an elastic ease has not quite left it).
+    if frame == k0.frame {
+        return Some(k0.val.clone());
+    }
     let t = (frame - k0.frame) / (k1.frame - k0.frame);
     let t = match k0.interp {
         1 => return Some(k0.val.clone()),
@@ -3815,33 +3830,41 @@ mod tests {
     }
 
     #[test]
-    fn elastic_easing_swings_and_arrives() {
-        let near = |a: f32, b: f32| (a - b).abs() < 1e-5;
-        // What a Key is built with, for an amplitude and a period (see file.rs).
-        let built = |amplitude: f32, period: f32, way: u32| {
-            let turn = std::f32::consts::TAU * if way == 2 { 0.5 } else { 1.0 } / period;
-            [amplitude, turn, (1.0 / amplitude).asin() / turn, 0.0]
+    fn elastic_easing_is_rives() {
+        // Rive's `ElasticEase` (rive-runtime src/animation/elastic_ease.cpp, MIT), in f64:
+        // in (0), out (1) and in-out (2), its amplitude and period.
+        let rive = |easing: u32, a: f64, p: f64, factor: f64| {
+            let pi2 = std::f64::consts::TAU;
+            let s = if a < 1.0 { p / 4.0 } else { p / pi2 * (1.0 / a).asin() };
+            let amp = |time: f64| if a < 1.0 && time.abs() < s.abs() { a * time.abs() / s.abs() + 1.0 - time.abs() / s.abs() } else { a };
+            let out = |time: f64| amp(time) * 2f64.powf(-10.0 * time) * ((time - s) * pi2 / p).sin() + 1.0;
+            let inn = |time: f64| -(amp(time) * 2f64.powf(10.0 * time) * ((-time - s) * pi2 / p).sin());
+            match easing {
+                0 => inn(factor - 1.0),
+                1 => out(factor),
+                _ => {
+                    let time = factor * 2.0 - 1.0;
+                    if time < 0.0 {
+                        0.5 * inn(time)
+                    } else {
+                        0.5 * (out(time) - 1.0) + 1.0
+                    }
+                }
+            }
         };
-        for way in 0..3 {
-            for (amplitude, period) in [(1.0, 0.5), (2.5, 0.3), (1e6, 0.05)] {
-                let ease = |t| elastic_ease(built(amplitude, period, way), way, t);
-                assert!(near(ease(0.0), 0.0) && near(ease(1.0), 1.0), "way {way}, amplitude {amplitude}, period {period}: {} to {}", ease(0.0), ease(1.0));
+        // Zuri's Key from an amplitude and a period (Zuri's in-out period is over half the
+        // way, Rive's over all of it): arriving is Rive's out.
+        for (way, easing) in [(0, 1), (1, 0), (2, 2)] {
+            for (amplitude, period) in [(1.0f32, 0.5f32), (2.5, 0.3), (0.4, 0.5), (0.0, 1.0), (1e3, 0.05)] {
+                let zuri_period = if way == 2 { period / 2.0 } else { period };
+                for i in 0..=100 {
+                    let t = i as f32 / 100.0;
+                    let (ours, theirs) =
+                        (elastic_ease(elastic_key(amplitude, zuri_period, way), way, t), rive(easing, amplitude as f64, period as f64, t as f64));
+                    assert!((ours as f64 - theirs).abs() < 2e-5 * amplitude.max(1.0) as f64, "way {way}, {amplitude} {period} at {t}: {ours} {theirs}");
+                }
             }
         }
-        // Arriving: half a swing in (period 0.5: a quarter of the way) it is furthest past
-        // the end, by (1 - 0.25)^6; a full period later the swing is back above it, smaller.
-        let out = |t| elastic_ease(built(1.0, 0.5, 0), 0, t);
-        assert!(near(out(0.25), 1.0 + 0.75f32.powi(6)), "{}", out(0.25));
-        assert!(out(0.5) < 1.0 && out(0.75) > 1.0 && out(0.75) - 1.0 < 0.01);
-        // More amplitude goes further (and gets there sooner: 2 x (5/6)^6 past the end, a
-        // sixth of the way); leaving is arriving turned around.
-        assert!(near(elastic_ease(built(2.0, 0.5, 0), 0, 1.0 / 6.0), 1.0 + 2.0 * (5.0f32 / 6.0).powi(6)));
-        assert!(near(elastic_ease(built(1.0, 0.5, 1), 1, 0.3), 1.0 - out(0.7)));
-        // Both: half the distance each way, and a swing still takes `period` of the whole
-        // segment. The leaving half is furthest under the start a quarter of the way in
-        // (half way through its own half), by 0.5^6 of half the distance.
-        let both = |t| elastic_ease(built(1.0, 0.5, 2), 2, t);
-        assert!(near(both(0.5), 0.5) && near(both(0.25), -0.5f32.powi(7)) && near(both(0.75), 1.0 + 0.5f32.powi(7)), "{} {}", both(0.25), both(0.75));
     }
 
     #[test]

@@ -780,11 +780,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                 };
                 let interp = u(ko, p::INTERP);
                 let ease = if interp >= 3 {
-                    // Elastic: `turn` is the angle per unit of the curve, which for
-                    // `elasticInOut` runs twice in the segment; `shift` makes it start at 0.
-                    let (reach, half) = (f(ko, p::AMPLITUDE).max(1.0), if interp == 5 { 0.5 } else { 1.0 });
-                    let turn = std::f32::consts::TAU * half / f(ko, p::PERIOD).max(0.05);
-                    [reach, turn, (1.0 / reach).asin() / turn, 0.0]
+                    crate::instance::elastic_key(f(ko, p::AMPLITUDE), f(ko, p::PERIOD), interp - 3)
                 } else {
                     [f(ko, p::EASE_X1), f(ko, p::EASE_Y1), f(ko, p::EASE_X2), f(ko, p::EASE_Y2)]
                 };

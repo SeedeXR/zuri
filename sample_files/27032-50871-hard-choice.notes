@@ -1,7 +1,5 @@
 DrawRules (4)
 animations of a nested artboard that are not playing (Rive holds the first frame of one: it stands as its artboard has it) (2)
-elastic eases (Zuri's swing dies away a little otherwise than Rive's) (53)
-elastic eases that swing less than all the way past, or faster than Zuri's fastest (they swing as far, and as fast, as Zuri's do) (22)
 feather offsets in the artboard's space on a shape turned or sized by keys (they turn and size with it) (4)
 keys of DrawRules drawTargetId (26)
 keys of NestedSimpleAnimation isPlaying (16)

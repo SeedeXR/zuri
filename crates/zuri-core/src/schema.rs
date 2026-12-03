@@ -212,8 +212,8 @@ props! {
     Y_ANIMATION = 126, "yAnimation", Ref, 0.0, "Joystick: the Animation its `handleY` scrubs through.";
     HANDLE_X = 127, "handleX", Float, 0.0, "Joystick: where its handle is across, from -1 to 1.";
     HANDLE_Y = 128, "handleY", Float, 0.0, "Joystick: where its handle is up and down, from -1 to 1.";
-    AMPLITUDE = 129, "amplitude", Float, 1.0, "Elastic Key: how far the value swings past the next key's, 1 or more.";
-    PERIOD = 130, "period", Float, 0.5, "Elastic Key: how long one swing takes, as a part of the way to the next key (at least 0.05).";
+    AMPLITUDE = 129, "amplitude", Float, 1.0, "Elastic Key: how far the value swings past the next key's, as a part of the way (under 1, the first swing still goes all the way, the rest so far).";
+    PERIOD = 130, "period", Float, 0.5, "Elastic Key: how long one swing takes, as a part of the way to the next key (0 is 0.5).";
     FACTOR = 131, "factor", Float, 1.0, "`translation`, `rotation` and `scale` Constraints (not `transform`): what is copied is multiplied by this. 0.5 follows at half the rate, -1 goes the other way.";
     OFFSET = 132, "offset", Bool, 0.0, "`translation`, `rotation` and `scale` Constraints (not `transform`): the object's own `x` / `y` or `rotation` is added to what is copied, and its own scale multiplied in, so it sits that far from the target instead of on it. `followPath` Constraint: the object's own `x` / `y` is added to the place on the path.";
     ROUND = 133, "round", Enum(names(&["none", "nearest", "down", "up"])), 0.0, "Bind of a number: make it a whole number after `mul`, `add` and the limits: the `nearest` one (a half goes away from 0), the next `down` or the next `up`.";

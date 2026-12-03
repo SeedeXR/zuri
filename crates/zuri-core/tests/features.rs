@@ -3210,21 +3210,31 @@ fn elastic_keys_swing_past_the_next_key_and_land_on_it() {
         inst.advance(seconds);
         (x_of(&inst, "dot") * 10.0).round() / 10.0
     };
-    // As it comes: one swing takes half the way (`period` 0.5), so a quarter of the way in
-    // it is furthest past the end, by 0.75^6 of the distance; then under it, and there at the end.
+    // As it comes, Rive's curve (`ElasticEase`): one swing takes half the way (`period`
+    // 0.5), so a quarter of the way in it is furthest past the end, by 2^-2.5 of the
+    // distance; then under it, and there at the end.
     let elastic = r#""interp": "elastic""#;
-    assert_eq!((at(elastic, 0.25), at(elastic, 1.0)), (117.8, 100.0));
-    assert!(at(elastic, 0.5) < 100.0);
-    // `amplitude` 2 and `period` 0.3, swinging on leaving: three quarters of the way it is
-    // 2 x 0.75^6 short of where arriving would be a quarter of the way in.
-    assert_eq!(at(r#""interp": "elasticIn", "amplitude": 2, "period": 0.3"#, 0.75), 35.6);
+    assert_eq!((at(elastic, 0.25), at(elastic, 0.5), at(elastic, 1.0)), (117.7, 96.9, 100.0));
+    // `amplitude` 2 and `period` 0.3, swinging on leaving: as Rive's easeIn.
+    assert_eq!(at(r#""interp": "elasticIn", "amplitude": 2, "period": 0.3"#, 0.75), 35.4);
     // Both ways is half the distance each: the middle is the middle, and a swing still
-    // takes `period` of the whole way, so a quarter in it is 0.5^7 of the distance under the start.
+    // takes `period` of half the way (Rive's period of 1 over all of it).
     let both = r#""interp": "elasticInOut""#;
-    assert_eq!((at(both, 0.5), at(both, 0.25)), (50.0, -0.8));
-    // A period under 0.05 is taken as 0.05 (twenty swings are plenty): half a swing in,
-    // it is 0.975^6 of the distance past the end.
-    assert_eq!((at(r#""interp": "elastic", "period": 0"#, 0.025), at(r#""interp": "elastic", "period": 0.05"#, 0.025)), (185.9, 185.9));
+    assert_eq!((at(both, 0.5), at(both, 0.25)), (50.0, -1.6));
+    // A period of 0 is 0.5, as Rive's; an amplitude under 1 swings less after its first
+    // quarter swing, as Rive's.
+    assert_eq!(at(r#""interp": "elastic", "period": 0"#, 0.25), 117.7);
+    assert_eq!((at(r#""interp": "elastic", "amplitude": 0.5"#, 0.1), at(elastic, 0.1)), (90.7, 84.5));
+    // At a key's own time it has its own value, as Rive's, however far its swing reaches
+    // (2^-10 of 1000 is most of the way).
+    let mut swung = play(&load(
+        r##"{ "type": "Artboard", "width": 200, "height": 20, "children": [ { "type": "Shape", "name": "dot" },
+          { "type": "Animation", "fps": 60, "duration": 60, "children": [ { "type": "Track", "target": "dot", "property": "x", "children": [
+            { "type": "Key", "frame": 0, "value": 0 }, { "type": "Key", "frame": 30, "value": 100, "interp": "elasticIn", "amplitude": 1000 },
+            { "type": "Key", "frame": 60, "value": 0 } ] } ] } ] }"##,
+    ));
+    swung.advance(0.5);
+    assert_eq!(x_of(&swung, "dot"), 100.0);
 
     // A Transition's cross-fade has nothing to swing past: the compiler says which it takes.
     let fade = r#"{ "zuri": 1, "children": [ { "type": "Artboard", "children": [ { "type": "StateMachine", "children": [ { "type": "Layer", "children": [

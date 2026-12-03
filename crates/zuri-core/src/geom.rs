@@ -803,6 +803,17 @@ pub(crate) fn sin_cos(radians: f32) -> (f32, f32) {
         (0.0, 1.0)
     }
 }
+/// 2 to the power `x`, as the math library's exp2 is, without it (and the tables it brings
+/// into the wasm): a whole power of two from its bits, times the series of 2^f for the
+/// part left, at most a half either way. Within a step of an f32 from 2^-126 to 2^127.
+pub(crate) fn exp2(x: f32) -> f32 {
+    let x = x.clamp(-126.0, 127.0) as f64;
+    let n = (x + 0.5).floor();
+    let y = (x - n) * std::f64::consts::LN_2;
+    let series = 1.0 + y * (1.0 + y / 2.0 * (1.0 + y / 3.0 * (1.0 + y / 4.0 * (1.0 + y / 5.0 * (1.0 + y / 6.0 * (1.0 + y / 7.0))))));
+    (series * f64::from_bits(((n as i64 + 1023) as u64) << 52)) as f32
+}
+
 const SIN: [f64; 4] = [-0.16666666641626524, 0.008333329385889463, -0.00019839334836096632, 2.718311493989822e-6];
 const COS: [f64; 4] = [-0.499999997251031, 0.04166662332373906, -0.001388676377460993, 2.439044879627741e-5];
 
@@ -825,6 +836,14 @@ pub(crate) fn sort_keyed(v: &mut [(f32, u32)]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exp2_agrees_with_the_math_library() {
+        // Every hundredth from 2^-126 to 2^127, within a step of an f32 (relative).
+        let worst = (-12_600..=12_700).map(|i| i as f32 * 0.01).map(|x| ((exp2(x) as f64 - (x as f64).exp2()) / (x as f64).exp2()).abs()).fold(0.0, f64::max);
+        assert!(worst < 1.2e-7, "{worst}");
+        assert_eq!((exp2(0.0), exp2(-10.0), exp2(3.0)), (1.0, 1.0 / 1024.0, 8.0));
+    }
 
     #[test]
     fn sin_cos_agrees_with_the_math_library() {

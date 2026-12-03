@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ttf_parser::Face;
 // (A property's value, as it is written: a bool is kept as 0 or 1.)
 use zuri_core::geom::{pt, Mat};
-use zuri_core::instance::{cubic_ease, MAX_NESTED};
+use zuri_core::instance::{cubic_ease, elastic_ease, elastic_key, MAX_NESTED};
 use zuri_core::{format::Value as Val, json::format_color, Error, Result};
 
 /// How deep a file's groups may be for its document to be one that is read back: a
@@ -304,23 +304,6 @@ enum Curve {
     Other(&'static str),
 }
 
-/// How far an elastic ease of Rive's has come at `t` of the way (`ElasticEase`): in,
-/// out or both (`easing` 0, 1, 2), swinging `amplitude` past, a swing `period` long.
-fn elastic(easing: usize, amplitude: f64, period: f64, t: f64) -> f64 {
-    use std::f64::consts::TAU;
-    let s = if amplitude < 1.0 { period / 4.0 } else { period / TAU * (1.0 / amplitude).asin() };
-    // (An amplitude under 1 comes up to itself over the first `s` of the way.)
-    let reach = |time: f64| if amplitude < 1.0 && time.abs() < s.abs() { amplitude * time.abs() / s.abs() + 1.0 - time.abs() / s.abs() } else { amplitude };
-    let out = |time: f64| reach(time) * 2f64.powf(-10.0 * time) * ((time - s) * TAU / period).sin() + 1.0;
-    let back = |time: f64| -(reach(time) * 2f64.powf(10.0 * time) * ((-time - s) * TAU / period).sin());
-    match easing {
-        0 => back(t - 1.0),
-        2 if t < 0.5 => 0.5 * back(2.0 * t - 1.0),
-        2 => 0.5 * (out(2.0 * t - 1.0) - 1.0) + 1.0,
-        _ => out(t),
-    }
-}
-
 #[test]
 fn a_manifest_is_read_a_whole_section_at_a_time() {
     // Names: one, "a" as 4. Paths: 8 is [4], with a byte over (left out whole, as Rive's
@@ -341,21 +324,6 @@ fn rive_keys_are_named_as_the_web_names_them() {
 #[test]
 fn ids_are_read_in_sevens_of_bits() {
     assert_eq!(ids(&[0, 0x80, 0x01, 5]), [0, 128, 5]);
-}
-
-#[test]
-fn elastic_eases_as_rives_does() {
-    // Out, swinging 1.5 past, a swing 0.3 long, at 0.15 of the way: worked out by hand from
-    // `ElasticEase::easeOut` (s = 0.3 / 2π · asin(1 / 1.5) = 0.03484), 1.3533.
-    assert!((elastic(1, 1.5, 0.3, 0.15) - 1.3533).abs() < 1e-3, "{}", elastic(1, 1.5, 0.3, 0.15));
-    // Each way starts at 0 and comes to 1 (to within what 2^-10 leaves).
-    for easing in 0..3 {
-        assert!(elastic(easing, 1.5, 0.3, 0.0).abs() < 2e-3 && (elastic(easing, 1.5, 0.3, 1.0) - 1.0).abs() < 2e-3, "{easing}");
-    }
-    // In is out turned round; both is each in its half.
-    assert!((elastic(0, 1.5, 0.3, 0.85) - (1.0 - elastic(1, 1.5, 0.3, 0.15))).abs() < 1e-9);
-    assert!((elastic(2, 1.5, 0.3, 0.75) - (0.5 + 0.5 * elastic(1, 1.5, 0.3, 0.5))).abs() < 1e-9);
-    assert!((elastic(2, 1.5, 0.3, 0.25) - 0.5 * elastic(0, 1.5, 0.3, 0.5)).abs() < 1e-9);
 }
 
 /// The two handles of a cubic ease, as Rive's are unless said.
@@ -742,27 +710,17 @@ impl<'a> Riv<'a> {
                     o.insert(to.into(), num(v));
                 }
             }
-            // Rive's elastic, as Zuri's: in, out, or both; how far it swings past and how
-            // long a swing takes (Zuri's both-ways swing counts its period over half the
-            // way, Rive's over all of it).
-            // ponytail: Zuri's swing dies away as (1 - t)^6 and Rive's as 2^-10t, near each
-            // other: Rive's own curve, as a kind of ease in the runtime, would be the same.
+            // Rive's elastic, as Zuri's (the same curve): in, out, or both; how far it swings
+            // past and how long a swing takes (Zuri's both-ways swing counts its period over
+            // half the way, Rive's over all of it).
             (_, Some(Curve::Elastic(way, amplitude, period))) if swings => {
                 o.insert("interp".into(), json!(["elasticIn", "elastic", "elasticInOut"][way]));
-                let half = if way == 2 { period / 2.0 } else { period };
-                put(o, "amplitude", num(amplitude.max(1.0)), 1.0);
-                put(o, "period", num(half.max(0.05)), 0.5);
-                // (Swinging less than all the way past, or swings shorter than Zuri's
-                // shortest, are more than a little otherwise.)
+                put(o, "amplitude", num(amplitude), 1.0);
+                put(o, "period", num(if way == 2 { period / 2.0 } else { period }), 0.5);
                 // (Zuri's color does not go past its key: a swing of one is lost.)
                 if self.objects[k].name() == "KeyFrameColor" {
                     return Some("elastic eases of a color (Zuri's color does not swing past its key)".into());
                 }
-                return Some(if amplitude < 1.0 || half < 0.05 {
-                    "elastic eases that swing less than all the way past, or faster than Zuri's fastest (they swing as far, and as fast, as Zuri's do)".into()
-                } else {
-                    "elastic eases (Zuri's swing dies away a little otherwise than Rive's)".into()
-                });
             }
             (_, Some(Curve::Elastic(..))) => return Some("eases that are a ElasticInterpolator (they go straight)".into()),
             (_, Some(Curve::Other(kind))) => return Some(format!("eases that are a {kind} (they go straight)")),
@@ -777,7 +735,12 @@ impl<'a> Riv<'a> {
         match (self.objects[k].u("interpolationType", 0), self.curve(k, next, places)) {
             (0, _) => 0.0,
             (_, Some(Curve::Cubic(ease))) => f64::from(cubic_ease(ease.map(|v| v as f32), way as f32)),
-            (_, Some(Curve::Elastic(easing, amplitude, period))) => elastic(easing, amplitude, period, way),
+            // (Rive's in, out and both are Zuri's leaving, arriving and both; Zuri's both ways
+            // counts its period over half the way.)
+            (_, Some(Curve::Elastic(easing, amplitude, period))) => {
+                let (way_of, half) = ([1, 0, 2][easing.min(2)], if easing == 2 { 0.5 } else { 1.0 });
+                f64::from(elastic_ease(elastic_key(amplitude as f32, (period * half) as f32, way_of), way_of, way as f32))
+            }
             _ => way,
         }
     }
@@ -2492,6 +2455,8 @@ impl<'a> Riv<'a> {
 
     /// Whether a Feather's offset is in the artboard's space and its shape, or what the shape
     /// is in, is turned or sized by keys: Zuri's offset turns and sizes with it, Rive's not.
+    // ponytail: by keys only; a constraint or a bone that turns the shape turns the offset
+    // in Zuri too, unsaid: `aims` and the bound paths would say it, if a file has such.
     fn feather_turns(&self, feather: usize) -> bool {
         let shape = self.up[feather].and_then(|paint| self.up[paint]).filter(|_| self.objects[feather].u("spaceValue", 0) == 0);
         let mut chain = std::iter::successors(shape, |at| self.up[*at]).take(2 * DEEPEST + 1);
@@ -3979,8 +3944,10 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         let bones: BTreeSet<String> =
             jointed.iter().filter(|bone| r.made.contains(bone)).filter_map(|bone| r.names.get(bone).cloned()).chain(r.still.clone()).collect();
         let (mut whole, mut gone, mut unaimed) = (std::mem::take(&mut r.whole), [0; 2], 0);
-        // (What holds several Shapes is clipped to as it is in the document.)
-        whole.extend(r.sources.values().filter_map(|source| source.ok()).filter(|at| r.made.contains(at)).filter_map(|at| r.names.get(&at).cloned()));
+        // (What holds several Shapes is clipped to as it is in the document: of this
+        // artboard's clips, whose names are this artboard's.)
+        let sources = r.sources.iter().filter(|(clip, _)| places.contains(clip)).filter_map(|(_, source)| source.ok());
+        whole.extend(sources.filter(|at| r.made.contains(at)).filter_map(|at| r.names.get(&at).cloned()));
         for o in drawn.iter_mut() {
             r.aim(o, &mut unaimed);
             settle(o, &whole, &bones, &mut gone);

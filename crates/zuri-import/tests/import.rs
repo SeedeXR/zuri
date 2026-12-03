@@ -1172,8 +1172,8 @@ fn a_rive_file_comes_in_with_its_animations() {
     tint.extend([(37, vec![(67, U(0)), (68, U(2)), (69, U(10)), (88, C(0xffff_0000))]), (37, vec![(67, U(10)), (88, C(0xff00_00ff))])]);
     assert!(scene(tint).1.is_empty());
     // An elastic one (405: 0 in, 1 out, 2 both; 406 how far it swings past; 407 how long a
-    // swing takes) is Zuri's elastic, which dies away a little otherwise: said. Both ways,
-    // Zuri counts the period over half the way; an amplitude under 1 is 1.
+    // swing takes) is Zuri's elastic, the same curve. Both ways, Zuri counts the period over
+    // half the way; an amplitude under 1 is as Rive's.
     use serde_json::json;
     let elastic =
         |easing: u64, amplitude: f32| moved(vec![(174, vec![(405, U(easing)), (406, F(amplitude)), (407, F(0.3))])], vec![], vec![(68, U(2)), (69, U(10))]);
@@ -1183,14 +1183,10 @@ fn a_rive_file_comes_in_with_its_animations() {
         (key["interp"].clone(), key["amplitude"].clone(), key["period"].clone())
     };
     let (source, notes) = elastic(1, 1.5);
-    assert_eq!(
-        (fields(&source), notes),
-        ((json!("elastic"), json!(1.5), json!(0.3)), vec!["elastic eases (Zuri's swing dies away a little otherwise than Rive's)".to_string()])
-    );
+    assert_eq!((fields(&source), notes.len()), ((json!("elastic"), json!(1.5), json!(0.3)), 0));
     assert_eq!(fields(&elastic(0, 1.5).0), (json!("elasticIn"), json!(1.5), json!(0.3)));
     let (source, notes) = elastic(2, 0.5);
-    let less = "elastic eases that swing less than all the way past, or faster than Zuri's fastest (they swing as far, and as fast, as Zuri's do)";
-    assert_eq!((fields(&source), notes), ((json!("elasticInOut"), serde_json::Value::Null, json!(0.15)), vec![less.to_string()]));
+    assert_eq!((fields(&source), notes.len()), ((json!("elasticInOut"), json!(0.5), json!(0.15)), 0));
     // (An easing Rive does not know goes straight in Rive: so here, and said. A key that
     // holds is no swing, whatever curve it names.)
     assert_eq!(elastic(3, 1.5).1, ["eases that are a ElasticInterpolator (they go straight)"]);
@@ -4935,4 +4931,33 @@ fn a_rive_file_comes_in_with_its_feathers() {
     keyed_soft[4].1.remove(1);
     keyed_soft.extend(keys(749));
     assert_eq!(scene(keyed_soft).1[0], "fills softened that are not clockwise (Rive draws nothing of them)");
+}
+
+#[test]
+fn a_clip_to_a_group_is_of_its_own_artboard() {
+    use Rv::*;
+    let parent = 5;
+    // An artboard whose bar (10 to 13) is clipped to a group (1) of two squares; `group`
+    // is that group's own.
+    let board = |group: Vec<(u64, Rv)>| {
+        let square = |shape: u64, within: u64, x: f32| {
+            [
+                (3, vec![(parent, U(within)), (13, F(x)), (14, F(50.0))]),
+                (7, vec![(parent, U(shape)), (20, F(40.0)), (21, F(40.0))]),
+                (20, vec![(parent, U(shape))]),
+                (18, vec![(parent, U(shape + 2)), (37, C(0xff00_ff00))]),
+            ]
+        };
+        let mut objects = vec![(1, vec![(7, F(200.0)), (8, F(100.0))]), (2, group)];
+        objects.extend([square(2, 1, 50.0), square(6, 1, 150.0), square(10, 0, 100.0)].concat());
+        objects.push((42, vec![(parent, U(10)), (92, U(1))]));
+        objects
+    };
+    // The second artboard's group is held by nothing (it is left out): its clip is left out
+    // too, though the first artboard's group has the same name.
+    let both = [board(vec![(parent, U(0))]), board(vec![(parent, U(99))])].concat();
+    let (source, notes) = import_bytes("two.riv", &riv_bytes(7, &[], &both)).unwrap();
+    assert_eq!(all(&source, "Clip").len(), 1, "{source}");
+    assert!(notes.iter().any(|note| note.starts_with("clipping by what is not in the document")), "{notes:?}");
+    zuri_import::build(&source, std::path::Path::new(".")).unwrap();
 }

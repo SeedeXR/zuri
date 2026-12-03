@@ -516,12 +516,9 @@ What is not imported: the command says which of these a file has ("not imported:
   Shape; a curve of values between two keys of one value (it bulges away and back) and
   eases that are scripted, which go straight; and
   an elastic ease of a state machine's transition (Zuri's Transition has no swing),
-  which goes straight. An elastic ease of a key is Zuri's elastic (in, out or both, as
-  far past and as long a swing; an amplitude under 1 is 1, and a swing shorter than
-  Zuri's shortest is that: said; an easing of no kind Rive knows goes straight, as in
-  Rive): Zuri's swing dies away as
-  (1 - t)^6 and Rive's as 2^-10t, a few pixels apart in a swing of 130 against Rive's
-  renderer, which is said. An outline keyed along one is keyed a frame at a time, as
+  which goes straight. An elastic ease of a key is Zuri's elastic, Rive's own curve (in,
+  out or both, as far past and as long a swing, an amplitude under 1 too; an easing of
+  no kind Rive knows goes straight, as in Rive). An outline keyed along one is keyed a frame at a time, as
   Rive's swing has it. A curve of values (Rive's handles' heights are values, not
   parts of the way) is a cubic ease between the key's value and the next's: the same,
   to the pixel against Rive's renderer.

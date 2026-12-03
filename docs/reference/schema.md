@@ -544,8 +544,8 @@ A key frame. Lives inside Track.
 | `easeY1` | number | `0.0` | Cubic easing control point 1 y. |
 | `easeX2` | number | `0.5799999833106995` | Cubic easing control point 2 x. |
 | `easeY2` | number | `1.0` | Cubic easing control point 2 y. |
-| `amplitude` | number | `1.0` | Elastic Key: how far the value swings past the next key's, 1 or more. |
-| `period` | number | `0.5` | Elastic Key: how long one swing takes, as a part of the way to the next key (at least 0.05). |
+| `amplitude` | number | `1.0` | Elastic Key: how far the value swings past the next key's, as a part of the way (under 1, the first swing still goes all the way, the rest so far). |
+| `period` | number | `0.5` | Elastic Key: how long one swing takes, as a part of the way to the next key (0 is 0.5). |
 
 ## StateMachine
 
