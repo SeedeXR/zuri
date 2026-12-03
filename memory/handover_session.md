@@ -5,6 +5,37 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 08:20:49 - Session 4 (continued): a Rive file's keys come in
+
+**Found at the start of this unit.** 54d459d (the `.riv` importer's focus) on `main`.
+
+**Done.** `riv.rs`: a listener's ListenerInputTypeKeyboard (665) and the KeyboardInputs
+(664) that follow it (nested at depth 3 now) are keyDown / keyUp Listeners (each bit of
+`keyPhase`: 1 down, 4 up), with the key's web name by `key_name` from Rive's key codes (GLFW's:
+`include/rive/input/focusable.hpp`, read through `gh` 2026-12-03) or none for any key (-1);
+on the listener's target where it has a FocusData (Rive's hear a key only where the focus is),
+on none where the target is the artboard; one with modifiers or for repeats is left out and
+said, as one on what cannot have focus. The generic note now says "nor a key".
+
+**Verified.** `a_rive_file_comes_in_with_its_focus` (Enter down and up on a, any key on the
+artboard, Shift and q said; the built file hears Enter where the focus is),
+`rive_keys_are_named_as_the_web_names_them`; the importer's 38 tests (two had the note's old
+words). Mutations killed: letters upper-case, key up dropped, modifiers ignored, keys not on
+their target, the inputs not nested; and after review: a keyboard with no key not heard, keys
+without a FocusData kept, keys losing their target, the artboard's FocusData written as a
+Focus, a key's `focus: target` taken off. Reviews: ponytail (the artboard guards were `group`'s
+already; the names in two arms), code review (Rive's keys are heard only where the target, the
+artboard too, has a FocusData, read in its `state_machine_instance.cpp`: keys elsewhere are left
+out and said, on a layout or a nested artboard too, where they had heard every key; a keyboard
+naming no key hears every one; a key's `focus: target` is kept; the test tells who hears Enter;
+`riv`'s doc comment back in its place; a note for each of modifier, repeat, no name; Caps Lock
+and Num Lock written in `key_name` and importing.md). Gates: verify.sh green here; CI and the engines by the waiter.
+
+**Open.** Rive's focus condition on import; an artboard's key listener hears every key here
+(Rive routes none where nothing has focus).
+
+---
+
 ## 2026-12-03 07:41:40 - Session 4 (continued): the `.riv` importer's focus
 
 **Found at the start of this unit.** 5da8b08 (arrow keys) on `main`. The lite at 95.7 of

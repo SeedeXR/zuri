@@ -1555,7 +1555,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     let said = [
         "blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix: `zuri import --rive-blend` has Rive's, and the editor asks) (2)",
         "direct blends by an input: Rive's goes to 100, Zuri's to 1 (give it a hundredth)",
-        "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model",
+        "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key",
         "transitions with a condition that is not imported",
     ];
     assert_eq!(notes, said);
@@ -1631,7 +1631,8 @@ fn a_rive_file_comes_in_with_its_state_machines() {
         "ListenerBoolChange",
         "events a state fires as it is come to or left",
         "inputs with a / in their name (it is a -)",
-        "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model",
+        "keys on what cannot have focus (they hear nothing)",
+        "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key",
         "transitions with a condition that is not imported",
         "waits before a blend is left (it is left at once)",
     ];
@@ -1676,7 +1677,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     zuri_import::build(&source, &assets()).unwrap();
     assert_eq!(
         notes,
-        ["layers with no state to start in", "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model"]
+        ["layers with no state to start in", "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key"]
     );
     assert_eq!((all(&source, "StateMachine").len(), all(&source, "Layer").len(), all(&source, "Listener").len()), (1, 0, 0));
     assert_eq!(all(&source, "StateMachine")[0]["name"], "State Machine");
@@ -4236,7 +4237,10 @@ fn a_rive_file_comes_in_with_its_view_model() {
             json!({ "type": "Listener", "event": "change", "with": "mode", "input": "go", "action": "fire" })
         ]
     );
-    assert!(said.contains(&"listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model (3)".to_string()), "{said:?}");
+    assert!(
+        said.contains(&"listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key (3)".to_string()),
+        "{said:?}"
+    );
     assert!(said.contains(&"ListenerViewModelChange (5)".to_string()), "{said:?}");
     assert!(said.contains(&"what a listener for a change of the view model brings to the pointer (it has no pointer)".to_string()), "{said:?}");
     let transitions = all(&machined, "Transition");
@@ -4588,6 +4592,8 @@ fn a_rive_file_comes_in_with_its_focus() {
         (20, vec![(parent, U(7))]),
         (18, vec![(parent, U(9)), (37, C(0xffff_0000))]),
         (653, vec![(parent, U(7))]),
+        // The artboard's (12): its keys are heard.
+        (653, vec![(parent, U(0))]),
         (53, vec![(138, S("m"))]),
         (57, vec![(138, S("main"))]),
         (62, vec![]),
@@ -4610,9 +4616,23 @@ fn a_rive_file_comes_in_with_its_focus() {
         (652, vec![(952, U(3))]),
         listener(7, 2),
         (672, vec![(1011, U(9))]),
+        // Keys: Enter down and up on a (it has focus to hear them); on the artboard, x down,
+        // every key (it names none), and Shift and q, which Zuri's keys cannot say (said).
+        (654, vec![(224, U(1))]),
+        (665, vec![]),
+        (664, vec![(971, U(257)), (972, U(5))]),
+        (652, vec![(952, U(1))]),
+        (654, vec![(224, U(0))]),
+        (665, vec![]),
+        (664, vec![(971, U(88)), (972, U(1))]),
+        (654, vec![(224, U(0))]),
+        (665, vec![]),
+        (654, vec![(224, U(0))]),
+        (665, vec![]),
+        (664, vec![(971, U(81)), (972, U(1)), (973, U(1))]),
     ];
     let (source, notes) = import_bytes("focus.riv", &riv_bytes(7, &[], &objects)).unwrap();
-    assert_eq!(notes, ["a listener for focus or blur that moves the focus itself"], "{source}");
+    assert_eq!(notes, ["a listener for focus or blur that moves the focus itself", "keys held with a modifier (Zuri's keys have none)"], "{source}");
     let doc: serde_json::Value = serde_json::from_str(&source).unwrap();
     let mut focus = Vec::new();
     of_kind(&doc, "Focus", &mut focus);
@@ -4642,12 +4662,32 @@ fn a_rive_file_comes_in_with_its_focus() {
             (json!("up"), json!("a"), json!("clear")),
             (json!("down"), json!("group"), json!(null)),
             (json!("down"), json!("s"), json!("next")),
+            (json!("keyDown"), json!("a"), json!("target")),
+            (json!("keyUp"), json!("a"), json!("target")),
+            (json!("keyDown"), json!(null), json!(null)),
+            (json!("keyDown"), json!(null), json!(null)),
+            (json!("keyUp"), json!(null), json!(null)),
         ]
     );
-    // It builds and plays: Tab stops at s and a (the group cannot have focus, b is passed by),
-    // in Zuri's order, which draws the last of Rive's first: Rive's Tab goes a, then s.
+    let keys: Vec<_> = listeners.iter().filter(|l| l["event"].as_str().is_some_and(|e| e.starts_with("key"))).map(|l| l["key"].clone()).collect();
+    assert_eq!(keys, [json!("Enter"), json!("Enter"), json!("x"), json!(null), json!(null)]);
+    // It builds and plays (here without the every-key listeners, to tell who hears Enter): Tab
+    // stops at s and a (the group cannot have focus, b is passed by), in Zuri's order, which
+    // draws the last of Rive's first: Rive's Tab goes a, then s.
+    fn drop_where(under: &mut serde_json::Value, cut: &dyn Fn(&serde_json::Value) -> bool) {
+        if let Some(children) = under.get_mut("children").and_then(serde_json::Value::as_array_mut) {
+            children.retain(|c| !cut(c));
+            children.iter_mut().for_each(|c| drop_where(c, cut));
+        }
+    }
+    let mut doc = doc;
+    drop_where(&mut doc, &|l| l["type"] == "Listener" && l["event"].as_str().is_some_and(|e| e.starts_with("key")) && l.get("key").is_none());
+    let source = doc.to_string();
     let file = File::load(&zuri_import::build(&source, &assets()).unwrap()).unwrap();
     let mut inst = Instance::new(&file, 0).unwrap();
     inst.autoplay();
     assert!(inst.focus_next(false) && inst.focused() == Some("s") && inst.focus_next(false) && inst.focused() == Some("a"));
+    // Enter is heard on a, and only where the focus is; x anywhere.
+    assert!(inst.key("Enter", true) && inst.key("x", true));
+    assert!(inst.focus(None) && !inst.key("Enter", true) && inst.key("x", true));
 }

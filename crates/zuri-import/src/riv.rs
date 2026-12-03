@@ -332,6 +332,13 @@ fn a_manifest_is_read_a_whole_section_at_a_time() {
 }
 
 #[test]
+fn rive_keys_are_named_as_the_web_names_them() {
+    let names: Vec<_> = [32, 39, 49, 65, 90, 93, 257, 262, 265, 290, 313, 320, 335, 336, 343, 348, 161, 314, 999].into_iter().map(key_name).collect();
+    let want = [" ", "'", "1", "a", "z", "]", "Enter", "ArrowRight", "ArrowUp", "F1", "F24", "0", "Enter", "=", "Meta", "ContextMenu"];
+    assert_eq!(names, want.iter().map(|name| Some(name.to_string())).chain([None, None, None]).collect::<Vec<_>>());
+}
+
+#[test]
 fn ids_are_read_in_sevens_of_bits() {
     assert_eq!(ids(&[0, 0x80, 0x01, 5]), [0, 128, 5]);
 }
@@ -974,6 +981,7 @@ impl<'a> Riv<'a> {
                 .map(|of| match of.name() {
                     "ListenerInputType" | "ListenerInputTypePointerButton" => of.u("listenerTypeValue", 0) + 100 * of.u("pointerButtonValue", 0),
                     "ListenerInputTypeViewModel" => 11,
+                    "ListenerInputTypeKeyboard" => 15,
                     _ => u64::MAX,
                 })
                 .collect();
@@ -1005,11 +1013,61 @@ impl<'a> Riv<'a> {
             let single = (from.name() == "StateMachineListenerSingle" && from.u("listenerTypeValue", 0) == 11).then_some(from);
             let watching = listener.parts.iter().map(|of| &objects[of.at]).filter(|of| of.name() == "ListenerInputTypeViewModel").chain(single);
             let changes: Vec<String> = watching.filter_map(|of| self.watched(of)).collect();
-            let target = self.group(place(from, "targetId")).filter(|_| !kinds.is_empty());
-            if (target.is_none() && !kinds.is_empty()) || kinds.len() + changes.len() < heard.len() || heard.is_empty() {
-                self.leave("listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model");
+            // Keys (the keyboard inputs of its keyboard input types): Zuri's keyDown and keyUp, each
+            // with the key's web name or none for any key. Rive's hear what has no modifier held
+            // only where they say none (Zuri's hear no modifiers), and on a target only while the
+            // focus is in it, as Zuri's on one with a Focus; on the artboard, every key.
+            // ponytail: Rive routes no key where nothing has focus; an artboard's here hears all.
+            let mut keyed: Vec<(&str, Option<String>)> = Vec::new();
+            let keyboards: Vec<_> = listener.parts.iter().filter(|of| objects[of.at].name() == "ListenerInputTypeKeyboard").collect();
+            for keyboard in &keyboards {
+                let inputs: Vec<_> = keyboard.parts.iter().map(|of| &objects[of.at]).filter(|of| of.name() == "KeyboardInput").collect();
+                // (One that names no key hears every one, down and up, as Rive's does.)
+                if inputs.is_empty() {
+                    keyed.extend([("keyDown", None), ("keyUp", None)]);
+                }
+                for input in inputs {
+                    let (code, phase, modifiers) = (input.u("keyType", u64::from(u32::MAX)), input.u("keyPhase", 0), input.u("modifiers", 0));
+                    let key = if code == u64::from(u32::MAX) { Some(None) } else { key_name(code).map(Some) };
+                    let said = [
+                        (modifiers != 0, "keys held with a modifier (Zuri's keys have none)"),
+                        (phase & 2 != 0, "keys' repeats (Zuri's are heard once)"),
+                        (key.is_none(), "keys Zuri has no name for"),
+                    ];
+                    said.into_iter().filter(|said| said.0).for_each(|said| self.leave(said.1));
+                    let Some(key) = key.filter(|_| modifiers == 0) else { continue };
+                    for (bit, event) in [(1, "keyDown"), (4, "keyUp")] {
+                        if phase & bit != 0 {
+                            keyed.push((event, key.clone()));
+                        }
+                    }
+                }
             }
-            if target.is_none() && changes.is_empty() {
+            // (Rive's hear keys only where their target, the artboard too, has a FocusData:
+            // there while the focus is in it; Zuri's artboard has no Focus, and its hear all.)
+            // ponytail: an artboard's here hears every key, Rive's only while something in it has focus.
+            let at = place(from, "targetId");
+            let keys_on = match (self.group(at), data) {
+                (_, None) => None,
+                (Some(name), Some(_)) => Some(name),
+                (None, Some(_)) if at == Some(0) => None,
+                (None, Some(_)) => {
+                    if !keyed.is_empty() {
+                        self.leave("keys on what Zuri's Listeners cannot target (a layout, a nested artboard)");
+                    }
+                    keyed.clear();
+                    None
+                }
+            };
+            if data.is_none() && !keyed.is_empty() {
+                self.leave("keys on what cannot have focus (they hear nothing)");
+                keyed.clear();
+            }
+            let target = self.group(place(from, "targetId")).filter(|_| !kinds.is_empty());
+            if (target.is_none() && !kinds.is_empty()) || kinds.len() + changes.len() + keyboards.len() < heard.len() || heard.is_empty() {
+                self.leave("listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key");
+            }
+            if target.is_none() && changes.is_empty() && keyed.is_empty() {
                 continue;
             }
             let mut o = Map::from_iter([("type".to_string(), json!("Listener"))]);
@@ -1081,18 +1139,25 @@ impl<'a> Riv<'a> {
             if !changes.is_empty() && o.contains_key("alignTarget") {
                 self.leave("what a listener for a change of the view model brings to the pointer (it has no pointer)");
             }
-            let pointed = target.iter().flat_map(|target| kinds.iter().map(move |event| [("target", json!(target)), ("event", json!(event))]));
-            for said in pointed.chain(changes.into_iter().map(|with| [("event", json!("change")), ("with", json!(with))])) {
+            let pointed = target.iter().flat_map(|target| kinds.iter().map(move |event| vec![("target", json!(target)), ("event", json!(event))]));
+            let changed = changes.into_iter().map(|with| vec![("event", json!("change")), ("with", json!(with))]);
+            let keys = keyed.into_iter().map(|(event, key)| {
+                let mut said = vec![("event", json!(event))];
+                said.extend(key.map(|key| ("key", json!(key))));
+                said.extend(keys_on.as_ref().map(|on| ("target", json!(on))));
+                said
+            });
+            for said in pointed.chain(changed).chain(keys) {
                 let mut o = o.clone();
-                o.extend(said.map(|(key, value)| (key.to_string(), value)));
+                o.extend(said.into_iter().map(|(key, value)| (key.to_string(), value)));
                 // (Bringing a group to the pointer is a pointer's: a change has none.)
-                if o["event"] == "change" {
+                if o["event"] == "change" || o["event"] == "keyDown" || o["event"] == "keyUp" {
                     o.remove("alignTarget");
                     o.remove("preserveOffset");
-                    // (Nor a focus to its target: it has none.)
-                    if o.get("focus").is_some_and(|focus| focus == "target") {
+                    // (Nor a focus to its target where it has none: a change's, an artboard's keys.)
+                    if o.get("target").is_none() && o.get("focus").is_some_and(|focus| focus == "target") {
                         o.remove("focus");
-                        self.leave("focus given to the target of a listener for a change of the view model (it has no target)");
+                        self.leave("focus given to the target of a listener with none (a change of the view model, the artboard's keys)");
                     }
                 }
                 // (Nor does Zuri's move the focus as it hears it move: Rive's does, a frame later.)
@@ -1954,6 +2019,8 @@ impl<'a> Riv<'a> {
             }
             ty if CONSTRAINTS.contains(&ty) => self.constraint(i),
             // (Its parent can have the keyboard's focus: Zuri's Focus, which says the same.)
+            // (The artboard's says where its keys are heard: Zuri's artboard has no Focus.)
+            "FocusData" if self.objects[under].name() == "Artboard" => None,
             "FocusData" => {
                 let mut o = Map::from_iter([("type".to_string(), json!("Focus"))]);
                 for (key, _) in [("canFocus", "canFocus"), ("traverse", "canTraverse")].into_iter().filter(|said| from.u(said.1, 1) == 0) {
@@ -3185,7 +3252,7 @@ fn machines(objects: &[Obj], places: &[usize], end: usize) -> Vec<Part> {
             },
             // (An input, a layer, a listener.)
             _ if name.starts_with("StateMachine") => 1,
-            _ if name.ends_with("Transition") || name.starts_with("BlendAnimation") => 3,
+            _ if name.ends_with("Transition") || name.starts_with("BlendAnimation") || name == "KeyboardInput" => 3,
             // (Every kind of state, known here or not: a transition counts them.)
             // (A listener's actions: its changes, and what it does to the focus.)
             _ if name.ends_with("State") || name.starts_with("BlendState") || name.starts_with("Listener") || name.starts_with("FocusAction") => 2,
@@ -3237,6 +3304,27 @@ fn animations(objects: &[Obj], places: &[usize], end: usize) -> Vec<Anim> {
         }
     }
     anims
+}
+
+/// A Rive key code (GLFW's) by the name the web's `KeyboardEvent.key` gives it, which Zuri's
+/// keys have: the character a key types without Shift, or the key's own name.
+// ponytail: Rive matches the key, the web names what it types: with Caps Lock on, `a` is "A"
+// there, and the keypad's digits are "End" and the rest with Num Lock off; a host that names
+// keys by code, or a key Listener that takes either case, if that comes up.
+fn key_name(code: u64) -> Option<String> {
+    let named = |names: &[&str], from: u64| names.get((code - from) as usize).map(|name| name.to_string());
+    match code {
+        32 | 39 | 44..=57 | 59 | 61 | 91..=93 | 96 => Some(char::from(code as u8).to_string()),
+        65..=90 => Some(char::from(code as u8 + 32).to_string()),
+        256..=261 => named(&["Escape", "Enter", "Tab", "Backspace", "Insert", "Delete"], 256),
+        262..=269 => named(&["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "PageUp", "PageDown", "Home", "End"], 262),
+        280..=284 => named(&["CapsLock", "ScrollLock", "NumLock", "PrintScreen", "Pause"], 280),
+        290..=313 => Some(format!("F{}", code - 289)),
+        320..=329 => Some(char::from((code - 320) as u8 + b'0').to_string()),
+        330..=336 => named(&[".", "/", "*", "-", "+", "Enter", "="], 330),
+        340..=348 => named(&["Shift", "Control", "Alt", "Meta", "Shift", "Control", "Alt", "Meta", "ContextMenu"], 340),
+        _ => None,
+    }
 }
 
 /// A Rive file as a Zuri document, and what of it was not imported; with `rive_blend`, its
