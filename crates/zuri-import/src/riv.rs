@@ -240,6 +240,9 @@ struct Riv<'a> {
     /// For each NestedArtboard that is in the document: what it says of itself there
     /// (its artboard, what it plays), and whether it is off its own place.
     nests: BTreeMap<usize, (Map<String, J>, bool)>,
+    /// The nested artboards' inputs that are keyed, each with the host's Property that keys
+    /// them (bound into them).
+    fed: BTreeMap<usize, String>,
     /// Of each artboard, the artboards its nested artboards that are made are of.
     nested: Vec<Vec<usize>>,
     /// For each of those, a name for the group it is in where it is in one (a host
@@ -3631,6 +3634,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         styled: BTreeMap::new(),
         ranged: BTreeMap::new(),
         nests: BTreeMap::new(),
+        fed: BTreeMap::new(),
         nested: Vec::new(),
         aside: BTreeMap::new(),
         aims: BTreeMap::new(),
@@ -3790,10 +3794,22 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 // (An input of the nested artboard that is given a value here, by its number in
                 // the machine that holds it: a Start, once that input has its name.)
                 for play in r.inside[nest].clone().into_iter().filter(|play| objects[*play].name() == "NestedStateMachine") {
-                    for input in r.inside[play].clone().into_iter().filter(|input| objects[*input].get("nestedValue").is_some()) {
+                    // (And one keyed, which has a value if not at rest: `fed`.)
+                    for input in r.inside[play].clone().into_iter().filter(|input| matches!(objects[*input].name(), "NestedNumber" | "NestedBool")) {
                         let (of_input, value) = (&objects[input], objects[input].u("nestedValue", 0));
                         let value = if of_input.name() == "NestedBool" { json!(value != 0) } else { num(of_input.f("nestedValue", 0.0)) };
-                        given.push((board, nest, of, objects[play].u("animationId", 0) as usize, of_input.u("inputId", 0), of_input.name(), value));
+                        let said = of_input.get("nestedValue").is_some();
+                        given.push((
+                            board,
+                            nest,
+                            of,
+                            objects[play].u("animationId", 0) as usize,
+                            of_input.u("inputId", 0),
+                            of_input.name(),
+                            value,
+                            input,
+                            said,
+                        ));
                     }
                 }
                 // Rive puts the nested artboard's origin where the NestedArtboard is, Zuri its
@@ -3948,6 +3964,18 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         }
         let jointed: Vec<usize> = places.iter().filter_map(|at| r.tendons.get(at)).flat_map(|bound| bound.0.iter().flatten().copied()).collect();
         r.moving.extend(anims.iter().flat_map(|anim| &anim.tracks).filter_map(|track| Some((track.0?, track.1))));
+        // A nested artboard's input that is keyed is fed by a Property of this artboard's,
+        // which the keys key, bound into it (`given`, at the end).
+        for (_, _, _, _, _, kind, value, input, _) in given.iter().filter(|given| given.0 == board) {
+            if r.moving.contains(&(*input, 238)) || r.moving.contains(&(*input, 239)) {
+                // (`nested` before it, so as to take no name an input of this artboard's wants.)
+                let wanted = format!("nested {}", r.called(*input).unwrap_or_else(|| "input".into()).replace('/', "-"));
+                let name = naming.0.give(&wanted, &|_| true);
+                let kind = if *kind == "NestedBool" { "bool" } else { "number" };
+                properties.push(json!({ "type": "Property", "name": name, "valueType": kind, "value": value }));
+                r.fed.insert(*input, name);
+            }
+        }
         // What the file binds to the view model: a bind binds a property of the object before
         // it (the last that is no bind), and is found by its name.
         let end = objects[i + 1..].iter().position(|o| o.name() == "Artboard").map_or(objects.len(), |at| i + 1 + at);
@@ -4148,6 +4176,26 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     continue;
                 }
                 let of = u16::try_from(*key).ok().and_then(property).map(|property| property.0);
+                // (A nested artboard's input keyed is its Property's `value`: a bool's held.)
+                if let (Some(fed), Some("nestedValue")) = (object.and_then(|at| r.fed.get(&at)).cloned(), of) {
+                    let held = objects[object.unwrap_or_default()].name() == "NestedBool";
+                    let keys: Option<Vec<J>> = frames
+                        .iter()
+                        .enumerate()
+                        .map(|(n, k)| match objects[*k].name() {
+                            "KeyFrameBool" if held => {
+                                Some(json!({ "type": "Key", "frame": num(objects[*k].u("frame", 0) as f64 - start), "value": objects[*k].u("value", 0), "interp": "hold" }))
+                            }
+                            _ if !held => r.key(*k, frames.get(n + 1).copied(), &Turn::Same, start, places),
+                            _ => None,
+                        })
+                        .collect();
+                    match keys {
+                        Some(keys) => tracks.push(json!({ "type": "Track", "target": fed, "property": "value", "children": keys })),
+                        None => r.leave("keys of a nested artboard's input of another kind (they are as the input is)"),
+                    }
+                    continue;
+                }
                 // (Which group a Solo shows, and which DrawTarget a DrawRules has on: by its
                 // place; Zuri's `solo` and `drawAt` (of what holds the rules) by its number.)
                 let chosen = match (object, of) {
@@ -4422,16 +4470,28 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         }
     }
     // What a nested artboard's inputs are given starts them there.
-    for (board, nest, of, machine, input, kind, value) in given {
+    for (board, nest, of, machine, input, kind, value, place, said) in given {
+        // (An input given nothing and not keyed is as its artboard has it.)
+        if !said && !r.fed.contains_key(&place) {
+            continue;
+        }
         // (A bool's value to a bool, a number's to a number: what is of another kind is none
         // that Rive gives.)
         let fits = |input: &&(String, &str)| kind.strip_prefix("Nested") == input.1.strip_prefix("StateMachine");
         match (r.inputs.get(&(of, machine, input)).filter(fits), r.names.get(&nest)) {
             (Some((into, _)), Some(name)) => {
-                let mut binds = BTreeMap::from([(name.clone(), vec![json!({ "type": "Start", "into": into, "value": value })])]);
+                // (One that is keyed is bound to the Property its keys key.)
+                let given = match r.fed.get(&place) {
+                    Some(fed) => json!({ "type": "Bind", "source": fed, "into": into }),
+                    None => json!({ "type": "Start", "into": into, "value": value }),
+                };
+                let mut binds = BTreeMap::from([(name.clone(), vec![given])]);
                 if let Some(artboard) = children.get_mut(board) {
                     attach(artboard, &mut binds);
                 }
+            }
+            (None, _) if r.fed.contains_key(&place) => {
+                r.leave("keys of a nested artboard's input that is none of its machines', or of another kind (they key a Property of their own)")
             }
             (None, _) => r.leave(
                 "values given to the inputs of a nested artboard that are none of its machines', or of another kind (they are as that artboard has them)",

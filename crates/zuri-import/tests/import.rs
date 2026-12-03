@@ -2412,8 +2412,27 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
     let at = lit.iter().position(|o| o.0 == 53).unwrap();
     lit.insert(at + 1, (59, vec![(138, S("lit"))]));
     let given = vec![nest(1, vec![]), (95, vec![(parent, U(1)), (198, U(0))]), (123, vec![(parent, U(2)), (238, B(true))])];
-    let (drawn, notes, source) = import(vec![host("Main", given), lit.clone()]);
+    let (drawn, notes, source) = import(vec![host("Main", given.clone()), lit.clone()]);
     assert_eq!((drawn[0]["children"].clone(), notes.len()), (json!([{ "type": "Start", "into": "lit", "value": true }]), 0), "{source}");
+    // Keyed (KeyFrameBool, 84: on from frame 5) in the host's animation, the input is fed by
+    // a Property of the host's own, which the keys key, bound into it.
+    let mut keyed = given.clone();
+    keyed.extend([
+        (31, vec![(55, S("light")), (56, U(10)), (57, U(10))]),
+        (25, vec![(51, U(3))]),
+        (26, vec![(53, U(238))]),
+        (84, vec![(67, U(0)), (181, B(false))]),
+        (84, vec![(67, U(5)), (181, B(true))]),
+    ]);
+    let (drawn, notes, source) = import(vec![host("Main", keyed), lit.clone()]);
+    let fed = all(&source, "Property").into_iter().find(|p| p["valueType"] == "bool").expect(&source);
+    let track = all(&source, "Track").remove(0);
+    assert_eq!(
+        (&drawn[0]["children"][0]["source"], &drawn[0]["children"][0]["into"], &track["target"], &track["property"], notes.len()),
+        (&fed["name"], &json!("lit"), &fed["name"], &json!("value"), 0),
+        "{notes:?} {source}"
+    );
+    assert_eq!(track["children"][1]["interp"], "hold");
     // (A number given to that bool is of another kind: said, and no Start.)
     let wrong = vec![nest(1, vec![]), (95, vec![(parent, U(1)), (198, U(0))]), (124, vec![(parent, U(2)), (239, F(0.5))])];
     let (drawn, notes, _) = import(vec![host("Main", wrong), lit]);

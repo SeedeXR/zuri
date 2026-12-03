@@ -5,6 +5,37 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 00:41:52 - Session 4 (continued): an animation keys a view-model Property; Rive's keyed nested inputs
+
+**Found at the start of this unit.** 3e5ceb0 (the HashMaps) on `main`. The first of Milestone 1's
+way forward: keys of a nested artboard's inputs (56 in studiorun), which a Track could not take
+(its target was a drawn object only).
+
+**Done.** A Track may key a view-model Property's `value` (a number, a bool, an enum's place):
+json.rs (the Property first for `value` where a drawn object has its name too; refused for
+another property or kind; the error lists Properties as well), `file::Track::slot`, and
+`instance.rs: apply` writing the slot as what does not blend is (from half way: stacked and
+direct states do not heap up), a bool or enum whole and one it has; the blend capture passes
+over it. The editor resolves, renames and removes such a Track's target (`schema.ts:
+resolveRef`). The importer (`fed`): a keyed NestedNumber / NestedBool is fed by a Property of
+the host's (`nested ` and its name, so as to take no name the host's inputs want), keyed (a
+bool's held) and bound into the input in place of a Start; one that fits no machine's input is
+said. format.md, importing.md, schema text, schema.md. Lite 95,763 to 95,902 brotli (cut from
+96,171: numbers only, a plain write; 96,028 in the gate); `LITE_LIMIT` 96,200 to 96,400, as CI's builds
+run about 125 bytes larger.
+
+**Verified.** `an_animation_keys_a_view_model_property` (a Bind here and into a nested artboard,
+in pixels; it settles; a bool whole; the Property before a Shape of its name; refusals), the
+nested artboards import test (keyed bool: a Property, its Track, a Bind), the editor's
+`a Track that keys a view-model Property follows it` (24 of 24 pass). Mutations killed: 10.
+Reviews: ponytail (numbers only, a plain write, the loop's choice); code review (the mixing,
+the names, the clash with a drawn object, whole bools and enums, the kind, the editor, the
+note, the error, the trail). Gates: verify.sh green here (lite 96,028 brotli in the gate); CI and the engines by the waiter.
+
+**Open.** Keys of a nested trigger (fired by keys) and of a nested animation's speed and play.
+
+---
+
 ## 2026-12-03 23:52:37 - Session 4 (continued): the player's HashMaps become sorted lists, 2.3 KB back
 
 **Found at the start of this unit.** ea4c7f6 (margins, places) on `main`; the lite at 97.9 KB of

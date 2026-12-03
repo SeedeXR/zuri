@@ -6604,3 +6604,59 @@ fn a_layout_snaps_to_its_childrens_own_boxes() {
     }
     assert_eq!(pixels(&mut inst)(30, 1), [0, 255, 0, 255]);
 }
+
+#[test]
+fn an_animation_keys_a_view_model_property() {
+    // `level` keyed from 0 to 100 over a second: a Bind gives it to `dot`'s x here (red, up
+    // top), and to the nested artboard's `x` (its blue dot's, below); the host reads it.
+    let file = load(
+        r##"{ "type": "Artboard", "name": "Parent", "width": 120, "height": 20, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "level", "valueType": "number" } ] },
+          { "type": "Shape", "name": "dot", "y": 5, "children": [ { "type": "Rectangle", "width": 10, "height": 10 }, { "type": "Fill", "color": "#ff0000" },
+            { "type": "Bind", "source": "level", "property": "x" } ] },
+          { "type": "NestedArtboard", "artboard": "Child", "children": [ { "type": "Bind", "source": "level", "into": "x" } ] },
+          { "type": "Animation", "name": "rise", "fps": 10, "duration": 10, "children": [
+            { "type": "Track", "target": "level", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": 0 }, { "type": "Key", "frame": 10, "value": 100 } ] } ] } ] },
+        { "type": "Artboard", "name": "Child", "width": 120, "height": 20, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "x", "valueType": "number" } ] },
+          { "type": "Shape", "y": 15, "children": [ { "type": "Rectangle", "width": 10, "height": 10 }, { "type": "Fill", "color": "#0000ff" },
+            { "type": "Bind", "source": "x", "property": "x" } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    inst.advance(0.5);
+    assert_eq!(inst.number("level"), Some(50.0));
+    let at = pixels(&mut inst);
+    assert_eq!((at(50, 5), at(50, 15), at(10, 5)), (RED, [0, 0, 255, 255], CLEAR));
+    // And it settles once it is there.
+    inst.advance(1.0);
+    assert!(!inst.advance(0.1), "nothing changes after the animation's end");
+    // A bool keyed straight from 0 to 1 is whole: 0, then 1 from half way.
+    let lit = load(
+        r##"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "on", "valueType": "bool" } ] },
+          { "type": "Animation", "fps": 10, "duration": 10, "children": [
+            { "type": "Track", "target": "on", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": 0 }, { "type": "Key", "frame": 10, "value": 1 } ] } ] } ] }"##,
+    );
+    let mut on = play(&lit);
+    on.advance(0.3);
+    let early = on.number("on");
+    on.advance(0.4);
+    assert_eq!((early, on.number("on")), (Some(0.0), Some(1.0)));
+    // (Its `value` is the Property's where a Shape has its name too.)
+    let shared = load(
+        r##"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "on", "valueType": "number" } ] },
+          { "type": "Shape", "name": "on" },
+          { "type": "Animation", "fps": 10, "duration": 10, "children": [
+            { "type": "Track", "target": "on", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": 7 } ] } ] } ] }"##,
+    );
+    assert_eq!(play(&shared).number("on"), Some(7.0));
+    // (A Property is keyed by its `value` alone.)
+    let colored = r##"{ "zuri": 1, "children": [ { "type": "Artboard", "children": [
+      { "type": "ViewModel", "children": [ { "type": "Property", "name": "tint", "valueType": "color" } ] },
+      { "type": "Animation", "children": [ { "type": "Track", "target": "tint", "property": "colorValue", "children": [ { "type": "Key", "colorValue": "#ff0000" } ] } ] } ] } ] }"##;
+    for source in [colored.to_string(), colored.replace(r#""property": "colorValue""#, r#""property": "value""#)] {
+        let error = json::compile(&source, &|_| unreachable!()).expect_err("refused").to_string();
+        assert!(error.contains("a Property is keyed by its `value`, and only a number"), "{error}");
+    }
+}

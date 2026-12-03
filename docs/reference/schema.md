@@ -217,7 +217,7 @@ Where its parent's `drawAt` can draw what is in the parent: just over (or under)
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
-| `target` | reference |  | Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under. |
+| `target` | reference |  | Track: the object to animate, or a view-model Property (its `value`). Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under. |
 | `place` | `over` `under` | `over` | DrawTarget: whether what it moves is drawn just over its `target` (and what is in it) or just under. |
 
 ## Clip
@@ -372,7 +372,7 @@ Animates one property of one object through its Key children. Lives inside Anima
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
-| `target` | reference |  | Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under. |
+| `target` | reference |  | Track: the object to animate, or a view-model Property (its `value`). Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under. |
 | `property` | property-name |  | Name of the property to animate or bind. |
 
 ## Constraint
@@ -383,7 +383,7 @@ Makes its parent follow another object: its position, rotation or scale, a dista
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `constrain` | `translation` `rotation` `scale` `transform` `distance` `followPath` `ik` | `translation` | What a Constraint takes from its target: its position, rotation, scale or all three; a `distance` to keep from it; a place along its outline (`followPath`); or, on a Bone, `ik`: turn this bone and its parents so that its far end reaches the target. |
-| `target` | reference |  | Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under. |
+| `target` | reference |  | Track: the object to animate, or a view-model Property (its `value`). Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under. |
 | `strength` | number | `1.0` | How much of the constraint applies, 0..1. Animate it to blend a constraint in and out. Modifier: how much of its change applies. |
 | `axis` | `both` `x` `y` | `both` | `translation` and `scale` Constraints: the axis to take from the target. The other keeps its own value. |
 | `factor` | number | `1.0` | `translation`, `rotation` and `scale` Constraints (not `transform`): what is copied is multiplied by this. 0.5 follows at half the rate, -1 goes the other way. |
@@ -427,7 +427,7 @@ Binds its parent Path to a Bone, so that the outline bends when the bone moves: 
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
-| `target` | reference |  | Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under. |
+| `target` | reference |  | Track: the object to animate, or a view-model Property (its `value`). Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under. |
 | `weights` | string |  | Skin: how firmly the bone holds each point of the Path, from 0 to 1, as numbers separated by spaces: one per point, in the order of the path data. A line (`M`, `L`, `H`, `V`) has one point; every curve has three, its two handles and then its end (`C`; `S`, `Q` and `T` each become one such curve, an arc `A` one per quarter turn). A point goes with its bones in proportion to their weights. Without `weights` the bone holds every point alike. `auto`, in the source: the numbers are worked out when the file is built, each point held by the Path's Skins, which are then all `auto`, the more the nearer their bones are to it (as the document's own values place them, before Constraints). |
 | `bind` | string |  | Skin: how the Path was bound to the bone: six numbers, `a b c d tx ty`, of the matrix that takes a point of the Path, in its own space as it was then, into the bone's space as it was then (a point is at `a·x + c·y + tx`, `b·x + d·y + ty`). The Path's points are where they were then, and each goes with its bones from there. Without it the Path is bound as the document's own values pose it. |
 
@@ -660,7 +660,7 @@ Turns a pointer event on `target`, a key, or a change of a view-model Property, 
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
-| `target` | reference |  | Track: the object to animate. Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under. |
+| `target` | reference |  | Track: the object to animate, or a view-model Property (its `value`). Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under. |
 | `event` | `enter` `exit` `down` `up` `click` `move` `change` `keyDown` `keyUp` `drag` `focus` `blur` | `enter` | What a Listener reacts to: a pointer event on its `target`; `drag`: each move of the pointer after it was pressed on the `target`, wherever it has gone since, until it is let go; `change`: the Property named by `with` got a new value (or, for a trigger, fired); `keyDown` / `keyUp`: the host reported a key (see `key`), with a `target` (which has a Focus) only while the focus is on it or inside it; `focus` / `blur`: the focus came onto its `target` (or inside it) or left it. |
 | `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
 | `action` | `set` `toggle` `fire` `add` | `set` | What a Listener or Action does to its input: set it to `value`, toggle a bool, fire a trigger, or add `value`. |

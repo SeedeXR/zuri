@@ -77,9 +77,12 @@ pub struct Key {
     pub ease: [f32; 4],
 }
 pub struct Track {
+    /// What it keys: a node's property, or (`node` `NONE`) the view-model Property of the
+    /// slot `slot`'s value.
     pub node: u32,
     pub prop: u16,
     pub keys: Vec<Key>,
+    pub slot: u32,
 }
 pub struct Anim {
     pub name: String,
@@ -808,8 +811,10 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         let mut tracks = Vec::new();
         for tr in kids(a, t::TRACK) {
             let (Some(target), Some(def)) = (o(tr).uint(p::TARGET), o(tr).uint(p::PROPERTY).and_then(|k| schema::prop(k as u16))) else { continue };
-            let Some(node) = out.local.get(&(target as u32)).copied() else {
-                bail!("{}: track target is not a drawable object of this artboard", describe(objects, a as usize));
+            let (node, slot) = match (out.local.get(&(target as u32)), slot_of.get(&(target as u32))) {
+                (Some(&node), _) => (node, NONE),
+                (None, Some(&slot)) => (NONE, slot as u32),
+                _ => bail!("{}: track target is not a drawable object or a Property of this artboard", describe(objects, a as usize)),
             };
             let mut order: Vec<(f32, u32)> = kids(tr, t::KEY).map(|k| (f(o(k), p::FRAME), k)).collect();
             sort_keyed(&mut order);
@@ -833,7 +838,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                 };
                 keys.push(Key { frame, val, interp, ease });
             }
-            tracks.push(Track { node, prop: def.key, keys });
+            tracks.push(Track { node, prop: def.key, keys, slot });
         }
         anim_of.insert(a, out.anims.len());
         out.anims.push(Anim {
@@ -862,7 +867,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         for (handle, key) in [(p::HANDLE_X, p::X_ANIMATION), (p::HANDLE_Y, p::Y_ANIMATION)] {
             let Some(a) = anim(node.obj, key) else { continue };
             // A handle moved by what a handle poses would chase itself from frame to frame.
-            if out.anims[a].tracks.iter().any(|tr| out.nodes[tr.node as usize].ty == t::JOYSTICK) {
+            if out.anims[a].tracks.iter().any(|tr| out.nodes.get(tr.node as usize).is_some_and(|node| node.ty == t::JOYSTICK)) {
                 bail!("{}: the animation a Joystick scrubs cannot move a Joystick's handle", describe(objects, node.obj as usize));
             }
             // (Where the object is, is its own `x` / `y`; of what it is in, the turn, the size and a Bone's length too.)

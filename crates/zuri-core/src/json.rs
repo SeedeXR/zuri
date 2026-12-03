@@ -304,12 +304,22 @@ pub fn compile(src: &str, load: Loader) -> Result<Vec<RawObject>> {
     for (idx, key, name, path) in std::mem::take(&mut c.refs) {
         let class = schema::expected_class(c.out[idx].type_key, key);
         let what = schema::CLASS_NAMES[class as usize];
-        let found = c.names.get(&(c.root_of[idx], class, name.clone())).or_else(|| c.names.get(&(GLOBAL, class, name.clone())));
+        let named = |class: u8| c.names.get(&(c.root_of[idx], class, name.clone())).or_else(|| c.names.get(&(GLOBAL, class, name.clone())));
+        // (A Track keys a drawn object's property, or a view-model Property's `value`: the
+        // Property first, for that, where a drawn object has its name too.)
+        let tracked = c.out[idx].type_key == t::TRACK && key == p::TARGET;
+        let valued = tracked && c.out[idx].uint(p::PROPERTY) == Some(p::VALUE as u64);
+        let found = if valued { named(3).or_else(|| named(class)) } else { named(class).or_else(|| named(3).filter(|_| tracked)) };
         match found {
             Some(Some(target)) => {
                 let (want, got) = (schema::ref_types(c.out[idx].type_key, key), c.out[*target as usize].type_key);
                 if !want.is_empty() && !want.contains(&got) {
                     bail!("{path}: \"{name}\" is a {}; this needs: {}", names_of(&[got]), names_of(want));
+                }
+                // (A Property is keyed by its `value`: a number, a bool or an enum's.)
+                let numbered = matches!(c.out[*target as usize].uint(p::VALUE_TYPE).unwrap_or(0), 0 | 1 | 5);
+                if got == t::PROPERTY_NODE && tracked && !(valued && numbered) {
+                    bail!("{path}: a Property is keyed by its `value`, and only a number, a bool (0 or 1) or an enum (its place)");
                 }
                 // A Track animates a property of its target: one that object has.
                 let keyed = c.out[idx].uint(p::PROPERTY).filter(|_| c.out[idx].type_key == t::TRACK).and_then(|k| schema::prop(k as u16));
@@ -323,11 +333,12 @@ pub fn compile(src: &str, load: Loader) -> Result<Vec<RawObject>> {
                 let mut known: Vec<&str> = c
                     .names
                     .keys()
-                    .filter(|(scope, cl, _)| (*scope == c.root_of[idx] || *scope == GLOBAL) && *cl == class)
+                    .filter(|(scope, cl, _)| (*scope == c.root_of[idx] || *scope == GLOBAL) && (*cl == class || (tracked && *cl == 3)))
                     .map(|(_, _, n)| n.as_str())
                     .collect();
                 known.sort_unstable();
                 known.dedup();
+                let what = if tracked { "drawable object or Property" } else { what };
                 bail!("{path}: no {what} is named \"{name}\" here. Available: {}", if known.is_empty() { "(none)".to_string() } else { known.join(", ") })
             }
         }
@@ -616,7 +627,7 @@ mod tests {
         let e = err(r#"{"children":[{"type":"Artboard","children":[{"type":"Shape","blendMode":"shiny"}]}]}"#);
         assert!(e.contains("one of: normal, multiply"), "{e}");
         let e = err(r#"{"children":[{"type":"Artboard","children":[{"type":"Animation","children":[{"type":"Track","target":"ghost","property":"x"}]}]}]}"#);
-        assert!(e.contains("no drawable object is named \"ghost\""), "{e}");
+        assert!(e.contains("no drawable object or Property is named \"ghost\""), "{e}");
         let e = err(
             r#"{"children":[{"type":"Artboard","children":[{"type":"Node","name":"a"},{"type":"Node","name":"a"},{"type":"Animation","children":[{"type":"Track","target":"a","property":"x"}]}]}]}"#,
         );

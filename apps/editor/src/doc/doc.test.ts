@@ -128,6 +128,25 @@ test('references resolve like the compiler and list sensible candidates', () => 
   assert.equal(resolveRef(schema, scene, pic.id, 'x', 'photo'), undefined);
 });
 
+test('a Track that keys a view-model Property follows it, renamed or removed', () => {
+  const key = (frame: number, value: number) => node('Key', { frame, value });
+  const roots = [
+    node('Artboard', { name: 'a' }, [
+      node('ViewModel', { name: 'vm' }, [node('Property', { name: 'level', valueType: 'number' })]),
+      node('Shape', { name: 'level' }),
+      node('Animation', { name: 'rise' }, [node('Track', { target: 'level', property: 'value' }, [key(0, 0), key(10, 1)])]),
+    ]),
+  ];
+  const level = roots[0].children[0].children[0];
+  const track = roots[0].children[2].children[0];
+  // (Its `value` is the Property's: not the Shape of that name.)
+  assert.equal(resolveRef(schema, roots, track.id, 'target', 'level')?.type, 'Property');
+  const renamed = rename(roots, level.id, 'power', schema);
+  assert.equal(find(renamed, track.id)?.props.target, 'power');
+  compiles(renamed);
+  assert.equal(find(removeWithDependents(renamed, new Set([level.id]), schema), track.id), undefined);
+});
+
 test('rename follows references; names stay unique', () => {
   const roots = example('hello');
   const ball = byName(roots, 'ball');

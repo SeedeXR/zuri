@@ -26,8 +26,9 @@ mkdirSync(dist, { recursive: true });
 // Raised from 97,900 the same day for a Layout's margins and absolute places by its
 // parent's end or flow: 98,014 here, cut from 98,066. Lowered to 96,200 the same day: the
 // player's HashMaps became sorted lists (`file::Ids`), 2.3 KB of hashing gone, as fast:
-// 95,763 here.)
-const LITE_LIMIT = 96_200; // bytes, brotli: a tripwire, not the budget (100 KB)
+// 95,763 here; with a Track that keys a view-model Property (cut from 96,171) 96,028 in
+// the gate, so 96,400, as CI's builds run about 125 bytes larger.)
+const LITE_LIMIT = 96_400; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

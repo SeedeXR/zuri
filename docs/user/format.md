@@ -324,6 +324,9 @@ and can paint its own box:
   scene then settles), a loop and a pingpong run the other way; a seek goes to that
   time of the timeline, and it plays on backwards from there; a State's `exitTime`
   counts what has been played, either way.
+- A **Track** can also key a view-model Property: its `target` is the Property's name and
+  its `property` `value` (a number, a bool as 0 or 1, an enum's place); a Bind carries
+  it on, into a nested artboard too.
 - A **Track** animates one property of one object. Any number or color property can be
   animated, including gradient stops, trim values, 3D rotation, shader parameters and font weight.
   The property has to be one the `target` has, and one that holds a value: a Stroke

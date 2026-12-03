@@ -87,11 +87,19 @@ export function resolveRef(schema: Schema, roots: readonly Node[], ownerId: stri
   const path = pathTo(roots, ownerId);
   const cls = path && propDef(schema, path.at(-1)!.type, prop)?.target;
   if (!path || !cls || typeof name !== 'string') return undefined;
-  const match = (n: Node) => classOf(schema, n.type) === cls && n.props.name === name;
-  const local = [...walk([path[0]])].filter(match);
-  if (local.length) return local.length === 1 ? local[0] : undefined;
-  const global = roots.filter(match);
-  return global.length === 1 ? global[0] : undefined;
+  const find = (cls: string | undefined) => {
+    const match = (n: Node) => classOf(schema, n.type) === cls && n.props.name === name;
+    const local = [...walk([path[0]])].filter(match);
+    if (local.length) return local.length === 1 ? local[0] : undefined;
+    const global = roots.filter(match);
+    return global.length === 1 ? global[0] : undefined;
+  };
+  // (A Track keys a drawn object, or a view-model Property's `value`: the Property first, for
+  // that, as the compiler looks.)
+  const owner = path.at(-1)!;
+  if (owner.type !== 'Track' || prop !== 'target') return find(cls);
+  const property = classOf(schema, 'Property');
+  return owner.props.property === 'value' ? (find(property) ?? find(cls)) : (find(cls) ?? find(property));
 }
 
 /**

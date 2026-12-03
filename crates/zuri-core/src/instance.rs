@@ -941,6 +941,22 @@ impl Instance {
         let frame = if a.quantize && frame < a.duration { (frame + (frame.abs().max(1.0) * 1e-6).min(0.01)).floor() } else { frame };
         for tr in &a.tracks {
             let Some(mut v) = sample(tr, frame) else { continue };
+            // A view-model Property's value: mixed as what does not blend is, there from half
+            // way (so that stacked and direct states do not heap up on what the last frame
+            // left), and a bool's or an enum's whole and one it has.
+            // ponytail: a number of two states half each is the one keyed second; blended,
+            // from a value taken once, if a file keys one in a blend.
+            if tr.node == NONE {
+                let (s, PVal::F(to)) = (tr.slot as usize, v) else { continue };
+                let def = &self.def().vm[s];
+                let most = if def.ty == 5 { def.options.len().saturating_sub(1) as f32 } else { 1.0 };
+                let to = if def.ty == 0 { to } else { to.round().clamp(0.0, most) };
+                if mix >= 0.5 {
+                    self.dirty |= self.vm[s].num != to;
+                    self.vm[s].num = to;
+                }
+                continue;
+            }
             if mix < 1.0 {
                 v = mixed(self.get(tr.node, tr.prop), v, mix, tr.prop);
             }
@@ -1081,7 +1097,7 @@ impl Instance {
 
     /// The current value of every property `st`'s animations drive.
     fn pose(&self, ab: &Artboard, st: &State) -> Vec<(u32, u16, PVal)> {
-        let tracks = st.anim.into_iter().chain(st.blend.iter().map(|b| b.0)).flat_map(|a| &ab.anims[a].tracks);
+        let tracks = st.anim.into_iter().chain(st.blend.iter().map(|b| b.0)).flat_map(|a| &ab.anims[a].tracks).filter(|tr| tr.node != NONE);
         let value = |tr: &Track| self.get(tr.node, tr.prop).cloned().or_else(|| unset(tr.prop));
         // Each property once, however many of the animations key it.
         // ponytail: a scan of what is listed so far, O(n²) in the properties a state keys;
