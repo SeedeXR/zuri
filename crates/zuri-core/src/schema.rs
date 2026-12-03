@@ -115,7 +115,7 @@ props! {
     POSITION = 28, "position", Float, 0.0, "Gradient stop position, 0..1. `followPath` Constraint: where along the target's outline, 0..1 (it wraps, so it can be animated past 1). Text with `follow`: where along the outline the text sits.";
     BLEND_MODE = 29, "blendMode", Enum(names(&["normal", "multiply", "screen", "overlay", "darken", "lighten", "colorDodge", "colorBurn", "hardLight", "softLight", "difference", "exclusion", "hue", "saturation", "color", "luminosity"])), 0.0, "How the shape's paints combine with what is beneath.";
     CLIP = 30, "clip", Bool, 1.0, "Clip content to the artboard bounds.";
-    SOURCE = 31, "source", Ref, 0.0, "Clip: the Shape (or Text, Image, Model) whose outline clips. Bind: the view-model Property to read. ScriptInput: the view-model Property whose value it is.";
+    SOURCE = 31, "source", Ref, 0.0, "Clip: the Shape (or Text, Image, Model) whose outline clips, or a group whose Shapes do. Bind: the view-model Property to read. ScriptInput: the view-model Property whose value it is.";
     ASSET = 32, "asset", Ref, 0.0, "The ImageAsset, FontAsset, MeshAsset or ShaderAsset this object uses, or the AudioAsset an Event plays.";
     TEXT = 33, "text", Str, 0.0, "The text to display. Newlines start new lines.";
     SIZE = 34, "size", Float, 16.0, "Font size in artboard units.";
@@ -305,7 +305,7 @@ types! {
     RADIAL_GRADIENT = 12, "RadialGradient", [NAMED, &[X0, Y0, RADIUS]], [FILL, STROKE], "Gradient outward from a center. Needs GradientStop children.";
     GRADIENT_STOP = 13, "GradientStop", [NAMED, &[COLOR, POSITION]], [LINEAR_GRADIENT, RADIAL_GRADIENT], "One color along a gradient.";
     FOCUS = 58, "Focus", [&[CAN_FOCUS, TRAVERSE, EDGE]], [NODE, SHAPE, IMAGE, TEXT_NODE, MODEL, BONE, LAYOUT], "Its parent can have the keyboard's focus: Tab goes from one to the next in the document's order, a key Listener on it hears keys while it has focus, and `focus` / `blur` Listeners hear focus come and go. One with others inside it is a scope for them (`edge`). Rive's FocusData.";
-    CLIP_NODE = 14, "Clip", [&[SOURCE, FILL_RULE, INVERT]], [NODE, SHAPE, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, BONE, LAYOUT], "Clips its parent (and everything inside it) to the outline of `source`: a Shape, a Text, or the box of an Image or Model. With `fillRule` `evenodd`, to where an odd number of the outline's paths overlap: one path in another cuts a hole; `clockwise`, to what is wound clockwise (the path's own way round). With `invert`, to everything but the outline.";
+    CLIP_NODE = 14, "Clip", [&[SOURCE, FILL_RULE, INVERT]], [NODE, SHAPE, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, BONE, LAYOUT], "Clips its parent (and everything inside it) to the outline of `source`: a Shape, a Text, or the box of an Image or Model; a group (a Node or Bone) clips to all the Shapes drawn in it, each where it stands, as one (none: all is clipped away, as Rive's). With `fillRule` `evenodd`, to where an odd number of the outline's paths overlap: one path in another cuts a hole; `clockwise`, to what is wound clockwise (the path's own way round). With `invert`, to everything but the outline.";
     IMAGE = 15, "Image", [NAMED, XF, DRAWN, SIZED, &[ASSET, SLICE_LEFT, SLICE_TOP, SLICE_RIGHT, SLICE_BOTTOM]], [ARTBOARD, NODE, SHAPE, BONE, LAYOUT], "A bitmap from an ImageAsset, centered on its position. Width/height 0 = the image's own size.";
     TEXT_NODE = 16, "Text", [NAMED, XF, DRAWN, &[TEXT, ASSET, SIZE, WIDTH, HEIGHT, ALIGN, VERTICAL_ALIGN, OVERFLOW, NO_WRAP, LINE_HEIGHT, LETTER_SPACING, PARAGRAPH_SPACING, WEIGHT, AXES, FOLLOW, POSITION]], [ARTBOARD, NODE, SHAPE, BONE, LAYOUT], "Text set in a FontAsset, painted by its Fill/Stroke children. `width` > 0 wraps lines.";
     NESTED_ARTBOARD = 17, "NestedArtboard", [NAMED, XF, DRAWN, &[ARTBOARD_REF, PLAY, COUNT, FLOW, GAP, WRAP_AFTER, MAX_WIDTH, MAX_HEIGHT]], [ARTBOARD, NODE, SHAPE, BONE, LAYOUT], "A live instance of another artboard (a reusable component). Bind children with `into` pass it data. With a `count` it is a list: that many copies in a row or a column, or in a grid: with `wrapAfter` so many to a line, with `maxWidth` (`maxHeight` in a column) as many as fit.";
@@ -432,7 +432,7 @@ pub fn ref_types(owner: u16, prop: u16) -> &'static [u16] {
         (EVENT_NODE, ASSET) => &[AUDIO_ASSET],
         (BIND, SCRIPT) => &[SCRIPT_ASSET],
         (LISTENER, TARGET) | (CONDITION, FOCUSED) => &[NODE, SHAPE, TEXT_NODE, IMAGE, MODEL, BONE, LAYOUT],
-        (CLIP_NODE, SOURCE) => &[SHAPE, TEXT_NODE, IMAGE, MODEL, LAYOUT],
+        (CLIP_NODE, SOURCE) => &[NODE, SHAPE, TEXT_NODE, IMAGE, MODEL, BONE, LAYOUT],
         (CONSTRAINT, TARGET) | (LISTENER, ALIGN_TARGET) | (JOYSTICK, HANDLE_SOURCE) => &[NODE, SHAPE, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, BONE, LAYOUT],
         (TEXT_NODE, FOLLOW) => &[SHAPE],
         (SKIN, TARGET) => &[BONE],

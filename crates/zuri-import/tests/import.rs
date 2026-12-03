@@ -1765,7 +1765,6 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
     };
     let at = |px: &[u8], x: u32| pixel(px, 200, x, 50);
     let (red, green, none) = ([255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 0, 0]);
-    let not_one = "clipping by what is not one Shape of the document (by several, or by one that holds others)";
     let no_shape = "clipping by what has no Shape that shows (Rive draws nothing of what is clipped: it is drawn whole)";
 
     // A group (place 1) that holds a red bar right across (2 to 5), clipped to a
@@ -1795,14 +1794,15 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
     assert_eq!((at(&px, 50), at(&px, 150), notes.len()), (red, none, 0));
 
     // Clipped to a group that holds one Shape: to that Shape. To a group that holds two,
-    // or none, or to a Shape that holds a Shape (which is a group in the document):
-    // not clipped, and said.
+    // or to a Shape that holds a Shape (which is a group in the document): to all of
+    // them, each where it stands (two side by side: the second 50 further on). To one that
+    // holds none: not clipped, and said.
     let grouped = |held: &[u64]| {
         let mut objects = vec![(2, vec![(parent, U(0))])];
         objects.extend(boxed(2, 1, 100.0, 200.0, 0xffff_0000, 0));
         objects.push((2, vec![(parent, U(0))]));
         for (n, within) in held.iter().enumerate() {
-            objects.extend(boxed(7 + 4 * n as u64, *within, 50.0, 40.0, 0xff00_ff00, 1));
+            objects.extend(boxed(7 + 4 * n as u64, *within, 50.0 * (n + 1) as f32, 40.0, 0xff00_ff00, 1));
         }
         // (The bar itself is what is clipped here, not its group.)
         objects.push((42, vec![(parent, U(2)), (92, U(6))]));
@@ -1810,10 +1810,22 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
     };
     let (px, _, notes) = grouped(&[6]);
     assert_eq!((at(&px, 50), at(&px, 150), notes.len()), (red, none, 0));
-    for (held, why) in [(&[6, 6][..], not_one), (&[], no_shape), (&[6, 7], not_one)] {
+    for held in [&[6, 6][..], &[6, 7]] {
         let (px, source, notes) = grouped(held);
-        assert_eq!((at(&px, 150), notes, source.contains("Clip")), (red, vec![why.to_string()], false), "{held:?}");
+        let side_by_side = if held == [6, 6] { red } else { none };
+        assert_eq!((at(&px, 50), at(&px, 75), at(&px, 100), notes.len(), source.contains("Clip")), (red, none, side_by_side, 0, true), "{held:?}");
     }
+    let (px, source, notes) = grouped(&[]);
+    assert_eq!((at(&px, 150), notes, source.contains("Clip")), (red, vec![no_shape.to_string()], false));
+    // (A layout that holds several is no group in Zuri: a Clip to it would be to its box.)
+    let mut laid = vec![(2, vec![(parent, U(0))])];
+    laid.extend(boxed(2, 1, 100.0, 200.0, 0xffff_0000, 0));
+    laid.push((409, vec![(parent, U(0)), (7, F(200.0)), (8, F(100.0))]));
+    laid.extend([boxed(7, 6, 50.0, 40.0, 0xff00_ff00, 1), boxed(11, 6, 100.0, 40.0, 0xff00_ff00, 1)].concat());
+    laid.push((42, vec![(parent, U(2)), (92, U(6))]));
+    let (px, source, notes) = scene(laid);
+    let several = "clipping by what holds several Shapes and is no group (a layout: it is drawn whole)";
+    assert_eq!((at(&px, 150), notes.contains(&several.to_string()), source.contains("Clip")), (red, true, false), "{notes:?}");
     // A Shape whose paths are all hidden is none (128: a path's flags): of two in the
     // group, the one that shows is clipped to. Nor is one in what a Solo does not show
     // (296: which of what it holds it shows): the bar is clipped to the square at 150.
@@ -1835,15 +1847,15 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
     objects.push((42, vec![(parent, U(1)), (92, U(6))]));
     let (px, _, notes) = scene(objects);
     assert_eq!((at(&px, 50), at(&px, 150), notes.len()), (none, red, 0));
-    // (A Shape that holds a group or a Shape is a group in the document: the Clip that
-    // was made to it is taken out again.)
+    // (A Shape that holds a group or a Shape is a group in the document: the Clip is to
+    // that group, which holds the Shape.)
     for held in [2, 3] {
         let mut nested = vec![(2, vec![(parent, U(0))])];
         nested.extend(boxed(2, 1, 100.0, 200.0, 0xffff_0000, 0));
         nested.extend(boxed(6, 0, 50.0, 40.0, 0xff00_ff00, 0));
         nested.extend([(held, vec![(parent, U(6))]), (42, vec![(parent, U(2)), (92, U(6))])]);
         let (px, source, notes) = scene(nested);
-        assert_eq!((at(&px, 150), notes, source.contains("Clip")), (red, vec![not_one.to_string()], false));
+        assert_eq!((at(&px, 50), at(&px, 150), notes.len(), source.contains("Clip")), (red, none, 0, true));
     }
 
     // All of an artboard clipped: what is in it is, and its own paint is not.

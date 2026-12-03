@@ -101,8 +101,41 @@ fn clip_restricts_a_subtree_to_another_shapes_outline() {
     let file = File::load(&format::write(&json::compile(&boxed("frame"), &|_| unreachable!()).unwrap(), 0).unwrap()).unwrap();
     let at = pixels(&mut play(&file));
     assert_eq!((at(50, 50), at(58, 58), at(62, 50)), (RED, RED, CLEAR));
-    let err = json::compile(&boxed("group"), &|_| unreachable!()).unwrap_err().0;
-    assert!(err.contains("\"group\" is a Node; this needs: Shape, Text, Image, Model"), "{err}");
+
+    // A group clips to all the outlines drawn in it, each where it stands, as one (as
+    // Rive's ClippingShape by what holds several Shapes): a dot at 35 (25 in the group,
+    // which is at 10) and a square at 85, and not between them (an Image's box is no
+    // Shape: not at 60); the pointer too.
+    let holes = r##"{ "type": "Artboard", "width": 100, "height": 100, "children": [
+          { "type": "Node", "name": "holes", "x": 10, "children": [
+            { "type": "Shape", "x": 25, "y": 50, "children": [ { "type": "Ellipse", "width": 20, "height": 20 } ] },
+            { "type": "Image", "x": 50, "y": 50, "width": 10, "height": 10 },
+            { "type": "Node", "children": [ { "type": "Shape", "x": 75, "y": 50, "children": [ { "type": "Rectangle", "width": 20, "height": 20 } ] } ] } ] },
+          { "type": "Node", "children": [
+            { "type": "Clip", "source": "holes" },
+            { "type": "Shape", "name": "hit", "x": 50, "y": 50, "children": [ { "type": "Rectangle", "width": 100, "height": 100 }, { "type": "Fill", "color": "#ff0000" } ] } ] },
+          { "type": "Event", "name": "tapped" },
+          { "type": "StateMachine", "children": [
+            { "type": "Layer", "children": [ { "type": "State", "kind": "entry" } ] },
+            { "type": "Listener", "target": "hit", "event": "down", "emit": "tapped" } ] } ] }"##;
+    let mut inst = play(&load(holes));
+    let at = pixels(&mut inst);
+    assert_eq!((at(35, 50), at(85, 50), at(60, 50), at(35, 30)), (RED, RED, CLEAR, CLEAR));
+    let mut tapped = |x: f32| {
+        inst.pointer(zuri_core::Pointer::Down, x, 50.0);
+        inst.pointer(zuri_core::Pointer::Up, x, 50.0);
+        inst.take_events().len()
+    };
+    assert_eq!((tapped(60.0), tapped(85.0)), (0, 1));
+    // A group with no Shape clips all away (as Rive's draws nothing of what is clipped).
+    let empty = holes
+        .replace(r#""source": "holes""#, r#""source": "bare""#)
+        .replace(r#"{ "type": "Event", "name": "tapped" },"#, r#"{ "type": "Event", "name": "tapped" }, { "type": "Node", "name": "bare" },"#);
+    assert_eq!(pixels(&mut play(&load(&empty)))(85, 50), CLEAR);
+    // What has no outline and holds none is refused at compile time.
+    let src = format!(r#"{{ "zuri": 1, "children": [ {} ] }}"#, holes.replace(r#""source": "holes""#, r#""source": "tapped""#));
+    let err = json::compile(&src, &|_| unreachable!()).unwrap_err().0;
+    assert!(err.contains("no drawable object is named \"tapped\""), "{err}");
 }
 
 #[test]

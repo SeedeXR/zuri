@@ -14,7 +14,6 @@ binds of a color to a stop of a gradient that is faded (2)
 binds of what an animation keys (Rive's animation has it until the value changes; Zuri's bind, every frame) (2)
 binds of what is not in the document (4)
 binds through a converter that Zuri has no Bind for (a formula, a range, an interpolator and the like)
-clipping by what is not one Shape of the document (by several, or by one that holds others)
 constraints that follow what is not in the document
 dash offsets (before the offset, a path that is not a whole number of dashes and gaps long is dashed otherwise)
 elastic eases (Zuri's swing dies away a little otherwise than Rive's) (12)

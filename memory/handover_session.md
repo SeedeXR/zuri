@@ -5,6 +5,41 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 19:42:24 - Session 4 (continued): clipping by a group of Shapes
+
+**Found at the start of this unit.** beeb0ae (Feather) on `main`; 0787505 (the last two sample
+files, CC BY 4.0 as the owner said, authors not recorded) pushed to `ci`, its waiter running.
+Compared bound (Rive's player, `autoBind`): character-selection's title placed by Yoga (absolute,
+`positionBottom`, margins: known gaps), futuristic's layout. The samples' gaps counted: draw
+rules, clipping by several Shapes and elastic eases are in three each; clipping taken first
+(draw rules need a flat draw order in the runtime: Zuri draws by its tree; the next big unit).
+
+**Done.** `instance.rs: outlined`: a Clip's `source` may be a group (Node, Bone): it clips to
+all the Shapes drawn in it, each where it stands, as one path (`draw.rs`), as Rive's
+ClippingShape; any other source by its own outline, as before (so a Layout clipped to its box is
+still, `layouts_wrap`); an empty group clips all away (Rive draws nothing). `cut` (hit tests)
+by the same. Schema (Clip, `source`, `ref_types`), schema.md regenerated, format.md,
+importing.md, parity.md, the todo. `riv.rs`: a ClippingShape by what holds several Shapes comes
+in as a Clip to that group (a Shape holding others is a group in Zuri), its name kept
+(`whole`); a layout that holds several is left out and said (a Clip to it would be to its box).
+The three samples' clip notes are gone.
+
+**Verified.** `clip_restricts...` (a dot and a square in a group, not between, not an Image's
+box, the pointer alike; an empty group; refusal of what is no drawable),
+`a_rive_file_comes_in_with_its_clips_and_trims` (two side by side, a Shape in a Shape, none, a
+layout). Mutations killed: only direct children, hit test by the source alone, outlines placed
+by the source, groups refused, group names not kept, a group counting more than Shapes, every
+source walked, layouts taken as groups. Reviews: ponytail (no type filter where `contours` is
+empty anyway, stale comments; refused: `holds` as a set, since a group of one Shape keeps
+clipping to that Shape, which is made where its group may not be); code review (a Layout
+clipped to itself, schema.md, Texts and Images in a group, an empty group documented, the hit
+test's ponytail extended to overlapping outlines, the trail). Gates: verify.sh green here (lite 95,699 brotli); CI and the engines by the waiter.
+
+**Open.** Draw rules (a flat draw order in the runtime); elastic eases as Rive's; the layout
+gaps (margins, right and bottom, absolute placed by the parent).
+
+---
+
 ## 2026-12-03 19:13:26 - Session 4 (continued): the last two sample files, and the Feather's review
 
 **Found at the start of this unit.** beeb0ae (Rive's Feather) pushed to `ci`, its waiter

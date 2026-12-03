@@ -210,11 +210,11 @@ Its parent can have the keyboard's focus: Tab goes from one to the next in the d
 
 ## Clip
 
-Clips its parent (and everything inside it) to the outline of `source`: a Shape, a Text, or the box of an Image or Model. With `fillRule` `evenodd`, to where an odd number of the outline's paths overlap: one path in another cuts a hole; `clockwise`, to what is wound clockwise (the path's own way round). With `invert`, to everything but the outline. Lives inside Node, Shape, Image, Text, NestedArtboard, Model, Bone, Layout.
+Clips its parent (and everything inside it) to the outline of `source`: a Shape, a Text, or the box of an Image or Model; a group (a Node or Bone) clips to all the Shapes drawn in it, each where it stands, as one (none: all is clipped away, as Rive's). With `fillRule` `evenodd`, to where an odd number of the outline's paths overlap: one path in another cuts a hole; `clockwise`, to what is wound clockwise (the path's own way round). With `invert`, to everything but the outline. Lives inside Node, Shape, Image, Text, NestedArtboard, Model, Bone, Layout.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
-| `source` | reference |  | Clip: the Shape (or Text, Image, Model) whose outline clips. Bind: the view-model Property to read. ScriptInput: the view-model Property whose value it is. |
+| `source` | reference |  | Clip: the Shape (or Text, Image, Model) whose outline clips, or a group whose Shapes do. Bind: the view-model Property to read. ScriptInput: the view-model Property whose value it is. |
 | `fillRule` | `nonzero` `evenodd` `clockwise` | `nonzero` | Which regions of a self-overlapping path are inside: where the outline winds round them at all (`nonzero`), an odd number of times (`evenodd`), or clockwise more than the other way (`clockwise`, as Rive's: an outline wound the other way is a hole, or nothing; the way round is the path's own, so a mirror does not change it). |
 | `invert` | boolean | `false` | `ik` Constraint: the chain bends the other way. Modifier: it changes what is outside its range and leaves what is inside. Clip: it cuts to all but the outline of its `source` (a hole in the shape of it). |
 
@@ -693,7 +693,7 @@ Writes a view-model Property into `property` of the parent object every frame (o
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
-| `source` | reference |  | Clip: the Shape (or Text, Image, Model) whose outline clips. Bind: the view-model Property to read. ScriptInput: the view-model Property whose value it is. |
+| `source` | reference |  | Clip: the Shape (or Text, Image, Model) whose outline clips, or a group whose Shapes do. Bind: the view-model Property to read. ScriptInput: the view-model Property whose value it is. |
 | `property` | property-name |  | Name of the property to animate or bind. |
 | `mul` | number | `1.0` | Bind: multiply the source number by this before writing it. |
 | `add` | number | `0.0` | Bind: add this after multiplying. |
@@ -782,7 +782,7 @@ An input of the script of the Bind it is in: a field of the script's `self` by i
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
-| `source` | reference |  | Clip: the Shape (or Text, Image, Model) whose outline clips. Bind: the view-model Property to read. ScriptInput: the view-model Property whose value it is. |
+| `source` | reference |  | Clip: the Shape (or Text, Image, Model) whose outline clips, or a group whose Shapes do. Bind: the view-model Property to read. ScriptInput: the view-model Property whose value it is. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
 | `colorValue` | color |  | Color value of a Key, a Property, a Start, a ScriptInput or a Condition. |
 | `textValue` | string |  | String value of a Key, a Property, a Start, a ScriptInput or a Condition (also path data for `d` tracks). |

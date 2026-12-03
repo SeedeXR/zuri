@@ -2968,16 +2968,38 @@ impl Instance {
 
     /// Whether `n` and what is in it are hidden at `at`: outside the box of a Layout
     /// that scrolls, or where one of its Clips cuts it away.
-    // ponytail: a Clip's outline is tried by the usual rule, whatever `fillRule` it has:
-    // a hole that only the even-odd rule cuts can be touched.
+    // ponytail: a Clip's outline is tried by the usual rule, whatever `fillRule` it has,
+    // and a group's outlines one by one: a hole that only the even-odd rule cuts, or that
+    // two of them overlapping cut, can be touched; all of them as one path, if it matters.
     fn cut(&self, n: u32, at: P) -> bool {
         let ab = self.def();
         let node = &ab.nodes[n as usize];
         (node.ty == t::LAYOUT && self.u(n, p::SCROLL) != 0 && !self.hits(n, at))
             || node.children.iter().any(|c| {
                 ab.nodes[*c as usize].ty == t::CLIP_NODE
-                    && self.node_ref(*c, p::SOURCE).is_some_and(|source| self.hits(source, at) == (self.u(*c, p::INVERT) != 0))
+                    && self
+                        .node_ref(*c, p::SOURCE)
+                        .is_some_and(|source| self.outlined(source).iter().any(|o| self.hits(*o, at)) == (self.u(*c, p::INVERT) != 0))
             })
+    }
+
+    /// What a Clip whose `source` is `src` clips to: its own outline, or for a group (a
+    /// Node or Bone, which has none) the outlines of all the Shapes drawn in it, as Rive's
+    /// ClippingShape by what holds several. (Not what it clips: a Layout clipped to its
+    /// own box is clipped to the box alone.)
+    pub(crate) fn outlined(&self, src: u32) -> Vec<u32> {
+        let ty = |n: u32| self.def().nodes[n as usize].ty;
+        if !matches!(ty(src), t::NODE | t::BONE) {
+            return vec![src];
+        }
+        let (mut out, mut todo) = (Vec::new(), vec![src]);
+        while let Some(n) = todo.pop() {
+            if ty(n) == t::SHAPE {
+                out.push(n);
+            }
+            todo.extend(self.drawn_children(self.def(), n).iter());
+        }
+        out
     }
 
     /// Whether the Layouts that scroll around `n` show it at `at`: what is scrolled out

@@ -577,11 +577,11 @@ What is not imported: the command says which of these a file has ("not imported:
 - A rounded corner of a path that bones bend is rounded as it stands in the design,
   and its curve is carried by the bones of its corner: Rive rounds it again as it
   bends. A key of such a rounding is left out and said.
-- Clipping by what is not one Shape of the document: by a group that holds several
-  Shapes that show (Zuri clips to one outline), or by a Shape that holds other things
-  that are drawn (which is a group in the document). What was to be clipped is drawn
-  whole, and the command says so. So it is where what is named has no Shape that
-  shows at all, which in Rive draws nothing of what is clipped: said as well.
+- Clipping by what has no Shape that shows at all, which in Rive draws nothing of what
+  is clipped: it is drawn whole, and said. (Clipping by a group that holds several
+  Shapes, or by a Shape that holds others, comes in: a Clip to a group clips to all
+  the Shapes drawn in it, as Rive's.) So is clipping by what is left out of the
+  document, and by a layout that holds several Shapes (a Clip to it would be to its box).
 - A rectangle's corners of different radii (all are as its first), rounded corners on
   polygons and stars, corners rounded inwards, the additive
   blend mode, and a path inside a group that is inside a Shape.

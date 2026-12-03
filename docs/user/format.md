@@ -56,6 +56,8 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   `colorDodge`, `colorBurn`, `hardLight`, `softLight`, `difference`, `exclusion`, `hue`,
   `saturation`, `color`, `luminosity`.
 - A **Clip** child clips its parent to another shape: `{ "type": "Clip", "source": "mask" }`.
+  A `source` that is a group (a Node or Bone) clips to all the Shapes drawn in it, each
+  where it stands, as one; a group with none drawn clips all away (as Rive's does).
   With `"fillRule": "evenodd"` a path of the shape that lies in another cuts a hole;
   with `"clockwise"` only what is wound clockwise is in (a path wound the other way is
   a hole, or alone nothing; the way round is the path's own, so a mirror does not
@@ -887,7 +889,7 @@ Two more rules, both checked by the compiler:
 - A reference must reach the right kind of object: an Image's `asset` is an ImageAsset
   (Text: FontAsset, Model: MeshAsset, ShaderPaint: ShaderAsset), a Listener's `target` is
   something the pointer can hit (Node, Shape, Text, Image, Model), and a Clip's `source`
-  has an outline (Shape, Text, or the box of an Image or Model).
+  has an outline or holds Shapes (Shape, Text, the box of an Image or Model, or a group).
 
 ## The binary format, briefly
 `.zur` is: the bytes `ZURI`, a major and minor version, a table of contents listing every

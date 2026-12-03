@@ -92,10 +92,16 @@ impl Instance {
         for &c in &node.children {
             if ab.nodes[c as usize].ty == t::CLIP_NODE {
                 if let Some(src) = self.node_ref(c, p::SOURCE) {
-                    let sm = view.mul(&self.world[src as usize]);
-                    let mut cs = self.contours(src, TOLERANCE / sm.max_scale().max(1e-6));
-                    geom::transform_contours(&mut cs, &sm);
-                    r.push_clip(&cs, self.rule(c, &sm), self.u(c, p::INVERT) != 0);
+                    let mut cs = Vec::new();
+                    for o in self.outlined(src) {
+                        let om = view.mul(&self.world[o as usize]);
+                        let mut outline = self.contours(o, TOLERANCE / om.max_scale().max(1e-6));
+                        geom::transform_contours(&mut outline, &om);
+                        cs.extend(outline);
+                    }
+                    // ponytail: the rule's way round is the source's, mirrored or not; each
+                    // outline's own, if a group mirrors one of its Shapes and not the rest.
+                    r.push_clip(&cs, self.rule(c, &view.mul(&self.world[src as usize])), self.u(c, p::INVERT) != 0);
                     clips += 1;
                 }
             }

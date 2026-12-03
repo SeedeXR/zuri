@@ -204,11 +204,11 @@ struct Riv<'a> {
     names: BTreeMap<usize, String>,
     /// The objects that are in the document.
     made: BTreeSet<usize>,
-    /// For each ClippingShape that is on, the one Shape that what it names is or holds
-    /// (Zuri clips to one), or why there is none.
+    /// For each ClippingShape that is on, the one Shape that what it names is or holds, or
+    /// what it names where that holds several, or why there is none.
     sources: BTreeMap<usize, std::result::Result<usize, &'static str>>,
     /// The names of the Shapes that are in the document as a Shape (not as a group of
-    /// what they hold and themselves): what a Clip can be to.
+    /// what they hold and themselves), and of what clips by several: what a Clip can be to.
     whole: BTreeSet<String>,
     /// For each point of a path that is bound to bones (a vertex: itself, its handle in,
     /// its handle out): its four shares, each with which of the path's bones it is of
@@ -392,10 +392,8 @@ const CONSTRAINTS: [&str; 7] =
     ["TranslationConstraint", "RotationConstraint", "ScaleConstraint", "TransformConstraint", "DistanceConstraint", "FollowPathConstraint", "IKConstraint"];
 
 /// Why a clipping is left out.
-// ponytail: a Clip is to one Shape. Clipping to several would be a Clip that takes more
-// than one source and cuts to what any of them covers; to a Shape that holds others, a
-// name of its own for the Shape inside the group that it comes in as.
-const NOT_ONE: &str = "clipping by what is not one Shape of the document (by several, or by one that holds others)";
+const NOT_ONE: &str = "clipping by what is not in the document (it is drawn whole)";
+const SEVERAL: &str = "clipping by what holds several Shapes and is no group (a layout: it is drawn whole)";
 const NO_SHAPE: &str = "clipping by what has no Shape that shows (Rive draws nothing of what is clipped: it is drawn whole)";
 
 /// A point of a path that is bound to bones: its four shares, each with the bone it is
@@ -3815,8 +3813,10 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         r.properties.insert(board, kinds.clone());
         r.model = (model, kinds, known);
         // What something is clipped to is found by name too: the one Shape that a
-        // ClippingShape names or that what it names holds. (How many Shapes each object
-        // holds, itself with them, and one of them: nothing is deeper than `DEEPEST`.)
+        // ClippingShape names or that what it names holds, or what holds several (Zuri's
+        // Clip clips to all that is drawn in it, as Rive's to all its Shapes). (How many
+        // Shapes each object holds, itself with them, and one of them: nothing is deeper
+        // than `DEEPEST`.)
         let mut holds: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
         // (A Shape with no path that shows is none, nor is one in what a Solo does not show.)
         for &shape in places.iter().filter(|at| objects[**at].name() == "Shape" && r.inside[**at].iter().any(|path| r.shows(*path))) {
@@ -3826,9 +3826,12 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             }
         }
         for &clip in places.iter().filter(|at| objects[**at].name() == "ClippingShape" && objects[**at].u("isVisible", 1) != 0) {
-            let source = match place_of(&objects[clip], "sourceId", places).and_then(|source| holds.get(&source)) {
-                Some((1, shape)) => Ok(*shape),
-                Some(_) => Err(NOT_ONE),
+            let source = match place_of(&objects[clip], "sourceId", places).and_then(|source| Some((source, *holds.get(&source)?))) {
+                Some((_, (1, shape))) => Ok(shape),
+                // (What holds several is a group in Zuri, or a Shape that is: a layout clips
+                // by its box.)
+                Some((source, _)) if ["Node", "Solo", "Bone", "RootBone", "Shape"].contains(&objects[source].name()) => Ok(source),
+                Some(_) => Err(SEVERAL),
                 None => Err(NO_SHAPE),
             };
             r.sources.insert(clip, source);
@@ -3975,7 +3978,9 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         // a Skin before its bone was.
         let bones: BTreeSet<String> =
             jointed.iter().filter(|bone| r.made.contains(bone)).filter_map(|bone| r.names.get(bone).cloned()).chain(r.still.clone()).collect();
-        let (whole, mut gone, mut unaimed) = (std::mem::take(&mut r.whole), [0; 2], 0);
+        let (mut whole, mut gone, mut unaimed) = (std::mem::take(&mut r.whole), [0; 2], 0);
+        // (What holds several Shapes is clipped to as it is in the document.)
+        whole.extend(r.sources.values().filter_map(|source| source.ok()).filter(|at| r.made.contains(at)).filter_map(|at| r.names.get(&at).cloned()));
         for o in drawn.iter_mut() {
             r.aim(o, &mut unaimed);
             settle(o, &whole, &bones, &mut gone);
