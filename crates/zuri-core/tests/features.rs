@@ -2739,17 +2739,21 @@ fn focus_goes_round_by_tab_and_by_listeners() {
     picked.set_number("which", 2.0);
     picked.advance(0.0);
     assert!(!picked.key("Enter", true) && picked.number("n") == Some(1.0));
+    // (And it has lost the focus: nothing has it.)
+    assert_eq!(picked.focused(), None);
 
     // What hears the focus, or is given it, needs a Focus; and what hears it move does not
     // move it.
     for (bad, said) in [
-        (r#""event": "focus", "target": "n""#, "needs a Focus inside it"),
-        (r#""event": "blur""#, "needs a Focus inside it"),
-        (r#""event": "down", "target": "n", "focus": "target""#, "needs a Focus inside it"),
+        (r#""event": "focus", "target": "n""#, "needs a Focus"),
+        (r#""event": "blur""#, "needs a Focus"),
+        (r#""event": "down", "target": "n", "focus": "target""#, "needs a Focus"),
         (r#""event": "focus", "target": "f", "focus": "next""#, "does not move the focus itself"),
+        (r#""event": "down", "target": "scope", "focus": "target""#, "one that can have focus"),
     ] {
         let src = format!(
             r#"{{ "children": [ {{ "type": "Artboard", "children": [ {{ "type": "Node", "name": "n" }}, {{ "type": "Node", "name": "f", "children": [ {{ "type": "Focus" }} ] }},
+              {{ "type": "Node", "name": "scope", "children": [ {{ "type": "Focus", "canFocus": false }} ] }},
               {{ "type": "StateMachine", "children": [ {{ "type": "Listener", {bad} }} ] }} ] }} ] }}"#
         );
         let err = File::from_objects(json::compile(&src, &|_| unreachable!()).unwrap()).err().unwrap().0;
@@ -2802,7 +2806,7 @@ fn key_listeners_react_to_the_keys_the_host_reports() {
     for (bad, said) in [
         (r#""event": "click", "key": "Enter""#, "is for a keyDown or keyUp Listener"),
         (r#""event": "keyDown", "key": """#, "is for a keyDown or keyUp Listener"),
-        (r#""event": "keyDown", "target": "n""#, "needs a Focus inside it"),
+        (r#""event": "keyDown", "target": "n""#, "needs a Focus"),
     ] {
         let src = format!(
             r#"{{ "children": [ {{ "type": "Artboard", "children": [ {{ "type": "Node", "name": "n" }}, {{ "type": "StateMachine", "children": [ {{ "type": "Listener", {bad} }} ] }} ] }} ] }}"#
@@ -3992,6 +3996,41 @@ fn a_layout_let_go_of_goes_on_and_snaps() {
     let mut inst = play(&wrapped);
     inst.advance(0.0);
     assert_eq!(inst.property(object(inst.file(), "list"), p::SCROLLED), Some(20.0));
+
+    // The wheel: a list that snaps stays where the wheel put it while the wheel may turn
+    // again (there is more to come), then goes to the nearest child's start, and settles;
+    // one that does not snap stays.
+    let wheeled = |list: &str| {
+        let mut inst = play(&load(&source(list)));
+        drop(pixels(&mut inst));
+        assert!(inst.wheel(30.0, 40.0, 0.0, 13.0));
+        inst.advance(0.0);
+        let waits = inst.advance(0.1);
+        (pos(&inst), waits, rest(&mut inst))
+    };
+    assert_eq!(wheeled(r#""snap": true,"#), (13.0, true, (25.0, true)));
+    assert_eq!(wheeled(""), (13.0, false, (13.0, true)));
+    // Pressed before it snaps, it is the press's: it stays under it, and snaps when let go.
+    let mut held = play(&load(&source(r#""snap": true,"#)));
+    drop(pixels(&mut held));
+    held.wheel(30.0, 40.0, 0.0, 13.0);
+    held.pointer(Pointer::Down, 30.0, 40.0);
+    held.advance(0.3);
+    held.advance(0.3);
+    assert_eq!(pos(&held), 13.0);
+    held.pointer(Pointer::Up, 30.0, 40.0);
+    assert_eq!(rest(&mut held), (25.0, true));
+    // Snapping after the wheel, it is stopped by a press as one let go of is.
+    let mut stopped = play(&load(&source(r#""snap": true,"#)));
+    drop(pixels(&mut stopped));
+    stopped.wheel(30.0, 40.0, 0.0, 13.0);
+    stopped.advance(0.2);
+    stopped.advance(0.01);
+    let going = pos(&stopped);
+    assert!(going > 13.0 && going < 25.0, "{going}");
+    stopped.pointer(Pointer::Down, 30.0, 40.0);
+    stopped.advance(0.5);
+    assert_eq!(pos(&stopped), going);
 }
 
 #[test]
@@ -6177,11 +6216,12 @@ fn a_host_sets_how_long_and_how_much_scripts_may_take() {
     assert!(at.elapsed() < Duration::from_millis(500), "{:?}", at.elapsed());
     let said = inst.script_errors();
     assert!(!said.is_empty() && said.iter().all(|e| e.contains("time limit")), "{said:?}");
-    // A frame's time for scripts (1 ms; a call may take 2 s, so a slow build is no matter):
+    // A frame's time for scripts (1 ms; a call may take 10 s, so a slow build is no matter: in
+    // the sandbox, unoptimized, on CI's Mac, 2 s was too near, 2026-12-03):
     // the first call spends it, the second Bind waits for the next frame (as it was), and
     // the frame says there is more to come.
     let file = scene(300_000, "");
-    assert!(file.set_script_limits(2000, 1, 64));
+    assert!(file.set_script_limits(10_000, 1, 64));
     let mut inst = Instance::new(&file, 0).unwrap();
     inst.autoplay();
     assert!(inst.advance(0.0));

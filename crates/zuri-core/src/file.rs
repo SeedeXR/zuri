@@ -960,10 +960,12 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             }
             // What hears the focus, or is given it, has a Focus.
             let focus = u(o(l), p::FOCUS_MOVE);
-            let focused = target.is_some_and(|n| out.focus.iter().any(|f| f.0 == n));
-            if (keyed && target.is_some() || matches!(event, EVENT_FOCUS | EVENT_BLUR) || focus == FOCUS_TARGET) && !focused {
+            let focusable = target.and_then(|n| out.focus.iter().find(|f| f.0 == n)).map(|f| f.1);
+            if (keyed && target.is_some() || matches!(event, EVENT_FOCUS | EVENT_BLUR)) && focusable.is_none()
+                || focus == FOCUS_TARGET && focusable != Some(true)
+            {
                 bail!(
-                    "{}: this Listener's 'target' needs a Focus inside it (a key, `focus` or `blur` Listener, or `focus: target`)",
+                    "{}: this Listener's 'target' needs a Focus (a key, `focus` or `blur` Listener), one that can have focus (`focus: target`)",
                     describe(objects, l as usize)
                 );
             }

@@ -5,6 +5,40 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 04:32:47 - Session 4 (continued): a snap after the wheel; focus fixed from review
+
+**Found at the start of this unit.** 44f92d6 (focus) passed CI; its waiter stalled when
+`target/` was wiped (not by this session: the waiter's script, its log folder and the gate
+worktree went with it, 51 GB came free). The engines gate, run by hand on a new worktree:
+Unity passed (24 EditMode with the focus test, 6 + 6 PlayMode), Unreal's build failed (a
+local `Pressed` shadowed the widget's member): e488283 renames it, gating now. The waiter
+script is written again (`target/scratch/waiter.sh`; logs inside its worktree now).
+
+**Done.** A Layout that snaps comes to rest at its nearest child once the wheel has been
+still for `WHEEL_REST` (0.15 s): `wheeled`, one for each way a Layout scrolls (as `glide`),
+not while a press holds it; `snapped` taken out of `let_go`. From the code review, focus:
+the web player focuses the scene's first object only when the element is entered by the
+keyboard (`:focus-visible`), not by a press; Unreal's Tab past the last is Slate's whatever a
+Listener heard; `focus: target` refused where the target's Focus cannot have focus (and the
+message says "needs a Focus", which is what is checked); what has the focus and is no longer
+shown loses it at the end of the step (`blur` heard).
+
+**Verified.** `a_layout_let_go_of_goes_on_and_snaps` (the wheel: waits, then snaps, and one
+that does not snap stays; a press before it snaps holds it, and its letting go snaps; a press
+stops the snap as it goes), `focus_goes_round_by_tab_and_by_listeners` (the hidden one loses
+the focus; the refusal). Mutations killed: no snap after the wheel, the wait not reported,
+snapping at once, the wheel's slot not the axis's, a snap under a press, the hidden keeping
+the focus, `canFocus` not checked. Reviews: ponytail (two shrinks, in the rewrite), code
+review (the findings above; nested Layouts that snap the same way are not one: the wheel
+goes on to the outer one only when the inner one is at an end, which is a stop). CI's Mac
+failed once on the sandbox's frame-budget test (a 2 s call limit for a loop that, unoptimized
+in the sandbox on that runner, came near it): 10 s now. Gates:
+GATES_PLACEHOLDER
+
+**Open.** As before (todo: Layout, Keyboard).
+
+---
+
 ## 2026-12-03 03:49:42 - Session 4 (continued): the keyboard's focus
 
 **Found at the start of this unit.** c8226c3 (scroll settles) gating, then on `main`. The

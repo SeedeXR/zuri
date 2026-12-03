@@ -240,7 +240,8 @@ and can paint its own box:
   stops at either end. `"snap": true` brings it to rest with a child at the Layout's
   start: the child nearest to where it was let go, or with `momentum` to where it
   would have stopped (pages, a carousel). A press on it while it is still going stops
-  it, and so does the wheel (which leaves a Layout that snaps where it turned it to);
+  it, and so does the wheel (a Layout that snaps comes to rest at its nearest child once
+  the wheel has been still for 0.15 s);
   set somewhere else meanwhile (a key, a Bind, the host), it is there. What it brings
   under a mouse that stays where it let go is entered, and what it takes away is left.
   `scrollProgress` says what `scrolled` says as a part of the way, from 0 to 1: bind
@@ -469,7 +470,8 @@ A state machine decides which animations play, in response to data.
   `next`, `previous`, `clear`), which is how a press gives an object focus:
   `{ "type": "Listener", "event": "down", "target": "field", "focus": "target" }` (a `focus` or
   `blur` Listener does not move it: Rive's does, a frame later). `focus_next` is true while
-  the focus is in the scene after it (a `stop` keeps it), false where it left. Not yet:
+  the focus is in the scene after it (a `stop` keeps it), false where it left. An object
+  that is no longer shown (a `solo` turned away) loses the focus, and its scopes hear `blur`. Not yet:
   arrow keys between objects, the focus inside nested artboards (there a key, `focus` or
   `blur` Listener with a `target` never hears), a Transition's condition on the focus.
 - `emit` on a Transition or Listener reports a named **Event** to the host.

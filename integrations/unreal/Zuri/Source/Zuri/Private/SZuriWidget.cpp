@@ -209,11 +209,12 @@ FReply SZuriWidget::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKe
 	{
 		return FReply::Unhandled();
 	}
-	// Tab moves the scene's focus while it has somewhere to go (objects with a Focus); past the last, Slate moves its own on.
+	// Tab moves the scene's focus while it has somewhere to go (objects with a Focus); past the last, Slate moves its own
+	// on, whether or not a Listener heard the key.
 	if (InKeyEvent.GetKey() == EKeys::Tab && !InKeyEvent.IsRepeat() && Instance)
 	{
-		const FReply KeyReply = PressKey(InKeyEvent.GetKey(), Name);
-		return Instance->FocusNext(InKeyEvent.IsShiftDown()) ? FReply::Handled() : KeyReply;
+		PressKey(InKeyEvent.GetKey(), Name);
+		return Instance->FocusNext(InKeyEvent.IsShiftDown()) ? FReply::Handled() : FReply::Unhandled();
 	}
 	return InKeyEvent.IsRepeat() ? RepeatKey(InKeyEvent.GetKey()) : PressKey(InKeyEvent.GetKey(), Name);
 }

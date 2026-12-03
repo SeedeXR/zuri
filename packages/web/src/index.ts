@@ -1061,10 +1061,13 @@ export class ZuriPlayer {
     };
     focused.addEventListener('blur', release, { signal });
     // Tab from the page into the element goes on to the scene's first object, and Shift-Tab
-    // (from what follows the element) to its last. (Not a press: Listeners give focus then.)
+    // (from what follows the element) to its last. Not a press (the browser's `:focus-visible`
+    // tells the keyboard from it): Listeners give focus then.
     const enter = (e: Event) => {
       const from = (e as FocusEvent).relatedTarget;
-      if (from instanceof Node && !instance.focused()) instance.focusNext(!!(focused.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING));
+      if (from instanceof Node && focused.matches(':focus-visible') && !instance.focused()) {
+        instance.focusNext(!!(focused.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING));
+      }
     };
     focused.addEventListener('focus', enter, { signal });
 

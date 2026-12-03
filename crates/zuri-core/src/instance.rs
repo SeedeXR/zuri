@@ -179,6 +179,9 @@ const SLOP: f32 = 8.0;
 /// How long a Layout that snaps takes to its child where it has no `momentum`, in seconds
 /// (as that is: about two thirds of what is left in this long).
 const GLIDE: f32 = 0.1;
+/// How long the wheel is still before a Layout that snaps comes to rest at a child, in
+/// seconds of the scene's time (a wheel has no "let go"; a browser's scroll snap waits so).
+const WHEEL_REST: f32 = 0.15;
 /// Most nested artboard instances one instance may create, over all levels.
 pub const MAX_NESTED: u32 = 4096;
 /// How many levels deep nested artboards are made (an artboard that nests itself stops
@@ -250,6 +253,9 @@ pub struct Instance {
     /// In the instance the host holds: where the pointer was when the wheel last moved
     /// something, until the next advance has put that in its place.
     rolled: Option<(f32, f32)>,
+    /// For each way a Layout scrolls (as `glide`): one that snaps that the wheel last moved,
+    /// and how long ago (`WHEEL_REST`).
+    wheeled: [Option<(u32, f32)>; 2],
     /// Per node: the box of a Text's lines, once they are set (by Layouts, by Constraints
     /// that put something at a point of it, or by drawing).
     lines: Vec<[f32; 4]>,
@@ -391,6 +397,7 @@ impl Instance {
             off: false,
             swiped: false,
             rolled: None,
+            wheeled: [None; 2],
             lines: vec![[0.0; 4]; ab.nodes.len()],
             tints: Vec::new(),
             vm: ab.vm.iter().map(|v| VmVal { num: v.num, color: v.color, text: v.text.clone(), fired: false, pending: false }).collect(),
@@ -757,7 +764,9 @@ impl Instance {
     }
     /// Whether a Layout that was let go of is still going, here or in what is nested.
     fn going(&self) -> bool {
-        self.glide.iter().any(Option::is_some) || self.nested.iter().flat_map(|(_, copies)| copies).any(Instance::going)
+        self.glide.iter().any(Option::is_some)
+            || self.wheeled.iter().any(Option::is_some)
+            || self.nested.iter().flat_map(|(_, copies)| copies).any(Instance::going)
     }
 
     /// `advance`, with how many more instances the lists in here may make between them.
@@ -804,6 +813,22 @@ impl Instance {
         }
         for v in &mut self.vm {
             v.fired = std::mem::take(&mut v.pending);
+        }
+        // A Layout that snaps, still under the wheel for long enough, goes to its child's start
+        // as one let go of does (and while it waits, there is more to come); not one a press
+        // has taken hold of since, which its letting go will snap.
+        for i in 0..2 {
+            let Some((l, idle)) = self.wheeled[i].take() else { continue };
+            if self.drag.iter().flatten().any(|held| held.0 == l) {
+                continue;
+            }
+            if idle + dt < WHEEL_REST {
+                self.wheeled[i] = Some((l, idle + dt));
+                continue;
+            }
+            let at = self.f(l, p::SCROLLED);
+            let rest = self.snapped(l, at);
+            self.glide[i] = (rest != at).then_some((l, rest, at));
         }
         // (Before the Binds, so that a Property bound to where it is has that in this step.)
         for i in 0..2 {
@@ -878,13 +903,17 @@ impl Instance {
                 self.update_world();
             }
         }
+        // What has the focus and is no longer shown (a `solo` turned away) loses it.
+        if self.focused.is_some_and(|f| !self.shown(f)) {
+            self.set_focus(None);
+        }
         // The frame's changes, each against what it was before the frame: what laying out
         // and steering set here is placed (nothing more moved), and a value they put back
         // where it was, after a Bind set it out of range, is no change.
         self.tally();
         // Shaders run on time, so a scene with one keeps redrawing, but only for hosts that
         // actually draw shaders (they have supplied a texture). Others settle normally.
-        std::mem::take(&mut self.dirty) || active || (self.has_shader && !self.textures.is_empty())
+        std::mem::take(&mut self.dirty) || active || self.wheeled.iter().any(Option::is_some) || (self.has_shader && !self.textures.is_empty())
     }
 
     /// The joysticks pose the scene, each axis by where its handle is; and what they posed,
@@ -2815,15 +2844,19 @@ impl Instance {
         if time > 0.0 || snap {
             let mut rest = geom::within(self.f(l, p::SCROLLED) + self.pace[i].1 * time, 0.0, self.far[l as usize]);
             if snap {
-                // The nearest of where its children start (none further than it can go).
-                let (far, placed) = (self.far[l as usize], self.def().nodes[l as usize].draws.iter().map(|c| self.starts[*c as usize]));
-                let stops = placed.filter(|start| start.is_finite()).map(|start| start.min(far));
-                rest = stops.min_by(|a, b| (a - rest).abs().total_cmp(&(b - rest).abs())).unwrap_or(rest);
+                rest = self.snapped(l, rest);
             }
             // (Where it is that already, nothing is going.)
             let at = self.f(l, p::SCROLLED);
             self.glide[i] = (rest != at).then_some((l, rest, at));
         }
+    }
+
+    /// The nearest of where a Layout's children start to `rest` (none further than it can go).
+    fn snapped(&self, l: u32, rest: f32) -> f32 {
+        let (far, placed) = (self.far[l as usize], self.def().nodes[l as usize].draws.iter().map(|c| self.starts[*c as usize]));
+        let stops = placed.filter(|start| start.is_finite()).map(|start| start.min(far));
+        stops.min_by(|a, b| (a - rest).abs().total_cmp(&(b - rest).abs())).unwrap_or(rest)
     }
 
     /// Whether a Layout scrolls up and down (a column, or a row that wraps), and what one
@@ -2917,6 +2950,9 @@ impl Instance {
                 self.scroll_to(l, to);
                 *by = (by.0 - part * mx, by.1 - part * my);
                 moved = true;
+                if self.u(l, p::SNAP) != 0 {
+                    self.wheeled[self.way(l).0 as usize] = Some((l, 0.0));
+                }
                 // A press that holds it goes on from where the wheel left it.
                 for held in self.drag.iter_mut().flatten().filter(|held| held.0 == l) {
                     held.2 += to - was;
