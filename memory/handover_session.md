@@ -5,6 +5,36 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-03 21:18:46 - Session 4 (continued): a round gradient keyed by its start and end
+
+**Found at the start of this unit.** c666620 committed behind e4ced6b (in its waiter). Keys of a
+RadialGradient's end were in hard-choice 59 and 59, of its start 8 and 8.
+
+**Done.** `riv.rs`: keys of a round gradient's start are its center's (`x0`, `y0`, as a
+linear one's); its start and end keys (`radials`, numbers only) make a `radius` track: as wide
+as from where it starts to where it ends at each frame from the first of those keys to the
+last, thinned by `thin` (the outlines' own), a key where its start or end holds held, weighed
+against `room` (`OUTLINES`); such a gradient is named (the `keyed` found set); keys of one not in
+the document said once (its end's: its start's are said where they are). Binds of a round
+gradient's start are said, not bound (its radius would stand). importing.md. hard-choice: 148
+radius tracks, its four gradient notes gone; not seen to change its picture at one second.
+
+**Verified.** `a_rive_round_gradient_keyed_by_its_ends_is_keyed_by_its_radius` (straight: the
+two ends; across: each frame, to 22.361; its start: `x0` and 10 to 6; held; an empty end beside a
+keyed start: said, no panic), `..._view_model` (a start bound: said). Mutations killed: every
+frame between dropped, center keys unmapped, the gradient unnamed, only the ends kept, the last
+frame lost, start binds kept, hold lost, empty frames sampled. Reviews: ponytail (`thin` in
+place of a second difference, one note of a start, the type annotation; refused: end keys through
+`keyed()`, which binds share: a bind of an end would be bound to `radius`); code review (empty or
+other kinds of keyframes, binds of the start, hold, the budget, the trail). Gates:
+verify.sh green here; CI and the engines by the waiter.
+
+**Open.** The glare on hard-choice's windows and the glow about its toggles are not the
+gradients' keys; the layout gaps; keys of nested inputs (56) and a nested animation's speed and
+play.
+
+---
+
 ## 2026-12-03 21:05:48 - Session 4 (continued): a run's text keyed, and the keys of hidden paints
 
 **Found at the start of this unit.** 144db98 on `main`; e4ced6b (draw rules) pushed to `ci`, its

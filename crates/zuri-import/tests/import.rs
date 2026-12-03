@@ -4392,6 +4392,10 @@ fn a_rive_file_comes_in_with_its_view_model() {
     // Drawn: the box where the number puts it (30, not 70), in the color (green).
     let pixel_at = |source: &str, x: u32, y: u32| pixel(&render(source, 100, 100, 0.0), 100, x, y);
     assert_eq!((pixel_at(&source, 30, 50), pixel_at(&source, 70, 50)), ([0, 255, 0, 255], [0, 0, 0, 0]));
+    // A round gradient's start bound would move its center and leave its radius (Rive's
+    // is as wide as from its start to its end): said, not bound.
+    let (source, notes) = scene(vec![(3, vec![(parent, U(0))]), (20, vec![(parent, U(1))]), (17, vec![(parent, U(2))]), bind(42, &[0, 0], vec![])]);
+    assert!(notes.contains(&"binds of RadialGradient's startX".to_string()) && !source.contains("Bind"), "{notes:?}");
 }
 
 #[test]
@@ -5093,4 +5097,56 @@ fn a_rive_file_comes_in_with_its_draw_rules() {
         .find(|bone| bone.get("drawAt").is_some() || bone["children"].as_array().is_some_and(|c| c.iter().any(|c| c["type"] == "DrawTarget")));
     let track = all(&source, "Track").remove(0);
     assert_eq!((ruled.map(|bone| bone["name"].clone()), track["property"].as_str()), (Some(track["target"].clone()), Some("drawAt")), "{notes:?} {source}");
+}
+
+#[test]
+fn a_rive_round_gradient_keyed_by_its_ends_is_keyed_by_its_radius() {
+    use Rv::*;
+    let parent = 5;
+    // A box (1 to 3) filled with a round gradient (4) from (0, 0) to (10, 0), two stops; an
+    // animation of ten frames keys `of` of the gradient from `from` to `to`, going `how`.
+    let scene = |of: u64, from: f32, to: f32, how: u64| {
+        let objects = vec![
+            (1, vec![(7, F(200.0)), (8, F(100.0))]),
+            (3, vec![(parent, U(0)), (13, F(100.0)), (14, F(50.0))]),
+            (7, vec![(parent, U(1)), (20, F(40.0)), (21, F(40.0))]),
+            (20, vec![(parent, U(1))]),
+            (17, vec![(parent, U(3)), (42, F(0.0)), (33, F(0.0)), (34, F(10.0)), (35, F(0.0))]),
+            (19, vec![(parent, U(4)), (38, C(0xffff_0000))]),
+            (19, vec![(parent, U(4)), (38, C(0xff00_00ff)), (39, F(1.0))]),
+            (31, vec![(55, S("grow")), (56, U(10)), (57, U(10))]),
+            (25, vec![(51, U(4))]),
+            (26, vec![(53, U(of))]),
+            (30, vec![(67, U(0)), (70, F(from)), (68, U(how))]),
+            (30, vec![(67, U(10)), (70, F(to))]),
+        ];
+        import_bytes("glow.riv", &riv_bytes(7, &[], &objects)).unwrap()
+    };
+    let radius = |source: &str| {
+        let track = all(source, "Track").into_iter().find(|track| track["property"] == "radius").expect(source);
+        track["children"].as_array().unwrap().iter().map(|key| (key["frame"].as_f64().unwrap(), key["value"].as_f64().unwrap())).collect::<Vec<_>>()
+    };
+    // Its end (34: endX) from 10 to 30, straight: as wide as that, a key at each end.
+    let (source, notes) = scene(34, 10.0, 30.0, 1);
+    assert_eq!((radius(&source), notes.len()), (vec![(0.0, 10.0), (10.0, 30.0)], 0), "{source}");
+    // Its end across (35: endY) from 0 to 20: as wide as from (0, 0) to (10, y), which
+    // does not go straight: a key at each frame, the last as far as (10, 20).
+    let keys = radius(&scene(35, 0.0, 20.0, 1).0);
+    assert_eq!((keys.len(), keys[10]), (11, (10.0, 22.361)));
+    // Its start (42: startX) from 0 to 4: its center moves (`x0`), and it is as wide as
+    // from there to its end, from 10 to 6.
+    let (source, notes) = scene(42, 0.0, 4.0, 1);
+    assert!(source.contains(r#""property": "x0""#) && notes.is_empty(), "{notes:?} {source}");
+    assert_eq!(radius(&source), vec![(0.0, 10.0), (10.0, 6.0)]);
+    // A key that holds (0) holds the radius too, to the frame before the next key.
+    let source = scene(34, 10.0, 30.0, 0).0;
+    let track = all(&source, "Track").into_iter().find(|track| track["property"] == "radius").unwrap();
+    assert_eq!((radius(&source), &track["children"][1]["interp"]), (vec![(0.0, 10.0), (9.0, 10.0), (10.0, 30.0)], &serde_json::json!("hold")));
+    // (A key of its end with no frames is none, and said: nothing is worked out of it.)
+    let mut objects = vec![(1, vec![(7, F(200.0)), (8, F(100.0))]), (3, vec![(parent, U(0))]), (7, vec![(parent, U(1))]), (20, vec![(parent, U(1))])];
+    objects.extend([(17, vec![(parent, U(3))]), (31, vec![(55, S("none"))]), (25, vec![(51, U(4))]), (26, vec![(53, U(34))])]);
+    // (Its start keyed as well, so that it is in the document by its name.)
+    objects.extend([(26, vec![(53, U(42))]), (30, vec![(67, U(0)), (70, F(0.0))]), (30, vec![(67, U(10)), (70, F(4.0))])]);
+    let (_, notes) = import_bytes("empty.riv", &riv_bytes(7, &[], &objects)).unwrap();
+    assert_eq!(notes, ["keys of RadialGradient endX"]);
 }

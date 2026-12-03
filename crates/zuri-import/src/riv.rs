@@ -558,8 +558,8 @@ impl<'a> Riv<'a> {
             (_, "width" | "height") if sized => (property, Turn::Same),
             ("Star", "innerRadius") | ("Stroke", "thickness") | ("GradientStop", "position") => (property, Turn::Same),
             ("Rectangle", "cornerRadiusTL") => ("radius", Turn::Same),
-            ("LinearGradient", "startX") => ("x0", Turn::Moved(origin().0)),
-            ("LinearGradient", "startY") => ("y0", Turn::Moved(origin().1)),
+            ("LinearGradient" | "RadialGradient", "startX") => ("x0", Turn::Moved(origin().0)),
+            ("LinearGradient" | "RadialGradient", "startY") => ("y0", Turn::Moved(origin().1)),
             ("LinearGradient", "endX") => ("x1", Turn::Moved(origin().0)),
             ("LinearGradient", "endY") => ("y1", Turn::Moved(origin().1)),
             // (A gradient's own opacity is in the alpha of its stops.)
@@ -3151,7 +3151,9 @@ impl<'a> Riv<'a> {
         }
         let key = o.u("propertyKey", 0);
         let property = u16::try_from(key).ok().and_then(property).map_or("", |property| property.0);
-        let Some((target, zuri, turn)) = self.keyed(to, property) else {
+        // (A round gradient's start bound would move its center and leave its radius.)
+        let round = class == "RadialGradient" && property.starts_with("start");
+        let Some((target, zuri, turn)) = self.keyed(to, property).filter(|_| !round) else {
             self.leave(&format!("binds of {class}'s {property}"));
             return None;
         };
@@ -3935,7 +3937,14 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         }
         // (Only what a Track will be of: keys of a kind that is not imported name nothing.)
         let keyed = anims.iter().flat_map(|anim| &anim.tracks).filter_map(|(object, key, frames)| {
-            let to = object.zip(u16::try_from(*key).ok().and_then(property)).and_then(|(object, of)| r.keyed(object, of.0));
+            let of = u16::try_from(*key).ok().and_then(property).map(|of| of.0);
+            // (A round gradient whose end is keyed is keyed by its `radius`.)
+            if let (Some(gradient), Some("endX" | "endY"), true) =
+                (object.filter(|at| objects[*at].name() == "RadialGradient"), of, r.kinds(frames, &Turn::Same))
+            {
+                return Some(gradient);
+            }
+            let to = object.zip(of).and_then(|(object, of)| r.keyed(object, of));
             to.filter(|to| r.kinds(frames, &to.2)).map(|to| to.0)
         });
         // What a listener listens on, and what it moves to the pointer, are found by name as well.
@@ -4104,6 +4113,9 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             // The paths that have points keyed, each with what is keyed of them: the point,
             // its property, the keyframes.
             let mut outlines: BTreeMap<usize, Vec<_>> = BTreeMap::new();
+            // The round gradients with keys of where they start or end, each with those keys:
+            // Rive's is as wide as from its start to its end, Zuri's by its `radius`.
+            let mut radials: BTreeMap<usize, Vec<_>> = BTreeMap::new();
             for (object, key, frames) in &anim.tracks {
                 // An event keyed is a Cue of the animation, where the animation gets to it.
                 if let Some(event) = object.and_then(|object| events.get(&object)).filter(|_| frames.iter().all(|k| objects[*k].name() == "KeyFrameCallback")) {
@@ -4156,6 +4168,16 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     outlines.entry(*path).or_default().push((*point, of, frames));
                     continue;
                 }
+                let numbers = r.kinds(frames, &Turn::Same);
+                if let (Some(gradient), Some(of @ ("startX" | "startY" | "endX" | "endY")), true) =
+                    (object.filter(|at| objects[*at].name() == "RadialGradient"), of, numbers)
+                {
+                    radials.entry(gradient).or_default().push((of, &frames[..]));
+                    // (Its end is its radius only; its start is its center as well.)
+                    if of.starts_with("end") {
+                        continue;
+                    }
+                }
                 let keys: Option<Vec<J>> = to
                     .as_ref()
                     .and_then(|(_, _, turn)| frames.iter().enumerate().map(|(n, k)| r.key(*k, frames.get(n + 1).copied(), turn, start, places)).collect());
@@ -4169,6 +4191,56 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                         r.leave(&format!("keys of {what} {}", of.map_or(key.to_string(), str::to_string)));
                     }
                 }
+            }
+            // A round gradient whose start or end is keyed is as wide, at each frame from the
+            // first of those keys to the last, as from where it starts then to where it ends
+            // (a key at each frame where that does not go straight from the last to the next).
+            for (gradient, keyed) in radials {
+                let Some(target) = r.target(gradient).filter(|_| r.made.contains(&gradient)).cloned() else {
+                    // (Keys of its start are said where they are.)
+                    if !r.unseen(gradient) {
+                        for (of, _) in keyed.iter().filter(|(of, _)| of.starts_with("end")) {
+                            r.leave(&format!("keys of RadialGradient {of}"));
+                        }
+                    }
+                    continue;
+                };
+                let at = |k: &usize| (objects[*k].u("frame", 0) as f64).clamp(start, end) as u64;
+                let frames: Vec<u64> = keyed.iter().flat_map(|k| k.1.iter().map(at)).collect();
+                let (first, last) = (frames.iter().copied().min().unwrap_or(0), frames.iter().copied().max().unwrap_or(0));
+                if last - first > APART {
+                    r.leave("round gradients with keys of where they start or end more than 10000 frames apart (they stand still)");
+                    continue;
+                }
+                let value =
+                    |of: &str, frame: u64| keyed.iter().find(|k| k.0 == of).map_or(objects[gradient].f(of, 0.0), |k| r.value_at(k.1, frame as f64, places));
+                let wide = |frame: u64| (value("endX", frame) - value("startX", frame)).hypot(value("endY", frame) - value("startY", frame));
+                // (Where a key of its start or end holds, so does the radius, to the next frame.)
+                let held = |frame: u64| {
+                    keyed.iter().any(|(_, frames)| {
+                        let next = frames.partition_point(|k| objects[*k].u("frame", 0) <= frame);
+                        next > 0 && next < frames.len() && objects[frames[next - 1]].u("interpolationType", 0) == 0
+                    })
+                };
+                let seen: Vec<(u64, Vec<f64>)> = (first..=last).map(|frame| (frame, vec![wide(frame)])).collect();
+                let kept = thin(&seen, 1e-3).into_iter().chain(std::iter::once(seen.len() - 1)).collect::<BTreeSet<_>>();
+                // (Each key worked out weighs as one of an outline's numbers: see `OUTLINES`.)
+                if kept.len() * 32 > room {
+                    r.leave("round gradients keyed past what a file may have of keys worked out (they stand still)");
+                    continue;
+                }
+                room -= kept.len() * 32;
+                let keys: Vec<J> = kept
+                    .into_iter()
+                    .map(|k| {
+                        let mut key = json!({ "type": "Key", "frame": num(seen[k].0 as f64 - start), "value": num(seen[k].1[0]) });
+                        if held(seen[k].0) {
+                            key["interp"] = json!("hold");
+                        }
+                        key
+                    })
+                    .collect();
+                tracks.push(json!({ "type": "Track", "target": target, "property": "radius", "children": keys }));
             }
             // A path with points keyed is its outline at each frame from the first of their
             // keys to the last: Zuri goes straight from one outline to the next.
