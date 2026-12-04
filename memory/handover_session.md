@@ -5,6 +5,51 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 23:50:52 - Session 4 (continued): a path Rive draws backwards for a clockwise fill
+
+**Found at the start of this unit.** e59d68f (joysticks in groups) on `main` by its waiter (CI
+success, engines exit 0). character-selection's card A: Rive's Brute is shaded by a multiply
+Shape (black, half opacity) that Zuri drew nothing of. Its Fill is by the clockwise rule and
+its path winds counter-clockwise. Rive's runtime (`path_composer.cpp`, `fill.cpp`,
+`points_common_path.cpp`, `shape_path_flags.hpp`, read): a clockwise fill draws each path of
+points backwards where `det(path in Shape) · winding < 0` differs from `isHole` (770), the
+winding being the editor's mark (`pathFlags` bit 1, `isCounterClockwise`) for a path on no
+bones. Measured against Rive's player (2.57.1) on four files made for it (a square wound
+counter-clockwise: plain, a hole, marked, marked and a hole): none, red, red, none. The
+2026-12-01 calibration (no mark) stands. 93 paths of the samples are marked so (studiorun 35,
+character-selection 33, hard-choice 14, futuristic 11): all drew nothing.
+
+**Done.** Importer only: `outline` walks such a path's points backwards, each point's handles
+swapped (and its shares of the bones with them, part 1 and 2); `backwards` decides as Rive's
+(mark, its own mirror, `isHole`), for a Shape with a clockwise fill that shows. Said: its
+trimmed or dashed stroke runs from the other end (Rive's stroke goes as drawn); a hole that
+is no path of points (Zuri's own shapes go one way); a nonzero fill or clip of the Shape with
+several paths, or a clockwise clip to it, has it backwards too. importing.md, parity, todo.
+Also, from this unit's code review of the joystick unit: an animation a joystick poses that
+keys a bone's length or a root bone's place (89 to 91) of what it follows is left out, said
+(the build refused it); one in a layout (the artboard's) keeps an axis that keys the layout.
+
+**Verified.** `a_rive_file_comes_in_with_its_shapes` (the four squares; by another rule the
+same `d`; a curve's handles kept; mirrored and marked fills; a hidden clockwise fill turns
+nothing; the notes, and none for one path), `..._bones_and_skins` (a bar written the other way
+round, marked, with a corner whose handles two bones hold, draws as the bar written clockwise,
+the bone turned: 200 pixels alike), `..._joysticks` (a root bone keyed; a layout keyed).
+Mutations: 7, then 14 of 14, then 4 of 4 killed (`mutate_cw.py`, `mutate_cw2.py`). In the
+browser against Rive's player: character-selection 4.49 % off, now 1.93 % (card A as
+Rive's); hard-choice 18.96, now 17.40; studiorun at rest as before; futuristic's launch
+screen gains two cyan lines, closer to Rive's low-level page (40.93, now 40.74, background
+included). Lite unchanged (importer only). Reviews: ponytail (lean already). Code review: the
+handles' shares of bones (fixed, tested); a path mirrored in its Shape (fixed, tested); a
+Shape's other fills and clips have one `d` (said where it matters; first said for every other
+fill: 8 notes in the samples, none of them a change, narrowed); a hidden clockwise fill
+(fixed, tested); the joystick's bone keys and layout (fixed, tested); the handover (this
+entry). Gates: verify.sh green here; CI and the engines by the waiter.
+
+**Open.** A path on bones: Rive measures its winding where it was bound (the mark is taken: a
+ponytail). The rest of Milestone 1 as in todo.md.
+
+---
+
 ## 2026-12-04 21:25:39 - Session 4 (continued): a Joystick in a group goes with it
 
 **Found at the start of this unit.** f94cf40 (keyed clips) pushed to `ci`, its waiter running.

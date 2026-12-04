@@ -230,7 +230,14 @@ What is imported:
   draws them.
 - Fills and strokes: solid colors, linear and radial gradients with their stops and
   opacity, the even-odd rule, a stroke's width, cap and join. A paint that is hidden
-  is left out.
+  is left out. Rive's clockwise rule is Zuri's; and a path of points that Rive's editor
+  marked as drawn the other way, or as a hole (not both), Rive draws backwards for a
+  clockwise fill (its `path_composer.cpp`, measured against its player on 2026-12-04):
+  it comes in drawn backwards, so it fills (a hole cuts). Its stroke, where trimmed or
+  dashed, then runs from the other end (Rive's goes the way it was drawn), a hole
+  that is a rectangle, an ellipse, a polygon, a star or a triangle fills, and a nonzero
+  fill of the same Shape of several paths, a clip to it by that rule, or a clockwise clip
+  to it, has it backwards too (Rive's have it as drawn): each said.
 - Images, each with the picture it shows: a picture that is in the file comes into
   the document as an ImageAsset, with its bytes as the file has them (PNG, JPEG or
   WebP: a host decodes them) and its size where the file says it, once however many

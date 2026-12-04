@@ -2615,6 +2615,32 @@ impl<'a> Riv<'a> {
         if from.u("pathFlags", 0) & 1 != 0 {
             return None;
         }
+        // (Rive draws one that is a hole backwards for a clockwise fill: Zuri's own shapes go
+        // one way only. A path of points drawn backwards is so for its stroke too in Zuri:
+        // Rive's stroke goes the way it was drawn.)
+        if from.name() != "PointsPath" && from.u("isHole", 0) != 0 && self.clockwise(i) {
+            self.leave("holes that are no path of points in a clockwise fill (they fill)");
+        }
+        let marked = |paint: &usize| {
+            self.objects[*paint].name() == "Stroke" && self.inside[*paint].iter().any(|of| matches!(self.objects[*of].name(), "TrimPath" | "DashPath"))
+        };
+        if self.backwards(i) && self.up[i].is_some_and(|shape| self.inside[shape].iter().any(marked)) {
+            self.leave("paths a clockwise fill draws backwards, beside a trimmed or dashed stroke (it runs from the other end)");
+        }
+        // (Rive's other fills, and clips to the Shape, have it as drawn: Zuri's the one way.
+        // That matters to the nonzero rule where the Shape has several paths, and to a clip
+        // by the clockwise rule.)
+        let shape = self.up[i].unwrap_or(i);
+        let several = self.inside[shape].iter().filter(|path| self.shows(**path)).count() > 1;
+        let nonzero = |paint: &usize| {
+            let paint = &self.objects[*paint];
+            paint.name() == "Fill" && paint.u("fillRule", 0) == 0 && paint.u("isVisible", 1) != 0
+        };
+        let clips = self.sources.iter().filter(|(_, source)| **source == Ok(shape)).map(|(clip, _)| self.objects[*clip].u("fillRule", 0)).collect::<Vec<_>>();
+        let shared = clips.contains(&2) || several && (clips.contains(&0) || self.inside[shape].iter().any(nonzero));
+        if self.backwards(i) && shared {
+            self.leave("paths a clockwise fill draws backwards, in a Shape of several paths that a nonzero fill or a clip has as well, or that a clockwise clip has (they have it backwards too)");
+        }
         // What a path holds that is not a point of it, nor the Skin that binds it to bones.
         for child in self.inside[i].clone() {
             let name = self.objects[child].name();
@@ -2730,7 +2756,12 @@ impl<'a> Riv<'a> {
     fn outline(&self, i: usize, over: &dyn Fn(usize, &str) -> Option<f64>) -> (String, bool, Vec<(usize, usize)>) {
         let (mut points, mut of): (Vec<Vertex>, Vec<usize>) = (Vec::new(), Vec::new());
         let mut inverted = false;
-        for &child in &self.inside[i] {
+        // (Under a clockwise fill, Rive draws a path backwards where its editor marked it as
+        // drawn the other way (`pathFlags` 2) or as a hole (`isHole`), not both: so the one
+        // and not the other fills, as drawn the right way, and a hole cuts. `path_composer.cpp`.)
+        let back = self.backwards(i);
+        let order: Vec<usize> = if back { self.inside[i].iter().rev().copied().collect() } else { self.inside[i].clone() };
+        for child in order {
             let v = &self.objects[child];
             // (A number of the vertex: what `over` makes it, an animation's at a frame, or the file's.)
             let f = |of: &str| over(child, of).unwrap_or_else(|| v.f(of, 0.0));
@@ -2755,12 +2786,34 @@ impl<'a> Riv<'a> {
                 }
                 None => p,
             };
+            let (inward, outward) = if back { (outward, inward) } else { (inward, outward) };
             points.push((put(at), put(inward), put(outward), radius));
             of.push(child);
             inverted |= radius < 0.0;
         }
         let (d, which) = Self::built(&points, self.objects[i].u("isClosed", 0) != 0);
-        (d, inverted, which.into_iter().map(|(vertex, part)| (of[vertex], part)).collect())
+        // (Backwards, a point's handles swap: each keeps its own shares of the bones.)
+        (d, inverted, which.into_iter().map(|(vertex, part)| (of[vertex], if back { [0, 2, 1][part] } else { part })).collect())
+    }
+
+    /// Whether Rive draws the path `i` backwards for a clockwise fill of its Shape: see `outline`.
+    // ponytail: by the editor's mark, as Rive's own for a path on no bones; one on bones
+    // Rive measures where it was bound, which the mark is the same as unless it was moved.
+    fn backwards(&self, i: usize) -> bool {
+        let from = &self.objects[i];
+        // (Rive's way round is its mark's, turned over where the path itself is mirrored in its Shape.)
+        let mirrored = from.f("scaleX", 1.0) * from.f("scaleY", 1.0) < 0.0;
+        from.name() == "PointsPath" && self.clockwise(i) && ((from.u("pathFlags", 0) & 2 != 0) != mirrored) != (from.u("isHole", 0) != 0)
+    }
+
+    /// Whether the Shape of the path `i` has a fill that shows by the clockwise rule.
+    fn clockwise(&self, i: usize) -> bool {
+        self.up[i].is_some_and(|shape| {
+            self.inside[shape]
+                .iter()
+                .map(|paint| &self.objects[*paint])
+                .any(|paint| paint.name() == "Fill" && paint.u("fillRule", 0) == 2 && paint.u("isVisible", 1) != 0)
+        })
     }
 
     /// Where the object `i` stands in its artboard, in the design: its own place, turn
@@ -4699,7 +4752,9 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             // (And what it is in, which carries its box.)
             let followed: Vec<usize> = source
                 .into_iter()
-                .flat_map(|source| std::iter::successors(Some(source), |at| r.up[*at]).chain(std::iter::successors(r.up[stick], |at| r.up[*at])))
+                .flat_map(|source| {
+                    std::iter::successors(Some(source), |at| r.up[*at]).chain(std::iter::successors(r.up[stick].filter(|_| home.is_some()), |at| r.up[*at]))
+                })
                 .collect();
             match source.filter(|source| r.made.contains(source)).and_then(|source| r.target(source)) {
                 Some(name) => {
@@ -4727,8 +4782,9 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 let (Some(name), Some(anim)) = (animated.get(index), anims.get(index)) else { continue };
                 // (Zuri's may not move a joystick's handle, nor what one follows: Rive's may.)
                 let loops = anim.tracks.iter().any(|(object, key, _)| {
-                    object
-                        .is_some_and(|at| (objects[at].name() == "Joystick" && matches!(key, 299 | 300)) || ((13..=17).contains(key) && followed.contains(&at)))
+                    object.is_some_and(|at| {
+                        (objects[at].name() == "Joystick" && matches!(key, 299 | 300)) || (matches!(key, 13..=17 | 89..=91) && followed.contains(&at))
+                    })
                 });
                 if loops {
                     r.leave("joysticks posing what moves a joystick's handle (the axis is left out)");

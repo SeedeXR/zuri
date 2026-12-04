@@ -839,6 +839,68 @@ fn a_rive_file_comes_in_with_its_shapes() {
     clockwise[4].1.push((40, U(2)));
     let (_, ruled, said) = scene(clockwise);
     assert!(said.is_empty() && ruled.contains(r#""fillRule": "clockwise""#), "{said:?}");
+    // (A path of points wound the other way (down, right, then up) fills by it where Rive's
+    // editor marked it so (128: 2) or as a hole (770), not both: Rive draws it backwards, as
+    // its `path_composer.cpp` does. Measured against Rive's player: none, red, red, none.
+    // `paint` is more of the Shape's.)
+    let square = |more: Vec<(u64, Rv)>, rule: u64| {
+        let mut objects =
+            vec![(23, vec![]), artboard("Main"), (SHAPE, vec![(parent, U(0))]), (POINTS_PATH, [vec![(parent, U(1)), (closed, B(true))], more].concat())];
+        objects.extend(
+            [(50.0, 25.0), (50.0, 75.0), (150.0, 75.0), (150.0, 25.0)].map(|(at_x, at_y)| (STRAIGHT, vec![(parent, U(2)), (vx, F(at_x)), (vy, F(at_y))])),
+        );
+        objects.extend([(FILL, vec![(parent, U(1)), (40, U(rule))]), (SOLID, vec![(parent, U(7)), (37, C(0xffff_0000))])]);
+        objects
+    };
+    let wound = |more: Vec<(u64, Rv)>, paint: Vec<(u64, Vec<(u64, Rv)>)>| {
+        let (px, _, said) = scene([square(more, 2), paint].concat());
+        (at(&px, 100, 50), said)
+    };
+    let filled = [vec![], vec![(770, B(true))], vec![(128, U(2))], vec![(128, U(2)), (770, B(true))]].map(|more| wound(more, vec![]));
+    assert_eq!(filled.clone().map(|(px, _)| px), [none, red, red, none]);
+    assert!(filled.iter().all(|(_, said)| said.is_empty()), "{filled:?}");
+    // (By another rule, the way round matters to nothing: as drawn. And drawn backwards, a
+    // curve keeps its handles: the third corner (DETACHED) bends the bottom down, 40 below.)
+    assert_eq!(scene(square(vec![(128, U(2))], 0)).1, scene(square(vec![], 0)).1);
+    let mut bent = square(vec![(128, U(2))], 2);
+    bent[6] = (DETACHED, vec![(parent, U(2)), (vx, F(150.0)), (vy, F(75.0)), (84, F(std::f32::consts::FRAC_PI_2)), (85, F(40.0))]);
+    let (px, _, _) = scene(bent);
+    assert_eq!([at(&px, 130, 82), at(&px, 100, 50)], [red, red]);
+    // (A path mirrored in its Shape (scaleX -1, placed at 200 so it is where it was) goes
+    // the other way round on the screen: marked, it is drawn as it is, and fills, as Rive's
+    // does. A clockwise fill that is hidden (41) turns nothing about: the other fill has the
+    // path as drawn. Another fill that shows, or a clip to the Shape, has it backwards: said.)
+    let mirrored = square(vec![(128, U(2)), (16, F(-1.0)), (13, F(200.0))], 2);
+    assert_eq!(at(&scene(mirrored).0, 100, 50), red);
+    let mut hidden = square(vec![(128, U(2))], 2);
+    hidden[8].1.push((41, B(false)));
+    hidden.extend([(FILL, vec![(parent, U(1))]), (SOLID, vec![(parent, U(9)), (37, C(0xff00_00ff))])]);
+    let (_, kept, said) = scene(hidden.clone());
+    let mut plain = hidden;
+    plain[3].1.retain(|prop| prop.0 != 128);
+    assert_eq!((kept, said), (scene(plain).1, vec![]));
+    let shared = "paths a clockwise fill draws backwards, in a Shape of several paths that a nonzero fill or a clip has as well, or that a clockwise clip has (they have it backwards too)";
+    let nonzero = vec![(FILL, vec![(parent, U(1))]), (SOLID, vec![(parent, U(9))])];
+    let second = vec![
+        (POINTS_PATH, vec![(parent, U(1)), (closed, B(true))]),
+        (STRAIGHT, vec![(parent, U(11)), (vx, F(10.0)), (vy, F(10.0))]),
+        (STRAIGHT, vec![(parent, U(11)), (vx, F(20.0)), (vy, F(10.0))]),
+        (STRAIGHT, vec![(parent, U(11)), (vx, F(10.0)), (vy, F(20.0))]),
+    ];
+    // (One path, by any rule but a clockwise clip's, goes round either way alike.)
+    assert!(wound(vec![(128, U(2))], nonzero.clone()).1.is_empty());
+    assert!(wound(vec![(128, U(2))], vec![(42, vec![(parent, U(0)), (92, U(1))])]).1.is_empty());
+    assert_eq!(wound(vec![(128, U(2))], [nonzero, second].concat()).1, [shared]);
+    assert_eq!(wound(vec![(128, U(2))], vec![(42, vec![(parent, U(0)), (92, U(1)), (93, U(2))])]).1, [shared]);
+    // (Its trimmed stroke runs from the other end in Zuri, Rive's the way it was drawn: said.
+    // A hole that is no path of points Rive draws backwards too, and Zuri's cannot be: said.)
+    let trimmed = vec![(STROKE, vec![(parent, U(1))]), (SOLID, vec![(parent, U(9))]), (47, vec![(parent, U(9)), (114, F(0.5))])];
+    assert_eq!(wound(vec![(128, U(2))], trimmed).1, ["paths a clockwise fill draws backwards, beside a trimmed or dashed stroke (it runs from the other end)"]);
+    let mut holed = vec![(23, vec![]), artboard("Main")];
+    holed.extend(boxed(1, 60.0, 0xffff_0000));
+    holed[3].1.push((770, B(true)));
+    holed[4].1.push((40, U(2)));
+    assert_eq!(scene(holed).2, ["holes that are no path of points in a clockwise fill (they fill)"]);
     // (One that says not to (196) does not.)
     let mut open = artboard("Main");
     open.1.push((196, B(false)));
@@ -2189,6 +2251,21 @@ fn a_rive_file_comes_in_with_its_joysticks() {
     let (source, notes) = import_bytes("joystick.riv", &riv_bytes(7, &[], &carried)).unwrap();
     zuri_import::build(&source, &assets()).unwrap();
     assert!(!source.contains("yAnimation") && notes == ["joysticks posing what moves a joystick's handle (the axis is left out)"], "{notes:?}");
+    // (So for a root bone's place (90, 91) or a bone's length (89): here what moves the
+    // handle is a root bone, whose x `ay` keys. In a layout (409) it stands in the artboard,
+    // as the artboard's: `ay` keying the layout's x moves nothing of it, and is kept.)
+    let mut rooted = objects.clone();
+    rooted[2] = (41, vec![(parent, U(0)), (4, S("handle"))]);
+    rooted.splice(6..6, [(25, vec![(51, U(2))]), (26, vec![(53, U(90))]), (30, vec![(70, F(3.0))])]);
+    let (source, notes) = import_bytes("joystick.riv", &riv_bytes(7, &[], &rooted)).unwrap();
+    zuri_import::build(&source, &assets()).unwrap();
+    assert!(!source.contains("yAnimation") && notes == ["joysticks posing what moves a joystick's handle (the axis is left out)"], "{notes:?}");
+    let mut laid_keyed = objects.clone();
+    laid_keyed[1] = (409, vec![(parent, U(0)), (13, F(10.0)), (14, F(20.0)), (7, F(100.0)), (8, F(50.0))]);
+    laid_keyed.splice(6..6, [(25, vec![(51, U(1))]), (26, vec![(53, U(13))]), (30, vec![(70, F(3.0))])]);
+    let (source, _) = import_bytes("joystick.riv", &riv_bytes(7, &[], &laid_keyed)).unwrap();
+    zuri_import::build(&source, &assets()).unwrap();
+    assert!(source.contains("yAnimation"), "{source}");
     // (Posing `move`, which keys a joystick's handle, Zuri's may not: that axis is left out,
     // said; posing one of a work area (`ax`, 60 to 62: from 0 to 10) is said.)
     let mut looped = objects.clone();
@@ -2269,6 +2346,38 @@ fn a_rive_file_comes_in_with_its_bones_and_skins() {
     assert!(notes.is_empty() && source.contains(r#""property": "length""#), "{notes:?} {source}");
     assert_eq!((at(&source, 120, 50), at(&source, 70, 70), at(&source, 90, 86)), (none, red, red));
 
+    // (A path drawn backwards for a clockwise fill keeps each handle's shares of the bones:
+    // the bar written the other way round (its first corner, then the near bottom, the far
+    // bottom, the far top), marked so (128: 2), with its far bottom corner bent (DETACHED:
+    // in from the left, 20 long, held by the second bone; out upwards, 5 long, by the
+    // first), draws as the bar written clockwise with that corner bent the same way.)
+    let bent = |backwards: bool| {
+        let mut objects = barred([near, far, far, near], as_bound);
+        objects[16].1.push((40, U(2)));
+        let (inward, outward) = ((std::f32::consts::PI, 20.0, 2), (-std::f32::consts::FRAC_PI_2, 5.0, 1));
+        let (inward, outward) = if backwards { (inward, outward) } else { (outward, inward) };
+        objects[7] = (6, vec![(parent, U(4)), (24, F(130.0)), (25, F(55.0)), (84, F(inward.0)), (85, F(inward.1)), (86, F(outward.0)), (87, F(outward.1))]);
+        objects[11] = (46, vec![(parent, U(7)), (102, U(255)), (103, U(2)), (110, U(255)), (111, U(inward.2)), (112, U(255)), (113, U(outward.2))]);
+        if backwards {
+            objects[4].1.push((128, U(2)));
+            for (corner, y) in [(6, 55.0), (8, 45.0)] {
+                objects[corner].1.retain(|prop| prop.0 != 25);
+                objects[corner].1.push((25, F(y)));
+            }
+            for (weight, held) in [(10, near), (12, far)] {
+                objects[weight].1 = vec![(parent, U(weight as u64 - 4)), (102, U(held.0)), (103, U(held.1))];
+            }
+            for corner in [6, 8] {
+                objects[corner].1.retain(|prop| prop.0 != 24);
+                objects[corner].1.push((24, F(if corner == 6 { 50.0 } else { 130.0 })));
+            }
+        }
+        let (source, notes) = import(&[objects, turned()].concat());
+        assert!(notes.is_empty(), "{notes:?}");
+        let px = render(&source, 200, 100, 0.5);
+        (0..20).flat_map(|x| (0..10).map(move |y| (x * 10, y * 10))).map(|(x, y)| pixel(&px, 200, x, y)).collect::<Vec<_>>()
+    };
+    assert_eq!(bent(true), bent(false));
     // A point held half by each bone; a point no bone holds (0 for its bone), which a
     // bone that stands still holds in the document: Zuri shares a point among its bones.
     let (source, notes) = bar([(255, 0), (128 | 127 << 8, 1 | 2 << 8), far, near], as_bound, turned());

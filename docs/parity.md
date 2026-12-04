@@ -19,7 +19,7 @@ Last updated 2026-12-03.
 | Pen paths (lines, cubics, quadratics, arcs) | Done | SVG path data; `geom.rs: svg_path_commands` |
 | Solid fills and strokes | Done | goldens |
 | Linear and radial gradients (animatable stops) | Done | `raster.rs`, goldens |
-| Fill rules (non-zero, even-odd, clockwise) | Done | `features.rs`, `raster.rs` |
+| Fill rules (non-zero, even-odd, clockwise) | Done | `features.rs`, `raster.rs`; a Rive path marked counter-clockwise or as a hole comes in drawn backwards for a clockwise fill, as Rive draws it (`import.rs: a_rive_file_comes_in_with_its_shapes`) |
 | Stroke caps (butt, round, square) and joins (miter, round, bevel) | Done | `geom.rs: trim_and_stroke`; miter limit fixed at 4 |
 | Trim path | Done | Sequential and synced modes, offset with wrap-around (`features.rs: synced_trim...`); of a fill too, what is left filled as if closed (`a_trimmed_fill_fills_what_is_left_of_its_path`; one that wraps past a closed path's start is filled in two pieces, Rive's joined). |
 | Dashes (with animatable offset) | Done | `features.rs: dashed_strokes...`, `geom.rs: dash_cuts_by_arc_length` |
