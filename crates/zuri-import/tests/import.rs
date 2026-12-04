@@ -4738,6 +4738,8 @@ fn a_rive_file_comes_in_with_its_layouts() {
     assert_eq!(notes, ["lengths of layouts that are shares of the room (percent)"]);
     let b = &all(&source, "Layout")[4];
     assert!(b["children"].as_array().unwrap().iter().any(|o| o["type"] == "Clip"), "{b}");
+    // (B fills the room along, and shrinks where its line is too long, as Rive's does.)
+    assert_eq!((&b["grow"], &b["shrink"]), (&json!(1.0), &json!(1.0)), "{b}");
     let root = &all(&source, "Layout")[0];
     assert_eq!(
         (&root["width"], &root["height"], &root["justify"], &root["alignItems"], &root["gap"], &root["paddingLeft"], &root["paddingBottom"]),

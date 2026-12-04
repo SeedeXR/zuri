@@ -5,6 +5,41 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 07:26:08 - Session 4 (continued): a Layout shrinks; futuristic's launch button where Rive's is
+
+**Found at the start of this unit.** 167295b (view models as properties) on `main`. futuristic's
+launch click did nothing: its hit box (and its button) stood 175 px right of Rive's. Three
+growing columns in a row 3534 wide hold 5020 of content; Yoga shrinks them by their sizes (the
+middle one to 1725, centring its 2450 box at 521: the button's Node at 1768, Rive's 1767), and
+Zuri had no shrink. rive-runtime's `LayoutComponent::applyBaseStyle` (read: its fill sets
+flexShrink to its fractional size, fixed and hug 0; nothing differs under a scroll).
+
+**Done.** `shrink` (203) on a Layout: in `lay_out`, a line too long for its room gives the
+overflow back from its children that shrink, each by its `shrink` times its size (`weighs`,
+`squeeze`), on each line of one that wraps; one that scrolls floors its spare at 0 first, so
+nothing shrinks there (Rive's does: said). The importer gives a fill its share as `shrink` too.
+format.md, importing.md, parity.md, schema text and schema.md, todo. Lite 96,591 in the gate,
+unchanged (an extra condition found already floored, the wrap condition dropped, as Yoga shrinks
+wrapped lines, and the overflow taken back as `squeeze * weighs`).
+
+**Verified.** `layouts_that_shrink_take_back_what_their_line_is_too_long_by` (200 and 100 shrink,
+100 does not: 133.3, 66.7, 100; the same centred; none without, nor in one that scrolls); the
+layouts import test (`grow` and `shrink` of a fill). futuristic against Rive: 8.95 % to 2.36 % at
+1, 3 and 6 s (the button centred; what is left: Zuri draws the map where Rive draws LAUNCH, a draw
+order to look at); its launch click now fires `Click` (a grid of clicks through the web package:
+the middle). The other samples' renders as `main`'s. Mutations killed: 6 of 7 over two rounds;
+the scroll condition was found redundant and dropped. Reviews: ponytail (the comments cut;
+refused: `spare` set to 0 as `share` is, which measured 85 bytes more brotli than taking back
+`squeeze * weighs`, whose float residue is far below a pixel); code review (the shrink as Rive's runtime gives it, read from its
+source; the scroll difference said; `lay_out`'s comment; parity; the trail). Refused: sharing out
+again what a child's least size takes back, and `justify` seeing it (a second pass, about 60 bytes
+of a lite with 24 to spare in CI; `ponytail:` with its upgrade path). Gates: verify.sh green here (lite 96,591);
+CI and the engines by the waiter.
+
+**Open.** futuristic's map over LAUNCH; Yoga's stop at what a child holds.
+
+---
+
 ## 2026-12-04 06:43:46 - Session 4 (continued): a Rive view model that is a property of another comes in
 
 **Found at the start of this unit.** bcfd7f5 (hosts' models by name) on `main`. futuristic's last

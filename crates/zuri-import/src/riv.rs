@@ -2476,8 +2476,10 @@ impl<'a> Riv<'a> {
                 Some(_) if child.get("absolute").is_some() => {}
                 Some([wide, high]) => {
                     let (along, other) = if row { (wide, high) } else { (high, wide) };
+                    // (One that fills shrinks by its share too: rive-runtime's `applyBaseStyle` sets
+                    // a fill's flexShrink to its fractional size, a fixed or hugging one's to 0.)
                     if let Some(share) = along {
-                        child["grow"] = num(share);
+                        (child["grow"], child["shrink"]) = (num(share), num(share));
                     }
                     across = (across.0 + 1, across.1 + usize::from(other.is_some()));
                 }

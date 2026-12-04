@@ -28,7 +28,8 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
 - Constraints: an IK chain on top of another constraint; overlapping chains in Rive's order.
 - Joysticks: the handle on the editor's stage.
 - Layout: a spring at the ends, a thumb's size, a scroll index, a carousel, two scrolling
-  layouts at once; the pointer by draw rules' order.
+  layouts at once; the pointer by draw rules' order (`shrink` came in 2026-12-04; not yet
+  Yoga's stop at what a child holds).
 - Audio: compressed formats in Unity, a cooked Unreal game, looping, stopping and pitch.
 - Not started or open: skinning's rest (a bone overlay and weights in the editor); scripting
   past converters (the other script kinds, the plugins' mobile and web builds); the editor's

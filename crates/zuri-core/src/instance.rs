@@ -1728,7 +1728,7 @@ impl Instance {
     // what each depends on if a scene with many Layouts shows this in a profile. A
     // skinned Path is measured as it was last drawn. Lines of a wrapping Layout are packed
     // together across the flow (at the start, the middle or the end: `alignContent`, never
-    // spread out); only Layouts grow or stretch, and only upright ones.
+    // spread out); only Layouts grow, shrink or stretch, and only upright ones.
     fn lay_out(&mut self, ab: &Artboard) {
         self.sizes.clear();
         self.sizes.resize(ab.nodes.len(), (0.0, 0.0));
@@ -1842,14 +1842,15 @@ impl Instance {
                     from = end;
                     // The room to spare along the flow, the `grow` of the Layouts that share
                     // it, and the room across: all of it, or in a Layout that wraps what
-                    // the largest child on this line takes.
-                    let (mut spare, mut shares, mut tall) = (room.0 - gap * line.len().saturating_sub(1) as f32, 0.0, 0.0f32);
+                    // the largest child on this line takes; and what those that `shrink` weigh.
+                    let (mut spare, mut shares, mut tall, mut weighs) = (room.0 - gap * line.len().saturating_sub(1) as f32, 0.0, 0.0f32, 0.0);
                     for &(c, b) in line {
                         let around = margins(self, c, column).1;
                         let size = axes(column, (b[2] - b[0], b[3] - b[1]));
                         (spare, tall) = (spare - size.0 - around.0, tall.max(size.1 + around.1));
                         if scale(self, c).is_some() {
                             shares += self.f(c, p::GROW).max(0.0);
+                            weighs += self.f(c, p::SHRINK).max(0.0) * size.0;
                         }
                     }
                     if !wraps {
@@ -1863,6 +1864,12 @@ impl Instance {
                     if shares > 0.0 {
                         (share, spare) = (spare.max(0.0) / shares, spare.min(0.0));
                     }
+                    // ponytail: what shrinks goes below what it holds too, where Yoga stops at that,
+                    // and what its least size takes back is not shared out again nor seen by
+                    // `justify` (the line runs on from where it starts); clamp each and share the
+                    // rest again in rounds, as Yoga does, if that matters (it costs the lite bytes).
+                    let squeeze = if spare < 0.0 && weighs > 0.0 { spare / weighs } else { 0.0 };
+                    spare -= squeeze * weighs;
                     let between = if justify == 3 && line.len() > 1 { gap + spare.max(0.0) / (line.len() - 1) as f32 } else { gap };
                     let mut at = lead.0 + [0.0, spare * 0.5, spare, 0.0][justify.min(3) as usize];
                     for &(c, mut b) in line {
@@ -1873,7 +1880,7 @@ impl Instance {
                             // not handed to the other Layouts that grow, nor seen by `justify`:
                             // the line just ends short. Flexbox shares it out again in rounds.
                             let mut size = axes(column, self.sizes[c as usize]);
-                            size.0 += share * self.f(c, p::GROW).max(0.0) / by.0;
+                            size.0 += share * self.f(c, p::GROW).max(0.0) / by.0 + squeeze * self.f(c, p::SHRINK).max(0.0) * size.0;
                             if align == 3 {
                                 size.1 = ((tall - around.1) / by.1).max(0.0);
                             }

@@ -295,9 +295,11 @@ and can paint its own box:
   that far in, as CSS's margin; stretched, it is the room less its margins.
 - A Layout inside a Layout can take the spare room: `grow` is its share of it (an empty
   Layout with `"grow": 1` is a spacer), and `"alignItems": "stretch"` on the parent
-  makes it as large as the room across, whatever its own size. Only Layouts change
-  size, and only upright ones (a turned Layout keeps its size); a Shape is as large as
-  its geometry says, and nothing shrinks to fit.
+  makes it as large as the room across, whatever its own size. Where a line is too long
+  for its room, the Layouts with `shrink` take the difference back, each by its `shrink`
+  times its size, as a flexbox shrinks them; those without keep theirs. (Not in a Layout
+  that scrolls, where a flexbox does; nor below what a child holds, where one stops.) Only Layouts change size, and only upright ones (a turned Layout keeps its
+  size); a Shape is as large as its geometry says.
 - Fill and Stroke children paint the box (`radius` rounds its corners). It can be
   clicked (a Listener's `target`), clipped to (a Clip's `source`) and followed like a
   Shape. To cut off what sticks out of the box, give the Layout a Clip that names it:

@@ -6650,6 +6650,34 @@ fn a_layouts_keyed_width_lays_it_out_again() {
 }
 
 #[test]
+fn layouts_that_shrink_take_back_what_their_line_is_too_long_by() {
+    // A row 300 across: `a` 200 and `b` 100, which shrink, and `c` 100, which does not. 100 too
+    // long, `a` and `b` take it back by their sizes: two thirds and a third.
+    let scene = |shrink: &str, how: &str| {
+        load(&format!(
+            r##"{{ "type": "Artboard", "width": 300, "height": 10, "children": [
+              {{ "type": "Layout", "width": 300, "height": 10{how}, "children": [
+                {{ "type": "Layout", "name": "a", "width": 200, "height": 10{shrink} }},
+                {{ "type": "Layout", "name": "b", "width": 100, "height": 10{shrink} }},
+                {{ "type": "Layout", "name": "c", "width": 100, "height": 10 }} ] }} ] }}"##
+        ))
+    };
+    // (In the middle as at the start: it fits now, with nothing to spare.)
+    for how in ["", r#", "justify": "center""#] {
+        let mut inst = play(&scene(r#", "shrink": 1"#, how));
+        inst.advance(0.0);
+        let (a, b, c) = (x_of(&inst, "a"), x_of(&inst, "b"), x_of(&inst, "c"));
+        assert!(a.abs() < 0.05 && (b - 133.33).abs() < 0.05 && (c - 200.0).abs() < 0.05, "{how}: {a} {b} {c}");
+    }
+    // Without it, or in a Layout that scrolls, the line runs on past its end.
+    for (shrink, how) in [("", ""), (r#", "shrink": 1"#, r#", "scroll": true"#)] {
+        let mut inst = play(&scene(shrink, how));
+        inst.advance(0.0);
+        assert_eq!((x_of(&inst, "b"), x_of(&inst, "c")), (200.0, 300.0), "{how}");
+    }
+}
+
+#[test]
 fn a_layout_snaps_to_its_childrens_own_boxes() {
     // A column that scrolls and snaps, of rows 20 down with 10 of margin above each: their
     // own boxes start at 10, 40, 70 of the way, their margins at 0, 30, 60. Taken 15 and let

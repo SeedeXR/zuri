@@ -405,7 +405,8 @@ What is imported:
   layout too). Its size: fixed (in points), as large as what it holds (Zuri's 0; so is a
   length in no unit or auto, which Yoga leaves to what it holds), or
   filling the room: along its parent's flow that is its share of what is to spare
-  (`grow`), across it its parent's `stretch` (where all its siblings fill across). Its
+  (`grow`, and `shrink` as much: where its line is too long it gives back by its size, as
+  Rive's runtime sets a fill's flexShrink; not in a layout that scrolls, where Rive's does), across it its parent's `stretch` (where all its siblings fill across). Its
   style: a row or a column, wrapping, where its children go (one of Rive's nine points
   of the box, or spread out: `justify`, `alignItems`, and for its lines
   `alignContent`), its gap along the flow, its padding, its least and most sizes, its

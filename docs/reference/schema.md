@@ -516,6 +516,7 @@ A box that arranges what is inside it in a row or a column, like a CSS flex cont
 | `alignItems` | `start` `center` `end` `stretch` | `start` | Layout: where each child goes across the flow: at the start (the top of a row), in the middle, at the end; `stretch` also makes child Layouts as large as the room. |
 | `alignContent` | `start` `center` `end` | `start` | Layout that wraps: where its lines go across the room: from the start (the top of a row), in the middle, or against the end. |
 | `grow` | number | `0.0` | A Layout inside a Layout: its share of the room left over along the parent's flow (0 keeps its own size). Two children with `grow` 1 and 2 take a third and two thirds of it. |
+| `shrink` | number | `0.0` | A Layout inside a Layout: its share of what its parent's line is too long by, as its size weighs (0 keeps its own size). Children of `shrink` 1 that do not fit take it back each by its size, as a flexbox shrinks them, line by line (not in a Layout that scrolls). |
 | `radius` | number | `0.0` | Corner radius (Rectangle, Layout) or gradient radius (RadialGradient). |
 | `margin` | number | `0.0` | A Layout inside a Layout: room kept clear about it, on every side: it takes that much more room in its parent's flow and stands that far in from where it is placed (as CSS's margin; less, with a negative number). |
 | `marginLeft` | number | `0.0` | More margin on its left side, added to `margin`. |
