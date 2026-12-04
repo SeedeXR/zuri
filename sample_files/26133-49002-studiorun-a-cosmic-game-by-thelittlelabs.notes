@@ -4,8 +4,7 @@ StateMachineFireEvent (13)
 blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix: `zuri import --rive-blend` has Rive's, and the editor asks)
 clipping by what has no Shape that shows (Rive draws nothing of what is clipped: it is drawn whole) (12)
 fonts that no text that is drawn is in
-joysticks in what is turned or flipped (their box is upright and unflipped)
-joysticks in what moves (their box stands where it is in the design) (16)
+joysticks in what moves (their box stands where it is in the design)
 keys of NestedSimpleAnimation isPlaying (2)
 keys of NestedSimpleAnimation speed (6)
 keys of Node x

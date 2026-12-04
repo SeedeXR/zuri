@@ -954,9 +954,13 @@ impl Instance {
             // chains turn up.
             let mut steered = false;
             for &(n, source) in &ab.steered {
-                let at = self.world[source as usize];
-                for (handle, at, place, size, origin) in [(p::HANDLE_X, at.tx, p::X, p::WIDTH, p::ORIGIN_X), (p::HANDLE_Y, at.ty, p::Y, p::HEIGHT, p::ORIGIN_Y)]
-                {
+                // (In the space of what holds it, which is its own (it has no transform), as
+                // Rive's: its box goes with that.)
+                // ponytail: in a group scaled to nothing, the artboard's space, from its `x`, `y`
+                // there; Rive's (`invertOrIdentity`) about the box's own origin. Rive's if it matters.
+                let at = &self.world[source as usize];
+                let at = self.world[n as usize].invert().unwrap_or(Mat::IDENTITY).apply(pt(at.tx, at.ty));
+                for (handle, at, place, size, origin) in [(p::HANDLE_X, at.x, p::X, p::WIDTH, p::ORIGIN_X), (p::HANDLE_Y, at.y, p::Y, p::HEIGHT, p::ORIGIN_Y)] {
                     let size = self.f(n, size);
                     if size > 0.0 {
                         let to = (((at - self.f(n, place)) / size + self.f(n, origin)) * 2.0 - 1.0).clamp(-1.0, 1.0);

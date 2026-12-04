@@ -537,7 +537,7 @@ A box that arranges what is inside it in a row or a column, like a CSS flex cont
 
 ## Joystick
 
-A handle that poses the scene: `handleX` and `handleY`, each from -1 to 1, say how far into `xAnimation` and `yAnimation` the scene is (-1 is the animation's first frame, 0 its middle, 1 its last). Key them, or bind them to the view model. What the joystick poses is applied after the state machine or animation that is playing; an animation that is itself being played is left to play. Lives inside Artboard.
+A handle that poses the scene: `handleX` and `handleY`, each from -1 to 1, say how far into `xAnimation` and `yAnimation` the scene is (-1 is the animation's first frame, 0 its middle, 1 its last). Key them, or bind them to the view model. What the joystick poses is applied after the state machine or animation that is playing; an animation that is itself being played is left to play. Lives inside Artboard, Node, Shape, Bone.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
@@ -548,7 +548,7 @@ A handle that poses the scene: `handleX` and `handleY`, each from -1 to 1, say h
 | `yAnimation` | reference |  | Joystick: the Animation its `handleY` scrubs through. |
 | `invertX` | boolean | `false` | Joystick: `handleX` runs the other way: 1 is `xAnimation`'s first frame and -1 its last. |
 | `invertY` | boolean | `false` | Joystick: `handleY` runs the other way: 1 is `yAnimation`'s first frame and -1 its last. |
-| `handleSource` | reference |  | Joystick: an object whose place moves the handle. Where it is drawn (with what its parents, a Layout and its Constraints do to it) in the Joystick's box (its `x`, `y`, `width`, `height`, with `originX` / `originY`) is where the handle is: -1 at the left or the top edge, 1 at the right or the bottom, and no further. With a Listener that moves that object to the pointer, the pointer steers the joystick. An axis the box has no size along is left as it is. |
+| `handleSource` | reference |  | Joystick: an object whose place moves the handle. Where it is drawn (with what its parents, a Layout and its Constraints do to it) in the Joystick's box (its `x`, `y`, `width`, `height`, with `originX` / `originY`, in the space of what holds it: in a group, the box goes with the group as it moves, turns or is sized) is where the handle is: -1 at the left or the top edge, 1 at the right or the bottom, and no further. With a Listener that moves that object to the pointer, the pointer steers the joystick. An axis the box has no size along is left as it is. |
 | `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
 | `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
 | `width` | number | `0.0` | Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds. |

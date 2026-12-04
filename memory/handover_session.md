@@ -5,6 +5,46 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 21:25:39 - Session 4 (continued): a Joystick in a group goes with it
+
+**Found at the start of this unit.** f94cf40 (keyed clips) pushed to `ci`, its waiter running.
+Rive's `Joystick::update` (`joystick.cpp`, read): its box is `parent.world · translate(posX,
+posY)`, the source measured by the inverse (`invertOrIdentity`); the `worldSpace` flag (4) is
+never read by the runtime. Zuri's box was the artboard's: studiorun's 16 joysticks in what
+moves, one in what turns, character-selection's 3 were said.
+
+**Done.** Core: a Joystick may be in a Node, a Shape or a Bone; its handle source is measured
+in the space of what holds it (the inverse of its world, which is its parent's: it has no
+transform), so its box goes with that as it moves, turns or is sized. The animation it scrubs
+may not move what it is in either (refused at load, as what its handle follows is). Importer:
+each goes into its Rive holder (named for it, attached by name as a bind is), its box as given
+there; one in the artboard is from the artboard's origin; one held by what is no group, Shape
+or bone in the document (a layout) is the artboard's, as before, with its notes. An animation
+it poses that moves what it is in is said, that axis left out. format.md, importing.md,
+parity, schema text and schema.md, todo, the samples' notes (studiorun: one left, in a layout;
+character-selection: none).
+
+**Verified.** `joysticks_scrub_an_animation_on_each_axis` (a Joystick in a group turned 90 and
+twice the size, the group moved by a Bind: the handle stays at (0.5, 0); refused where its
+animation keys its group, not without a source), `a_rive_file_comes_in_with_its_joysticks` (in
+its group at (5, 6), 40 by 30; turned, flipped or keyed to move: nothing said; in the artboard
+from its origin; in a layout as before, said; posing an animation that keys its group: said,
+the axis left out). Mutations: 6 then 8 of 8 killed (`mutate_joy.py`). In the browser,
+character-selection's pages: Rive's characters turn to the pointer, Zuri's do not, before and
+after this change alike (a Constraint and a Listener that aligns `Node 12`: open, in todo).
+Lite 97,385 brotli (+110; tripwire 97,600). Reviews: ponytail (into the holder through the
+binds' `attach`; one arm for the source; world and shift at once; one Joystick filter: all
+taken). Code review: an animation it scrubs that moves its holder would chase itself (fixed in
+core and the importer, tested); `worldSpace` (declined: Rive's runtime never reads it, read in
+`joystick.cpp`; said in a comment); a holder scaled to nothing (as Rive's `invertOrIdentity`
+but about its `x`, `y`: a ponytail comment); the handover (this entry). Gates: verify.sh green
+here; CI and the engines by the waiter.
+
+**Open.** character-selection's pages: the characters' turn to the pointer; card A's shade.
+A joystick in a layout. The rest of Milestone 1 as in todo.md.
+
+---
+
 ## 2026-12-04 21:02:41 - Session 4 (continued): a Clip keyed on and off (Rive's ClippingShape isVisible)
 
 **Found at the start of this unit.** 0b760f6 (joysticks) on `main`. character-selection's black

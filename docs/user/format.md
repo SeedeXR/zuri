@@ -388,6 +388,8 @@ and can paint its own box:
     the left or the top edge, 1 at the right or the bottom, and no further. An axis the
     box has no size along is left as it is (a slider has one). With a Listener that
     moves the object to the pointer (`alignTarget`), the pointer steers the joystick.
+    A Joystick in a group (a Node, a Shape or a Bone) has its box in the group's space,
+    and the box goes with the group as it moves, turns or is sized.
   - See [`examples/joystick.json`](../../examples/joystick.json) (keyed) and
     [`examples/look.json`](../../examples/look.json) (a face that looks at the pointer).
 

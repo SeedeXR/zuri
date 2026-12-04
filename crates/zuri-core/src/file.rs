@@ -871,12 +871,14 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         // (An object of this artboard, or the handle follows nothing.)
         let source = o(node.obj).uint(p::HANDLE_SOURCE).and_then(|r| out.local.get(&(r as u32))).copied();
         out.steered.extend(source.map(|source| (n as u32, source)));
-        // What the handle follows, and everything that is in: moved by what the handle poses, it would chase itself too.
+        // What the handle follows, and everything that is in, and what the Joystick is in (which
+        // carries its box): moved by what the handle poses, it would chase itself too.
         let mut carried = Vec::new();
-        let mut up = source.map(|source| out.nodes[source as usize].parent);
-        while let Some(at) = up.filter(|at| (*at as usize) < out.nodes.len()) {
-            carried.push(at);
-            up = Some(out.nodes[at as usize].parent);
+        for mut up in [source.map(|source| out.nodes[source as usize].parent), source.map(|_| node.parent)] {
+            while let Some(at) = up.filter(|at| (*at as usize) < out.nodes.len()) {
+                carried.push(at);
+                up = Some(out.nodes[at as usize].parent);
+            }
         }
         for (handle, key) in [(p::HANDLE_X, p::X_ANIMATION), (p::HANDLE_Y, p::Y_ANIMATION)] {
             let Some(a) = anim(node.obj, key) else { continue };
@@ -892,7 +894,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             };
             if out.anims[a].tracks.iter().any(moves) {
                 bail!(
-                    "{}: the animation a Joystick scrubs cannot move what its handle follows (its 'handleSource', or what that is in)",
+                    "{}: the animation a Joystick scrubs cannot move what its handle follows (its 'handleSource', or what that is in) nor what the Joystick is in",
                     describe(objects, node.obj as usize)
                 );
             }

@@ -3623,8 +3623,40 @@ fn joysticks_scrub_an_animation_on_each_axis() {
     };
     let refused = |target: &str, property: &str| chased(target, property).contains("cannot move what its handle follows");
     assert!(refused("knob", "x") && refused("frame", "y") && refused("frame", "rotation") && refused("arm", "length") && refused("arm", "scaleX"));
+    // (Nor what the Joystick is in, which carries its box; a Joystick with nothing to follow
+    // has no box to carry.)
+    let held = |source: &str| {
+        let scene = format!(
+            r##"{{ "zuri": 1, "children": [ {{ "type": "Artboard", "children": [ {{ "type": "Node", "name": "knob" }},
+              {{ "type": "Animation", "name": "across", "duration": 60, "children": [
+                {{ "type": "Track", "target": "frame", "property": "x", "children": [ {{ "type": "Key", "frame": 0, "value": 0 }}, {{ "type": "Key", "frame": 60, "value": 9 }} ] }} ] }},
+              {{ "type": "Node", "name": "frame", "children": [ {{ "type": "Joystick", {source} "xAnimation": "across", "width": 10 }} ] }} ] }} ] }}"##
+        );
+        json::compile(&scene, &|_| unreachable!()).and_then(File::from_objects).err().map(|e| e.0).unwrap_or_default()
+    };
+    assert!(held(r#""handleSource": "knob","#).contains("nor what the Joystick is in"), "{}", held(r#""handleSource": "knob","#));
+    assert_eq!(held(""), "");
     // (Its own turn and size move it nowhere, nor does anything of an object it is not in.)
     assert_eq!([chased("other", "x"), chased("knob", "rotation"), chased("knob", "scaleY"), chased("knob", "length")], ["", "", "", ""]);
+    // In a group, its box is in the group's space, and goes with it: here in `frame` (twice
+    // the size, at `fx`), about (45, 45) there and 40 by 20, as `knob` is at (55, 45) in it:
+    // three quarters of the way across and half way down, wherever the frame goes.
+    let mut inst = play(&load(
+        r##"{ "type": "Artboard", "width": 200, "height": 200, "children": [
+          { "type": "ViewModel", "name": "vm", "children": [ { "type": "Property", "name": "hx", "valueType": "number" }, { "type": "Property", "name": "hy", "valueType": "number" },
+            { "type": "Property", "name": "fx", "valueType": "number", "value": 10 } ] },
+          { "type": "Node", "name": "frame", "scaleX": 2, "scaleY": 2, "rotation": 90, "children": [ { "type": "Bind", "source": "fx", "property": "x" },
+            { "type": "Node", "name": "knob", "x": 55, "y": 45 },
+            { "type": "Joystick", "handleSource": "knob", "x": 45, "y": 45, "width": 40, "height": 20, "children": [
+              { "type": "Bind", "source": "hx", "property": "handleX", "direction": "toSource" }, { "type": "Bind", "source": "hy", "property": "handleY", "direction": "toSource" } ] } ] } ] }"##,
+    ));
+    inst.advance(0.0);
+    for fx in [10.0, 60.0] {
+        inst.set_number("fx", fx);
+        inst.advance(0.0);
+        let (hx, hy) = handle(&inst);
+        assert!((hx - 0.5).abs() < 1e-5 && hy.abs() < 1e-5, "frame at {fx}: {hx}, {hy}");
+    }
 }
 
 /// The bounds of the named objects, to the nearest unit.

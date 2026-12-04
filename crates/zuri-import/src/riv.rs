@@ -420,6 +420,14 @@ fn unnamed(o: &mut J) {
     }
 }
 
+/// The object `o` is, or one it holds, that is named `name`.
+fn named<'a>(o: &'a J, name: &str) -> Option<&'a J> {
+    if o.get("name").and_then(J::as_str) == Some(name) {
+        return Some(o);
+    }
+    o.get("children")?.as_array()?.iter().find_map(|child| named(child, name))
+}
+
 /// Takes out of `o`, and of what it holds, the Clips to what is not in the document as
 /// a Shape (`whole` are the names of what is) and the Skins to what is not there as a
 /// bone (`bones`), and counts each.
@@ -4532,7 +4540,12 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             object.filter(|_| u16::try_from(*key).ok().and_then(property).map(|of| of.0) == Some("opacity")).and_then(|at| r.faded(at))
         });
         // (What moves a joystick's handle is found by its name.)
-        let steering = places.iter().filter(|at| objects[**at].name() == "Joystick").filter_map(|stick| place_of(&objects[*stick], "handleSourceId", places));
+        // (And what holds a joystick, which it goes into.)
+        let steering = places
+            .iter()
+            .filter(|at| objects[**at].name() == "Joystick")
+            .flat_map(|stick| [place_of(&objects[*stick], "handleSourceId", places), r.up[*stick].filter(|up| objects[*up].name() != "Artboard")])
+            .flatten();
         // (A ClippingShape whose `isVisible` is keyed is found by its Clip's name.)
         let switched = places.iter().copied().filter(|at| r.sources.get(at).is_some_and(|source| source.is_ok()) && keyed_on(*at));
         let found: Vec<usize> = keyed
@@ -4650,19 +4663,30 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             }
         }
         inside.extend(drawn);
-        // A Joystick, as Rive's: its box where it stands in the artboard (its place in what it
-        // is in, as that stands in the design: Zuri's is the artboard's), the animations it
-        // poses by their names, its handle where its `x` and `y` say, and what moves its
-        // handle by its name. (Before the binds are put in: one of its handle is its.)
+        // A Joystick, as Rive's: in what holds it, its box where its place there says (in
+        // the artboard, where that is not a group, a Shape or a bone in the document: where
+        // it stands in the design), the animations it poses by their names, its handle where
+        // its `x` and `y` say, and what moves its handle by its name. (Before the binds are
+        // put in: one of its handle is its.)
         let held: BTreeSet<usize> = binds.iter().map(|bind| bind.0).collect();
         for &stick in places.iter().filter(|at| objects[**at].name() == "Joystick") {
             let of = &objects[stick];
-            let world = r.up[stick].map_or(Mat::IDENTITY, |up| r.world(up));
+            // (Rive's `worldSpace` flag (4) is of its editor: its runtime's box is always in what holds it.)
+            let home = r.up[stick].filter(|up| {
+                let holder = r.target(*up).and_then(|name| inside.iter().find_map(|o| named(o, name)));
+                objects[*up].name() != "Artboard"
+                    && r.made.contains(up)
+                    && holder.is_some_and(|holder| ["Node", "Shape", "Bone"].contains(&holder["type"].as_str().unwrap_or_default()))
+            });
+            let (world, shift) = match home {
+                Some(_) => (Mat::IDENTITY, (0.0, 0.0)),
+                None => (r.up[stick].map_or(Mat::IDENTITY, |up| r.world(up)), origin),
+            };
             let at = world.apply(pt(of.f("posX", 0.0) as f32, of.f("posY", 0.0) as f32));
             let mut o = Map::from_iter([("type".to_string(), json!("Joystick"))]);
             r.call(&mut o, stick, false);
-            put(&mut o, "x", num(f64::from(at.x) + origin.0), 0.0);
-            put(&mut o, "y", num(f64::from(at.y) + origin.1), 0.0);
+            put(&mut o, "x", num(f64::from(at.x) + shift.0), 0.0);
+            put(&mut o, "y", num(f64::from(at.y) + shift.1), 0.0);
             o.insert("width".into(), num(of.f("width", 100.0) * f64::from(world.a.abs())));
             o.insert("height".into(), num(of.f("height", 100.0) * f64::from(world.d.abs())));
             put(&mut o, "originX", num(of.f("originX", 0.5)), 0.5);
@@ -4672,11 +4696,16 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             // What moves its handle, where it is in the document. (Rive's box does nothing
             // without one: what it is in matters only with one.)
             let source = place_of(of, "handleSourceId", places);
-            let followed: Vec<usize> = source.into_iter().flat_map(|source| std::iter::successors(Some(source), |at| r.up[*at])).collect();
+            // (And what it is in, which carries its box.)
+            let followed: Vec<usize> = source
+                .into_iter()
+                .flat_map(|source| std::iter::successors(Some(source), |at| r.up[*at]).chain(std::iter::successors(r.up[stick], |at| r.up[*at])))
+                .collect();
             match source.filter(|source| r.made.contains(source)).and_then(|source| r.target(source)) {
                 Some(name) => {
                     o.insert("handleSource".into(), json!(name));
-                    let above: Vec<usize> = std::iter::successors(r.up[stick], |at| r.up[*at]).collect();
+                    // (In what holds it, its box goes with that, as Rive's: nothing to say.)
+                    let above: Vec<usize> = std::iter::successors(r.up[stick].filter(|_| home.is_none()), |at| r.up[*at]).collect();
                     if world.b.abs() > 1e-6 || world.c.abs() > 1e-6 || world.a < 0.0 || world.d < 0.0 {
                         r.leave("joysticks in what is turned or flipped (their box is upright and unflipped)");
                     }
@@ -4718,7 +4747,11 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     o.insert(to.into(), json!(true));
                 }
             }
-            inside.push(J::Object(o));
+            // (Into what holds it, as a bind goes into what it binds: by its name, below.)
+            match home {
+                Some(up) => binds.push((up, J::Object(o))),
+                None => inside.push(J::Object(o)),
+            }
         }
         let mut binds = binds.into_iter().fold(BTreeMap::<String, Vec<J>>::new(), |mut by, (to, bind)| {
             // (As a Track does: a nested artboard's place is its group's.)
