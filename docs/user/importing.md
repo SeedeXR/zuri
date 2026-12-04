@@ -484,6 +484,16 @@ What is imported:
   resolves it there), or one of the artboard's own. hard-choice's switches report ON and OFF
   to its host's FAST, GOOD and CHEAP, as in Rive's player. studiorun's listeners left
   out went from 89 to 19.
+- Joysticks (2026-12-04): Zuri's `Joystick`, in the artboard, its box where Rive's stands in
+  the design (its place in what it is in, carried out by that, with the artboard's origin),
+  the animations it poses by name, `invertX` / `invertY`, its handle (`handleX`,
+  `handleY`, keys and binds of them) and what moves it (`handleSource`). With a handle source
+  (without, Rive's box does nothing): one in what is turned or flipped is said (its box stays
+  upright, unflipped), and one in what moves, by keys, binds, constraints or a layout (Rive's
+  box goes with it; Zuri's stands where it was in the design): studiorun's 16 and
+  character-selection's 3 are. A source not in the document, an animation it poses that
+  moves a joystick's handle or what one follows (Zuri's may not: that axis is left out), and
+  one of a work area (Rive's poses from its first frame) are said.
 - A rectangle's corners of different radii, and keys of each (2026-12-04): its `radiusTR`,
   `radiusBR` and `radiusBL`, all written, as Rive's whose corners are not linked (so a key
   of the first moves it alone; a linked one's are all its first's, and keys of another of

@@ -5,6 +5,46 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 18:21:59 - Session 4 (continued): Rive's joysticks come in
+
+**Found at the start of this unit.** a888dea (corners) on `main` (its Windows CI job failed
+writing a link database, LNK1201, and passed on a re-run). studiorun has 15 Joysticks,
+character-selection 3, passed over. rive-runtime's `Joystick` (read): a box at (posX, posY) in
+its parent, of width, height and origin, its handle `x`, `y` from -1 to 1 posing `xId`,
+`yId` (an animation by its number) at (x + 1) / 2 of its length, turned over by its flags'
+bits 0 and 1, the handle set from where `handleSourceId` stands in the box.
+
+**Done.** Importer only: each is Zuri's `Joystick` in the artboard (Zuri's are the artboard's),
+its box where Rive's stands in the design (its parent's place, turn and size carried out by
+`world`, with the artboard's origin; width and height by the size), its animations by name,
+`invertX` / `invertY`, `handleX` / `handleY` and keys of them, `handleSource` by name (what
+moves the handle is found by its name). One in what is turned is said (upright), and one in
+what moves (Rive's box goes with its parent; Zuri's stands where it was in the design).
+importing.md, parity.
+
+**Verified.** `a_rive_file_comes_in_with_its_joysticks` (in a group at (10, 20) twice the size,
+with the artboard's origin at its middle: (120, 82), 80 by 60; animations, invert, handle and its
+key, the source; turned and moving: said). Mutations: 8 of 8 killed (the two notes first
+survived: cases added). Samples import and render at rest as before; every joystick of the two
+is in what moves, and said. Found on the way, and open: character-selection's characters draw
+black in Zuri at rest and hovered, where Rive's draws them (46 % off): CHARACTER A alone renders
+black: the next thing to look into. Lite unchanged (importer only). Reviews: ponytail (lean
+already). Code review: binds of a handle were put in before the joysticks were (lost: now
+after); a source not in the document was written (the build would fail: now said); an animation
+posing what moves a handle (Zuri refuses it: the axis left out, said); a flipped parent (said
+with a turned one); a parent moved by binds, constraints or a layout (said as by keys); a work
+area (Rive poses from frame 0: said); the box's notes only with a source (Rive's box does
+nothing without). Each tested; mutations 5 of 5 and the earlier 8 killed. Gates:
+verify.sh green here; CI and the engines by the waiter.
+
+**Open.** A joystick in what moves (its box with its parent, frame by frame); character-selection's
+black characters: the black cards are SELECTION MENU's nested `brute_fos_color`, `Culthulu` and
+`Sir_Silver` (the CHARACTER pages are hidden at `sceneNumber` 1, as in Rive); `brute_fos_color`
+alone draws only its fist (7 drawables), where Rive's card shows the whole character: what else
+of SELECTION MENU draws it (its "pictures that nothing drawn shows (4)" a lead) is next.
+
+---
+
 ## 2026-12-04 17:07:12 - Session 4 (continued): a Rectangle's corners each a radius of their own
 
 **Found at the start of this unit.** 8a74a3d (nested inputs) on `main` by its waiter. hard-choice

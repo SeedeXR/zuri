@@ -57,7 +57,11 @@ speedometer is blended by CustomPropertyNumbers that its animations key: CustomP
 are what it waits on: they came in the same day, a number's and a bool's, and a keyed number
 Property now mixes in a fade and a blend as Rive's; its arc, a Fill trimmed by `arcValue` through
 Rive's normalizer, came in the same day: the gauge 36.7 % to 18.4 % off Rive's at 6 s of
-accelerating; left there: its text (fonts not in the file) and its dotted ring); left: a trimmed
+accelerating; left there: its text (fonts not in the file); its dotted ring is drawn, as faint
+radial ticks where Rive's are bright dots: a feather of 4 on dashes 1 long, which Zuri blurs and
+Rive's analytic feather keeps (`docs/dev/rendering.md`); its arc lights from about 7 o'clock up,
+Rive's from 6 (its trim is right, measured alone: likely the fill's RadialGradient, whose stops'
+colors are bound through a fade, "binds of a color to a stop of a gradient that is faded")); left: a trimmed
 fill that wraps past a closed path's start, joined as Rive's; listeners for an event reported
 came in the same day (hard-choice's switches report to their host as Rive's), and what a
 listener does to a nested artboard's input (hard-choice's "pick two" as Rive's); keys of a custom color or string (Zuri keys no color nor string Property); a state's actions as it is come to or left;

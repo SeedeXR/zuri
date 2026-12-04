@@ -2073,6 +2073,97 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
 }
 
 #[test]
+fn a_rive_file_comes_in_with_its_joysticks() {
+    use serde_json::json;
+    use Rv::*;
+    let parent = 5;
+    // An artboard of 200 by 100 (its origin at its middle, 100 by 50 in); a group at (10, 20)
+    // twice the size, and in it a joystick (148) at (5, 6), 40 by 30, its x turned over (312:
+    // 1), posing `ax` and `ay` (301, 302), its handle at 0.25 across (299) and moved by the
+    // group `handle` (313); `move` keys its handle down (300) to 0.5. Zuri's is the artboard's:
+    // at (10 + 2 * 5 + 100, 20 + 2 * 6 + 50), 80 by 60.
+    let objects = vec![
+        (1, vec![(7, F(200.0)), (8, F(100.0)), (11, F(0.5)), (12, F(0.5))]),
+        (2, vec![(parent, U(0)), (13, F(10.0)), (14, F(20.0)), (16, F(2.0)), (17, F(2.0))]),
+        (2, vec![(parent, U(0)), (4, S("handle"))]),
+        (
+            148,
+            vec![
+                (parent, U(1)),
+                (303, F(5.0)),
+                (304, F(6.0)),
+                (305, F(40.0)),
+                (306, F(30.0)),
+                (301, U(0)),
+                (302, U(1)),
+                (312, U(1)),
+                (313, U(2)),
+                (299, F(0.25)),
+            ],
+        ),
+        (31, vec![(55, S("ax"))]),
+        (31, vec![(55, S("ay"))]),
+        (31, vec![(55, S("move"))]),
+        (25, vec![(51, U(3))]),
+        (26, vec![(53, U(300))]),
+        (30, vec![(70, F(0.5))]),
+    ];
+    let (source, notes) = import_bytes("joystick.riv", &riv_bytes(7, &[], &objects)).unwrap();
+    zuri_import::build(&source, &assets()).unwrap();
+    let mut stick = all(&source, "Joystick").remove(0);
+    let name = stick.as_object_mut().unwrap().remove("name").expect(&source);
+    assert_eq!(
+        stick,
+        json!({ "type": "Joystick", "x": 120.0, "y": 82.0, "width": 80.0, "height": 60.0, "handleX": 0.25,
+            "xAnimation": "ax", "yAnimation": "ay", "invertX": true, "handleSource": "handle" }),
+        "{notes:?}"
+    );
+    let track = all(&source, "Track").remove(0);
+    assert_eq!((&track["target"], &track["property"]), (&name, &json!("handleY")));
+    assert!(notes.is_empty(), "{notes:?}");
+    // (In a group that is turned (15), or whose place is keyed (13): said, as its box stands
+    // upright where the group is in the design.)
+    let mut turned = objects.clone();
+    turned[1].1.push((15, F(0.5)));
+    let (_, notes) = import_bytes("joystick.riv", &riv_bytes(7, &[], &turned)).unwrap();
+    assert_eq!(notes, ["joysticks in what is turned or flipped (their box is upright and unflipped)"]);
+    let mut flipped = objects.clone();
+    flipped[1].1.iter_mut().filter(|prop| prop.0 == 16).for_each(|prop| prop.1 = F(-2.0));
+    assert_eq!(
+        import_bytes("joystick.riv", &riv_bytes(7, &[], &flipped)).unwrap().1,
+        ["joysticks in what is turned or flipped (their box is upright and unflipped)"]
+    );
+    let mut moved = objects.clone();
+    moved.extend([(25, vec![(51, U(1))]), (26, vec![(53, U(13))]), (30, vec![(70, F(3.0))])]);
+    let (_, notes) = import_bytes("joystick.riv", &riv_bytes(7, &[], &moved)).unwrap();
+    assert_eq!(notes, ["joysticks in what moves (their box stands where it is in the design)"]);
+    // (Without a source its box does nothing, in Rive's as in Zuri's: nothing said.)
+    let mut sourceless = moved.clone();
+    sourceless[3].1.retain(|prop| prop.0 != 313);
+    assert!(import_bytes("joystick.riv", &riv_bytes(7, &[], &sourceless)).unwrap().1.is_empty());
+    // (One moved by what is not in the document (an event, 128) has no source: said.)
+    let mut hidden = objects.clone();
+    hidden[2] = (128, vec![(parent, U(0)), (4, S("handle"))]);
+    let (source, notes) = import_bytes("joystick.riv", &riv_bytes(7, &[], &hidden)).unwrap();
+    assert!(!source.contains("handleSource") && notes == ["joysticks moved by what is not in the document (their handle is as keyed)"], "{notes:?}");
+    // (Posing `move`, which keys a joystick's handle, Zuri's may not: that axis is left out,
+    // said; posing one of a work area (`ax`, 60 to 62: from 0 to 10) is said.)
+    let mut looped = objects.clone();
+    looped[3].1.iter_mut().filter(|prop| prop.0 == 302).for_each(|prop| prop.1 = U(2));
+    looped[4].1.extend([(62, B(true)), (60, U(0)), (61, U(10))]);
+    let (source, notes) = import_bytes("joystick.riv", &riv_bytes(7, &[], &looped)).unwrap();
+    zuri_import::build(&source, &assets()).unwrap();
+    assert!(!source.contains("yAnimation"), "{source}");
+    assert_eq!(
+        notes,
+        [
+            "joysticks posing an animation of a work area (Rive's poses from its first frame)",
+            "joysticks posing what moves a joystick's handle (the axis is left out)"
+        ]
+    );
+}
+
+#[test]
 fn a_rive_file_comes_in_with_its_bones_and_skins() {
     use serde_json::json;
     use Rv::*;
@@ -4743,6 +4834,10 @@ fn a_rive_file_comes_in_with_its_view_model() {
     // is as wide as from its start to its end): said, not bound.
     let (source, notes) = scene(vec![(3, vec![(parent, U(0))]), (20, vec![(parent, U(1))]), (17, vec![(parent, U(2))]), bind(42, &[0, 0], vec![])]);
     assert!(notes.contains(&"binds of RadialGradient's startX".to_string()) && !source.contains("Bind"), "{notes:?}");
+    // A joystick's handle (148, its `x`, 299) bound to the number: the Joystick's Bind of `handleX`.
+    let (source, notes) = scene(vec![(148, vec![(parent, U(0))]), bind(299, &[0, 0], vec![])]);
+    let stick = all(&source, "Joystick").remove(0);
+    assert_eq!(stick["children"], json!([{ "type": "Bind", "source": "x", "property": "handleX" }]), "{notes:?}");
     // Rive's normalizer (19) is its operation on a bind that reads: x is half the number. On
     // one only back it is turned round (rive-runtime): said.
     let (source, notes) = scene(vec![(3, vec![(parent, U(0))]), bind(13, &[0, 0], vec![(660, U(19))]), bind(14, &[0, 0], vec![(660, U(19)), (587, U(1))])]);

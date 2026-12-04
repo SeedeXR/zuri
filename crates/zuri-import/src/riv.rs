@@ -616,6 +616,9 @@ impl<'a> Riv<'a> {
             ("LinearGradient", "endY") => ("y1", Turn::Moved(origin().1)),
             // (A gradient's own opacity is in the alpha of its stops.)
             ("GradientStop", "colorValue") => ("color", Turn::Color(above(i)?.1.f("opacity", 1.0))),
+            // (A joystick's handle, from -1 to 1, as Zuri's.)
+            ("Joystick", "x") => ("handleX", Turn::Same),
+            ("Joystick", "y") => ("handleY", Turn::Same),
             ("TrimPath", "start") => return trim("trimStart"),
             ("TrimPath", "end") => return trim("trimEnd"),
             ("TrimPath", "offset") => return trim("trimOffset"),
@@ -2257,7 +2260,7 @@ impl<'a> Riv<'a> {
             }
             // (An artboard's events are with its animations, whatever group they are in.)
             // (What a group is clipped to is with the group.)
-            "Fill" | "Stroke" | "Event" | "OpenUrlEvent" | "AudioEvent" | "ClippingShape" => None,
+            "Fill" | "Stroke" | "Event" | "OpenUrlEvent" | "AudioEvent" | "ClippingShape" | "Joystick" => None,
             // A component list: copies of the artboard of its items' view model, as many as
             // they are, each starting with its item's values (the Starts are made once that
             // artboard's Properties have names).
@@ -4521,7 +4524,10 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         let faded = anims.iter().flat_map(|anim| &anim.tracks).filter_map(|(object, key, _)| {
             object.filter(|_| u16::try_from(*key).ok().and_then(property).map(|of| of.0) == Some("opacity")).and_then(|at| r.faded(at))
         });
+        // (What moves a joystick's handle is found by its name.)
+        let steering = places.iter().filter(|at| objects[**at].name() == "Joystick").filter_map(|stick| place_of(&objects[*stick], "handleSourceId", places));
         let found: Vec<usize> = keyed
+            .chain(steering)
             .chain(faded.flatten())
             .chain(ruling)
             .chain(listened)
@@ -4631,6 +4637,76 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             }
         }
         inside.extend(drawn);
+        // A Joystick, as Rive's: its box where it stands in the artboard (its place in what it
+        // is in, as that stands in the design: Zuri's is the artboard's), the animations it
+        // poses by their names, its handle where its `x` and `y` say, and what moves its
+        // handle by its name. (Before the binds are put in: one of its handle is its.)
+        let held: BTreeSet<usize> = binds.iter().map(|bind| bind.0).collect();
+        for &stick in places.iter().filter(|at| objects[**at].name() == "Joystick") {
+            let of = &objects[stick];
+            let world = r.up[stick].map_or(Mat::IDENTITY, |up| r.world(up));
+            let at = world.apply(pt(of.f("posX", 0.0) as f32, of.f("posY", 0.0) as f32));
+            let mut o = Map::from_iter([("type".to_string(), json!("Joystick"))]);
+            r.call(&mut o, stick, false);
+            put(&mut o, "x", num(f64::from(at.x) + origin.0), 0.0);
+            put(&mut o, "y", num(f64::from(at.y) + origin.1), 0.0);
+            o.insert("width".into(), num(of.f("width", 100.0) * f64::from(world.a.abs())));
+            o.insert("height".into(), num(of.f("height", 100.0) * f64::from(world.d.abs())));
+            put(&mut o, "originX", num(of.f("originX", 0.5)), 0.5);
+            put(&mut o, "originY", num(of.f("originY", 0.5)), 0.5);
+            put(&mut o, "handleX", num(of.f("x", 0.0)), 0.0);
+            put(&mut o, "handleY", num(of.f("y", 0.0)), 0.0);
+            // What moves its handle, where it is in the document. (Rive's box does nothing
+            // without one: what it is in matters only with one.)
+            let source = place_of(of, "handleSourceId", places);
+            let followed: Vec<usize> = source.into_iter().flat_map(|source| std::iter::successors(Some(source), |at| r.up[*at])).collect();
+            match source.filter(|source| r.made.contains(source)).and_then(|source| r.target(source)) {
+                Some(name) => {
+                    o.insert("handleSource".into(), json!(name));
+                    let above: Vec<usize> = std::iter::successors(r.up[stick], |at| r.up[*at]).collect();
+                    if world.b.abs() > 1e-6 || world.c.abs() > 1e-6 || world.a < 0.0 || world.d < 0.0 {
+                        r.leave("joysticks in what is turned or flipped (their box is upright and unflipped)");
+                    }
+                    let moved = |at: &usize| {
+                        (13..=17).any(|key| r.moving.contains(&(*at, key)))
+                            || held.contains(at)
+                            || objects[*at].name() == "LayoutComponent"
+                            || r.inside[*at].iter().any(|c| objects[*c].name().ends_with("Constraint"))
+                    };
+                    if above.iter().any(moved) {
+                        r.leave("joysticks in what moves (their box stands where it is in the design)");
+                    }
+                }
+                None if source.is_some() => r.leave("joysticks moved by what is not in the document (their handle is as keyed)"),
+                None => {}
+            }
+            for (id, to) in [("xId", "xAnimation"), ("yId", "yAnimation")] {
+                let Some(index) = of.get(id).map(|_| of.u(id, 0) as usize) else { continue };
+                let (Some(name), Some(anim)) = (animated.get(index), anims.get(index)) else { continue };
+                // (Zuri's may not move a joystick's handle, nor what one follows: Rive's may.)
+                let loops = anim.tracks.iter().any(|(object, key, _)| {
+                    object
+                        .is_some_and(|at| (objects[at].name() == "Joystick" && matches!(key, 299 | 300)) || ((13..=17).contains(key) && followed.contains(&at)))
+                });
+                if loops {
+                    r.leave("joysticks posing what moves a joystick's handle (the axis is left out)");
+                    continue;
+                }
+                // (Rive's poses from its first frame, past a work area's start: Zuri's from the
+                // start of the stretch it plays.)
+                if objects[anim.at].u("enableWorkArea", 0) != 0 {
+                    r.leave("joysticks posing an animation of a work area (Rive's poses from its first frame)");
+                }
+                o.insert(to.into(), json!(name));
+            }
+            let flags = of.u("joystickFlags", 0);
+            for (bit, to) in [(1, "invertX"), (2, "invertY")] {
+                if flags & bit != 0 {
+                    o.insert(to.into(), json!(true));
+                }
+            }
+            inside.push(J::Object(o));
+        }
         let mut binds = binds.into_iter().fold(BTreeMap::<String, Vec<J>>::new(), |mut by, (to, bind)| {
             // (As a Track does: a nested artboard's place is its group's.)
             by.entry(r.target(to).cloned().unwrap_or_default()).or_default().push(bind);
