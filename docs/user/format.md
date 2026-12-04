@@ -808,7 +808,12 @@ takes pointer input, and its events reach the host.
   nested artboard plays: `{ "type": "Track", "target": "wheel", "property": "speed", ... }`.
 - A **Bind** with `into` writes a view-model Property of this artboard into the nested
   artboard's Property of that name, every frame. The two must have the same `valueType`.
-  A trigger fired here fires there in the same frame.
+  A trigger fired here fires there in the same frame. With `"direction": "twoWay"` it also
+  takes back what the nested artboard writes there itself (a Listener's or Transition's
+  Action, a Cue, a key, a Bind back to the Property): that comes up before the next frame's
+  state machine here looks, and a trigger fired there fires here; `"toSource"` only takes
+  back. So a host and what it nests share a Property, as a Rive nested artboard shares its
+  host's view model.
 - A **Start** gives a nested artboard's Property a value it starts with, once, when the
   nested artboard is made: `{ "type": "Start", "into": "level", "value": 0.5 }`. After
   that the value is the nested artboard's own: its listeners and state machine change

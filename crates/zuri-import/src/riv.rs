@@ -3197,11 +3197,18 @@ impl<'a> Riv<'a> {
         let plain = |bind: &Obj| self.converted(bind) == Some(SAME);
         // (A value from what the listener heard, a pointer's or a key's, is none.)
         let ([back], 0) = (&back[..], does.u("inputValue", 0)) else { return Vec::new() };
-        let Some((name, kind)) = self.source(back).ok().filter(|_| plain(back)) else { return Vec::new() };
+        // (A trigger through Rive's converter to a trigger, which fires as what it reads changes,
+        // fires all the same.)
+        let to_trigger = |bind: &Obj| {
+            let converter = bind.get("converterId").and_then(|_| self.converters.0.get(bind.u("converterId", 0) as usize));
+            converter.is_some_and(|at| self.objects[*at].name() == "DataConverterTrigger")
+        };
+        let Some((name, kind)) = self.source(back).ok().filter(|(_, kind)| plain(back) || (*kind == "trigger" && to_trigger(back))) else { return Vec::new() };
         let value = match (bindable.name(), kind) {
             ("BindablePropertyNumber", "number") => num(bindable.f("propertyValue", 0.0)),
             ("BindablePropertyEnum", "enum") | ("BindablePropertyBoolean", "bool") => json!(bindable.u("propertyValue", 0)),
-            ("BindablePropertyTrigger", "trigger") => J::Null,
+            // (A trigger is fired, whatever reads it on the way in: nothing is added to it.)
+            ("BindablePropertyTrigger", "trigger") => return vec![("input", json!(name)), ("action", json!("fire"))],
             _ => return Vec::new(),
         };
         // (From the same property, plus so much: Zuri's `add`.)
@@ -3213,7 +3220,6 @@ impl<'a> Riv<'a> {
             })
             .collect();
         match (added.as_deref(), kind) {
-            (Some([]), "trigger") => vec![("input", json!(name)), ("action", json!("fire"))],
             (Some([]), _) => vec![("input", json!(name)), ("action", json!("set")), ("value", value)],
             (Some([by, rest @ ..]), "number") if rest.iter().all(|other| other == by) => {
                 vec![("input", json!(name)), ("action", json!("add")), ("value", num(*by))]
@@ -3978,6 +3984,25 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         }
     }
     r.nested = held.iter().map(|nests| nests.iter().filter(|nest| r.nests.contains_key(&nest.0)).filter_map(|nest| nest.1).collect()).collect();
+    // An artboard of no view model of its own reads its host's (Rive's data context): the one
+    // all its binds that read by place read, where they read any (bound in both ways: `shared`).
+    let model_of: Vec<Option<u64>> = boards
+        .iter()
+        .enumerate()
+        .map(|(n, places)| {
+            let (at, from) = (places[0], &objects[places[0]]);
+            let end = boards.get(n + 1).map_or(objects.len(), |next| next[0]);
+            let mut read = objects[at + 1..end].iter().filter(|o| o.name().starts_with("DataBind") && o.u("flags", 0) & 16 == 0).filter_map(|o| {
+                let Some(Val::Bytes(bytes)) = o.get("sourcePathIds") else { return None };
+                ids(bytes).first().copied()
+            });
+            let model = match from.get("viewModelId") {
+                Some(_) => from.u("viewModelId", 0),
+                None => read.next().filter(|first| read.all(|of| of == *first))?,
+            };
+            ((model as usize) < models.len()).then_some(model)
+        })
+        .collect();
     let (mut children, mut used) = (Vec::new(), BTreeSet::new());
     r.boarded = boards
         .iter()
@@ -4008,7 +4033,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         // value its first instance gives it, or else the kind's own.
         let (mut properties, mut naming) = (Vec::new(), (Names::default(), Names::default()));
         let (mut kinds, mut known): (Properties, BTreeMap<String, u64>) = (BTreeMap::new(), BTreeMap::new());
-        let model = from.get("viewModelId").map(|_| from.u("viewModelId", 0)).filter(|model| (*model as usize) < models.len());
+        let model = model_of[board];
         // (What is said of a view model's properties is said once, for the first artboard of it.)
         let fresh = model.is_some_and(|model| used.insert(model));
         let say = |r: &mut Riv, why: &str| {
@@ -4719,6 +4744,23 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         let mut binds = BTreeMap::from([(name.clone(), starts)]);
         if let Some(artboard) = children.get_mut(board) {
             attach(artboard, &mut binds);
+        }
+    }
+    // A nested artboard of its host's view model (its own, or the one it reads) shares the
+    // host's instance of it, as Rive hands that down: each of its Properties is bound into it
+    // both ways, from the host's of that place. (Not one bound to a view model by a path of
+    // its own (`dataBindPathIds`), nor a list's: each copy has its own.)
+    for (host, nests) in held.iter().enumerate() {
+        let free = |nest: &&(usize, Option<usize>)| !r.lists.contains_key(&nest.0) && objects[nest.0].get("dataBindPathIds").is_none();
+        for &(nest, of) in nests.iter().filter(free) {
+            let Some(of) = of.filter(|of| model_of[*of].is_some() && model_of[*of] == model_of[host]) else { continue };
+            let (Some(mine), Some(theirs), Some(name)) = (r.properties.get(&host), r.properties.get(&of), r.names.get(&nest)) else { continue };
+            let shared =
+                theirs.iter().filter_map(|(n, (into, _))| Some(json!({ "type": "Bind", "source": mine.get(n)?.0, "into": into, "direction": "twoWay" })));
+            let mut binds = BTreeMap::from([(name.clone(), shared.collect())]);
+            if let Some(artboard) = children.get_mut(host) {
+                attach(artboard, &mut binds);
+            }
         }
     }
     // What a nested artboard's inputs are given starts them there.

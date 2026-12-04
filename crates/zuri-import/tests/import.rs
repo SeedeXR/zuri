@@ -4168,6 +4168,8 @@ fn a_rive_file_comes_in_with_its_view_model() {
         (498, vec![(679, U(99))]),
         (498, vec![(679, U(1))]),
         (490, vec![(764, U(1)), (765, U(12))]),
+        // (And Rive's converter to a trigger (18).)
+        (504, vec![]),
         (438, vec![(572, S("mode"))]),
         (445, vec![(578, S("idle"))]),
         (445, vec![(578, S("busy"))]),
@@ -4484,6 +4486,10 @@ fn a_rive_file_comes_in_with_its_view_model() {
     // and it fires the trigger; its number back both ways would change nothing, and is said.)
     machine.extend([(654, vec![(224, U(99))]), (658, vec![(965, U(6))]), (660, vec![(963, D(vec![0, 5]))])]);
     machine.extend([(503, vec![]), bind(686, &[0, 4], vec![(587, U(1))]), (487, vec![]), (473, vec![]), bind(636, &[0, 0], vec![(587, U(2))]), (487, vec![])]);
+    // (And one whose trigger goes back through the converter to a trigger, read on the way in
+    // too: it fires all the same.)
+    machine.extend([(654, vec![]), (660, vec![(963, D(vec![0, 5]))])]);
+    machine.extend([(503, vec![]), bind(686, &[0, 4], vec![(587, U(1)), (660, U(18))]), bind(686, &[0, 4], vec![]), (487, vec![])]);
     // (And one that listens for nothing: said.)
     machine.push((654, vec![]));
     let mut objects = model.clone();
@@ -4496,6 +4502,7 @@ fn a_rive_file_comes_in_with_its_view_model() {
             { "type": "Action", "input": "x", "action": "add", "value": 1.0 },
             { "type": "Action", "input": "go", "action": "fire" }
         ] }),
+            json!({ "type": "Listener", "event": "change", "with": "mode", "input": "go", "action": "fire" }),
             json!({ "type": "Listener", "event": "change", "with": "mode", "input": "go", "action": "fire" }),
             json!({ "type": "Listener", "event": "change", "with": "mode", "input": "go", "action": "fire" })
         ]
@@ -4535,6 +4542,33 @@ fn a_rive_file_comes_in_with_its_view_model() {
     // is as wide as from its start to its end): said, not bound.
     let (source, notes) = scene(vec![(3, vec![(parent, U(0))]), (20, vec![(parent, U(1))]), (17, vec![(parent, U(2))]), bind(42, &[0, 0], vec![])]);
     assert!(notes.contains(&"binds of RadialGradient's startX".to_string()) && !source.contains("Bind"), "{notes:?}");
+    // A host of the view model (583) holds three nested artboards: of `Kid`, which has no view
+    // model of its own and binds a Node's opacity (18) to the number (`x`, 0) by its place, so
+    // reads the host's; of `Own`, of the host's view model itself; and of `Kid` again, bound to
+    // a view model by a path of its own (582). The first two share the host's instance, as
+    // Rive hands it down: each Property bound into them both ways. The third has its own.
+    let mut shared = model.clone();
+    shared.extend([
+        (1, vec![(4, S("Host")), (7, F(100.0)), (8, F(100.0)), (583, U(0))]),
+        (92, vec![(parent, U(0)), (4, S("kid")), (197, U(1))]),
+        (92, vec![(parent, U(0)), (4, S("own")), (197, U(2))]),
+        (92, vec![(parent, U(0)), (4, S("apart")), (197, U(1)), (582, D(vec![0, 6]))]),
+        (1, vec![(4, S("Kid")), (7, F(10.0)), (8, F(10.0))]),
+        (2, vec![(parent, U(0))]),
+        bind(18, &[0, 0], vec![]),
+        (1, vec![(4, S("Own")), (7, F(10.0)), (8, F(10.0)), (583, U(0))]),
+    ]);
+    let (source, said) = import_bytes("shared.riv", &riv_bytes(7, &[], &shared)).unwrap();
+    zuri_import::build(&source, &assets()).unwrap();
+    let nests: Vec<(String, Vec<serde_json::Value>)> = all(&source, "NestedArtboard")
+        .into_iter()
+        .map(|nest| (nest["name"].as_str().unwrap().to_string(), nest["children"].as_array().cloned().unwrap_or_default()))
+        .collect();
+    let bound = |name: &str| nests.iter().find(|nest| nest.0 == name).map(|nest| nest.1.clone()).unwrap();
+    let on = json!({ "type": "Bind", "source": "on", "into": "on", "direction": "twoWay" });
+    assert!(bound("kid").contains(&on) && bound("own").contains(&on), "{nests:?}");
+    assert!(bound("kid").iter().all(|bind| bind["direction"] == "twoWay") && bound("apart").is_empty(), "{nests:?}");
+    assert!(all(&source, "Bind").iter().any(|bind| bind["source"] == "x" && bind["property"] == "opacity"), "Kid reads its own copy of it: {said:?}");
 }
 
 #[test]

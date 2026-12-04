@@ -446,6 +446,14 @@ What is imported:
   rive-runtime, 315 come within 1% of Rive's WebGL2 picture (310 before), 152 are off
   by 5% or more (160); `component_list_row_click` and `component_list_hit_order` from
   20% and 41% off to the same.
+- A nested artboard shares its host's view model (2026-12-04), as Rive hands the host's
+  instance down to what it nests: one of the host's view model, its own or the one an
+  artboard of none reads by its binds' places, has each Property bound into it both ways
+  (`direction` `twoWay` on a Bind with `into`), so that what it sets (a listener, a
+  transition, a key, a bind back) comes up to the host, and a trigger it fires fires
+  there. Not one bound to a view model by a path of its own, nor a list's rows (each has
+  its own). A listener's trigger goes back through Rive's converter to a trigger as it is.
+  character-selection's menu now opens a character's page when clicked.
 
 What is not imported: the command says which of these a file has ("not imported: ...";
 `notes` with `--json` and from the MCP tool).

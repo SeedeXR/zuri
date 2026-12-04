@@ -5,6 +5,51 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 05:18:52 - Session 4 (continued): a nested artboard shares its host's view model
+
+**Found at the start of this unit.** c6875ab (value curves) on `main`. character-selection's
+"transitions with a condition that is not imported" (10) and "ListenerViewModelChange" (12): the
+nested artboards read and write the host's view model (Rive hands the host's instance down to
+what it nests), and a listener's trigger goes back through Rive's DataConverterTrigger.
+
+**Done.** Core: a Bind `into` a nested artboard takes a `direction` (down, `toSource` back,
+`twoWay`). `VmVal.touched` marks what an instance writes itself (an action, a Cue, a key or a
+Bind back where the value changes); at the start of `step` each touched slot bound back comes up
+into the host (a trigger's being touched is its firing: it fires there, and on up), dirtying it,
+and the nested artboard's flags are cleared after all its binds have had them; `feed` does not
+send down what only comes back; the compiler lets back-only Binds stand beside others and a
+Start, and refuses a `direction` with `index`. Schema text, format.md. Importer: `model_of` (an
+artboard of no view model takes the one its binds read by place, where all read one); every
+nested artboard of its host's model (not a list's, not one with `dataBindPathIds`) has each
+Property bound both ways; `changed()` fires a trigger whatever reads it, also back through a
+DataConverterTrigger. importing.md, parity.md, schema.md, todo. Lite 96,160 to 96,591 in the
+gate (cut from 96,684: the text compared by pointer); `LITE_LIMIT` 96,400 to 96,800, with its
+reason (an earlier, smaller form was wrong: it fired a trigger twice, lost a host's own writes
+and never settled).
+
+**Verified.** `a_bind_into_a_nested_artboard_takes_back_what_it_writes` (a key, a Cue's trigger
+to two host triggers, an Action, a Bind back come up; down as ever; back only goes nothing down;
+the host's own writes stay once the kid is still; it settles; a trigger up two levels; back-only
+Binds beside each other, a Start and a down Bind); the index refusal; the view-model import test
+(shared both ways for an artboard of none and one of the host's model, not one with a path of
+its own; the kid's bind read; a trigger through the converter). character-selection, driven
+through the web package (`target/scratch/probe/cs.mjs`): hovering the middle card sets the host's
+`hoverBoole_B`, and clicking it opens that character's page (on `main` nothing happened); its
+notes lose 22 lines. Rive's own player (`player.html`) took no pointer here, so the click is not
+compared with Rive's. The hover's black cards are as on `main` (open). Mutations killed: 23 of 25
+over four rounds; left: lists excluded (no list of the host's model in a test) and the lift's
+dirty mark (now always set, as only an action writes an unchanged value).
+Reviews: ponytail (`|| up.pending` cannot be, the next artboard by `boards`, the model's bound
+inside); code review (touched only on a change, dirty, a trigger two levels up, several Binds
+back of one slot, back-only clashes, `direction` with `index`, the `Nest.binds` doc, the tripwire
+(the owner's rule: savings first, then raise), the trail). Gates: verify.sh green here (lite
+96,591 brotli in the gate); CI and the engines by the waiter.
+
+**Open.** character-selection's hover draws its cards black (as on `main`); a nested view model
+as a property (a path of two names), futuristic's 6 conditions and 208 binds by name.
+
+---
+
 ## 2026-12-04 03:55:44 - Session 4 (continued): Rive's curves of values between two keys of one value
 
 **Found at the start of this unit.** 59776b3 (layout and gradient keys) on `main`. The largest

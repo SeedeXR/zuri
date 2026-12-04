@@ -19,7 +19,8 @@ nine-slice, elastic keys as Rive's, clips by a group, margins and absolute place
 safety, the owner's fidelity study. Partly done, and what each lacks:
 - Rich text: shaping for complex scripts and ligatures; several ranges of a modifier with
   Rive's modes; justified lines.
-- View-model depth: a list Property that holds its items; nested view models as properties.
+- View-model depth: a list Property that holds its items; nested view models as properties
+  (a nested artboard sharing its host's view model came in 2026-12-04: a Bind `into` both ways).
 - Keyboard: focus through nested artboards; Rive's capture and bubbling; an outside press
   that blurs; gamepad and text input.
 - Constraints: an IK chain on top of another constraint; overlapping chains in Rive's order.
@@ -30,7 +31,7 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
 - Not started or open: skinning's rest (a bone overlay and weights in the editor); scripting
   past converters (the other script kinds, the plugins' mobile and web builds); the editor's
   unexplained bone; the lite budget (95.8 KB of 100 KB after the HashMaps went, 96,160 in the gate with a nested
-  artboard's `speed` on 2026-12-04, tripwire 96,400; kept under it by savings
+  artboard's `speed` on 2026-12-04; 96,591 with a Bind into one both ways, tripwire 96,800; kept under it by savings
   first: the owner, 2026-12-03).
 The way forward: the importer gaps the samples show (nested inputs keyed and a nested
 animation's speed and play are done, 2026-12-04; keys of a layout's lengths, opacity and

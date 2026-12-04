@@ -191,7 +191,8 @@ impl Compiler<'_> {
                 Some((_, Value::Bytes(v))) => !v.is_empty(),
                 found => found.is_some(),
             };
-            let ends = [p::SOURCE, p::PROPERTY, p::INTO, p::INDEX];
+            // (A Bind `into` a nested artboard has a `direction` too: down, back or both.)
+            let ends = [p::SOURCE, p::PROPERTY, p::INTO, p::INDEX, if set(p::INTO) { p::DIRECTION } else { p::SOURCE }];
             let shaper = ty.props.iter().flat_map(|g| g.iter()).find(|key| !ends.contains(key) && set(**key));
             if let (Some(key), false) = (shaper, set(p::PROPERTY)) {
                 bail!("{path}: \"{}\" is for a Bind that has a \"property\" to write; this one has none", schema::prop(*key).map_or("?", |d| d.name));

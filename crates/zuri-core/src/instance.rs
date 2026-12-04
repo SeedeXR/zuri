@@ -45,6 +45,9 @@ struct VmVal {
     fired: bool,
     /// Fired by a Transition's Action: becomes `fired` for the whole of the next frame.
     pending: bool,
+    /// Written by the instance itself (an action, a Cue, a key, a Bind back), not by its
+    /// host: what a Bind `into` it that goes back takes up, once.
+    touched: bool,
 }
 /// The Properties of an artboard, the NestedArtboard of it that an instance is made
 /// for, and which copy of it this one is.
@@ -84,7 +87,8 @@ fn feed(vm: &[VmVal], nest: &crate::file::Nest, at: usize, child: &mut Instance,
             (child.vm[to].num, child.dirty, any) = (at as f32, true, true);
         }
     }
-    for &(from, to) in &nest.binds {
+    // (Not of one that only goes back.)
+    for &(from, to, _) in nest.binds.iter().filter(|b| b.2 != 1) {
         let (src, dst, fired) = (&vm[from], &mut child.vm[to], fires && vm[from].fired);
         if dst.num != src.num || dst.color != src.color || dst.text != src.text || fired {
             (dst.num, dst.color, dst.text, dst.fired) = (src.num, src.color, src.text.clone(), dst.fired || fired);
@@ -403,7 +407,7 @@ impl Instance {
             wheeled: [None; 2],
             lines: vec![[0.0; 4]; ab.nodes.len()],
             tints: Vec::new(),
-            vm: ab.vm.iter().map(|v| VmVal { num: v.num, color: v.color, text: v.text.clone(), fired: false, pending: false }).collect(),
+            vm: ab.vm.iter().map(|v| VmVal { num: v.num, color: v.color, text: v.text.clone(), fired: false, pending: false, touched: false }).collect(),
             player: Player::None,
             nested: ab.nests.iter().map(|nest| (nest.node, Vec::new())).collect(),
             depth,
@@ -793,6 +797,23 @@ impl Instance {
         let pictured = std::mem::replace(&mut self.image_gen, image_gen) != image_gen;
         self.dirty |= pictured;
         self.moved |= pictured;
+        // What a nested artboard wrote of what a Bind `into` it takes back comes up before this
+        // frame's machine looks, and is this one's own writing. (A trigger's being written is its
+        // firing: it fires here, and so on up.)
+        let file = self.file.clone();
+        for (nest, (_, copies)) in file.artboards[self.ab].nests.iter().zip(&mut self.nested) {
+            for child in copies {
+                for &(from, to, _) in nest.binds.iter().filter(|b| b.2 != 0) {
+                    let (up, here, fired) = (&child.vm[to], &mut self.vm[from], file.artboards[self.ab].vm[from].ty == 2);
+                    if up.touched {
+                        (here.num, here.color, here.text, here.touched, self.dirty) = (up.num, up.color, up.text.clone(), true, true);
+                        here.fired |= fired;
+                    }
+                }
+                // (Each Bind back of a Property has had it.)
+                child.vm.iter_mut().for_each(|v| v.touched = false);
+            }
+        }
         let mut active = match std::mem::replace(&mut self.player, Player::None) {
             Player::None => false,
             Player::Anim { idx, time } => {
@@ -816,7 +837,6 @@ impl Instance {
         } && dt != 0.0;
         // Data goes down into nested artboards before they advance; a trigger fired here
         // fires there in the same frame.
-        let file = self.file.clone();
         for (nest, (_, copies)) in file.artboards[self.ab].nests.iter().zip(&mut self.nested) {
             for (at, child) in copies.iter_mut().enumerate() {
                 feed(&self.vm, nest, at, child, true);
@@ -826,7 +846,7 @@ impl Instance {
         // which is a frame more to come.)
         self.dirty |= !self.cued.is_empty();
         for s in self.cued.drain(..) {
-            self.vm[s as usize].pending = true;
+            (self.vm[s as usize].pending, self.vm[s as usize].touched) = (true, true);
         }
         for v in &mut self.vm {
             v.fired = std::mem::take(&mut v.pending);
@@ -970,9 +990,9 @@ impl Instance {
                 let def = &self.def().vm[s];
                 let most = if def.ty == 5 { def.options.len().saturating_sub(1) as f32 } else { 1.0 };
                 let to = if def.ty == 0 { to } else { to.round().clamp(0.0, most) };
-                if mix >= 0.5 {
-                    self.dirty |= self.vm[s].num != to;
-                    self.vm[s].num = to;
+                // (Written when it changes: a key that holds does not write it again each frame.)
+                if mix >= 0.5 && self.vm[s].num != to {
+                    (self.vm[s].num, self.vm[s].touched, self.dirty) = (to, true, true);
                 }
                 continue;
             }
@@ -1219,6 +1239,7 @@ impl Instance {
     fn act(&mut self, acts: &[Act], next_frame: bool) {
         for a in acts {
             let v = &mut self.vm[a.slot];
+            v.touched = true;
             match a.action {
                 0 => v.num = a.value,
                 1 => v.num = if v.num != 0.0 { 0.0 } else { 1.0 },
@@ -1560,6 +1581,7 @@ impl Instance {
                     return;
                 }
                 let slot = &mut this.vm[b.slot];
+                let was = (slot.num, slot.color, slot.text.as_ptr());
                 match held {
                     PVal::F(x) => slot.num = shaped(b, x),
                     PVal::U(x) => slot.num = shaped(b, x as f32),
@@ -1567,6 +1589,8 @@ impl Instance {
                     PVal::S(x) => slot.text = x,
                     _ => {}
                 }
+                // (Written where it changes, as a key is.)
+                slot.touched |= was != (slot.num, slot.color, slot.text.as_ptr());
             };
             match b.dir {
                 0 => {

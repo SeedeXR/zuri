@@ -27,8 +27,11 @@ mkdirSync(dist, { recursive: true });
 // parent's end or flow: 98,014 here, cut from 98,066. Lowered to 96,200 the same day: the
 // player's HashMaps became sorted lists (`file::Ids`), 2.3 KB of hashing gone, as fast:
 // 95,763 here; with a Track that keys a view-model Property (cut from 96,171) 96,028 in
-// the gate, so 96,400, as CI's builds run about 125 bytes larger.)
-const LITE_LIMIT = 96_400; // bytes, brotli: a tripwire, not the budget (100 KB)
+// the gate, so 96,400, as CI's builds run about 125 bytes larger. Raised from 96,400 on
+// 2026-12-04 for a Bind `into` a nested artboard that takes back what it writes (Rive's nested
+// artboard shares its host's view model, which an imported menu needs to work): 96,591 in the
+// gate, cut from 96,684 (a string compared by where it is, not cloned).)
+const LITE_LIMIT = 96_800; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

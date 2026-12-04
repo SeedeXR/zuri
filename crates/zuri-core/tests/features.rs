@@ -1384,7 +1384,8 @@ fn a_nested_artboard_with_a_count_is_a_list() {
         json::compile(&src, &|_| unreachable!()).and_then(File::from_objects).map(|_| ()).map_err(|e| e.0)
     };
     for (bind, why) in [
-        (r#"{ "type": "Bind", "into": "label", "index": true }"#, "writes a position into a number Property"),
+        (r#"{ "type": "Bind", "into": "label", "index": true }"#, "writes a position down into a number Property"),
+        (r#"{ "type": "Bind", "into": "at", "index": true, "direction": "toSource" }"#, "with no 'direction'"),
         (r#"{ "type": "Bind", "source": "n", "into": "at", "index": true }"#, r#"no "source" or "property""#),
         (r#"{ "type": "Bind", "index": true }"#, r#"it has an "into""#),
         (r#"{ "type": "Bind", "into": "at", "index": true, "property": "count" }"#, r#"no "source" or "property""#),
@@ -6729,6 +6730,140 @@ fn an_animation_keys_a_view_model_property() {
         let error = json::compile(&source, &|_| unreachable!()).expect_err("refused").to_string();
         assert!(error.contains("a Property is keyed by its `value`, and only a number"), "{error}");
     }
+}
+
+#[test]
+fn a_bind_into_a_nested_artboard_takes_back_what_it_writes() {
+    // The nested `kid` keys its `on` to true and fires its `poke` at half a second; the host's
+    // `lit` is bound into `on` both ways, its `poked` back from `poke`, its `level` down into
+    // `level` only. `lamp` stands at `lit` times 10; `poked` takes the host's machine to `done`
+    // (`dot` at 50).
+    let file = load(
+        r##"{ "type": "Artboard", "name": "Host", "width": 100, "height": 10, "children": [
+          { "type": "ViewModel", "children": [
+            { "type": "Property", "name": "lit", "valueType": "bool" },
+            { "type": "Property", "name": "poked", "valueType": "trigger" },
+            { "type": "Property", "name": "poked2", "valueType": "trigger" },
+            { "type": "Property", "name": "level", "valueType": "number", "value": 5 },
+            { "type": "Property", "name": "count", "valueType": "number" },
+            { "type": "Property", "name": "where", "valueType": "number" } ] },
+          { "type": "Shape", "name": "dot" },
+          { "type": "Shape", "name": "dot2" },
+          { "type": "Shape", "name": "lamp", "children": [ { "type": "Bind", "source": "lit", "property": "x", "mul": 10 } ] },
+          { "type": "Shape", "name": "meter", "children": [ { "type": "Bind", "source": "count", "property": "x" } ] },
+          { "type": "Shape", "name": "mark", "children": [ { "type": "Bind", "source": "where", "property": "x" } ] },
+          { "type": "NestedArtboard", "name": "kid", "artboard": "Kid", "children": [
+            { "type": "Bind", "source": "lit", "into": "on", "direction": "twoWay" },
+            { "type": "Bind", "source": "poked", "into": "poke", "direction": "toSource" },
+            { "type": "Bind", "source": "poked2", "into": "poke", "direction": "toSource" },
+            { "type": "Bind", "source": "level", "into": "level" },
+            { "type": "Bind", "source": "count", "into": "tally", "direction": "twoWay" },
+            { "type": "Bind", "source": "where", "into": "pos", "direction": "toSource" } ] },
+          { "type": "Animation", "name": "show", "fps": 10, "duration": 1, "children": [
+            { "type": "Track", "target": "dot", "property": "x", "children": [ { "type": "Key", "frame": 0, "value": 50 } ] } ] },
+          { "type": "Animation", "name": "show2", "fps": 10, "duration": 1, "children": [
+            { "type": "Track", "target": "dot2", "property": "x", "children": [ { "type": "Key", "frame": 0, "value": 50 } ] } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+            { "type": "State", "name": "entry", "kind": "entry", "children": [ { "type": "Transition", "to": "idle" } ] },
+            { "type": "State", "name": "idle", "children": [ { "type": "Transition", "to": "done", "children": [ { "type": "Condition", "input": "poked" } ] } ] },
+            { "type": "State", "name": "done", "animation": "show" } ] },
+            { "type": "Layer", "children": [
+            { "type": "State", "name": "entry2", "kind": "entry", "children": [ { "type": "Transition", "to": "idle2" } ] },
+            { "type": "State", "name": "idle2", "children": [ { "type": "Transition", "to": "done2", "children": [ { "type": "Condition", "input": "poked2" } ] } ] },
+            { "type": "State", "name": "done2", "animation": "show2" } ] } ] } ] },
+        { "type": "Artboard", "name": "Kid", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [
+            { "type": "Property", "name": "on", "valueType": "bool" },
+            { "type": "Property", "name": "poke", "valueType": "trigger" },
+            { "type": "Property", "name": "level", "valueType": "number" },
+            { "type": "Property", "name": "tally", "valueType": "number" },
+            { "type": "Property", "name": "pos", "valueType": "number" } ] },
+          { "type": "Shape", "name": "k", "children": [ { "type": "Bind", "source": "pos", "property": "x", "direction": "toSource" } ] },
+          { "type": "Animation", "name": "go", "fps": 10, "duration": 10, "children": [
+            { "type": "Track", "target": "on", "property": "value", "children": [
+              { "type": "Key", "frame": 0, "value": 0, "interp": "hold" }, { "type": "Key", "frame": 5, "value": 1, "interp": "hold" } ] },
+            { "type": "Track", "target": "k", "property": "x", "children": [ { "type": "Key", "frame": 0, "value": 0 }, { "type": "Key", "frame": 10, "value": 10 } ] },
+            { "type": "Cue", "frame": 5, "input": "poke" } ] },
+          { "type": "StateMachine", "children": [
+            { "type": "Layer", "children": [
+              { "type": "State", "name": "entry", "kind": "entry", "children": [ { "type": "Transition", "to": "going" } ] },
+              { "type": "State", "name": "going", "animation": "go" } ] },
+            { "type": "Layer", "children": [
+              { "type": "State", "name": "entry", "kind": "entry", "children": [ { "type": "Transition", "to": "counted", "children": [
+                { "type": "Action", "input": "tally", "action": "set", "value": 4 } ] } ] },
+              { "type": "State", "name": "counted" } ] } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    inst.advance(0.0);
+    assert_eq!((inst.number("kid/level"), inst.number("kid/on")), (Some(5.0), Some(0.0)), "down as ever");
+    inst.advance(0.4);
+    assert_eq!((x_of(&inst, "lamp"), x_of(&inst, "dot")), (0.0, 0.0), "not yet");
+    for _ in 0..3 {
+        inst.advance(0.1);
+    }
+    assert_eq!(
+        (x_of(&inst, "lamp"), x_of(&inst, "dot"), x_of(&inst, "dot2")),
+        (10.0, 50.0, 50.0),
+        "what the kid wrote came up, its trigger fired here, in both"
+    );
+    // (So did what its Transition's Action set, and what its Bind took back from where `k` is.)
+    assert_eq!(x_of(&inst, "meter"), 4.0);
+    assert!((x_of(&inst, "mark") - 7.0).abs() < 1.1, "{}", x_of(&inst, "mark"));
+    // (What only comes back does not go down: the host's `level`, down only, does.)
+    assert!(inst.set_number("level", 7.0));
+    inst.advance(0.1);
+    assert_eq!(inst.number("kid/level"), Some(7.0));
+    // Once the kid is still, what the host writes stays: the kid writes again only where its
+    // values change. And it all settles.
+    for _ in 0..10 {
+        inst.advance(0.1);
+    }
+    assert!(inst.set_number("where", 3.0) && inst.set_number("count", 9.0));
+    inst.advance(0.1);
+    assert_eq!((inst.number("where"), inst.number("count"), inst.number("kid/tally")), (Some(3.0), Some(9.0), Some(9.0)));
+    assert!(!inst.advance(0.1), "settled");
+    // A trigger fired two levels down fires at the top: `G` binds `a` both ways into `H`'s `b`,
+    // `H` its `b` into `K`'s `c`, which `K`'s Cue fires.
+    let file = load(
+        r##"{ "type": "Artboard", "name": "G", "width": 100, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "a", "valueType": "trigger" } ] },
+          { "type": "Shape", "name": "far" },
+          { "type": "NestedArtboard", "name": "h", "artboard": "H", "children": [ { "type": "Bind", "source": "a", "into": "b", "direction": "twoWay" } ] },
+          { "type": "Animation", "name": "show", "fps": 10, "duration": 1, "children": [
+            { "type": "Track", "target": "far", "property": "x", "children": [ { "type": "Key", "frame": 0, "value": 50 } ] } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+            { "type": "State", "name": "entry", "kind": "entry", "children": [ { "type": "Transition", "to": "idle" } ] },
+            { "type": "State", "name": "idle", "children": [ { "type": "Transition", "to": "done", "children": [ { "type": "Condition", "input": "a" } ] } ] },
+            { "type": "State", "name": "done", "animation": "show" } ] } ] } ] },
+        { "type": "Artboard", "name": "H", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "b", "valueType": "trigger" } ] },
+          { "type": "NestedArtboard", "name": "k", "artboard": "K", "children": [ { "type": "Bind", "source": "b", "into": "c", "direction": "twoWay" } ] } ] },
+        { "type": "Artboard", "name": "K", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "c", "valueType": "trigger" } ] },
+          { "type": "Animation", "fps": 10, "duration": 10, "children": [ { "type": "Cue", "frame": 5, "input": "c" } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    for _ in 0..10 {
+        inst.advance(0.1);
+    }
+    assert_eq!(x_of(&inst, "far"), 50.0, "up two levels");
+    let file = load(
+        r##"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "a", "valueType": "number" } ] },
+          { "type": "NestedArtboard", "name": "n", "artboard": "B", "children": [
+            { "type": "Bind", "source": "a", "into": "b", "direction": "toSource" },
+            { "type": "Bind", "source": "a", "into": "b", "direction": "toSource" },
+            { "type": "Start", "into": "b", "value": 2 },
+            { "type": "Bind", "source": "a", "into": "d", "direction": "toSource" },
+            { "type": "Bind", "source": "a", "into": "d" } ] } ] },
+        { "type": "Artboard", "name": "B", "children": [ { "type": "ViewModel", "children": [
+          { "type": "Property", "name": "b", "valueType": "number" }, { "type": "Property", "name": "d", "valueType": "number" } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    assert!(inst.set_number("a", 3.0));
+    inst.advance(0.1);
+    assert_eq!(inst.number("n/b"), Some(2.0), "back only: nothing goes down (two of them, beside a Start, are no clash)");
+    assert_eq!(inst.number("n/d"), Some(3.0), "one back beside one down: down as ever");
 }
 
 #[test]
