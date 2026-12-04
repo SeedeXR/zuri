@@ -5,6 +5,44 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 06:43:46 - Session 4 (continued): a Rive view model that is a property of another comes in
+
+**Found at the start of this unit.** bcfd7f5 (hosts' models by name) on `main`. futuristic's last
+80 binds by name and 2 conditions: Sensor and Power, of no view model, are bound by a path of
+their own ([1, 0]) to DashboardVM's `propertyOfAcceleratingVM` (an AcceleratingVM, shared with
+Accelerator), and read `primaryColor` and the like, which only their host's DashboardVM has.
+
+**Done (importer only; the lite is unchanged).** A property that is a view model is its
+properties, one level down: Properties named after both (`propertyOfAcceleratingVM-hover`), with
+the values of the instance it holds (`ViewModelInstanceViewModel` values are kept now), under
+`flat(n, k)` keys; read by a path of two names or three places. What an artboard reads of its
+hosts' view models that its own has not (`outer`: by name, where its own has no such name; by
+place, always, under a name of its own) is a Property of its own under `above(model, at)`. A
+NestedArtboard bound by a path to such a property (`nested_model`) hands that view model down
+and shares it both ways from the host's flattened Properties; a host's property read by name is
+bound from each host's own of that name. A component list's Starts skip the new keys (a panic
+otherwise). importing.md, parity.md, todo.
+
+**Verified.** The view-model import test: `rows` (a view model of itself) as `rows-*` with its
+instance's values; bound by a path to `rows`, a nested artboard shares them (`rows-on` into
+`on`); `own` passes them through; a path of two names (the manifest's 8) and a host's `x` by
+place; `Named` in two hosts of different models binds `on` from each; `Spare`, whose model has an
+`x`, takes the host's by place as `x 2`; through `Mid` bound to `rows`; a path to a number hands
+nothing. futuristic: binds by name 80 to 0, conditions 2 to 0, its "view models as properties"
+note gone, binds of what is not in the document 11 to 14; renders at 1, 3 and 6 s as `main`'s
+and Rive's (its launch screen; a click on it does nothing in Zuri, before as after: open).
+Mutations killed: 15 of 16; left: a list's Starts skipping the new keys (no test of a list whose
+items' view model holds a view model; the guard keeps it from a panic). Reviews: ponytail (`known`
+in place of a set of its own names, the dedupe and the host filter gone, `nested_model` gives its
+number, a duplicate line); code review (the list's panic, `flat` keys through hosts of one model,
+each host's own by name, place reads under a name of their own, a missing view model said, a `/`
+in a sub-name said, the keys' ceiling with a `ponytail:`, the trail). Gates: verify.sh green here;
+CI and the engines by the waiter.
+
+**Open.** Two levels down; futuristic's launch click.
+
+---
+
 ## 2026-12-04 05:59:24 - Session 4 (continued): an artboard of no view model that reads by name takes its hosts'
 
 **Found at the start of this unit.** aa138ee (shared view models) on `main`. futuristic's binds by

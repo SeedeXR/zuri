@@ -455,6 +455,13 @@ What is imported:
   transition, a key, a bind back) comes up to the host, and a trigger it fires fires
   there. Not one bound to a view model by a path of its own, nor a list's rows (each has
   its own). A listener's trigger goes back through Rive's converter to a trigger as it is.
+  A view model that is a property of an artboard's is its properties, each a Property named
+  after both (`propertyOfAcceleratingVM-hover`, Rive's path of the two with a `-`), with the
+  values of the instance it holds; read by that path, or bound into a nested artboard by a
+  path of its own to it, which then shares them both ways. What an artboard reads by name or
+  place of a host's view model that its own has not is a Property of its own, bound from that
+  host's, as Rive finds it in what the host hands down. futuristic's 208 binds by name all
+  come in.
   character-selection's menu now opens a character's page when clicked.
 
 What is not imported: the command says which of these a file has ("not imported: ...";
@@ -503,8 +510,8 @@ What is not imported: the command says which of these a file has ("not imported:
   to the box) and a text (Rive sets its box by it) keep their own size.
 - Scripts: a `.riv` holds its scripts as Luau bytecode that Rive signs, which Zuri does not
   run: it runs scripts written for it, as source ([scripting](../dev/scripting.md)).
-- Of view models: properties that are view models, artboards and pictures (and
-  so binds of a nested view model's), view models no artboard is of, instances other
+- Of view models: properties that are artboards and pictures, a view model in a view model
+  that is itself a property of one (two levels down), view models no artboard is of, instances other
   than the first (but as a list's items), enums of no values; component lists of a
   list that is not the artboard's own view model's or through a converter, of items of
   several view models, or of a view model no artboard is of, or of an artboard that

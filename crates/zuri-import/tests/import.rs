@@ -4261,6 +4261,16 @@ fn a_rive_file_comes_in_with_its_view_model() {
             json!({ "type": "Property", "name": "go", "valueType": "trigger" }),
             json!({ "type": "Property", "name": "mode", "valueType": "enum", "value": 1,
                 "children": [{ "type": "Option", "name": "idle" }, { "type": "Option", "name": "busy" }] }),
+            // (`rows`, a view model (the same one), is its properties, each named after both, with
+            // the values of the instance it holds: here none is said, so its view model's first.)
+            json!({ "type": "Property", "name": "rows-x", "valueType": "number", "value": 30.0 }),
+            json!({ "type": "Property", "name": "rows-tint", "valueType": "color", "value": "#00ff00" }),
+            json!({ "type": "Property", "name": "rows-label", "valueType": "string", "value": "hi" }),
+            json!({ "type": "Property", "name": "rows-on", "valueType": "bool", "value": true }),
+            json!({ "type": "Property", "name": "rows-go", "valueType": "trigger" }),
+            json!({ "type": "Property", "name": "rows-mode", "valueType": "enum", "value": 1,
+                "children": [{ "type": "Option", "name": "idle" }, { "type": "Option", "name": "busy" }] }),
+            json!({ "type": "Property", "name": "rows-a-b", "valueType": "bool", "value": false }),
             json!({ "type": "Property", "name": "a-b", "valueType": "bool", "value": false }),
         ],
         "{source}"
@@ -4282,16 +4292,19 @@ fn a_rive_file_comes_in_with_its_view_model() {
             "binds back from what Zuri has turned (a turn in degrees, a dash's offset, a gradient's end, a range's end)",
             "binds by a name that is not one of the artboard's view model (no manifest gives it, or it is of a nested or a host's view model)",
             "binds of a color to a stop of a gradient that is faded",
+            "binds of a view-model property that is a list, a view model, an artboard or a picture",
             "binds of a view-model property to what is of another kind (3)",
             "binds of what an animation keys (Rive's animation has it until the value changes; Zuri's bind, every frame)",
-            "binds of what is not a property of the artboard's own view model (a nested view model's) (2)",
+            "binds of what is not a property of the artboard's own view model (a nested view model's)",
             "binds of what is not in the document",
             "binds through a converter that Zuri has no Bind for (a formula, a range, an interpolator and the like)",
             "objects that nothing of their artboard holds",
             "view models that no artboard is of",
-            "view-model enums with no values (2)",
+            // (Two of `rows` too.)
+            "view-model enums with no values (4)",
             "view-model properties that are view models, artboards, pictures and the like",
-            "view-model properties with a / in their name (it is a -)",
+            // (And `rows`' `a/b`.)
+            "view-model properties with a / in their name (it is a -) (2)",
         ]
     );
     zuri_import::build(&source, &assets()).unwrap();
@@ -4325,9 +4338,9 @@ fn a_rive_file_comes_in_with_its_view_model() {
             "binds that write once (Zuri's writes every frame)",
             "fonts that no text that is drawn is in",
             "view models that no artboard is of",
-            "view-model enums with no values (2)",
+            "view-model enums with no values (4)",
             "view-model properties that are view models, artboards, pictures and the like",
-            "view-model properties with a / in their name (it is a -)",
+            "view-model properties with a / in their name (it is a -) (2)",
         ]
     );
     // Through converters: a run's text from the number by the group (plus 1, times 2,
@@ -4548,9 +4561,10 @@ fn a_rive_file_comes_in_with_its_view_model() {
     assert!(notes.contains(&"binds of RadialGradient's startX".to_string()) && !source.contains("Bind"), "{notes:?}");
     // A host of the view model (583) holds three nested artboards: of `Kid`, which has no view
     // model of its own and binds a Node's opacity (18) to the number (`x`, 0) by its place, so
-    // reads the host's; of `Own`, of the host's view model itself; and of `Kid` again, bound to
-    // a view model by a path of its own (582). The first two share the host's instance, as
-    // Rive hands it down: each Property bound into them both ways. The third has its own.
+    // reads the host's; of `Own`, of the host's view model itself; and of `Kid` again, bound by a
+    // path of its own (582) to `rows`, a view model of the host's. The first two share the host's
+    // instance, as Rive hands it down: each Property bound into them both ways. The third shares
+    // `rows`: bound from the host's properties of it.
     // (And of `Named`, of none, which reads `on` by its name (the manifest's path 7): it takes
     // the view model of what nests it, and is shared too.)
     let mut shared = model.clone();
@@ -4579,15 +4593,19 @@ fn a_rive_file_comes_in_with_its_view_model() {
     let bound = |name: &str| nests.iter().find(|nest| nest.0 == name).map(|nest| nest.1.clone()).unwrap();
     let on = json!({ "type": "Bind", "source": "on", "into": "on", "direction": "twoWay" });
     assert!(bound("kid").contains(&on) && bound("own").contains(&on) && bound("named").contains(&on), "{nests:?}");
+    // (What is of `rows`, in both, too.)
+    assert!(bound("own").contains(&json!({ "type": "Bind", "source": "rows-x", "into": "rows-x", "direction": "twoWay" })), "{nests:?}");
     assert!(!said.iter().any(|note| note.starts_with("binds by a name that is not one of")), "{said:?}");
-    // (Nested also in an artboard of the other view model, its hosts do not agree: it takes none,
-    // and its bind by name is said.)
+    // (Nested also in an artboard of the other view model, its hosts do not agree: it takes no
+    // view model, and has a Property of its own for what it reads of a host's (`on`, Host's), bound
+    // from Host, where it is, and not from Other, which has none: as in Rive, where each finds
+    // it in what its host hands down.)
     let mut torn = shared.clone();
-    torn.extend([(1, vec![(4, S("Other")), (7, F(10.0)), (8, F(10.0)), (583, U(1))]), (92, vec![(parent, U(0)), (197, U(3))])]);
+    torn.extend([(1, vec![(4, S("Other")), (7, F(10.0)), (8, F(10.0)), (583, U(1))]), (92, vec![(parent, U(0)), (4, S("there")), (197, U(3))])]);
     let (source, said) = import_bytes("torn.riv", &riv_bytes(7, &[], &torn)).unwrap();
-    assert!(said.iter().any(|note| note.starts_with("binds by a name that is not one of")), "{said:?}");
-    let named = all(&source, "NestedArtboard").into_iter().find(|nest| nest["name"] == "named").unwrap();
-    assert!(named.get("children").is_none(), "{named}");
+    assert!(!said.iter().any(|note| note.starts_with("binds by a name that is not one of")), "{said:?}");
+    let nested = |name: &str| all(&source, "NestedArtboard").into_iter().find(|nest| nest["name"] == name).unwrap();
+    assert_eq!((nested("named")["children"].clone(), nested("there").get("children")), (json!([on]), None), "{source}");
     // (Through `Mid`, of none and reading nothing, nested in the host: `Deep` below it, reading
     // `on` by name, takes the host's model, and both are shared. Nested only by what is bound by
     // a path of its own, it takes none.)
@@ -4604,17 +4622,70 @@ fn a_rive_file_comes_in_with_its_view_model() {
     let (source, said) = import_bytes("deep.riv", &riv_bytes(7, &[], &deep)).unwrap();
     let nest = |name: &str| all(&source, "NestedArtboard").into_iter().find(|nest| nest["name"] == name).unwrap();
     assert!(nest("mid")["children"].as_array().unwrap().contains(&on) && nest("deep")["children"].as_array().unwrap().contains(&on), "{said:?}");
-    // (One with a view model of its own, even one not in the file (9), takes none from its host.)
+    // (One with a view model of its own, even one not in the file (9), takes none from its host:
+    // what it reads by name of the host's is a Property of its own, bound from it.)
     let mut stray = shared.clone();
     let at_named = stray.iter().rposition(|o| o.0 == 1).unwrap();
     stray[at_named] = (1, vec![(4, S("Named")), (7, F(10.0)), (8, F(10.0)), (583, U(9))]);
     let (source, said) = import_bytes("stray.riv", &riv_bytes(7, &[], &stray)).unwrap();
     let named = all(&source, "NestedArtboard").into_iter().find(|nest| nest["name"] == "named").unwrap();
-    assert!(named.get("children").is_none() && said.iter().any(|note| note.starts_with("binds by a name")), "{said:?}");
-    deep[at] = (92, vec![(parent, U(0)), (4, S("mid")), (197, U(3)), (582, D(vec![0, 6]))]);
+    assert_eq!(named["children"], json!([on]), "{said:?}");
+    // (Bound by a path to a number (0, 0), `Mid` has nothing handed down: `Deep`'s read is said.
+    // By the path to `rows` (0, 6), a view model of the host's, `Mid` is of that view model, bound
+    // both ways from the host's properties of `rows`, and `Deep` below it reads `on` there.)
+    deep[at] = (92, vec![(parent, U(0)), (4, S("mid")), (197, U(3)), (582, D(vec![0, 0]))]);
     let (_, said) = import_bytes("deep.riv", &riv_bytes(7, &[], &deep)).unwrap();
     assert!(said.iter().any(|note| note.starts_with("binds by a name that is not one of")), "{said:?}");
-    assert!(bound("kid").iter().all(|bind| bind["direction"] == "twoWay") && bound("apart").is_empty(), "{nests:?}");
+    deep[at] = (92, vec![(parent, U(0)), (4, S("mid")), (197, U(3)), (582, D(vec![0, 6]))]);
+    let (source, said) = import_bytes("deep.riv", &riv_bytes(7, &[], &deep)).unwrap();
+    let rows_on = json!({ "type": "Bind", "source": "rows-on", "into": "on", "direction": "twoWay" });
+    let nest = |name: &str| all(&source, "NestedArtboard").into_iter().find(|nest| nest["name"] == name).unwrap();
+    assert!(nest("mid")["children"].as_array().unwrap().contains(&rows_on) && nest("deep")["children"].as_array().unwrap().contains(&on), "{said:?}");
+    assert!(bound("kid").iter().all(|bind| bind["direction"] == "twoWay") && bound("apart").contains(&rows_on), "{nests:?}");
+    // (By a path of two names (the manifest's 8: `rows`, `x`), one of the host's view model reads
+    // `x` of `rows`; and one of the other view model reads the host's `x` by its place (0, 0): a
+    // Property of its own, bound from the host's.)
+    let paths = [vec![0, 18, 4, 0, 2], b"zz".to_vec(), vec![1, 2], b"on".to_vec(), vec![2, 4], b"rows".to_vec(), vec![3, 1], b"x".to_vec()].concat();
+    let paths = [paths, vec![1, 8, 2, 7, 1, 1, 8, 2, 2, 3]].concat();
+    let mut further = shared.clone();
+    further[model.len() + 1] = (106, vec![(212, D(paths))]);
+    // (In the host, after its others.)
+    further.insert(model.len() + 7, (92, vec![(parent, U(0)), (4, S("deep2")), (197, U(4))]));
+    further.insert(model.len() + 8, (92, vec![(parent, U(0)), (4, S("spare")), (197, U(5))]));
+    further.extend([
+        (1, vec![(4, S("Deep2")), (7, F(10.0)), (8, F(10.0)), (583, U(0))]),
+        (2, vec![(parent, U(0))]),
+        bind(18, &[8], vec![(587, U(16))]),
+        (1, vec![(4, S("Spare")), (7, F(10.0)), (8, F(10.0)), (583, U(1))]),
+        (2, vec![(parent, U(0))]),
+        bind(18, &[0, 0], vec![]),
+    ]);
+    // (With the spare view model given `on` and `x` of its own: `Named` nested in Host and in Other
+    // binds `on` from each, and `Spare`, of it, reads Host's `x` by place under a name of its own.)
+    let mut both = model.clone();
+    both.extend([(448, vec![(557, S("on"))]), (431, vec![(557, S("x"))]), (642, vec![]), (106, vec![(212, D(names.clone()))])]);
+    both.extend([
+        (1, vec![(4, S("Host")), (7, F(100.0)), (8, F(100.0)), (583, U(0))]),
+        (92, vec![(parent, U(0)), (4, S("n1")), (197, U(2))]),
+        (92, vec![(parent, U(0)), (4, S("sp")), (197, U(3))]),
+        (1, vec![(4, S("Other")), (7, F(100.0)), (8, F(100.0)), (583, U(1))]),
+        (92, vec![(parent, U(0)), (4, S("n2")), (197, U(2))]),
+        (1, vec![(4, S("Named")), (7, F(10.0)), (8, F(10.0))]),
+        (2, vec![(parent, U(0))]),
+        bind(18, &[7], vec![(587, U(16))]),
+        (1, vec![(4, S("Spare")), (7, F(10.0)), (8, F(10.0)), (583, U(1))]),
+        (2, vec![(parent, U(0))]),
+        bind(18, &[0, 0], vec![]),
+    ]);
+    let (source, said) = import_bytes("both.riv", &riv_bytes(7, &[], &both)).unwrap();
+    let nested = |name: &str| all(&source, "NestedArtboard").into_iter().find(|nest| nest["name"] == name).unwrap()["children"].clone();
+    assert!(nested("n1").as_array().unwrap().contains(&on) && nested("n2").as_array().unwrap().contains(&on), "{said:?}");
+    let host_x = nested("sp").as_array().unwrap().iter().find(|bind| bind["source"] == "x").cloned().unwrap_or_else(|| panic!("{said:?}"));
+    assert!(host_x["into"] != "x" && host_x["into"].as_str().unwrap().starts_with('x'), "{host_x}");
+    let (source, said) = import_bytes("further.riv", &riv_bytes(7, &[], &further)).unwrap();
+    let binds = all(&source, "Bind");
+    assert!(binds.iter().any(|bind| bind["source"] == "rows-x" && bind["property"] == "opacity"), "{said:?}");
+    assert!(binds.iter().any(|bind| bind["source"] == "x" && bind["into"] == "x"), "{said:?}");
     assert!(all(&source, "Bind").iter().any(|bind| bind["source"] == "x" && bind["property"] == "opacity"), "Kid reads its own copy of it: {said:?}");
 }
 

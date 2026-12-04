@@ -3079,11 +3079,15 @@ impl<'a> Riv<'a> {
     fn read(&self, bind: &Obj) -> Option<u64> {
         let path = if let Some(Val::Bytes(bytes)) = bind.get("sourcePathIds") { ids(bytes) } else { Vec::new() };
         match path[..] {
+            // (By name: its own, a host's, or a path of two through a view model of its own.)
             [id] if bind.u("flags", 0) & 16 != 0 => match self.manifest.1.get(&id)?.as_slice() {
                 [name] => self.model.2.get(self.manifest.0.get(name)?).copied(),
+                [a, b] => self.model.2.get(&format!("{}/{}", self.manifest.0.get(a)?, self.manifest.0.get(b)?)).copied(),
                 _ => None,
             },
             [of, at] if bind.u("flags", 0) & 16 == 0 && Some(of) == self.model.0 => Some(at),
+            [of, at] if bind.u("flags", 0) & 16 == 0 && self.model.1.contains_key(&above(of, at)) => Some(above(of, at)),
+            [of, n, k] if bind.u("flags", 0) & 16 == 0 && Some(of) == self.model.0 => Some(flat(n, k)),
             _ => None,
         }
     }
@@ -3510,6 +3514,17 @@ fn valued(kind: &str, value: Option<&Obj>, options: usize) -> Option<(&'static s
     ))
 }
 
+/// The key of the property `k` of the view model that is its artboard's view model's property `n`
+/// (above any property's own number).
+fn flat(n: u64, k: u64) -> u64 {
+    (n + 1) << 32 | k
+}
+
+/// The key of the property `at` of a host's view model `model` (above `flat`'s).
+fn above(model: u64, at: u64) -> u64 {
+    (model + 1) << 48 | at
+}
+
 /// The object the id `id` of `of` names: a place among `places`.
 fn place_of(of: &Obj, id: &str, places: &[usize]) -> Option<usize> {
     of.get(id).and_then(|_| places.get(of.u(id, 0) as usize)).copied()
@@ -3676,7 +3691,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 instances.entry(o.u("viewModelId", 0)).or_default().push(at);
                 instance = Some(at);
             }
-            name if at < before && (KINDS.iter().any(|kind| kind.1 == name) || name == "ViewModelInstanceList") => {
+            name if at < before && (KINDS.iter().any(|kind| kind.1 == name) || name == "ViewModelInstanceList" || name == "ViewModelInstanceViewModel") => {
                 if let Some(instance) = instance {
                     values.entry(instance).or_default().insert(o.u("viewModelPropertyId", 0), at);
                 }
@@ -4012,7 +4027,22 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
     // if that limit goes.
     let free: Vec<bool> =
         (0..boards.len()).map(|n| objects[boards[n][0]].get("viewModelId").is_none() && !binds(n).any(|o| o.u("flags", 0) & 16 == 0)).collect();
-    let hands = |nest: &(usize, Option<usize>)| r.nests.contains_key(&nest.0) && objects[nest.0].get("dataBindPathIds").is_none();
+    // (What a made nest hands down: its host's view model; or, bound by a path to a property of
+    // that which is a view model, that view model.)
+    // (And the number of that property among the host's.)
+    let nested_model = |host_model: Option<u64>, nest: usize| -> Option<(u64, u64)> {
+        let Some(Val::Bytes(bytes)) = objects[nest].get("dataBindPathIds") else { return None };
+        let [model, n] = ids(bytes)[..] else { return None };
+        let at = *models.get(model as usize)?.get(n as usize).filter(|_| Some(model) == host_model)?;
+        (objects[at].name() == "ViewModelPropertyViewModel").then(|| (objects[at].u("viewModelReferenceId", 0), n))
+    };
+    let handed = |host_model: Option<u64>, nest: usize| -> Option<Option<u64>> {
+        match objects[nest].get("dataBindPathIds") {
+            _ if !r.nests.contains_key(&nest) => None,
+            None => Some(host_model),
+            Some(_) => nested_model(host_model, nest).map(|(model, _)| Some(model)),
+        }
+    };
     // (And only where it, or what it nests, reads by name: one that reads nothing needs none.)
     let mut wants: Vec<bool> = (0..boards.len()).map(|n| binds(n).any(|o| o.u("flags", 0) & 16 != 0)).collect();
     for _ in 0..8 {
@@ -4022,13 +4052,47 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
     }
     for _ in 0..8 {
         for of in (0..boards.len()).filter(|of| wants[*of]) {
-            let mut hosts =
-                held.iter().enumerate().filter(|(_, nests)| nests.iter().any(|nest| nest.1 == Some(of) && hands(nest))).map(|(host, _)| model_of[host]);
-            if let (true, None, Some(Some(first))) = (free[of], model_of[of], hosts.next()) {
-                model_of[of] = hosts.all(|model| model == Some(first)).then_some(first);
+            let handing: Vec<Option<u64>> = held
+                .iter()
+                .enumerate()
+                .flat_map(|(host, nests)| nests.iter().filter(move |nest| nest.1 == Some(of)).map(move |nest| (host, nest.0)))
+                .filter_map(|(host, nest)| handed(model_of[host], nest))
+                .collect();
+            if let (true, None, Some(Some(first))) = (free[of], model_of[of], handing.first().copied()) {
+                model_of[of] = handing.iter().all(|model| *model == Some(first)).then_some(first);
             }
         }
     }
+    // Of each artboard, what it reads of its hosts' view models that its own has not, by name or
+    // by place: the host's view model, the property's number, and its name.
+    let named_in = |model: u64| models.get(model as usize).into_iter().flatten().enumerate().map(|(n, at)| (n as u64, r.called(*at).unwrap_or_default()));
+    let outer: Vec<Vec<(u64, u64, String, bool)>> = (0..boards.len())
+        .map(|of| {
+            let hosts: BTreeSet<u64> = held
+                .iter()
+                .enumerate()
+                .filter(|(_, nests)| nests.iter().any(|nest| nest.1 == Some(of) && r.nests.contains_key(&nest.0)))
+                .filter_map(|(host, _)| model_of[host])
+                .collect();
+            // (What its own view model has, `known` keeps for it: only the first of each name.)
+            binds(of)
+                .filter_map(|o| {
+                    let Some(Val::Bytes(bytes)) = o.get("sourcePathIds") else { return None };
+                    match (&ids(bytes)[..], o.u("flags", 0) & 16 != 0) {
+                        (&[id], true) => match r.manifest.1.get(&id).map(Vec::as_slice) {
+                            Some([name]) => {
+                                let name = r.manifest.0.get(name).cloned().unwrap_or_default();
+                                hosts.iter().find_map(|host| named_in(*host).find(|(_, of)| *of == name).map(|(at, _)| (*host, at, name.clone(), true)))
+                            }
+                            _ => None,
+                        },
+                        (&[host, at], false) if hosts.contains(&host) => named_in(host).find(|(n, _)| *n == at).map(|(_, name)| (host, at, name, false)),
+                        _ => None,
+                    }
+                })
+                .collect()
+        })
+        .collect();
     let (mut children, mut used) = (Vec::new(), BTreeSet::new());
     r.boarded = boards
         .iter()
@@ -4067,6 +4131,15 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 r.leave(why);
             }
         };
+        // Each property it sees, under its key, with the instance value it starts with and the
+        // name it wants: its view model's own (by number); those of a view model that is one of
+        // them (`flat`, named after both, as Rive's path of the two); and, where it reads them
+        // by name or place, its hosts' that its own has not (`outer`), as Rive's data context
+        // finds them there.
+        let first = |model: u64| r.vms.0.get(&model).and_then(|instances| instances.first().copied());
+        let value = |instance: Option<usize>, n: u64| instance.and_then(|instance| r.vms.1.get(&instance)?.get(&n).copied());
+        let mut seen: Vec<(u64, usize, Option<usize>, String)> = Vec::new();
+        let mut noted: Vec<&str> = Vec::new();
         for (n, &at) in model.map_or(&[][..], |model| &models[model as usize]).iter().enumerate() {
             // By the name the file gives it, a list's too (a component list finds it so).
             // ponytail: by its name, the first property of that name; Rive's is the first
@@ -4074,15 +4147,49 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             // order. Keyed by the instance's order if two of one name ever differ.
             let said = r.called(at).unwrap_or_else(|| "property".into());
             known.entry(said.clone()).or_insert(n as u64);
+            seen.push((n as u64, at, value(model.and_then(first), n as u64), said.clone()));
+            // (A view model's: its own instance's values, one level down.)
+            // ponytail: keys of one level down are kept apart from a host's by the number of the
+            // property, under 65,535; a map of its own for each if a view model ever has more.
+            if objects[at].name() == "ViewModelPropertyViewModel" && n < 0xffff {
+                let of = objects[at].u("viewModelReferenceId", 0);
+                if models.get(of as usize).is_none() {
+                    noted.push("view-model properties that are view models, artboards, pictures and the like");
+                }
+                let instance = value(model.and_then(first), n as u64)
+                    .and_then(|held| r.vms.0.get(&of)?.get(objects[held].u("propertyValue", 0) as usize).copied())
+                    .or_else(|| first(of));
+                for (k, &sub) in models.get(of as usize).into_iter().flatten().enumerate() {
+                    let named = r.called(sub).unwrap_or_else(|| "property".into());
+                    if named.contains('/') {
+                        noted.push("view-model properties with a / in their name (it is a -)");
+                    }
+                    known.entry(format!("{said}/{named}")).or_insert(flat(n as u64, k as u64));
+                    seen.push((flat(n as u64, k as u64), sub, value(instance, k as u64), format!("{said}/{named}")));
+                }
+            }
+        }
+        // (One read by name, where its own has none of that name; one read by place, always, under
+        // a name of its own.)
+        for (host, at, wanted, by_name) in outer[board].iter() {
+            if !(*by_name && known.contains_key(wanted)) && !seen.iter().any(|entry| entry.0 == above(*host, *at)) {
+                known.entry(wanted.clone()).or_insert(above(*host, *at));
+                seen.push((above(*host, *at), models[*host as usize][*at as usize], value(first(*host), *at), wanted.clone()));
+            }
+        }
+        for why in noted {
+            say(&mut r, why);
+        }
+        for (key, at, value, said) in seen {
             let Some(&(_, _, kind)) = KINDS.iter().find(|kind| kind.0 == objects[at].name()) else {
                 // (A list is the items of the component lists bound to it, and what else
-                // reads it is said where it is read.)
-                if objects[at].name() != "ViewModelPropertyList" {
+                // reads it is said where it is read; a view model is its properties.)
+                if !matches!(objects[at].name(), "ViewModelPropertyList" | "ViewModelPropertyViewModel") || key > u64::from(u32::MAX) {
                     say(&mut r, "view-model properties that are view models, artboards, pictures and the like");
                 }
                 continue;
             };
-            let value = model.and_then(|model| r.vms.1.get(r.vms.0.get(&model)?.first()?)?.get(&(n as u64))).map(|value| &objects[*value]);
+            let value = value.map(|value| &objects[value]);
             let options: Vec<String> = objects[at]
                 .get("enumId")
                 .and_then(|_| enums.get(objects[at].u("enumId", 0) as usize))
@@ -4095,7 +4202,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 continue;
             }
             let wanted = said.replace('/', "-");
-            if wanted != said {
+            if wanted != said && key <= u64::from(u32::MAX) {
                 say(&mut r, "view-model properties with a / in their name (it is a -)");
             }
             let name = naming.0.give(&wanted, &|_| true);
@@ -4108,7 +4215,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 o["children"] = options.iter().map(|option| json!({ "type": "Option", "name": called.give(option, &|_| true) })).collect();
             }
             properties.push(o);
-            kinds.insert(n as u64, (name, kind));
+            kinds.insert(key, (name, kind));
         }
         r.properties.insert(board, kinds.clone());
         r.model = (model, kinds, known);
@@ -4758,7 +4865,8 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         let (Some(properties), Some(name)) = (r.properties.get(&of), r.names.get(&list)) else { continue };
         let mut starts = Vec::new();
         for (copy, (model, instance)) in items.iter().enumerate() {
-            for (n, (into, kind)) in properties {
+            // (Its view model's own properties: not those of one in it, nor a host's.)
+            for (n, (into, kind)) in properties.iter().filter(|(n, _)| **n <= u64::from(u32::MAX)) {
                 let value = r.vms.1.get(instance).and_then(|values| values.get(n)).map(|value| &objects[*value]);
                 // (An enum's value is kept within its Options.)
                 let property = &objects[models[*model as usize][*n as usize]];
@@ -4774,16 +4882,36 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
     }
     // A nested artboard of its host's view model (its own, or the one it reads) shares the
     // host's instance of it, as Rive hands that down: each of its Properties is bound into it
-    // both ways, from the host's of that place. (Not one bound to a view model by a path of
-    // its own (`dataBindPathIds`), nor a list's: each copy has its own.)
+    // both ways, from the host's of that place; one bound by a path to a view model of the
+    // host's, its properties (`flat`); and what it reads of the host's own (`above`). (Not a
+    // list's: each copy has its own.)
     for (host, nests) in held.iter().enumerate() {
-        let free = |nest: &&(usize, Option<usize>)| !r.lists.contains_key(&nest.0) && objects[nest.0].get("dataBindPathIds").is_none();
-        for &(nest, of) in nests.iter().filter(free) {
-            let Some(of) = of.filter(|of| model_of[*of].is_some() && model_of[*of] == model_of[host]) else { continue };
-            let (Some(mine), Some(theirs), Some(name)) = (r.properties.get(&host), r.properties.get(&of), r.names.get(&nest)) else { continue };
-            let shared =
-                theirs.iter().filter_map(|(n, (into, _))| Some(json!({ "type": "Bind", "source": mine.get(n)?.0, "into": into, "direction": "twoWay" })));
-            let mut binds = BTreeMap::from([(name.clone(), shared.collect())]);
+        for &(nest, of) in nests.iter().filter(|nest| !r.lists.contains_key(&nest.0)) {
+            let (Some(of), Some(mine), Some(name)) = (of, r.properties.get(&host), r.names.get(&nest)) else { continue };
+            let Some(theirs) = r.properties.get(&of) else { continue };
+            let pathed = objects[nest].get("dataBindPathIds").is_some();
+            // (The number of the host's property it is bound to by a path, where that is its model.)
+            let through = nested_model(model_of[host], nest).filter(|(model, _)| Some(*model) == model_of[of]).map(|(_, n)| n);
+            // (A host's property it reads by name comes from this host's of that name, whatever
+            // view model the key was made of: each copy finds it in its own host.)
+            let from = |key: u64, into: &str| -> Option<u64> {
+                match (key >> 48, through) {
+                    (0, _) if !pathed && model_of[of] == model_of[host] => Some(key),
+                    (0, Some(n)) if key <= u64::from(u32::MAX) => Some(flat(n, key)),
+                    (0, ..) => None,
+                    (model, ..) if Some(model - 1) == model_of[host] => Some(key & 0xffff_ffff),
+                    _ => mine.iter().find(|(key, (name, _))| **key <= u64::from(u32::MAX) && name == into).map(|(key, _)| *key),
+                }
+            };
+            let shared = theirs.iter().filter_map(|(key, (into, _))| {
+                let source = &mine.get(&from(*key, into)?)?.0;
+                Some(json!({ "type": "Bind", "source": source, "into": into, "direction": "twoWay" }))
+            });
+            let binds: Vec<J> = shared.collect();
+            if binds.is_empty() {
+                continue;
+            }
+            let mut binds = BTreeMap::from([(name.clone(), binds)]);
             if let Some(artboard) = children.get_mut(host) {
                 attach(artboard, &mut binds);
             }
