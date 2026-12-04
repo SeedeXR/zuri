@@ -2578,6 +2578,11 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
     let given = vec![nest(1, vec![]), (95, vec![(parent, U(1)), (198, U(0))]), (123, vec![(parent, U(2)), (238, B(true))])];
     let (drawn, notes, source) = import(vec![host("Main", given.clone()), lit.clone()]);
     assert_eq!((drawn[0]["children"].clone(), notes.len()), (json!([{ "type": "Start", "into": "lit", "value": true }]), 0), "{source}");
+    // (Given nothing, it is given its kind's own, false: Rive's applies every nested input's
+    // value as the nested machine starts.)
+    let bare = vec![nest(1, vec![]), (95, vec![(parent, U(1)), (198, U(0))]), (123, vec![(parent, U(2))])];
+    let (drawn, _, source) = import(vec![host("Main", bare), lit.clone()]);
+    assert_eq!(drawn[0]["children"], json!([{ "type": "Start", "into": "lit", "value": false }]), "{source}");
     // Keyed (KeyFrameBool, 84: on from frame 5) in the host's animation, the input is fed by
     // a Property of the host's own, which the keys key, bound into it.
     let mut keyed = given.clone();
@@ -2597,6 +2602,45 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
         "{notes:?} {source}"
     );
     assert_eq!(track["children"][1]["interp"], "hold");
+    // Changed by a listener of the host's (a press on its group `box` sets it, 400 naming the
+    // nested input), it is fed by a Property of the host's too, which the listener sets, bound
+    // into it both ways: what the Leaf does to it comes up, as Rive's shares it.
+    let mut pressed = given.clone();
+    // (One naming a nested input that is none, 99, is none of the host's own `on` either.)
+    // (And a transition of its layer, as it starts, sets it off.)
+    pressed.extend([(2, vec![(parent, U(0)), (4, S("box"))]), (53, vec![(138, S("m"))]), (59, vec![(138, S("on"))]), (57, vec![]), (63, vec![])]);
+    pressed.extend([(65, vec![(151, U(0))]), (117, vec![(980, U(2)), (227, U(0)), (400, U(3)), (228, U(0))])]);
+    pressed.extend([(114, vec![(224, U(4)), (225, U(2))]), (117, vec![(227, U(0)), (400, U(3))]), (117, vec![(227, U(0)), (400, U(99))])]);
+
+    let (_, notes, source) = import(vec![host("Main", pressed.clone()), lit.clone()]);
+    let fed = all(&source, "Property").into_iter().find(|p| p["valueType"] == "bool").expect(&source);
+    assert_eq!(
+        all(&source, "NestedArtboard")[0]["children"],
+        json!([{ "type": "Bind", "source": fed["name"], "into": "lit", "direction": "twoWay" }]),
+        "{source}"
+    );
+    assert_eq!(
+        all(&source, "Listener"),
+        [json!({ "type": "Listener", "target": "box", "event": "down", "input": fed["name"], "action": "set", "value": 1 })],
+        "{notes:?}"
+    );
+    assert!(
+        all(&source, "Transition").iter().any(|t| t["children"] == json!([{ "type": "Action", "input": fed["name"], "action": "set", "value": 0 }])),
+        "{source}"
+    );
+    // (Of a bool that is the Leaf's number, `level`: said.)
+    let mut level = leaf(0.0);
+    let at = level.iter().position(|o| o.0 == 53).unwrap();
+    level.insert(at + 1, (56, vec![(138, S("level"))]));
+    let (_, notes, _) = import(vec![host("Main", pressed.clone()), level]);
+    let said = "what a listener does to a nested artboard's input that is none of its machines', or of another kind (it sets a Property of its own)";
+    assert!(notes.contains(&said.to_string()), "{notes:?}");
+    // (A change of another kind, a number's of the bool, shares nothing: a Start, as before.)
+    let mut wrong = given.clone();
+    wrong.extend([(2, vec![(parent, U(0)), (4, S("box"))]), (53, vec![(138, S("m"))]), (57, vec![]), (63, vec![])]);
+    wrong.extend([(114, vec![(224, U(4)), (225, U(2))]), (118, vec![(227, U(0)), (400, U(3))])]);
+    let (_, _, source) = import(vec![host("Main", wrong), lit.clone()]);
+    assert_eq!(all(&source, "NestedArtboard")[0]["children"], json!([{ "type": "Start", "into": "lit", "value": true }]), "{source}");
     // A trigger of the Leaf's (`poke`, the first input, a StateMachineTrigger) keyed through its
     // NestedTrigger (122; KeyFrameCallback, 171, at frame 4, key 401) is fired by a Cue of
     // the host's own trigger, bound into it.
@@ -4708,7 +4752,10 @@ fn a_rive_file_comes_in_with_its_view_model() {
     objects.extend([(25, vec![(51, U(3))]), (26, vec![(53, U(245))]), (84, vec![(67, U(4)), (181, B(true))])]);
     // (The bool keyed by numbers: said, as of a custom property.)
     objects.extend([(25, vec![(51, U(3))]), (26, vec![(53, U(245))]), (30, vec![(67, U(0)), (70, F(1.0))])]);
+    // (A listener's change naming the custom number (place 2) as a nested input is none.)
+    objects.extend([(53, vec![(138, S("m"))]), (57, vec![]), (63, vec![]), (114, vec![(224, U(1)), (225, U(2))]), (115, vec![(400, U(2))])]);
     let (source, notes) = scene(objects);
+    assert!(all(&source, "Listener").iter().all(|l| l.get("input").is_none()), "{source}");
     assert_eq!(
         all(&source, "Track"),
         [

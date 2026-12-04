@@ -58,8 +58,8 @@ Property now mixes in a fade and a blend as Rive's; its arc, a Fill trimmed by `
 Rive's normalizer, came in the same day: the gauge 36.7 % to 18.4 % off Rive's at 6 s of
 accelerating; left there: its text (fonts not in the file) and its dotted ring); left: a trimmed
 fill that wraps past a closed path's start, joined as Rive's; listeners for an event reported
-came in the same day (hard-choice's switches report to their host as Rive's); next: what a
-listener does to a nested artboard's input (hard-choice's host then turns a switch); keys of a custom color or string (Zuri keys no color nor string Property); a state's actions as it is come to or left;
+came in the same day (hard-choice's switches report to their host as Rive's), and what a
+listener does to a nested artboard's input (hard-choice's "pick two" as Rive's); keys of a custom color or string (Zuri keys no color nor string Property); a state's actions as it is come to or left;
 a rectangle's corners keyed apart, a ClippingShape's isVisible, a TrimPath's start under no
 Stroke, CustomProperty keys; cubic value eases that bulge came in the same day), then each partly done item's lack above, smallest player cost first, each
 measured against the lite budget.

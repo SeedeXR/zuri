@@ -482,9 +482,14 @@ What is imported:
 - Listeners for an event reported (2026-12-04): Zuri's `event` Listener, which `hears` the
   Event by its name: one a nested artboard reports, its event as that artboard has it (Rive's
   resolves it there), or one of the artboard's own. hard-choice's switches report ON and OFF
-  to its host's FAST, GOOD and CHEAP, as in Rive's player (what its host then does to the
-  switches is a change of a nested artboard's input: not yet). studiorun's listeners left
+  to its host's FAST, GOOD and CHEAP, as in Rive's player. studiorun's listeners left
   out went from 89 to 19.
+- What a listener or a transition does to a nested artboard's input (2026-12-04): a Property
+  of the host's, bound into that input both ways (`twoWay`: what the nested artboard does to
+  it comes up, as Rive's shares it), which the change sets. hard-choice's host keeps two of
+  its three switches on as Rive's does: FAST, GOOD and CHEAP after each click as in Rive's
+  player. A nested input the host gives no value is given its kind's own, false or 0, as
+  Rive's applies every nested input's value as its machine starts.
 - A blend state by a number of the view model
   (Rive's BlendState1DViewModel) is a blend State whose `input` is that number's Property;
   through a converter, or of another kind, it is said and has none.
@@ -518,7 +523,7 @@ What is not imported: the command says which of these a file has ("not imported:
   nested artboard (Zuri's key Listeners cannot target them), a listener for focus or blur that moves the focus (Zuri's does not), focus
   given to another object than the listener's target, a condition that the focus is in what has
   no FocusData, or another test of it than `eq` and `ne` (its transition left out, as for
-  other conditions not imported), and what a listener does to a nested artboard, to a view model's string,
+  other conditions not imported), and what a listener does to a view model's string,
   color or picture, by a value it heard (a pointer's, a key's), by a converter, or by
   another property than the one it changes, or to an input of another kind, and what
   a listener for a change brings to the pointer (it has none); what an event holds for a host to read,

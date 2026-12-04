@@ -5,6 +5,45 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 16:19:37 - Session 4 (continued): what a listener does to a nested artboard's input comes in
+
+**Found at the start of this unit.** b0418bc (event listeners) on `main` by its waiter.
+hard-choice's host keeps two of three switches on by setting a nested switch's input from its
+listeners (a ListenerBoolChange with `nestedInputId`, 400), which the importer passed over: a
+click turned one off and none on. studiorun: 18 number and 7 trigger changes of nested inputs.
+
+**Done.** Importer only. A nested input that a listener or a transition of the host changes
+(found by a scan of the artboard's objects for `nestedInputId`: `Riv::shared`) is fed, as a
+keyed one is, by a Property of the host's, bound into it, both ways (`direction: twoWay`, so
+what the nested artboard does to it comes up); the change names that Property (`Riv::known`,
+for listeners and transitions both). A change naming no nested input is none. And a fault of
+before, which rive-runtime showed (`NestedStateMachine::initializeAnimation` applies every nested
+input's value as it starts): an input the host gives no value was left as its artboard has it;
+it is given its kind's own now, false or 0 (a Start; a trigger fires nothing). importing.md, todo.
+
+**Verified.** The nested artboards import test (a press on the host's group sets the Leaf's
+`lit` through the Property bound both ways; a change naming a nested input that is none sets
+nothing, not the host's own input of that number). Mutations: 5 of 5 killed (one survivor
+first, the dangling nested input: case added). hard-choice through the web package, clicked at
+(250, 500), (400, 500) and (500, 500): FAST, GOOD and CHEAP after each as Rive's player has them
+(FAST on and CHEAP off; FAST on and GOOD off; FAST on and CHEAP off), where before a switch only
+went off; its frame a second after the last click beside Rive's: 71 % to 33 % off (the car's
+bounce in time, and the panel's shadow). studiorun: nested number changes all in, 6 of 7
+triggers. Samples render as before (studiorun now has 22 Starts, futuristic 4, hard-choice one
+more: none moves a frame at rest). Lite unchanged (importer only). Reviews: ponytail (one end
+of the artboard for both scans). Code review: a change of another kind than its input shared
+it (now only a bool's of a NestedBool, and so on); `known` took what is no nested input as a
+trigger (now none); a shared input none of its machine's had the keys' note (one of its own);
+the transition's path untested (a case). Refused, with Rive's source: that a shared input given
+no value should keep its artboard's start (Rive's applies its value, false or 0, as it starts;
+and so now does every nested input's, above). Mutations: 5 of 5 killed (two survivors first:
+the note, and `known` on a custom property in `fed`: cases added). Gates:
+verify.sh green here; CI and the engines by the waiter.
+
+**Open.** studiorun's one nested trigger change left; events a Listener reports between steps.
+
+---
+
 ## 2026-12-04 14:35:37 - Session 4 (continued): a Listener hears an Event reported (Rive's event listener)
 
 **Found at the start of this unit.** c303714 (a trimmed Fill) on `main` by its waiter. The

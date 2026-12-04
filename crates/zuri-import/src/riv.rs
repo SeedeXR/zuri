@@ -244,6 +244,9 @@ struct Riv<'a> {
     /// them (bound into them); and the custom properties that are the view model's (bound
     /// back to it as they are), each with that Property, which their keys key.
     fed: BTreeMap<usize, String>,
+    /// Of those, the nested artboards' inputs that a Listener or a Transition changes: their
+    /// Property is bound into them both ways, so what the nested artboard does to one comes up.
+    shared: BTreeSet<usize>,
     /// The NestedSimpleAnimations that nested artboards play, each with its nested artboard,
     /// its speed, and whether it is held (not playing, and keyed to play by no animation):
     /// Zuri's `speed` of the nested artboard is its speed and its play.
@@ -1221,7 +1224,7 @@ impl<'a> Riv<'a> {
                         continue;
                     }
                     "ListenerViewModelChange" => self.changed(&std::mem::take(&mut held), does),
-                    "ListenerBoolChange" | "ListenerNumberChange" | "ListenerTriggerChange" => changed(does, input(does)),
+                    "ListenerBoolChange" | "ListenerNumberChange" | "ListenerTriggerChange" => changed(does, self.known(does, input(does), places)),
                     "ListenerFireEvent" => match place(does, "eventId").and_then(|event| events.get(&event)).filter(|_| !o.contains_key("emit")) {
                         Some(event) => vec![("emit", json!(event))],
                         None => vec![],
@@ -1397,7 +1400,7 @@ impl<'a> Riv<'a> {
                 (does, _) if does.starts_with("Listener") || does.starts_with("FocusAction") => {
                     let change = match does {
                         "ListenerViewModelChange" => self.changed(&std::mem::take(&mut held), with),
-                        _ => changed(with, input(with)),
+                        _ => changed(with, self.known(with, input(with), places)),
                     };
                     if change.is_empty() {
                         said.push("what a transition does that is not to an input of its machine, nor a plain change of its view model".into());
@@ -3202,6 +3205,19 @@ impl<'a> Riv<'a> {
         }
     }
 
+    /// The input the change `does` names: of the machine (`input`), or, for a nested
+    /// artboard's input, the Property of this artboard's that feeds it, as of its kind.
+    fn known(&self, does: &Obj, input: Option<(String, &'static str)>, places: &[usize]) -> Option<(String, &'static str)> {
+        let Some(at) = place_of(does, "nestedInputId", places) else { return input.filter(|_| does.get("nestedInputId").is_none()) };
+        let kind = match self.objects[at].name() {
+            "NestedBool" => "StateMachineBool",
+            "NestedNumber" => "StateMachineNumber",
+            "NestedTrigger" => "StateMachineTrigger",
+            _ => return None,
+        };
+        Some((self.fed.get(&at)?.clone(), kind))
+    }
+
     /// The events of the artboard whose places are `places`, each by a name of its own.
     fn events_of(&self, places: &[usize]) -> BTreeMap<usize, String> {
         let mut called = Names::default();
@@ -3647,9 +3663,10 @@ fn above(model: u64, at: u64) -> u64 {
 const AT_END: &str = "what a transition does as it ends, where it takes time (it is done as it starts)";
 
 /// What the listener action `does` does to the input `known` it names, as a Listener's or an
-/// Action's fields: none for what is no change of an input of the machine (nor of a nested one).
+/// Action's fields: none for what is no change of an input (of the machine, or the Property a
+/// nested artboard's is fed by: `Riv::known`).
 fn changed(does: &Obj, known: Option<(String, &'static str)>) -> Vec<(&'static str, J)> {
-    match (does.name(), known.filter(|_| does.get("nestedInputId").is_none())) {
+    match (does.name(), known) {
         ("ListenerBoolChange", Some((input, "StateMachineBool"))) if does.u("value", 1) == 2 => vec![("input", json!(input)), ("action", json!("toggle"))],
         ("ListenerBoolChange", Some((input, "StateMachineBool"))) => {
             vec![("input", json!(input)), ("action", json!("set")), ("value", json!(does.u("value", 1)))]
@@ -3944,6 +3961,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         ranged: BTreeMap::new(),
         nests: BTreeMap::new(),
         fed: BTreeMap::new(),
+        shared: BTreeSet::new(),
         paced: BTreeMap::new(),
         nested: Vec::new(),
         aside: BTreeMap::new(),
@@ -4431,10 +4449,20 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         }
         let jointed: Vec<usize> = places.iter().filter_map(|at| r.tendons.get(at)).flat_map(|bound| bound.0.iter().flatten().copied()).collect();
         r.moving.extend(anims.iter().flat_map(|anim| &anim.tracks).filter_map(|track| Some((track.0?, track.1))));
-        // A nested artboard's input that is keyed is fed by a Property of this artboard's,
-        // which the keys key, bound into it (`given`, at the end).
+        // A nested artboard's input that is keyed, or that a listener or a transition changes,
+        // is fed by a Property of this artboard's, which the keys key and the changes change,
+        // bound into it (`given`, at the end; both ways for one that is changed).
+        let end = objects[i + 1..].iter().position(|o| o.name() == "Artboard").map_or(objects.len(), |at| i + 1 + at);
+        // (A change of its kind: a bool's of a NestedBool, and so on.)
+        let kinds = [("ListenerBoolChange", "NestedBool"), ("ListenerNumberChange", "NestedNumber"), ("ListenerTriggerChange", "NestedTrigger")];
+        let changed = objects[i..end]
+            .iter()
+            .filter_map(|o| Some((o.name(), place_of(o, "nestedInputId", places)?)))
+            .filter(|(change, at)| kinds.contains(&(change, objects[*at].name())))
+            .map(|(_, at)| at);
+        r.shared.extend(changed);
         for (_, _, _, _, _, kind, value, input, _) in given.iter().filter(|given| given.0 == board) {
-            if [238, 239, 401].iter().any(|key| r.moving.contains(&(*input, *key))) {
+            if [238, 239, 401].iter().any(|key| r.moving.contains(&(*input, *key))) || r.shared.contains(input) {
                 // (`nested` before it, so as to take no name an input of this artboard's wants.)
                 let wanted = format!("nested {}", r.called(*input).unwrap_or_else(|| "input".into()).replace('/', "-"));
                 let name = naming.0.give(&wanted, &|_| true);
@@ -4453,7 +4481,6 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         }
         // What the file binds to the view model: a bind binds a property of the object before
         // it (the last that is no bind), and is found by its name.
-        let end = objects[i + 1..].iter().position(|o| o.name() == "Artboard").map_or(objects.len(), |at| i + 1 + at);
         let (mut binds, mut last) = (Vec::new(), i);
         for (at, o) in objects.iter().enumerate().take(end).skip(i + 1) {
             if !o.name().starts_with("DataBind") {
@@ -5069,8 +5096,10 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
     }
     // What a nested artboard's inputs are given starts them there.
     for (board, nest, of, machine, input, kind, value, place, said) in given {
-        // (An input given nothing and not keyed is as its artboard has it.)
-        if !said && !r.fed.contains_key(&place) {
+        // (One given nothing is given its kind's own, false or 0: Rive's applies every nested
+        // input's value as the nested machine starts, `NestedStateMachine::initializeAnimation`.
+        // A trigger's is to fire, and one that is given nothing fires nothing.)
+        if !said && !r.fed.contains_key(&place) && kind == "NestedTrigger" {
             continue;
         }
         // (A bool's value to a bool, a number's to a number: what is of another kind is none
@@ -5080,6 +5109,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             (Some((into, _)), Some(name)) => {
                 // (One that is keyed is bound to the Property its keys key.)
                 let given = match r.fed.get(&place) {
+                    Some(fed) if r.shared.contains(&place) => json!({ "type": "Bind", "source": fed, "into": into, "direction": "twoWay" }),
                     Some(fed) => json!({ "type": "Bind", "source": fed, "into": into }),
                     None => json!({ "type": "Start", "into": into, "value": value }),
                 };
@@ -5087,6 +5117,9 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 if let Some(artboard) = children.get_mut(board) {
                     attach(artboard, &mut binds);
                 }
+            }
+            (None, _) if r.shared.contains(&place) => {
+                r.leave("what a listener does to a nested artboard's input that is none of its machines', or of another kind (it sets a Property of its own)")
             }
             (None, _) if r.fed.contains_key(&place) => {
                 r.leave("keys of a nested artboard's input that is none of its machines', or of another kind (they key a Property of their own)")

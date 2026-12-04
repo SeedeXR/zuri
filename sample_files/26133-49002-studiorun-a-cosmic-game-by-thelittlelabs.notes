@@ -1,7 +1,6 @@
 AudioAsset (40)
 Joystick (15)
-ListenerNumberChange (18)
-ListenerTriggerChange (7)
+ListenerTriggerChange
 StateMachineFireEvent (13)
 blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix: `zuri import --rive-blend` has Rive's, and the editor asks)
 clipping by what has no Shape that shows (Rive draws nothing of what is clipped: it is drawn whole) (12)
