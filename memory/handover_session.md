@@ -5,6 +5,41 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 03:55:44 - Session 4 (continued): Rive's curves of values between two keys of one value
+
+**Found at the start of this unit.** 59776b3 (layout and gradient keys) on `main`. The largest
+note left: "eases that are a CubicValueInterpolator (they go straight)", studiorun 285,
+character-selection 1. Of the 337 such curves in the samples, 297 were flat (going straight is
+exact) and 40 bulged; almost all on points of paths (outlines).
+
+**Done (importer only; the lite is unchanged).** `Curve::Bulge` (heights from the value) and
+`bulge()`: Rive's cubic of the heights with both ends at 0, by the core's `cubic_ease` (the
+curve's own parameter is `cubic_ease` of heights a third and two thirds). A flat one is a
+`Cubic` of heights 0, silent. `value_at` follows a bulge, so an outline keyed a frame at a time
+is as Rive's. `keys()` builds a Track's Keys and, across a bulge, the frames going straight does
+not put there (`thin`, in the numbers written: turned, a nudge unrounded), charged to the file's
+`room` (1 a frame looked at, 32 a key) and only between keys in frame order, at most `APART`
+apart; past that, straight, said. `Turn::of` (the closure gone). Not in keys of a gradient's
+opacity, a nested input or a nested speed (straight, said; importing.md says so).
+importing.md, todo.
+
+**Verified.** The `a_bulge_goes_away_and_back` unit test (0 at the ends, 2.25 at the middle,
+even); the animations test (a point out to 71.6 half way, in pixels; a track's keys between, up
+to 80; flat: two keys, nothing said; keys out of order: straight, said, no overflow; drift below
+three places: said, flat drift silent). The samples lose both notes; renders at 1, 2 and 3 s as
+`main`'s (studiorun's bulges are in later states); studiorun's .zur grows 0.3 %. Mutations
+killed: 11 of 12 over two rounds; the survivor (a flat curve as a bulge) gives the same keys on
+this path. Not covered by a test: the `room` charge (a file must look at millions of frames to
+reach it) and the nudge of keys between (a keyed text range's end along a bulge).
+Reviews: ponytail (`turn.of` called, flatness once in `curve`, `impl Turn` by its enum); code
+review (the budget, frames out of order, the nudge, the callers that go straight listed, thinning
+in written units, the stale comment, the trail; `impl Turn` was moved already). Gates: verify.sh
+green here (lite 96,160 brotli in the gate, unchanged); CI and the engines by the waiter.
+
+**Open.** The other "keys of" lines (the todo's way forward).
+
+---
+
 ## 2026-12-04 03:11:27 - Session 4 (continued): Rive keys of layouts, gradient opacity, hidden paths
 
 **Found at the start of this unit.** 19e43d1 (nested speed) on `main`. The samples' "keys of"

@@ -1143,17 +1143,33 @@ fn a_rive_file_comes_in_with_its_animations() {
         "{notes:?} {source}"
     );
     assert_eq!((at(&source, 0.5, 95, 50), at(&source, 0.5, 125, 50)), (red, none));
-    // (Between two keys of one value it bulges away and back, which no ease says: straight,
-    // and said.)
+    // (Between two keys of one value it bulges away and back, which no ease says: keys between,
+    // where going straight would not put it, as Rive's curve has it: to 80 half way, from 20
+    // with heights of 80. Flat (heights at its value), it goes straight. Nothing is said.)
     let mut level = vec![(138, vec![(64, F(100.0)), (66, F(100.0))]), animation(vec![])];
     level.extend(keyed(1, 13));
     level.extend([key(0, 20.0, vec![(68, U(2)), (69, U(10))]), key(10, 20.0, vec![])]);
-    assert_eq!(scene(level).1, ["eases that are a CubicValueInterpolator (they go straight)"]);
-    // (Nor between two that are written as one, three places down.)
+    let (source, notes) = scene(level.clone());
+    let track = all(&source, "Track").remove(0);
+    let values: Vec<f64> = track["children"].as_array().unwrap().iter().map(|key| key["value"].as_f64().unwrap()).collect();
+    let most = values.iter().copied().fold(0.0, f64::max);
+    assert!(notes.is_empty() && values.len() > 3 && (most - 80.0).abs() < 2.0, "{notes:?} {values:?}");
+    // (Keys out of the order of their frames are not looked between: straight, said.)
+    let mut back = level.clone();
+    back.truncate(back.len() - 2);
+    back.extend([key(10, 20.0, vec![(68, U(2)), (69, U(10))]), key(0, 20.0, vec![])]);
+    assert_eq!(scene(back).1, ["eases that are a CubicValueInterpolator (they go straight)"]);
+    level[0] = (138, vec![(64, F(20.0)), (66, F(20.0))]);
+    let (source, notes) = scene(level);
+    assert_eq!((all(&source, "Key").len(), notes.len()), (2, 0), "{source}");
+    // (Between two that differ less than they are written to, three places down, its heights
+    // are of no way between them: straight, and said; flat, nothing is lost.)
     let mut drift = vec![(138, vec![(64, F(100.0)), (66, F(100.0))]), animation(vec![])];
     drift.extend(keyed(1, 13));
     drift.extend([key(0, 20.0, vec![(68, U(2)), (69, U(10))]), key(10, 20.000_02, vec![])]);
-    assert_eq!(scene(drift).1, ["eases that are a CubicValueInterpolator (they go straight)"]);
+    assert_eq!(scene(drift.clone()).1, ["eases that are a CubicValueInterpolator (they go straight)"]);
+    drift[0] = (138, vec![(64, F(20.0)), (66, F(20.0))]);
+    assert!(scene(drift).1.is_empty());
     // (But a turn that moves less than that in radians is written in degrees, where it
     // moves: its curve stays.)
     let mut turning = vec![(138, vec![(64, F(1.0002)), (66, F(1.0002))]), animation(vec![])];
@@ -1405,11 +1421,14 @@ fn a_rive_file_comes_in_with_its_animations() {
         }
         cornered(animations)
     };
-    // (A point keyed along a curve of values between two keys of one value: straight, said.)
+    // (A point keyed along a curve of values between two keys of one value goes away and back,
+    // as Rive's: its heights 150 and 1 (y2's own) are 90 and -59 from 60; half way, 71.6. Nothing
+    // is said.)
     let mut level = vec![(138, vec![(64, F(150.0))]), (31, vec![(56, U(10)), (57, U(10))])];
     level.extend(keyed(4, 24));
     level.extend([key(0, 60.0, vec![(68, U(2)), (69, U(10))]), key(10, 60.0, vec![])]);
-    assert_eq!(cornered(level).1, ["eases that are a CubicValueInterpolator (they go straight)"]);
+    let (source, notes) = cornered(level);
+    assert_eq!((at(&source, 0.5, 68, 22), at(&source, 0.0, 68, 22), notes.len()), (red, none, 0), "{notes:?} {source}");
     // (A key that holds holds, whatever curve it still names: one key, not a frame each.)
     let mut held = vec![(174, vec![(405, U(1))]), (31, vec![(56, U(10)), (57, U(10))])];
     for corner in [4, 5] {

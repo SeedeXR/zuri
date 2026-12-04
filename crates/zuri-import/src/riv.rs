@@ -307,8 +307,29 @@ const WGHT: u64 = 0x7767_6874;
 /// (in 0, out 1 or both 2, how far, how long a swing takes); or another kind, named.
 enum Curve {
     Cubic([f64; 4]),
+    /// A curve of values between two keys of one value: its handles' places along, and their
+    /// heights from that value. It goes away and back (`bulge`).
+    Bulge([f64; 4]),
     Elastic(usize, f64, f64),
     Other(&'static str),
+}
+
+/// How far from its value a curve of values between two keys of that value is, `way` of the
+/// time along: Rive's cubic of its heights, with both ends at 0. (`cubic_ease` of heights a
+/// third and two thirds is the curve's own parameter, at which the heights' cubic is that, less
+/// its end's part.)
+fn bulge([x1, d1, x2, d2]: [f64; 4], way: f64) -> f64 {
+    let [x1, d1, x2, d2, way] = [x1, d1, x2, d2, way].map(|v| v as f32);
+    let s = cubic_ease([x1, 1.0 / 3.0, x2, 2.0 / 3.0], way);
+    f64::from(cubic_ease([x1, d1, x2, d2], way) - s * s * s)
+}
+
+#[test]
+fn a_bulge_goes_away_and_back() {
+    // Straight in time (handles a third and two thirds along), heights 3 and 3: at the middle
+    // 3 * 3/8 + 3 * 3/8 = 2.25; at the ends nothing; even both ways.
+    let b = |way| bulge([1.0 / 3.0, 3.0, 2.0 / 3.0, 3.0], way);
+    assert!(b(0.0).abs() < 1e-4 && b(1.0).abs() < 1e-4 && (b(0.5) - 2.25).abs() < 1e-3 && (b(0.25) - b(0.75)).abs() < 1e-3, "{} {}", b(0.5), b(0.25));
 }
 
 #[test]
@@ -421,6 +442,19 @@ enum Turn {
     Outline,
     /// A string: a text's.
     Text,
+}
+
+impl Turn {
+    /// The number `v` turned so.
+    fn of(&self, v: f64) -> f64 {
+        match self {
+            Turn::Negated => -v,
+            Turn::Nudged => v + NUDGE,
+            Turn::Degrees => v.to_degrees(),
+            Turn::Moved(by) => v + by,
+            _ => v,
+        }
+    }
 }
 
 /// How much the outlines keyed in one file may weigh: one that becomes a key weighs
@@ -704,17 +738,10 @@ impl<'a> Riv<'a> {
     /// None where it is no key of such a value. An id is a place among `places`.
     fn key(&mut self, k: usize, next: Option<usize>, turn: &Turn, start: f64, places: &[usize]) -> Option<J> {
         let from = &self.objects[k];
-        let turned = |v: f64| match turn {
-            Turn::Negated => -v,
-            Turn::Nudged => v + NUDGE,
-            Turn::Degrees => v.to_degrees(),
-            Turn::Moved(by) => v + by,
-            _ => v,
-        };
         let value = match (from.name(), turn, from.get("value")) {
             // (A nudge is not rounded away.)
-            ("KeyFrameDouble", Turn::Nudged, _) => json!(turned(from.f("value", 0.0))),
-            ("KeyFrameDouble", Turn::Same | Turn::Negated | Turn::Degrees | Turn::Moved(_), _) => num(turned(from.f("value", 0.0))),
+            ("KeyFrameDouble", Turn::Nudged, _) => json!(turn.of(from.f("value", 0.0))),
+            ("KeyFrameDouble", Turn::Same | Turn::Negated | Turn::Degrees | Turn::Moved(_), _) => num(turn.of(from.f("value", 0.0))),
             ("KeyFrameColor", Turn::Color(fade), color) => hex(if let Some(Val::Color(color)) = color { *color } else { 0 }, *fade),
             ("KeyFrameString", Turn::Text, _) => json!(from.text("value").unwrap_or_default()),
             _ => return None,
@@ -728,22 +755,64 @@ impl<'a> Riv<'a> {
             self.leave(&note);
         }
         // A curve of values eases between the two values as they are written, turned and to
-        // three places; between two written as one it bulges away and back, which no ease
-        // says: straight, and said.
+        // three places. (Between two of one value it goes away and back: `keys` puts keys
+        // between, and here it is straight. Between two that differ less than they are written
+        // to, its heights are of no way between them: straight, and said, unless it is flat.)
         let valued = place_of(from, "interpolatorId", places).filter(|curve| self.objects[*curve].name() == "CubicValueInterpolator");
         if let (Some(curve), Some(next), true) = (valued, next, o.get("interp") == Some(&json!("cubic"))) {
             // (A nudged value is written unrounded.)
-            let written = |v: f64| if matches!(turn, Turn::Nudged) { turned(v) } else { (turned(v) * 1000.0).round() / 1000.0 };
+            let written = |v: f64| if matches!(turn, Turn::Nudged) { turn.of(v) } else { (turn.of(v) * 1000.0).round() / 1000.0 };
             let (a, b, [_, y1, _, y2]) = (written(from.f("value", 0.0)), written(self.objects[next].f("value", 0.0)), handles(&self.objects[curve]));
             if a == b {
                 ["interp", "easeX1", "easeY1", "easeX2", "easeY2"].iter().for_each(|of| drop(o.remove(*of)));
-                self.leave("eases that are a CubicValueInterpolator (they go straight)");
+                // (One that is flat goes straight as Rive's does: nothing is lost.)
+                if (turn.of(y1) - a).abs().max((turn.of(y2) - a).abs()) >= 1e-3 {
+                    self.leave("eases that are a CubicValueInterpolator (they go straight)");
+                }
             } else {
-                o.insert("easeY1".into(), num((turned(y1) - a) / (b - a)));
-                o.insert("easeY2".into(), num((turned(y2) - a) / (b - a)));
+                o.insert("easeY1".into(), num((turn.of(y1) - a) / (b - a)));
+                o.insert("easeY2".into(), num((turn.of(y2) - a) / (b - a)));
             }
         }
         Some(J::Object(o))
+    }
+
+    /// The keyframes `frames` as Keys (`key`), and where a curve of values goes away and back
+    /// between two of one value, which no Key's ease says, the frames between that going
+    /// straight does not put there (`thin`), as an outline's are.
+    /// Each frame looked at weighs 1 of `room`, each key kept 32, as a round gradient's: past
+    /// it, the rest go straight (said).
+    fn keys(&mut self, frames: &[usize], turn: &Turn, start: f64, places: &[usize], room: &mut usize) -> Option<Vec<J>> {
+        let frame = |k: usize| self.objects[k].u("frame", 0);
+        let mut keys = Vec::new();
+        for (n, &k) in frames.iter().enumerate() {
+            let next = frames.get(n + 1).copied();
+            // (Keys in the order of their frames, not too far apart, and room to look at them.)
+            let bulged = next.filter(|_| self.objects[k].u("interpolationType", 0) != 0).and_then(|next| match self.curve(k, Some(next), places) {
+                Some(Curve::Bulge(heights)) => {
+                    let apart = frame(next).checked_sub(frame(k)).filter(|apart| (1..=APART).contains(apart) && (*apart as usize) < *room)?;
+                    *room -= apart as usize + 1;
+                    Some((next, heights))
+                }
+                _ => None,
+            });
+            // (Straight to the next, with keys between: it names no curve that way.)
+            keys.push(self.key(k, if bulged.is_some() { None } else { next }, turn, start, places)?);
+            let Some((next, heights)) = bulged else { continue };
+            // (In the numbers written: turned, a nudge unrounded.)
+            let (first, last, value) = (frame(k), frame(next), self.objects[k].f("value", 0.0));
+            let seen: Vec<(u64, Vec<f64>)> =
+                (first..=last).map(|at| (at, vec![turn.of(value + bulge(heights, (at - first) as f64 / (last - first) as f64))])).collect();
+            let kept: Vec<usize> = thin(&seen, 1e-3).into_iter().skip(1).collect();
+            if kept.len() * 32 > *room {
+                self.leave("curves of values that go away and back past what a file may have of keys worked out (they go straight)");
+                continue;
+            }
+            *room -= kept.len() * 32;
+            let written = |v: f64| if matches!(turn, Turn::Nudged) { json!(v) } else { num(v) };
+            keys.extend(kept.into_iter().map(|at| json!({ "type": "Key", "frame": num(seen[at].0 as f64 - start), "value": written(seen[at].1[0]) })));
+        }
+        Some(keys)
     }
 
     /// Gives the Key `o` the way the keyframe `k` goes to the next (or the Transition `o`
@@ -774,6 +843,8 @@ impl<'a> Riv<'a> {
             }
             (_, Some(Curve::Elastic(..))) => return Some("eases that are a ElasticInterpolator (they go straight)".into()),
             (_, Some(Curve::Other(kind))) => return Some(format!("eases that are a {kind} (they go straight)")),
+            // (A Key's ease cannot go away and back: straight, said where it is not flat.)
+            (_, Some(Curve::Bulge(_))) => return Some("eases that are a CubicValueInterpolator (they go straight)".into()),
             _ => {}
         }
         None
@@ -820,8 +891,11 @@ impl<'a> Riv<'a> {
                 let ([x1, y1, x2, y2], from, to) = (handles(curve), value(k), value(next));
                 if to != from {
                     Curve::Cubic([x1, (y1 - from) / (to - from), x2, (y2 - from) / (to - from)])
+                } else if (y1 - from).abs().max((y2 - from).abs()) < 1e-3 {
+                    // (Flat: any ease between two of one value stays put.)
+                    Curve::Cubic([x1, 0.0, x2, 0.0])
                 } else {
-                    Curve::Other("CubicValueInterpolator")
+                    Curve::Bulge([x1, y1 - from, x2, y2 - from])
                 }
             }
             kind => Curve::Other(kind),
@@ -838,8 +912,12 @@ impl<'a> Riv<'a> {
         if next == 0 || next == keys.len() {
             return value(next.saturating_sub(1));
         }
-        let from = next - 1;
-        value(from) + (value(next) - value(from)) * self.along(keys[from], Some(keys[next]), places, (frame - at(from)) / (at(next) - at(from)))
+        let (from, way) = (next - 1, (frame - at(next - 1)) / (at(next) - at(next - 1)));
+        // (Between two of one value, a curve of values goes away and back: `bulge`.)
+        if let (1.., Some(Curve::Bulge(heights))) = (self.objects[keys[from]].u("interpolationType", 0), self.curve(keys[from], Some(keys[next]), places)) {
+            return value(from) + bulge(heights, way);
+        }
+        value(from) + (value(next) - value(from)) * self.along(keys[from], Some(keys[next]), places, way)
     }
 
     /// The name in the document of the group or Shape at `at`, if it is in the document:
@@ -4419,9 +4497,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                         continue;
                     }
                 }
-                let keys: Option<Vec<J>> = to
-                    .as_ref()
-                    .and_then(|(_, _, turn)| frames.iter().enumerate().map(|(n, k)| r.key(*k, frames.get(n + 1).copied(), turn, start, places)).collect());
+                let keys: Option<Vec<J>> = to.as_ref().and_then(|(_, _, turn)| r.keys(frames, turn, start, places, &mut room));
                 match (to.and_then(|(to, property, _)| Some((r.target(to)?.clone(), property))), keys) {
                     (Some((target, property)), Some(keys)) => tracks.push(json!({ "type": "Track", "target": target, "property": property, "children": keys })),
                     // (Keys of a paint of a Shape that is hidden, and not keyed to show, are of
