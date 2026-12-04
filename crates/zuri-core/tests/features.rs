@@ -1873,6 +1873,86 @@ fn fit_modes_and_alignment_place_the_artboard() {
 }
 
 #[test]
+fn a_rectangles_corners_may_each_have_a_radius() {
+    // A 100 by 100 square, square but for its bottom right corner (40): that corner's very
+    // tip is clear, the others' filled. A second, every corner 40 but its top right, which
+    // a key makes 0 after half a second: its top right tip filled then.
+    let file = load(
+        r##"{ "type": "Artboard", "width": 200, "height": 100, "children": [
+          { "type": "Shape", "x": 50, "y": 50, "children": [ { "type": "Rectangle", "width": 100, "height": 100, "radiusBR": 40 },
+            { "type": "Fill", "color": "#ff0000" } ] },
+          { "type": "Shape", "name": "s", "x": 150, "y": 50, "children": [ { "type": "Rectangle", "name": "r", "width": 100, "height": 100, "radius": 40 },
+            { "type": "Fill", "color": "#ff0000" } ] },
+          { "type": "Animation", "fps": 10, "duration": 10, "children": [
+            { "type": "Track", "target": "r", "property": "radiusTR", "children": [ { "type": "Key", "frame": 0, "value": 40, "interp": "hold" }, { "type": "Key", "frame": 5, "value": 0 } ] } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    let at = pixels(&mut inst);
+    assert_eq!((at(2, 2), at(97, 2), at(2, 97), at(97, 97)), (RED, RED, RED, CLEAR));
+    assert_eq!((at(102, 2), at(197, 2), at(102, 97), at(197, 97)), (CLEAR, CLEAR, CLEAR, CLEAR));
+    inst.advance(0.6);
+    let at = pixels(&mut inst);
+    assert_eq!((at(102, 2), at(197, 2), at(197, 97)), (CLEAR, RED, CLEAR));
+    // A corner of no radius of its own is its first's where it is laid or mixed too: a direct
+    // state keying it to 0 at half its weight makes it 20 (from 40, the design), still round
+    // at its tip; and a fade into one that keys it to 0 starts from 40.
+    let laid = r##"{ "type": "Artboard", "width": 100, "height": 100, "children": [
+          { "type": "Shape", "x": 50, "y": 50, "children": [ { "type": "Rectangle", "name": "q", "width": 100, "height": 100, "radius": 40 },
+            { "type": "Fill", "color": "#ff0000" } ] },
+          { "type": "Animation", "name": "sq", "duration": 60, "children": [
+            { "type": "Track", "target": "q", "property": "radiusTR", "children": [ { "type": "Key", "frame": 0, "value": 0 } ] } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+            { "type": "State", "kind": "entry", "children": [ { "type": "Transition", "to": "d" } ] },
+            { "type": "State", "name": "d", "kind": "direct", "children": [ { "type": "BlendAnimation", "animation": "sq", "value": 0.5 } ] } ] } ] } ] }"##;
+    let mut inst = play(&load(laid));
+    inst.advance(0.1);
+    let at = pixels(&mut inst);
+    assert_eq!((at(97, 2), at(80, 2)), (CLEAR, RED));
+    let faded = laid
+        .replace(r#"{ "type": "Transition", "to": "d" }"#, r#"{ "type": "Transition", "to": "calm" }"#)
+        .replace(
+            r#"{ "type": "State", "name": "d", "kind": "direct", "children": [ { "type": "BlendAnimation", "animation": "sq", "value": 0.5 } ] }"#,
+            r#"{ "type": "State", "name": "calm", "children": [ { "type": "Transition", "to": "d", "blend": 1 } ] }, { "type": "State", "name": "d", "animation": "sq" }"#,
+        );
+    let mut inst = play(&load(&faded));
+    inst.advance(0.5);
+    let at = pixels(&mut inst);
+    assert_eq!(at(97, 2), CLEAR, "half way from 40 to 0 is 20: round");
+    // (A blend that keys it in its second animation alone mixes it over 40, the first's, as it
+    // is laid; and a Bind back reads it as 40.)
+    let blended = load(
+        r##"{ "type": "Artboard", "width": 100, "height": 100, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "tr", "valueType": "number" },
+            { "type": "Property", "name": "w", "valueType": "number", "value": 0.5 } ] },
+          { "type": "Shape", "x": 50, "y": 50, "children": [ { "type": "Rectangle", "name": "q", "width": 100, "height": 100, "radius": 40,
+              "children": [ { "type": "Bind", "source": "tr", "property": "radiusTR", "direction": "toSource" } ] },
+            { "type": "Fill", "color": "#ff0000" } ] },
+          { "type": "Animation", "name": "none", "duration": 60 },
+          { "type": "Animation", "name": "sq", "duration": 60, "children": [
+            { "type": "Track", "target": "q", "property": "radiusTR", "children": [ { "type": "Key", "frame": 0, "value": 0 } ] } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+            { "type": "State", "kind": "entry", "children": [ { "type": "Transition", "to": "b" } ] },
+            { "type": "State", "name": "b", "kind": "blend", "input": "w", "children": [
+              { "type": "BlendAnimation", "animation": "none", "value": 0 }, { "type": "BlendAnimation", "animation": "sq", "value": 1 } ] } ] } ] } ] }"##,
+    );
+    let mut inst = Instance::new(&blended, 0).unwrap();
+    assert_eq!(inst.number("tr"), Some(0.0));
+    inst.autoplay();
+    inst.advance(0.0);
+    let at = pixels(&mut inst);
+    assert_eq!((at(97, 2), inst.number("tr")), (CLEAR, Some(20.0)), "over 40, at half: 20");
+    let unkeyed = load(
+        r##"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "tr", "valueType": "number" } ] },
+          { "type": "Shape", "children": [ { "type": "Rectangle", "width": 100, "height": 100, "radius": 40,
+            "children": [ { "type": "Bind", "source": "tr", "property": "radiusTR", "direction": "toSource" } ] } ] } ] }"##,
+    );
+    let mut inst = Instance::new(&unkeyed, 0).unwrap();
+    inst.advance(0.1);
+    assert_eq!(inst.number("tr"), Some(40.0), "unset, it is the first's");
+}
+
+#[test]
 fn a_trimmed_fill_fills_what_is_left_of_its_path() {
     // A square from its top left, round by the right: trimmed to its first half (its end
     // before its start, as Rive's may be) what is left, closed, is the upper right

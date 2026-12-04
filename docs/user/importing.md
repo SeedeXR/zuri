@@ -484,6 +484,11 @@ What is imported:
   resolves it there), or one of the artboard's own. hard-choice's switches report ON and OFF
   to its host's FAST, GOOD and CHEAP, as in Rive's player. studiorun's listeners left
   out went from 89 to 19.
+- A rectangle's corners of different radii, and keys of each (2026-12-04): its `radiusTR`,
+  `radiusBR` and `radiusBL`, all written, as Rive's whose corners are not linked (so a key
+  of the first moves it alone; a linked one's are all its first's, and keys of another of
+  them are said; one trimmed is a path, and keys of its corners are said).
+  hard-choice's 27 keys of them come in.
 - What a listener or a transition does to a nested artboard's input (2026-12-04): a Property
   of the host's, bound into that input both ways (`twoWay`: what the nested artboard does to
   it comes up, as Rive's shares it), which the change sets. hard-choice's host keeps two of
@@ -654,7 +659,7 @@ What is not imported: the command says which of these a file has ("not imported:
   Shapes, or by a Shape that holds others, comes in: a Clip to a group clips to all
   the Shapes drawn in it, as Rive's.) So is clipping by what is left out of the
   document, and by a layout that holds several Shapes (a Clip to it would be to its box).
-- A rectangle's corners of different radii (all are as its first), rounded corners on
+- Rounded corners on
   polygons and stars, corners rounded inwards, the additive
   blend mode, and a path inside a group that is inside a Shape.
 - A stacking that goes across groups. Rive stacks every Shape of an artboard by where

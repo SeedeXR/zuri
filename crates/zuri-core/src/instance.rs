@@ -3353,11 +3353,11 @@ impl Instance {
             // A Layout's box, from its corner, at the size it came to.
             t::LAYOUT => {
                 let (w, h) = self.sizes.get(n as usize).copied().unwrap_or_default();
-                geom::flatten(&geom::rect(w, h, self.f(n, p::RADIUS)), &Mat::trs(w * 0.5, h * 0.5, 0.0, 1.0, 1.0), tol, &mut out);
+                geom::flatten(&geom::rect(w, h, [self.f(n, p::RADIUS); 4]), &Mat::trs(w * 0.5, h * 0.5, 0.0, 1.0, 1.0), tol, &mut out);
             }
             t::IMAGE | t::MODEL => {
                 let (w, h) = self.box_size(n);
-                geom::flatten(&geom::rect(w, h, 0.0), &Mat::IDENTITY, tol, &mut out);
+                geom::flatten(&geom::rect(w, h, [0.0; 4]), &Mat::IDENTITY, tol, &mut out);
             }
             _ => {
                 for &g in &ab.nodes[n as usize].children {
@@ -3393,7 +3393,17 @@ impl Instance {
         }
         let (w, h) = (self.f(n, p::WIDTH), self.f(n, p::HEIGHT));
         Arc::new(match self.def().nodes[n as usize].ty {
-            t::RECTANGLE => geom::rect(w, h, self.f(n, p::RADIUS)),
+            // (A corner of no radius of its own has the first's.)
+            t::RECTANGLE => {
+                let r = self.f(n, p::RADIUS);
+                // (One the file gives no radius of its own, which nothing keys nor binds: the
+                // compiler gives one that is keyed or bound the first's, `json.rs`.)
+                let own = |key| match self.get(n, key) {
+                    Some(PVal::F(v)) => *v,
+                    _ => r,
+                };
+                geom::rect(w, h, [r, own(p::RADIUS_TR), own(p::RADIUS_BR), own(p::RADIUS_BL)])
+            }
             t::ELLIPSE => geom::ellipse(w, h),
             t::POLYGON => geom::star(self.u(n, p::POINTS), w, h, 1.0, false),
             t::STAR => geom::star(self.u(n, p::POINTS), w, h, self.f(n, p::INNER_RADIUS), true),

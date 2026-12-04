@@ -604,7 +604,12 @@ impl<'a> Riv<'a> {
             ("RootBone" | "Bone", "length") => (property, Turn::Same),
             (_, "width" | "height") if sized => (property, Turn::Same),
             ("Star", "innerRadius") | ("Stroke", "thickness") | ("GradientStop", "position") => (property, Turn::Same),
-            ("Rectangle", "cornerRadiusTL") => ("radius", Turn::Same),
+            // (Not of one that is a path: a trimmed one, begun as Rive's.)
+            ("Rectangle", "cornerRadiusTL") if !path => ("radius", Turn::Same),
+            // (Linked, Rive's are all the first's: one of the others keyed changes nothing.)
+            ("Rectangle", "cornerRadiusTR") if !path && from.u("linkCornerRadius", 1) == 0 => ("radiusTR", Turn::Same),
+            ("Rectangle", "cornerRadiusBR") if !path && from.u("linkCornerRadius", 1) == 0 => ("radiusBR", Turn::Same),
+            ("Rectangle", "cornerRadiusBL") if !path && from.u("linkCornerRadius", 1) == 0 => ("radiusBL", Turn::Same),
             ("LinearGradient" | "RadialGradient", "startX") => ("x0", Turn::Moved(origin().0)),
             ("LinearGradient" | "RadialGradient", "startY") => ("y0", Turn::Moved(origin().1)),
             ("LinearGradient", "endX") => ("x1", Turn::Moved(origin().0)),
@@ -2658,12 +2663,16 @@ impl<'a> Riv<'a> {
                 o.insert("width".into(), num(w));
                 o.insert("height".into(), num(h));
                 match kind {
+                    // (Each corner its own where they are not linked, all written: Zuri's others than
+                    // the first are its, where they have none, and would follow its keys.)
                     "Rectangle" => {
                         let corners = ["cornerRadiusTL", "cornerRadiusTR", "cornerRadiusBR", "cornerRadiusBL"].map(|corner| from.f(corner, 0.0));
-                        if from.u("linkCornerRadius", 1) == 0 && corners.iter().any(|c| *c != corners[0]) {
-                            self.leave("a rectangle's corners of different radii (all are as its first)");
-                        }
                         put(&mut o, "radius", num(corners[0]), 0.0);
+                        if from.u("linkCornerRadius", 1) == 0 {
+                            for (corner, to) in corners[1..].iter().zip(["radiusTR", "radiusBR", "radiusBL"]) {
+                                o.insert(to.into(), num(*corner));
+                            }
+                        }
                     }
                     "Polygon" | "Star" => {
                         o.insert("points".into(), json!(from.u("points", 5).clamp(3, 1000)));

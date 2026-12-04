@@ -68,6 +68,9 @@ Rectangle centered on its position. Lives inside Shape.
 | `width` | number | `0.0` | Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds. |
 | `height` | number | `0.0` | Height in artboard units. |
 | `radius` | number | `0.0` | Corner radius (Rectangle, Layout) or gradient radius (RadialGradient). |
+| `radiusTR` | number | `0.0` | Rectangle: the radius of its top right corner, where it is not `radius` (which is the top left's, and every corner's that has none of its own). |
+| `radiusBR` | number | `0.0` | Rectangle: the radius of its bottom right corner, where it is not `radius`. |
+| `radiusBL` | number | `0.0` | Rectangle: the radius of its bottom left corner, where it is not `radius`. |
 
 ## Ellipse
 

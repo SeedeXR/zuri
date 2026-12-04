@@ -15,7 +15,7 @@ Last updated 2026-12-03.
 |---|---|---|
 | Artboards | Done | `runtime.rs` |
 | Groups (nodes), transforms, opacity inheritance | Done | `features.rs: opacity_multiplies_down_the_tree...` |
-| Rectangle (with corner radius), ellipse, polygon, star | Done | `features.rs: geometry_kinds_and_stroke_options` |
+| Rectangle (with corner radius, each corner's its own if it has one), ellipse, polygon, star | Done | `features.rs: geometry_kinds_and_stroke_options`, `a_rectangles_corners_may_each_have_a_radius` |
 | Pen paths (lines, cubics, quadratics, arcs) | Done | SVG path data; `geom.rs: svg_path_commands` |
 | Solid fills and strokes | Done | goldens |
 | Linear and radial gradients (animatable stops) | Done | `raster.rs`, goldens |

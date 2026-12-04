@@ -33,6 +33,10 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
 
 - A **Shape** combines geometry children (`Rectangle`, `Ellipse`, `Polygon`, `Star`,
   `Path`) and paints them with its `Fill` and `Stroke` children, in order.
+- A **Rectangle**'s corners are each `radius` (its top left's) unless they have their own:
+  `radiusTR`, `radiusBR`, `radiusBL`. One that a Track keys or a Bind binds, and that has
+  none, is given `radius` as the file is built, so it mixes and binds back from what is
+  drawn (a tool that lists defaults shows 0 for one that has none).
 - A **Path** takes SVG path data: `{ "type": "Path", "d": "M-18 0 L-6 12 L18 -12" }`.
 - A paint is a `color`, or has a `LinearGradient`, `RadialGradient` or `ShaderPaint` child.
 - `feather` on a paint blurs its edge: use it for glows and soft shadows. `featherX` /

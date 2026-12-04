@@ -34,8 +34,11 @@ mkdirSync(dist, { recursive: true });
 // on 2026-12-04 for Listeners that hear an Event reported (Rive's event listener: 100 of
 // the samples' listeners; about 550 bytes in each of five forms measured, against 96,570
 // before; savings found that day, 2026-12-04, came to 133 and 39 bytes and are in): 97,127
-// here.)
-const LITE_LIMIT = 97_400; // bytes, brotli: a tripwire, not the budget (100 KB)
+// here. Raised from 97,400 the same day for a Rectangle's corners each a radius of their own
+// (hard-choice keys them apart): about 160 bytes, 97,311 here; a corner's fallback to the first
+// moved into the JSON compiler to keep it out of the player, and a loop for the four corners
+// measured larger.)
+const LITE_LIMIT = 97_600; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

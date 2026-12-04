@@ -5,6 +5,45 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 17:07:12 - Session 4 (continued): a Rectangle's corners each a radius of their own
+
+**Found at the start of this unit.** 8a74a3d (nested inputs) on `main` by its waiter. hard-choice
+keys a rectangle's corners apart (27 keys of TR, BR and BL; 16 of the 27 differ from the first
+corner's), which Zuri's Rectangle of one `radius` could not take.
+
+**Done.** Core: `geom::rect` takes four radii (each within half the shorter side; square where
+all are 0), the Rectangle `radiusTR`, `radiusBR`, `radiusBL` (205 to 207), each the first's
+(`radius`) where it has none of its own; a Layout's and an Image's box one radius as before.
+Importer: a rectangle whose corners are not linked has each corner that differs from its first
+(rounded to three places), and keys of each are that corner's; linked, keys of another corner
+than the first are said (Rive's are all the first's). format.md, importing.md, parity, schema
+text and schema.md, todo.
+
+**Verified.** `a_rectangles_corners_may_each_have_a_radius` (one corner round, the others
+square, by their tips; a corner keyed from 40 to 0 at half a second); the clips and trims
+import test (TR and BL their own, BR as the first and not written; keys of TR; linked: one radius,
+the keys said). Mutations: 6 of 6 killed. hard-choice: its corner notes gone; its frame after
+a click as before (the rectangle is 23 by 8, its corners a few units apart). Samples render as
+before. Lite 97,311 (from 97,147); `LITE_LIMIT` 97,400 to 97,600, with its reason (a loop for
+the four corners measured larger, and the fallback below went into the compiler to keep it out
+of the player: a `got` in the player for it measured 97,387). Reviews: ponytail (the corners
+sliced, not skipped). Code review: a corner of no radius of its own was read as 0 where it is
+mixed, designed, faded from and bound back, though drawn as the first's: the JSON compiler now
+gives a corner that a Track keys or a Bind binds, and that has none, the first's (`json.rs`), so
+the player reads no unset corner but to draw it (tested: a direct state at half weight, a fade,
+a blend, a Bind back; mutations of the pass 3 of 4 killed, the one left pushing a corner the
+rectangle has already, which the first of the two hides); an imported unlinked rectangle's corners
+equal to the first followed the first's keys (now all written, as Rive's are their own); a
+trimmed one, a path, had its corners' keys written to what a path has not (now said). Refused,
+said in format.md: a tool listing defaults shows 0 for an unset corner (the editor's display;
+the runtime draws it as `radius`). Gates: verify.sh green here; CI and
+the engines by the waiter.
+
+**Open.** The rest of the importer's gaps: a state's actions, custom colors and strings keyed, a
+ClippingShape's isVisible keyed, futuristic's dotted ring.
+
+---
+
 ## 2026-12-04 16:19:37 - Session 4 (continued): what a listener does to a nested artboard's input comes in
 
 **Found at the start of this unit.** b0418bc (event listeners) on `main` by its waiter.

@@ -283,6 +283,9 @@ props! {
     MARGIN_RIGHT = 199, "marginRight", Float, 0.0, "More margin on its right side, added to `margin`.";
     MARGIN_BOTTOM = 200, "marginBottom", Float, 0.0, "More margin on its bottom side, added to `margin`.";
     PLACE_X = 201, "placeX", Enum(names(&["start", "end", "flow"])), 0.0, "A Layout that is `absolute` in a Layout: where it stands across: from its parent's left edge (`start`), against its right edge (`end`: `x` moves it back from there with a negative number), or where its parent's `justify` (in a row) or `alignItems` (in a column) puts what it holds (`flow`); its margins kept, and `x` moving it from there.";
+    RADIUS_TR = 205, "radiusTR", Float, 0.0, "Rectangle: the radius of its top right corner, where it is not `radius` (which is the top left's, and every corner's that has none of its own).";
+    RADIUS_BR = 206, "radiusBR", Float, 0.0, "Rectangle: the radius of its bottom right corner, where it is not `radius`.";
+    RADIUS_BL = 207, "radiusBL", Float, 0.0, "Rectangle: the radius of its bottom left corner, where it is not `radius`.";
     HEARS = 204, "hears", Str, 0.0, "Listener with event `event`: the name of the Event it hears, reported by its `target` (a NestedArtboard: an Event of what it plays, as Rive's event listener on a nested artboard) or, with no `target`, by this artboard (a Cue, a Transition or a Listener of its).";
     SHRINK = 203, "shrink", Float, 0.0, "A Layout inside a Layout: its share of what its parent's line is too long by, as its size weighs (0 keeps its own size). Children of `shrink` 1 that do not fit take it back each by its size, as a flexbox shrinks them, line by line (not in a Layout that scrolls).";
     PLACE_Y = 202, "placeY", Enum(names(&["start", "end", "flow"])), 0.0, "A Layout that is `absolute` in a Layout: where it stands down: from its parent's top edge, against its bottom edge, or where its parent puts what it holds (`flow`), as `placeX` across.";
@@ -306,7 +309,7 @@ types! {
     ARTBOARD = 1, "Artboard", [NAMED, SIZED, &[CLIP]], [], "A canvas with its own size, content, animations, state machines and view model. Fill children paint its background.";
     NODE = 2, "Node", [NAMED, XF, DRAWN, &[SOLO]], [ARTBOARD, NODE, SHAPE, BONE, LAYOUT], "A group: transforms and fades everything inside it. With `solo` it shows one child at a time.";
     SHAPE = 3, "Shape", [NAMED, XF, DRAWN, &[BLEND_MODE]], [ARTBOARD, NODE, SHAPE, BONE, LAYOUT], "Geometry children (Rectangle, Ellipse, Polygon, Star, Path) painted by Fill and Stroke children, in order.";
-    RECTANGLE = 4, "Rectangle", [NAMED, XF, SIZED, &[RADIUS]], [SHAPE], "Rectangle centered on its position.";
+    RECTANGLE = 4, "Rectangle", [NAMED, XF, SIZED, &[RADIUS, RADIUS_TR, RADIUS_BR, RADIUS_BL]], [SHAPE], "Rectangle centered on its position.";
     ELLIPSE = 5, "Ellipse", [NAMED, XF, SIZED], [SHAPE], "Ellipse centered on its position.";
     POLYGON = 6, "Polygon", [NAMED, XF, SIZED, &[POINTS]], [SHAPE], "Regular polygon inscribed in width x height.";
     STAR = 7, "Star", [NAMED, XF, SIZED, &[POINTS, INNER_RADIUS]], [SHAPE], "Star inscribed in width x height.";

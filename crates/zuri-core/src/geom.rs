@@ -118,23 +118,25 @@ pub struct Contour {
 
 const KAPPA: f32 = 0.552_284_8;
 
-pub fn rect(w: f32, h: f32, radius: f32) -> Path {
+/// A `w` by `h` rectangle about its middle, its corners of `radii` (top left, top right,
+/// bottom right, bottom left), each within half its shorter side.
+pub fn rect(w: f32, h: f32, radii: [f32; 4]) -> Path {
     let (hw, hh) = (w * 0.5, h * 0.5);
-    let r = radius.max(0.0).min(hw.abs()).min(hh.abs());
-    if r <= 0.0 {
+    let [tl, tr, br, bl] = radii.map(|r| r.max(0.0).min(hw.abs()).min(hh.abs()));
+    if tl + tr + br + bl <= 0.0 {
         return vec![El::M(pt(-hw, -hh)), El::L(pt(hw, -hh)), El::L(pt(hw, hh)), El::L(pt(-hw, hh)), El::Z];
     }
-    let k = r * (1.0 - KAPPA);
+    let k = |r: f32| r * (1.0 - KAPPA);
     vec![
-        El::M(pt(-hw + r, -hh)),
-        El::L(pt(hw - r, -hh)),
-        El::C(pt(hw - k, -hh), pt(hw, -hh + k), pt(hw, -hh + r)),
-        El::L(pt(hw, hh - r)),
-        El::C(pt(hw, hh - k), pt(hw - k, hh), pt(hw - r, hh)),
-        El::L(pt(-hw + r, hh)),
-        El::C(pt(-hw + k, hh), pt(-hw, hh - k), pt(-hw, hh - r)),
-        El::L(pt(-hw, -hh + r)),
-        El::C(pt(-hw, -hh + k), pt(-hw + k, -hh), pt(-hw + r, -hh)),
+        El::M(pt(-hw + tl, -hh)),
+        El::L(pt(hw - tr, -hh)),
+        El::C(pt(hw - k(tr), -hh), pt(hw, -hh + k(tr)), pt(hw, -hh + tr)),
+        El::L(pt(hw, hh - br)),
+        El::C(pt(hw, hh - k(br)), pt(hw - k(br), hh), pt(hw - br, hh)),
+        El::L(pt(-hw + bl, hh)),
+        El::C(pt(-hw + k(bl), hh), pt(-hw, hh - k(bl)), pt(-hw, hh - bl)),
+        El::L(pt(-hw, -hh + tl)),
+        El::C(pt(-hw, -hh + k(tl)), pt(-hw + k(tl), -hh), pt(-hw + tl, -hh)),
         El::Z,
     ]
 }

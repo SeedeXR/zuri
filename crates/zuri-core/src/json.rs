@@ -344,6 +344,26 @@ pub fn compile(src: &str, load: Loader) -> Result<Vec<RawObject>> {
             }
         }
     }
+    // A Rectangle's corner that a Track keys, or a Bind binds, and that it has no radius of its
+    // own for, is given the first's (`radius`), as it is drawn: so it mixes, blends and binds
+    // back from what is shown, and the player reads no unset corner but to draw it.
+    let corner = |k: u64| [p::RADIUS_TR, p::RADIUS_BR, p::RADIUS_BL].map(u64::from).contains(&k);
+    let named: Vec<(usize, u16)> = c
+        .out
+        .iter()
+        .filter_map(|o| {
+            let key = o.uint(p::PROPERTY).filter(|k| corner(*k))? as u16;
+            let at = if o.type_key == t::TRACK { o.uint(p::TARGET)? } else { o.uint(PARENT).filter(|_| o.type_key == t::BIND)? };
+            Some((at as usize, key))
+        })
+        .collect();
+    for (at, key) in named {
+        let o = &mut c.out[at];
+        if o.type_key == t::RECTANGLE && o.props.iter().all(|(k, _)| *k != key) {
+            let first = o.props.iter().find(|(k, _)| *k == p::RADIUS).map_or(Value::Float(0.0), |(_, v)| v.clone());
+            o.props.push((key, first));
+        }
+    }
     // Canonical property order makes the bytes independent of JSON key order.
     for o in &mut c.out {
         o.props.sort_by_key(|(k, _)| *k);

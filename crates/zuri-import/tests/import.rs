@@ -2047,6 +2047,29 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
 
     let (px, source, _) = lined(vec![], false);
     assert!(at(&px, 100) == none && source.contains(r#""trimEnd": 0.0"#), "{source}");
+    // A rectangle whose corners are not linked (164: 0): each its own (TR 8, BL 2, BR 4 as the
+    // first, written all the same: it is no longer the first's, as Rive's is not); keys of one
+    // (161, TR) that corner's. Linked, its others are the first's, as Rive's: keys of one of
+    // them are said. Trimmed, it is a path begun as Rive's: keys of its corners are said.
+    let corners = |linked: u64, trimmed: bool| {
+        let rectangle = vec![(parent, U(1)), (20, F(100.0)), (21, F(40.0)), (31, F(4.0)), (161, F(8.0)), (163, F(4.0)), (162, F(2.0)), (164, U(linked))];
+        let mut objects = vec![(3, vec![(parent, U(0))]), (7, rectangle), (20, vec![(parent, U(1))]), (18, vec![(parent, U(3)), (37, C(0xffff_0000))])];
+        objects.extend(trimmed.then(|| (47, vec![(parent, U(3)), (115, F(0.5))])));
+        objects.extend([(31, vec![(55, S("a")), (56, U(10)), (57, U(10))]), (25, vec![(51, U(2))]), (26, vec![(53, U(161))]), (30, vec![(70, F(6.0))])]);
+        scene(objects)
+    };
+    let (_, source, notes) = corners(0, false);
+    use serde_json::json;
+    let rectangle = self::all(&source, "Rectangle").remove(0);
+    assert_eq!(
+        (&rectangle["radius"], &rectangle["radiusTR"], &rectangle["radiusBR"], &rectangle["radiusBL"]),
+        (&json!(4.0), &json!(8.0), &json!(4.0), &json!(2.0))
+    );
+    assert!(source.contains(r#""property": "radiusTR""#) && notes.is_empty(), "{notes:?} {source}");
+    let (_, source, notes) = corners(1, false);
+    assert!(!source.contains("radiusTR") && notes == ["keys of Rectangle cornerRadiusTR"], "{notes:?}");
+    let (_, source, notes) = corners(0, true);
+    assert!(!source.contains("radiusTR") && notes == ["keys of Rectangle cornerRadiusTR"], "{notes:?} {source}");
 }
 
 #[test]
