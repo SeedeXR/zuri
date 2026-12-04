@@ -53,8 +53,10 @@ absolute sides, of a gradient's opacity, and a hidden path's passed over, the sa
 transition's actions, and a blend by a view model's number, the same day (futuristic's
 speedometer is blended by CustomPropertyNumbers that its animations key: CustomProperty keys
 are what it waits on: they came in the same day, a number's and a bool's, and a keyed number
-Property now mixes in a fade and a blend as Rive's; its arc waits on a TrimPath's start bound
-and keyed); left: keys of a custom color or string (Zuri keys no color nor string Property); a state's actions as it is come to or left;
+Property now mixes in a fade and a blend as Rive's; its arc, a Fill trimmed by `arcValue` through
+Rive's normalizer, came in the same day: the gauge 36.7 % to 18.4 % off Rive's at 6 s of
+accelerating; left there: its text (fonts not in the file) and its dotted ring); left: a trimmed
+fill that wraps past a closed path's start, joined as Rive's; keys of a custom color or string (Zuri keys no color nor string Property); a state's actions as it is come to or left;
 a rectangle's corners keyed apart, a ClippingShape's isVisible, a TrimPath's start under no
 Stroke, CustomProperty keys; cubic value eases that bulge came in the same day), then each partly done item's lack above, smallest player cost first, each
 measured against the lite budget.

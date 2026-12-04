@@ -991,7 +991,7 @@ impl Instance {
                 let most = if def.ty == 5 { def.options.len().saturating_sub(1) as f32 } else { 1.0 };
                 let cur = self.vm[s].num;
                 let to = match def.ty {
-                    0 => cur + (to - cur) * mix,
+                    0 => lerp(cur, to, mix),
                     _ if mix < 0.5 => continue,
                     _ => to.round().clamp(0.0, most),
                 };
@@ -1179,13 +1179,16 @@ impl Instance {
             // at its share. Stacked over the frame before (`frame`), it starts from what is
             // there. It is worked out in place (`tally` counts the frame as changed only if
             // the result differs).
-            // (A number Property is by its slot, `VM_KEY`: from its design value, and mixed by
-            // the fade as the rest. Touched each frame, as a direct state never settles.)
+            // (A number Property is by its slot, `VM_KEY`: laid over what it is, as Rive's direct
+            // state lays its animations, so a host may set it; from its design value only under
+            // Rive's Reset (`design`); and mixed by the fade as the rest.)
             let before = self.pose(ab, st);
             if st.stack != 1 {
                 for (n, key, _) in &before {
                     if *key == VM_KEY {
-                        self.vm[*n as usize].num = ab.vm[*n as usize].num;
+                        if st.stack == 2 {
+                            self.vm[*n as usize].num = ab.vm[*n as usize].num;
+                        }
                         continue;
                     }
                     let raw = self.file.objects[ab.nodes[*n as usize].obj as usize].get(*key);
@@ -1204,15 +1207,11 @@ impl Instance {
             let after: Vec<PVal> = before
                 .iter()
                 .map(|(n, key, old)| match (*key, old) {
-                    (VM_KEY, PVal::F(old)) => PVal::F(old + (self.vm[*n as usize].num - old) * mix),
+                    (VM_KEY, PVal::F(old)) => PVal::F(lerp(*old, self.vm[*n as usize].num, mix)),
                     _ => mixed(Some(old), self.get(*n, *key).cloned().unwrap_or_else(|| old.clone()), mix, *key),
                 })
                 .collect();
             for ((n, key, old), v) in before.into_iter().zip(after) {
-                if let (VM_KEY, PVal::F(now)) = (key, &v) {
-                    self.vm[n as usize].num = *now;
-                    continue;
-                }
                 // Over the frame before, a value comes to rest only as near as floats allow,
                 // and may then go back and forth between two of them for ever: one that comes
                 // back to where it was two frames ago, to two float steps, stays where it is,
@@ -1233,7 +1232,16 @@ impl Instance {
                     // (Held, it is still the other end of the back and forth.)
                     self.ago[at] = (n, key, if still { ago } else { *was }, self.steps);
                 }
-                self.set(n, key, if still { old } else { v });
+                let v = if still { old.clone() } else { v };
+                match (key, v, old) {
+                    // (Touched where it ends elsewhere than it was before the state.)
+                    (VM_KEY, PVal::F(now), PVal::F(was)) => {
+                        let slot = &mut self.vm[n as usize];
+                        (slot.num, slot.touched) = (now, slot.touched || now != was);
+                        self.dirty |= now != was;
+                    }
+                    (_, v, _) => self.set(n, key, v),
+                }
             }
             return moving;
         }
@@ -3759,6 +3767,15 @@ fn finished(text: &[u8], b: &crate::file::BindDef, number: bool) -> Vec<u8> {
     fill.truncate(fill.iter().enumerate().filter(|(_, c)| letter(c)).nth(short).map_or(fill.len(), |(at, _)| at));
     let at = if b.pad_end { text.len() } else { sign * zeros as usize };
     [&text[..at], &fill, &text[at..]].concat()
+}
+
+/// `from` mixed toward `to` by `mix`: `to` itself at 1, not a float step off it.
+fn lerp(from: f32, to: f32, mix: f32) -> f32 {
+    if mix >= 1.0 {
+        to
+    } else {
+        from + (to - from) * mix
+    }
 }
 
 /// The key a fade's start pose (`pose`) gives a view-model Property, by its slot: no

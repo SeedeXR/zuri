@@ -133,7 +133,7 @@ Free-form path from SVG path data. Lives inside Shape.
 
 ## Fill
 
-Fills the parent's geometry with a color, or with a gradient / shader child. Lives inside Shape, Artboard, Text, Run, Layout.
+Fills the parent's geometry with a color, or with a gradient / shader child; trimmed, what is left of each path is filled as if closed (Rive's). Lives inside Shape, Artboard, Text, Run, Layout.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
@@ -144,6 +144,10 @@ Fills the parent's geometry with a color, or with a gradient / shader child. Liv
 | `featherInner` | boolean | `false` | Feather inward from the edge instead of outward: the paint hugs the inside of the outline and fades toward the middle, like an inner shadow or a vignette. |
 | `featherX` | number | `0.0` | Shifts the feathered paint horizontally, in the shape's units: a drop shadow's offset, or which edge an inner shadow leans on. |
 | `featherY` | number | `0.0` | Shifts the feathered paint vertically. |
+| `trimStart` | number | `0.0` | Where the visible stroke (or fill) starts along the path, 0..1. |
+| `trimEnd` | number | `1.0` | Where the visible stroke (or fill) ends along the path, 0..1. |
+| `trimOffset` | number | `0.0` | Shifts the trimmed range along the path; wraps around. |
+| `trimMode` | `sequential` `synced` | `sequential` | With several paths in a shape: `sequential` trims them as one long path, one after another; `synced` trims each by the same fraction. |
 
 ## Stroke
 
@@ -156,8 +160,8 @@ Outlines the parent's geometry. Lives inside Shape, Artboard, Text, Run, Layout.
 | `thickness` | number | `1.0` | Stroke width in artboard units. |
 | `cap` | `butt` `round` `square` | `butt` | Shape of open stroke ends. |
 | `join` | `miter` `round` `bevel` | `miter` | Shape of stroke corners. |
-| `trimStart` | number | `0.0` | Where the visible stroke starts along the path, 0..1. |
-| `trimEnd` | number | `1.0` | Where the visible stroke ends along the path, 0..1. |
+| `trimStart` | number | `0.0` | Where the visible stroke (or fill) starts along the path, 0..1. |
+| `trimEnd` | number | `1.0` | Where the visible stroke (or fill) ends along the path, 0..1. |
 | `trimOffset` | number | `0.0` | Shifts the trimmed range along the path; wraps around. |
 | `trimMode` | `sequential` `synced` | `sequential` | With several paths in a shape: `sequential` trims them as one long path, one after another; `synced` trims each by the same fraction. |
 | `dash` | number | `0.0` | Length of each dash along a stroke. 0 draws a solid line. |

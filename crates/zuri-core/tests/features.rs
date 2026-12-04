@@ -1873,6 +1873,30 @@ fn fit_modes_and_alignment_place_the_artboard() {
 }
 
 #[test]
+fn a_trimmed_fill_fills_what_is_left_of_its_path() {
+    // A square from its top left, round by the right: trimmed to its first half (its end
+    // before its start, as Rive's may be) what is left, closed, is the upper right
+    // triangle (Rive's). Two squares synced: each trimmed so. Untrimmed, the square whole.
+    // Two squares one after another trimmed to a quarter of both: the first one's half.
+    let file = load(
+        r##"{ "type": "Artboard", "width": 300, "height": 200, "children": [
+          { "type": "Shape", "y": 100, "children": [ { "type": "Path", "d": "M0 0 L100 0 L100 100 L0 100 Z M200 0 L300 0 L300 100 L200 100 Z" },
+            { "type": "Fill", "color": "#ff0000", "trimEnd": 0.25 } ] },
+          { "type": "Shape", "children": [ { "type": "Path", "d": "M0 0 L100 0 L100 100 L0 100 Z" },
+            { "type": "Fill", "color": "#ff0000", "trimStart": 0.5, "trimEnd": 0 } ] },
+          { "type": "Shape", "x": 100, "children": [ { "type": "Path", "d": "M0 0 L50 0 L50 50 L0 50 Z M50 50 L100 50 L100 100 L50 100 Z" },
+            { "type": "Fill", "color": "#00ff00", "trimEnd": 0.5, "trimMode": "synced" } ] },
+          { "type": "Shape", "x": 200, "children": [ { "type": "Path", "d": "M0 0 L100 0 L100 100 L0 100 Z" }, { "type": "Fill", "color": "#0000ff" } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    let at = pixels(&mut inst);
+    assert_eq!((at(80, 20), at(20, 80)), (RED, CLEAR));
+    assert_eq!((at(140, 10), at(110, 40), at(190, 60), at(160, 90)), ([0, 255, 0, 255], CLEAR, [0, 255, 0, 255], CLEAR));
+    assert_eq!((at(220, 80), at(280, 20)), ([0, 0, 255, 255], [0, 0, 255, 255]));
+    assert_eq!((at(80, 120), at(20, 180), at(280, 120)), (RED, CLEAR, CLEAR));
+}
+
+#[test]
 fn synced_trim_feather_offset_and_inner_feather() {
     // Two horizontal lines in one shape, the stroke trimmed to its first half.
     let lines = |mode: &str| {
@@ -6715,11 +6739,14 @@ fn a_keyed_number_property_mixes_as_it_fades_and_blends() {
         r##"{ "type": "Artboard", "width": 10, "height": 10, "children": [
           { "type": "ViewModel", "children": [ { "type": "Property", "name": "speed", "valueType": "number", "value": 60 },
             { "type": "Property", "name": "shown", "valueType": "number" }, { "type": "Property", "name": "go", "valueType": "bool" },
-            { "type": "Property", "name": "lit", "valueType": "bool" }, { "type": "Property", "name": "top", "valueType": "number", "value": 1 } ] },
+            { "type": "Property", "name": "lit", "valueType": "bool" }, { "type": "Property", "name": "top", "valueType": "number", "value": 1 },
+            { "type": "Property", "name": "spare", "valueType": "number" } ] },
           { "type": "Shape", "name": "dot" },
           { "type": "Animation", "name": "idle", "duration": 60 },
           { "type": "Animation", "name": "set", "duration": 60, "children": [
             { "type": "Track", "target": "top", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": 7 } ] } ] },
+          { "type": "Animation", "name": "unset", "duration": 60, "children": [
+            { "type": "Track", "target": "spare", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": 9 } ] } ] },
           { "type": "Animation", "name": "up", "duration": 60, "children": [
             { "type": "Track", "target": "speed", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": 240 } ] },
             { "type": "Track", "target": "lit", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": 1 } ] } ] },
@@ -6741,7 +6768,7 @@ fn a_keyed_number_property_mixes_as_it_fades_and_blends() {
               { "type": "State", "kind": "entry", "children": [ { "type": "Transition", "to": "calm" } ] },
               { "type": "State", "name": "calm", "animation": "idle", "children": [
                 { "type": "Transition", "to": "d", "blend": 1, "children": [ { "type": "Condition", "input": "go", "value": 1 } ] } ] },
-              { "type": "State", "name": "d", "kind": "direct", "children": [ { "type": "BlendAnimation", "animation": "set", "value": 0.5 } ] } ] } ] } ] }"##,
+              { "type": "State", "name": "d", "kind": "direct", "children": [ { "type": "BlendAnimation", "animation": "set", "value": 0.5 }, { "type": "BlendAnimation", "animation": "unset", "value": 0 } ] } ] } ] } ] }"##,
     );
     let mut inst = play(&file);
     inst.advance(0.1);
@@ -6754,10 +6781,55 @@ fn a_keyed_number_property_mixes_as_it_fades_and_blends() {
         seen.push((inst.number("speed").unwrap().round(), inst.number("lit").unwrap(), inst.number("shown").unwrap().round(), (top * 100.0).round() / 100.0));
     }
     // (And `top`, keyed to 7 by a direct state at half its weight, faded into at once: from
-    // its design value, 1, to half way, 4, and held there frame after frame.)
-    assert_eq!(seen, [(105.0, 0.0, 105.0, 1.75), (150.0, 1.0, 150.0, 2.5), (195.0, 1.0, 195.0, 3.25), (240.0, 1.0, 240.0, 4.0)]);
-    inst.advance(0.5);
-    assert_eq!(inst.number("top"), Some(4.0));
+    // where it was, 1, toward half way, 4; at the fade's end over what it left (3.25: 5.13),
+    // then on toward 7 over the frames, as Rive's direct
+    // state lays its animations over what is there. `spare`, keyed at no weight, is the
+    // host's to set.)
+    assert_eq!(seen, [(105.0, 0.0, 105.0, 1.75), (150.0, 1.0, 150.0, 2.5), (195.0, 1.0, 195.0, 3.25), (240.0, 1.0, 240.0, 5.13)]);
+    inst.set_number("spare", 5.0);
+    for _ in 0..30 {
+        inst.advance(1.0 / 60.0);
+    }
+    assert!(inst.number("top").unwrap() > 6.99 && inst.number("spare") == Some(5.0), "{:?}", inst.number("top"));
+    // A direct state in a nested artboard keys its number, bound back up (`toSource`):
+    // the host has it, the change touched as it is laid. (And a key at full weight is
+    // itself, not a float step off it: 93.85959 to 28.347477, which `from + (to - from)`
+    // misses. Under Rive's Reset (`design`) at no weight it is put back to its design
+    // value, which the host has too.)
+    let source = r##"{ "type": "Artboard", "name": "Host", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "up", "valueType": "number" } ] },
+          { "type": "NestedArtboard", "artboard": "Kid", "children": [ { "type": "Bind", "source": "up", "into": "level", "direction": "toSource" } ] } ] },
+        { "type": "Artboard", "name": "Kid", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "level", "valueType": "number", "value": 93.85959 } ] },
+          { "type": "Animation", "name": "set", "duration": 60, "children": [
+            { "type": "Track", "target": "level", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": 28.347477 } ] } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+            { "type": "State", "kind": "entry", "children": [ { "type": "Transition", "to": "d" } ] },
+            { "type": "State", "name": "d", "kind": "direct", "stack": "STACK", "children": [ { "type": "BlendAnimation", "animation": "set", "value": WEIGHT } ] } ] } ] } ] }"##;
+    let nested = |stack: &str, weight: &str, into: &str| load(&source.replace("STACK", stack).replace("WEIGHT", weight).replace("toSource", into));
+    let mut inst = play(&nested("none", "1", "toSource"));
+    inst.advance(0.1);
+    inst.advance(0.1);
+    assert_eq!(inst.number("up"), Some(28.347477));
+    let mut inst = play(&nested("design", "0", "twoWay"));
+    inst.advance(0.1);
+    inst.set_number("up", 5.0);
+    for _ in 0..3 {
+        inst.advance(0.1);
+    }
+    assert_eq!(inst.number("up"), Some(93.85959));
+    // (A plain state's key, the first frame it is laid: itself.)
+    let plain = load(
+        r##"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "level", "valueType": "number", "value": 93.85959 } ] },
+          { "type": "Animation", "name": "set", "duration": 60, "children": [
+            { "type": "Track", "target": "level", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": 28.347477 } ] } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+            { "type": "State", "kind": "entry", "children": [ { "type": "Transition", "to": "s" } ] },
+            { "type": "State", "name": "s", "animation": "set" } ] } ] } ] }"##,
+    );
+    let inst = play(&plain);
+    assert_eq!(inst.number("level"), Some(28.347477));
 }
 
 #[test]

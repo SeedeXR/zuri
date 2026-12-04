@@ -5,6 +5,54 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 13:29:25 - Session 4 (continued): a Fill is trimmed; futuristic's speedometer arc comes in
+
+**Found at the start of this unit.** 441872e (custom properties) in its waiter. futuristic's arc
+is a TrimPath under a Fill (start 0.2, synced), its start keyed and bound to `arcValue` through
+a DataConverterSystemNormalizer (times 0.01). Zuri trimmed only strokes; the normalizer was
+said. rive-runtime (read): `TrimPath::trimPath` closes each piece of a fill (`closeShape`), its
+start and end swapped where the end is first; the normalizer is OperationValue's convert on a
+bind that reads, turned round on one only back.
+
+**Done.** Core: a Fill has `trimStart`, `trimEnd`, `trimOffset` and `trimMode`; the trim is
+worked out once for either paint, and a Fill is filled in the Stroke's own loop of pieces (what
+is left, closed; a Text's faded letters by `of`, as a Stroke's), one `r.fill` for both (the
+cache of a shape's filled outline across its fills went: each fill transforms its own). A
+refusal says its module and line apart (the module's name once, not at each place: 39 bytes
+less). Importer: a TrimPath under a Fill is the Fill's, keys of it the Fill's, a round
+rectangle under it begun as Rive's; the normalizer as its operation on a bind that reads.
+format.md, importing.md, parity, schema text, todo. And a stray `sample_files/...futuristic...json`
+(an import written beside its file by a `zuri import` with no `-o`, committed in 59834fd) taken out.
+
+**Verified.** `a_trimmed_fill_fills_what_is_left_of_its_path` (half a square: its upper right
+triangle; two synced; two in turn to a quarter: the first one's half; untrimmed whole); the
+refusal test says the module; the trims import test (a fill's trim and its keys; a trimmed fill's
+round rectangle); the view-model test (the normalizer reading; only back, said); the text test
+(a fill's dashes now its left-out child). Mutations: core 4 of 4 and importer 5 of 5 killed
+(two survivors first: a trim leaving fewer pieces than paths, and the refusal's colon; tests
+added. The refusal test first asked for `zuri_core::file:`, where the refusal it meets is
+`format`'s: it failed whatever the colon, which the gate found; it now reads the module, the
+colon and the line, and the colon's mutation fails it for its own reason). futuristic at 6 s of accelerating against Rive's player: the gauge region 36.7 % to
+18.4 % off (the arc a pie from the bottom round to 40, as Rive's); at rest 2.36 % as before.
+Lite 96,570 in the gate (from 96,620: the one loop for both paints, the ponytail review's, took
+133 bytes off a first form's 96,627; the review's fixes below put 76 back). Reviews: ponytail (a
+Fill in the Stroke's loop of pieces; a stale comment). Code review, of this unit and the last
+one's core: a direct state reset a keyed number to its design value each frame, so a host could
+not set one keyed at no weight: now laid over what it is, as Rive's direct state does, and reset
+only under Rive's Reset (`design`); its change marked touched and dirty; the back-and-forth guard
+of a stacked blend on numbers too; a key at full weight written as itself (`lerp`, not a float
+step off: 93.85959 to 28.347477 measured off before); a custom property bound back once (flag 4)
+not fed; a second back bind of one said; `refused`'s doc. Each tested (a nested direct state
+bound back; Reset at no weight; a plain state's first frame) and mutated: 5 of 5 killed. Refused:
+the per-shape cache of a fill's outline, which saves work only for shapes of several fills and
+cost bytes. Gates: verify.sh green here; CI and the
+engines by the waiter.
+
+**Open.** A trimmed fill that wraps past a closed path's start (two pieces; Rive's one);
+futuristic's dotted ring (a dashed stroke with a trim) and its text (fonts).
+
+---
+
 ## 2026-12-04 13:12:07 - Session 4 (continued): Rive's custom properties key the view model; a keyed number mixes
 
 **Found at the start of this unit.** 59834fd (blends by a view model) on `main` by its waiter.

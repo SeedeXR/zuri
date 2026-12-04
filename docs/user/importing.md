@@ -161,8 +161,8 @@ What is not imported: the command says which of these a file has ("not imported:
   stands still), and layers that come and go through remaps more than 50,000 times; rounded corners on stars and polygons that are keyed, have roundness of their own or a place split into x and y (one that stands still is a Path of its points, rounded, also by a keyed rounding, since 2026-12-03); keys on the rounding of a path that is keyed itself (it is as
   round as at the first), a keyed rounding's keys beyond those for the 32 shortest
   sides of a path, and a point of such a path that is a corner at some keys
-  only (it is not rounded); a trim on a fill, or on some only of the shapes a stroke
-  paints (all are trimmed); a star's roundness and keys on its radii; keys on a
+  only (it is not rounded); a trim on some only of the shapes a stroke paints (all are
+  trimmed); a star's roundness and keys on its radii; keys on a
   gradient's colors or on a round gradient's size; a dash pattern beyond one dash and
   gap.
 - A precomposition or an image that the file does not have, and a picture that is
@@ -319,9 +319,12 @@ What is imported:
   clockwise (at rest or by keys) is left out, and said: Rive draws nothing of it. To within a few levels of
   255 of Rive's renderer on a fill; where a stroke's softness overlaps itself, Zuri's
   adds up and Rive's does not.
-- A stroke's trim path: where it starts and ends, how far it is shifted, and whether
-  the paths of the Shape are trimmed as one or each by itself. They are keyed on the
-  stroke (`trimStart`, `trimEnd`, `trimOffset`). Zuri's start and end are within
+- A stroke's trim path, and a fill's (2026-12-04): where it starts and ends, how far it is
+  shifted, and whether the paths of the Shape are trimmed as one or each by itself. They
+  are keyed on the paint (`trimStart`, `trimEnd`, `trimOffset`). A fill's that goes round
+  past a closed path's start is filled in two pieces (Rive's joins them). futuristic's
+  speedometer arc is a fill trimmed by `arcValue` through Rive's normalizer (a bind that
+  reads: its operation; one only back: said). Zuri's start and end are within
   0 and 1: a trim that goes beyond them in a Rive file is cut there. A trim is
   counted from where an outline begins, and a rectangle with round corners begins
   before its first corner in Rive and after it in Zuri: under a trimmed stroke such

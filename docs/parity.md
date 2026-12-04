@@ -21,7 +21,7 @@ Last updated 2026-12-03.
 | Linear and radial gradients (animatable stops) | Done | `raster.rs`, goldens |
 | Fill rules (non-zero, even-odd, clockwise) | Done | `features.rs`, `raster.rs` |
 | Stroke caps (butt, round, square) and joins (miter, round, bevel) | Done | `geom.rs: trim_and_stroke`; miter limit fixed at 4 |
-| Trim path | Done | Sequential and synced modes, offset with wrap-around (`features.rs: synced_trim...`). |
+| Trim path | Done | Sequential and synced modes, offset with wrap-around (`features.rs: synced_trim...`); of a fill too, what is left filled as if closed (`a_trimmed_fill_fills_what_is_left_of_its_path`; one that wraps past a closed path's start is filled in two pieces, Rive's joined). |
 | Dashes (with animatable offset) | Done | `features.rs: dashed_strokes...`, `geom.rs: dash_cuts_by_arc_length` |
 | Blend modes | Done | The 16 W3C modes: 12 separable, plus hue, saturation, color, luminosity (`raster.rs` test against hand-worked values). |
 | Clipping by a shape | Done | To a Shape's outline (non-zero or even-odd), or `invert`ed to all but it; to a group's Shapes as one, as Rive's ClippingShape by several (`features.rs: clip_restricts_a_subtree...`). |

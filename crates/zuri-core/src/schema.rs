@@ -105,8 +105,8 @@ props! {
     THICKNESS = 18, "thickness", Float, 1.0, "Stroke width in artboard units.";
     CAP = 19, "cap", Enum(names(&["butt", "round", "square"])), 0.0, "Shape of open stroke ends.";
     JOIN = 20, "join", Enum(names(&["miter", "round", "bevel"])), 0.0, "Shape of stroke corners.";
-    TRIM_START = 21, "trimStart", Float, 0.0, "Where the visible stroke starts along the path, 0..1.";
-    TRIM_END = 22, "trimEnd", Float, 1.0, "Where the visible stroke ends along the path, 0..1.";
+    TRIM_START = 21, "trimStart", Float, 0.0, "Where the visible stroke (or fill) starts along the path, 0..1.";
+    TRIM_END = 22, "trimEnd", Float, 1.0, "Where the visible stroke (or fill) ends along the path, 0..1.";
     TRIM_OFFSET = 23, "trimOffset", Float, 0.0, "Shifts the trimmed range along the path; wraps around.";
     X0 = 24, "x0", Float, 0.0, "Gradient start x (linear) or center x (radial), in the shape's space.";
     Y0 = 25, "y0", Float, 0.0, "Gradient start y (linear) or center y (radial).";
@@ -310,7 +310,7 @@ types! {
     POLYGON = 6, "Polygon", [NAMED, XF, SIZED, &[POINTS]], [SHAPE], "Regular polygon inscribed in width x height.";
     STAR = 7, "Star", [NAMED, XF, SIZED, &[POINTS, INNER_RADIUS]], [SHAPE], "Star inscribed in width x height.";
     PATH = 8, "Path", [NAMED, XF, &[D]], [SHAPE], "Free-form path from SVG path data.";
-    FILL = 9, "Fill", [NAMED, &[COLOR, FILL_RULE, FEATHER, FEATHER_INNER, FEATHER_X, FEATHER_Y]], [SHAPE, ARTBOARD, TEXT_NODE, RUN, LAYOUT], "Fills the parent's geometry with a color, or with a gradient / shader child.";
+    FILL = 9, "Fill", [NAMED, &[COLOR, FILL_RULE, FEATHER, FEATHER_INNER, FEATHER_X, FEATHER_Y, TRIM_START, TRIM_END, TRIM_OFFSET, TRIM_MODE]], [SHAPE, ARTBOARD, TEXT_NODE, RUN, LAYOUT], "Fills the parent's geometry with a color, or with a gradient / shader child; trimmed, what is left of each path is filled as if closed (Rive's).";
     STROKE = 10, "Stroke", [NAMED, &[COLOR, THICKNESS, CAP, JOIN, TRIM_START, TRIM_END, TRIM_OFFSET, TRIM_MODE, DASH, GAP, DASH_OFFSET, FEATHER, FEATHER_X, FEATHER_Y]], [SHAPE, ARTBOARD, TEXT_NODE, RUN, LAYOUT], "Outlines the parent's geometry.";
     LINEAR_GRADIENT = 11, "LinearGradient", [NAMED, &[X0, Y0, X1, Y1]], [FILL, STROKE], "Gradient along a line. Needs GradientStop children.";
     RADIAL_GRADIENT = 12, "RadialGradient", [NAMED, &[X0, Y0, RADIUS]], [FILL, STROKE], "Gradient outward from a center. Needs GradientStop children.";

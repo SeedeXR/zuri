@@ -1985,8 +1985,8 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
 
     // A stroke along a line from 20 to 180, trimmed: the half of it from a quarter on
     // (Rive's trim is of nothing until it says where it ends: a trim that says nothing
-    // draws nothing). A trim of a fill is said to be left, and so are keys of it; keys
-    // of a stroke's trim are the stroke's.
+    // draws nothing). A fill's trim is the fill's (2026-12-04), its end kept at the whole
+    // here; keys of a trim are its paint's.
     let lined = |trim: Vec<(u64, Rv)>, keyed: bool| {
         let mut objects = vec![(3, vec![(parent, U(0))]), (16, vec![(parent, U(1))])];
         objects.extend([20.0, 180.0].map(|x| (5, vec![(parent, U(2)), (24, F(x)), (25, F(50.0))])));
@@ -2006,8 +2006,8 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
         scene(objects)
     };
     let (px, source, notes) = lined(vec![(114, F(0.25)), (115, F(0.75)), (116, F(0.5)), (117, U(2))], true);
-    assert_eq!(notes, ["TrimPath", "keys of TrimPath end"]);
-    let keys = [r#""target": "Stroke""#, r#""property": "trimEnd""#, r#""property": "trimStart""#];
+    assert!(notes.is_empty(), "{notes:?}");
+    let keys = [r#""target": "Stroke""#, r#""target": "Fill""#, r#""property": "trimEnd""#, r#""property": "trimStart""#];
     for wanted in [r#""trimStart": 0.25"#, r#""trimEnd": 0.75"#, r#""trimOffset": 0.5"#, r#""trimMode": "synced""#].into_iter().chain(keys) {
         assert!(source.contains(wanted), "{wanted} in {source}");
     }
@@ -2021,14 +2021,16 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
     // counted from there): a pill of 100 by 40 at (100, 50), the first quarter of its
     // outline, is its top left corner and half its top. Its size is then not keyed, and
     // that is said; without the trim it is a Rectangle.
-    let pill = |trimmed: bool, radius: f32| {
+    // (A fill trimmed (20) is begun as Rive's too.)
+    let pill_of = |trimmed: bool, radius: f32, paint: (u64, Vec<(u64, Rv)>)| {
         let mut objects =
             vec![(3, vec![(parent, U(0)), (13, F(100.0)), (14, F(50.0))]), (7, vec![(parent, U(1)), (20, F(100.0)), (21, F(40.0)), (31, F(radius))])];
-        objects.extend([(24, vec![(parent, U(1)), (47, F(6.0))]), (18, vec![(parent, U(3)), (37, C(0xffff_0000))])]);
+        objects.extend([paint, (18, vec![(parent, U(3)), (37, C(0xffff_0000))])]);
         objects.extend(trimmed.then(|| (47, vec![(parent, U(3)), (115, F(0.25))])));
         objects.extend([(31, vec![]), (25, vec![(51, U(2))]), (26, vec![(53, U(20))]), (30, vec![(70, F(100.0))])]);
         scene(objects)
     };
+    let pill = |trimmed: bool, radius: f32| pill_of(trimmed, radius, (24, vec![(parent, U(1)), (47, F(6.0))]));
     let (px, source, notes) = pill(true, 20.0);
     // (All four corners are round: one radius is every corner's unless the file says not.)
     assert!(source.contains(r#""d": "M-50 0 C"#) && source.matches(" C").count() == 4 && !source.contains("Rectangle"), "{source}");
@@ -2037,6 +2039,8 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
     assert!(source.contains(r#""type": "Rectangle""#) && source.contains(r#""radius": 20.0"#) && notes.is_empty(), "{source}");
     // (With square corners it begins where Zuri's does, and is a Rectangle under a trim too.)
     assert!(pill(true, 0.0).1.contains(r#""type": "Rectangle""#));
+    let (_, source, _) = pill_of(true, 20.0, (20, vec![(parent, U(1))]));
+    assert!(source.contains(r#""d": "M-50 0 C"#) && !source.contains("Rectangle"), "{source}");
 
     let (px, source, _) = lined(vec![], false);
     assert!(at(&px, 100) == none && source.contains(r#""trimEnd": 0.0"#), "{source}");
@@ -2856,12 +2860,12 @@ fn a_rive_file_comes_in_with_its_text() {
         (vec![placed.to_string()], vec![placed.to_string()])
     );
     // (A paint the file leaves something of says so once, however many Runs have it.)
-    // (A trim path (47) of the first style's fill, which a fill has not in Zuri: the last
-    // thing of the artboard before what is keyed.)
+    // (Dashes (506) of the first style's fill, which a fill has not: the last thing of the
+    // artboard before what is keyed.)
     let mut trimmed = styles.clone();
     let keys_from = trimmed.iter().position(|object| object.0 == 31).unwrap();
-    trimmed.insert(keys_from, (47, vec![(parent, U(3))]));
-    assert_eq!(scene(2, vec![], trimmed).1, ["TrimPath"]);
+    trimmed.insert(keys_from, (506, vec![(parent, U(3))]));
+    assert_eq!(scene(2, vec![], trimmed).1, ["DashPath"]);
     let (text, notes, source) = scene(2, vec![], styles);
     let named = json!({ "type": "Fill", "name": "Fill", "color": "#ff0000" });
     let runs = json!([
@@ -4217,8 +4221,9 @@ fn a_rive_file_comes_in_with_its_view_model() {
         (498, vec![(679, U(99))]),
         (498, vec![(679, U(1))]),
         (490, vec![(764, U(1)), (765, U(12))]),
-        // (And Rive's converter to a trigger (18).)
+        // (And Rive's converter to a trigger (18), and its normalizer, times a half (19).)
         (504, vec![]),
+        (515, vec![(682, U(2)), (681, F(0.5))]),
         (438, vec![(572, S("mode"))]),
         (445, vec![(578, S("idle"))]),
         (445, vec![(578, S("busy"))]),
@@ -4642,6 +4647,11 @@ fn a_rive_file_comes_in_with_its_view_model() {
     // is as wide as from its start to its end): said, not bound.
     let (source, notes) = scene(vec![(3, vec![(parent, U(0))]), (20, vec![(parent, U(1))]), (17, vec![(parent, U(2))]), bind(42, &[0, 0], vec![])]);
     assert!(notes.contains(&"binds of RadialGradient's startX".to_string()) && !source.contains("Bind"), "{notes:?}");
+    // Rive's normalizer (19) is its operation on a bind that reads: x is half the number. On
+    // one only back it is turned round (rive-runtime): said.
+    let (source, notes) = scene(vec![(3, vec![(parent, U(0))]), bind(13, &[0, 0], vec![(660, U(19))]), bind(14, &[0, 0], vec![(660, U(19)), (587, U(1))])]);
+    assert_eq!(all(&source, "Bind"), [json!({ "type": "Bind", "source": "x", "property": "x", "mul": 0.5 })]);
+    assert!(notes.iter().any(|note| note.starts_with("binds through a converter that Zuri has no Bind for")), "{notes:?}");
     // A custom property (127, a number, of a group: place 2) bound only back to the number, as it
     // is, is that Property: an animation's keys of it (243) key `x`. So with a bool (129, 245) and
     // `on`, held. One bound from the number, one back through a converter (times 2), and one
@@ -4652,6 +4662,8 @@ fn a_rive_file_comes_in_with_its_view_model() {
     objects.push((127, vec![(parent, U(1)), (243, F(3.0))]));
     objects.push(bind(243, &[0, 0], vec![(587, U(1))]));
     objects.extend(custom(129, 245, &[0, 3], vec![(587, U(1))]));
+    // (And the bool bound back once more, to itself, and once that writes once (5): said.)
+    objects.extend([bind(245, &[0, 3], vec![(587, U(1))]), bind(245, &[0, 3], vec![(587, U(5))])]);
     objects.extend(custom(127, 243, &[0, 0], vec![]));
     objects.extend(custom(127, 243, &[0, 0], vec![(587, U(1)), (660, U(1))]));
     objects.extend(custom(127, 243, &[0, 3], vec![(587, U(1))]));
@@ -4678,6 +4690,11 @@ fn a_rive_file_comes_in_with_its_view_model() {
     assert!(notes.contains(&"keys of CustomPropertyNumber propertyValue (2)".to_string()), "{notes:?}");
     assert!(notes.contains(&"binds of CustomPropertyNumber's propertyValue (3)".to_string()), "{notes:?}");
     assert!(notes.contains(&"keys of a custom property of another kind than its view model's".to_string()), "{notes:?}");
+    assert!(
+        notes.contains(&"custom properties bound back to two properties of the view model (the first is left as it is)".to_string())
+            && notes.contains(&"binds of CustomPropertyBoolean's propertyValue".to_string()),
+        "{notes:?}"
+    );
     assert!(
         notes.contains(
             &"custom properties bound back to the view model with a value of their own (Rive's writes it there as it starts; Zuri's view model keeps its own)"

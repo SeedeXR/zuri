@@ -1364,7 +1364,11 @@ mod refusals {
         let error = File::from_objects(objects).map(|_| ()).unwrap_err().0;
         #[cfg(feature = "json")]
         assert!(error.contains("names parent 5, which does not precede it"), "{error}");
+        // (Where: a module of the core, a colon, the line.)
         #[cfg(not(feature = "json"))]
-        assert!(error.starts_with("this player refuses the file (") && error.ends_with("`zuri validate` says why"), "{error}");
+        {
+            let at = error.strip_prefix("this player refuses the file (zuri_core::").and_then(|at| at.strip_suffix("); `zuri validate` says why"));
+            assert!(at.and_then(|at| at.split_once(':')).is_some_and(|(_, line)| line.parse::<u32>().is_ok()), "{error}");
+        }
     }
 }

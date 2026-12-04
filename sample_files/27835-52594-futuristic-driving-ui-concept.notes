@@ -1,16 +1,13 @@
 CustomPropertyGroup
 ListenerViewModelChange (2)
 StateMachineFireTrigger
-TrimPath (3)
 binds of CustomPropertyBoolean's propertyValue
 binds of CustomPropertyColor's propertyValue (2)
 binds of CustomPropertyNumber's propertyValue
 binds of CustomPropertyString's propertyValue
-binds of TrimPath's start
 binds of a color to a stop of a gradient that is faded (2)
-binds of what an animation keys (Rive's animation has it until the value changes; Zuri's bind, every frame) (2)
-binds of what is not in the document (14)
-binds through a converter that Zuri has no Bind for (a formula, a range, an interpolator and the like)
+binds of what an animation keys (Rive's animation has it until the value changes; Zuri's bind, every frame) (3)
+binds of what is not in the document (15)
 blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix: `zuri import --rive-blend` has Rive's, and the editor asks) (2)
 constraints that follow what is not in the document
 dash offsets (before the offset, a path that is not a whole number of dashes and gaps long is dashed otherwise)
@@ -20,7 +17,6 @@ images whose picture is not in the file (2)
 keys of CustomPropertyColor propertyValue (6)
 keys of CustomPropertyNumber propertyValue (2)
 keys of CustomPropertyString propertyValue
-keys of TrimPath start (4)
 pictures that nothing drawn shows (2)
 text in a font that is not in the file (16)
 text placed by a point that depends on how its lines are set (it is measured without kerning) (13)

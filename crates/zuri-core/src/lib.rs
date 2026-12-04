@@ -26,18 +26,21 @@ macro_rules! bail {
 macro_rules! bail {
     ($($t:tt)*) => {{
         let _words = || format!($($t)*);
-        return Err($crate::refused(concat!(module_path!(), ":", line!())));
+        return Err($crate::refused(module_path!(), line!()));
     }};
 }
 
-/// A player's refusal of a malformed file, at `at` in the source (the words once, not at
+/// A player's refusal of a malformed file, at `module`:`line` in the source (the words once, not at
 /// each place: see `bail!`).
 #[cfg(not(feature = "json"))]
 #[cold]
-fn refused(at: &str) -> Error {
-    // (By hand: `[..].concat()` measured 312 bytes more in the lite wasm.)
+fn refused(module: &str, line: u32) -> Error {
+    // (By hand: `[..].concat()` measured 312 bytes more in the lite wasm. The module and the
+    // line apart: each module's name once, not at each place.)
     let mut said = String::from("this player refuses the file (");
-    said.push_str(at);
+    said.push_str(module);
+    said.push(':');
+    said.push_str(&line.to_string());
     said.push_str("); `zuri validate` says why");
     Error(said)
 }

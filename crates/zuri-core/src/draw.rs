@@ -372,7 +372,6 @@ impl Instance {
     fn paint(&mut self, ab: &Artboard, local: Vec<Contour>, pieces: &[(usize, usize, f32)], lb: [f32; 4], n: u32, r: &mut Raster, px: &mut [u8], m: &Mat) {
         let (scale, blend) = (m.max_scale().max(1e-6), self.u(n, p::BLEND_MODE));
         let tol = TOLERANCE / scale;
-        let mut filled: Option<Vec<Contour>> = None;
         for &c in &ab.nodes[n as usize].children {
             let ty = ab.nodes[c as usize].ty;
             if ty != t::FILL && ty != t::STROKE {
@@ -388,24 +387,6 @@ impl Instance {
             let moves = !inner && (fx != 0.0 || fy != 0.0);
             let pm = if moves { Mat { tx: m.tx + by.x, ty: m.ty + by.y, ..*m } } else { *m };
             let Some(source) = self.source(ab, c, &pm, lb) else { continue };
-            if ty == t::FILL {
-                let mut moved;
-                let dev = if moves {
-                    moved = local.clone();
-                    geom::transform_contours(&mut moved, &pm);
-                    &moved
-                } else {
-                    filled.get_or_insert_with(|| {
-                        let mut dev = local.clone();
-                        geom::transform_contours(&mut dev, m);
-                        dev
-                    })
-                };
-                for &(from, to, opacity) in pieces {
-                    r.fill(px, dev.get(from..to).unwrap_or_default(), self.rule(c, m), &source.paint(), opacity, blend, feather, inner.then_some(by));
-                }
-                continue;
-            }
             let (start, end, offset) = (self.f(c, p::TRIM_START), self.f(c, p::TRIM_END), self.f(c, p::TRIM_OFFSET));
             // What is left of each path and, for pieces, which path that was.
             let (cut, pieced) = (start != 0.0 || end != 1.0, cfg!(feature = "text") && pieces.len() > 1);
@@ -420,6 +401,9 @@ impl Instance {
                     }
                 }
             }
+            // ponytail: a trim that goes round past a closed path's start leaves it in two
+            // pieces, which a Fill fills closed each by itself; Rive's joins them into one (as
+            // its stroke does): join them in `geom::trim` if a file trims a fill so.
             for &(from, to, opacity) in pieces {
                 let kept: Vec<Contour>;
                 let path = if !cut {
@@ -430,21 +414,27 @@ impl Instance {
                 } else {
                     &trimmed[..]
                 };
-                let dashed;
-                let (on, off) = (self.f(c, p::DASH), self.f(c, p::GAP));
-                let path = if on > 0.0 {
-                    dashed = geom::dash(path, on, if off > 0.0 { off } else { on }, self.f(c, p::DASH_OFFSET));
-                    &dashed[..]
+                // A Fill fills what is left (closed); a Stroke is dashed, then stroked.
+                let (mut outline, rule, inner) = if ty == t::FILL {
+                    (path.to_vec(), self.rule(c, m), inner.then_some(by))
                 } else {
-                    path
+                    let dashed;
+                    let (on, off) = (self.f(c, p::DASH), self.f(c, p::GAP));
+                    let path = if on > 0.0 {
+                        dashed = geom::dash(path, on, if off > 0.0 { off } else { on }, self.f(c, p::DASH_OFFSET));
+                        &dashed[..]
+                    } else {
+                        path
+                    };
+                    let cap = [Cap::Butt, Cap::Round, Cap::Square][self.u(c, p::CAP).min(2) as usize];
+                    let join = [Join::Miter, Join::Round, Join::Bevel][self.u(c, p::JOIN).min(2) as usize];
+                    let mut outline = Vec::new();
+                    // Stroke in the shape's own space so non-uniform scale stretches the pen too.
+                    geom::stroke(path, self.f(c, p::THICKNESS), cap, join, tol, &mut outline);
+                    (outline, 0, None)
                 };
-                let cap = [Cap::Butt, Cap::Round, Cap::Square][self.u(c, p::CAP).min(2) as usize];
-                let join = [Join::Miter, Join::Round, Join::Bevel][self.u(c, p::JOIN).min(2) as usize];
-                let mut outline = Vec::new();
-                // Stroke in the shape's own space so non-uniform scale stretches the pen too.
-                geom::stroke(path, self.f(c, p::THICKNESS), cap, join, tol, &mut outline);
                 geom::transform_contours(&mut outline, &pm);
-                r.fill(px, &outline, 0, &source.paint(), opacity, blend, feather, None);
+                r.fill(px, &outline, rule, &source.paint(), opacity, blend, feather, inner);
             }
         }
     }

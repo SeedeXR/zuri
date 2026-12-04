@@ -581,8 +581,8 @@ impl<'a> Riv<'a> {
         }
         let group = matches!(from.name(), "Node" | "Shape" | "Image" | "Text" | "NestedArtboard" | "RootBone" | "Solo" | "Bone");
         let turned = group || sized || path || matches!(from.name(), "PointsPath" | "Triangle");
-        // A stroke's trim is the stroke's own in Zuri.
-        let trim = |to: &'static str| above(i).filter(|stroke| stroke.1.name() == "Stroke").map(|stroke| (stroke.0, to, Turn::Same));
+        // A paint's trim is the paint's own in Zuri.
+        let trim = |to: &'static str| above(i).filter(|paint| matches!(paint.1.name(), "Stroke" | "Fill")).map(|paint| (paint.0, to, Turn::Same));
         // An artboard's own gradient is placed from the artboard's origin.
         let origin = || match above(i).and_then(|(paint, _)| above(paint)) {
             Some((_, board)) if board.name() == "Artboard" => {
@@ -2659,7 +2659,7 @@ impl<'a> Riv<'a> {
         let from = &self.objects[i];
         let radii = ["cornerRadiusTL", "cornerRadiusTR", "cornerRadiusBR", "cornerRadiusBL"]
             .map(|corner| from.f(if from.u("linkCornerRadius", 1) != 0 { "cornerRadiusTL" } else { corner }, 0.0));
-        let trims = |paint: &usize| self.objects[*paint].name() == "Stroke" && self.inside[*paint].iter().any(|trim| self.objects[*trim].name() == "TrimPath");
+        let trims = |paint: &usize| self.inside[*paint].iter().any(|trim| self.objects[*trim].name() == "TrimPath");
         if from.name() != "Rectangle" || radii == [0.0; 4] || !self.inside[self.up[i]?].iter().any(trims) {
             return None;
         }
@@ -2957,11 +2957,12 @@ impl<'a> Riv<'a> {
         for child in self.inside[i].clone() {
             let with = &self.objects[child];
             match with.name() {
-                // (Rive's trim is of nothing until it says where it ends; Zuri's of all.)
+                // (Rive's trim is of nothing until it says where it ends; Zuri's of all. A fill's
+                // too: what is left of its paths is filled.)
                 // ponytail: Zuri keeps a trim's start and end within 0 and 1, and Rive's may
                 // go beyond: a start and an end brought back into them with the offset, if
                 // a file has such.
-                "TrimPath" if ty == "Stroke" => {
+                "TrimPath" => {
                     o.insert("trimStart".into(), num(with.f("start", 0.0)));
                     o.insert("trimEnd".into(), num(with.f("end", 0.0)));
                     put(&mut o, "trimOffset", num(with.f("offset", 0.0)), 0.0);
@@ -3193,7 +3194,10 @@ impl<'a> Riv<'a> {
             match (o.name(), done.text.as_mut()) {
                 ("DataConverterGroup", _) => open.extend(self.converters.1.get(&at).into_iter().flatten().rev()),
                 // (Rive turns degrees to radians as an operation of its own.)
-                ("DataConverterOperationValue" | "DataConverterSystemDegsToRads", None) => {
+                // (So is its normalizer, on a bind that reads: one only back turns it round.)
+                (name @ ("DataConverterOperationValue" | "DataConverterSystemDegsToRads" | "DataConverterSystemNormalizer"), None)
+                    if name != "DataConverterSystemNormalizer" || bind.u("flags", 0) & 3 != 1 =>
+                {
                     let by = o.f("operationValue", 1.0);
                     match o.u("operationType", 0) {
                         0 => done.add += by,
@@ -3385,14 +3389,18 @@ impl<'a> Riv<'a> {
         let property = u16::try_from(key).ok().and_then(property).map_or("", |property| property.0);
         // A custom property bound only back, as it is, to a number or a bool of the view model
         // is that Property: what keys it keys the Property. (Zuri keys no color nor string.)
-        if property == "propertyValue" && o.u("flags", 0) & 3 == 1 && self.converted(o) == Some(SAME) {
+        // (Not one that writes once (4): Rive's leaves the value to what else changes it.)
+        if property == "propertyValue" && o.u("flags", 0) & 7 == 1 && self.converted(o) == Some(SAME) {
             let kinds = |(_, of): &(String, &str)| matches!((class, *of), ("CustomPropertyNumber", "number") | ("CustomPropertyBoolean", "bool"));
             if let Some((name, _)) = self.source(o).ok().filter(kinds) {
                 // (Rive's bind writes the custom property's value to the view model as it starts.)
                 if self.objects[to].get("propertyValue").is_some() {
                     self.leave("custom properties bound back to the view model with a value of their own (Rive's writes it there as it starts; Zuri's view model keeps its own)");
                 }
-                self.fed.insert(to, name);
+                // (One Property a custom property keys: a second it is bound back to is left.)
+                if self.fed.insert(to, name).is_some() {
+                    self.leave("custom properties bound back to two properties of the view model (the first is left as it is)");
+                }
                 return None;
             }
         }
