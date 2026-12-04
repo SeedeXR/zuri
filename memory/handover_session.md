@@ -5,6 +5,38 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 00:57:46 - Session 4 (continued): a custom property's own value starts its Property
+
+**Found at the start of this unit.** fec3d4e (clips to nothing) on `main` (CI success, engines
+exit 0); e72853a (color and string keys) on `ci`, its waiter on CI. futuristic: 3 custom
+properties bound back with values of their own (Primary Color, Gear, PressBoollean) that
+Rive's bind writes to the view model as it starts; Zuri's kept the view model's own, said.
+
+**Done.** Importer only: a custom property bound back, as it is, with a value of its own gives
+it to its Property to start with (`starts`, by `valued`, the view model's own reader: a string
+that begins with # is a `textValue`, and the other key is taken out). Where that artboard is a
+list's copies, or shares its host's view model, each copy starts as its item or host has it:
+said (`started`, `COPIED`). From the code review of the last unit: a blend stacked as Rive's, or
+a direct one, of an animation that keys a custom color is said (it is laid over what it is each
+frame; first said only of a blend that resets). format.md (a string key that begins with #),
+importing.md, todo, the sample's notes (futuristic: that note gone).
+
+**Verified.** `a_rive_file_comes_in_with_its_view_model` (a number's own 3 and a bool's own false
+start `x` and `on`; a color's and a string's, "#hey" as a `textValue` only; a direct blend and a
+resetting blend of the custom color said; Own, which shares its host's, said),
+`..._component_lists` (Row's custom with a value of its own, said). Mutations: 4 of 4, then 5 of
+5, then 1 of 1 killed (`mutate_starts.py`, `2`, `3`). futuristic at rest as before against
+Rive's player by its machine (0.73 %). Lite unchanged (importer only). Reviews: ponytail (use
+`valued`: taken). Code review: a string that begins with # (fixed: `valued`); list copies and a
+shared host's view model (said, tested); a color's fallback of transparent black (gone with
+`valued`); a direct or stacked blend of a custom color (said, tested); the tripwire (declined, as
+before: the owner's rule, its forms in build.mjs); format.md's string keys (said there); the
+handover (this entry). Gates: verify.sh green here; CI and the engines by the waiter.
+
+**Open.** The rest of Milestone 1 as in todo.md.
+
+---
+
 ## 2026-12-05 00:38:10 - Session 4 (continued): a color or a string Property keyed (Rive's custom colors and strings)
 
 **Found at the start of this unit.** 66295eb (paths drawn backwards) on `main` (CI success,

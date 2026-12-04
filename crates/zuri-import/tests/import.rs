@@ -5057,10 +5057,12 @@ fn a_rive_file_comes_in_with_its_view_model() {
     // back to the bool: said, and the keys of the first two too.
     let custom = |kind: u64, key: u64, ids: &[u8], more: Vec<(u64, Rv)>| [(kind, vec![(parent, U(1))]), bind(key, ids, more)];
     let mut objects = vec![(2, vec![(parent, U(0))])];
-    // (Its own value, 3, Rive writes to the number as it starts: said.)
+    // (Its own value, 3, Rive writes to the number as it starts: the Property starts with it.)
     objects.push((127, vec![(parent, U(1)), (243, F(3.0))]));
     objects.push(bind(243, &[0, 0], vec![(587, U(1))]));
     objects.extend(custom(129, 245, &[0, 3], vec![(587, U(1))]));
+    // (Its own value false: `on`, true in the view model, starts false.)
+    objects[3].1.push((245, B(false)));
     // (And the bool bound back once more, to itself, and once that writes once (5): said.)
     objects.extend([bind(245, &[0, 3], vec![(587, U(1))]), bind(245, &[0, 3], vec![(587, U(5))])]);
     objects.extend(custom(127, 243, &[0, 0], vec![]));
@@ -5097,19 +5099,18 @@ fn a_rive_file_comes_in_with_its_view_model() {
             && notes.contains(&"binds of CustomPropertyBoolean's propertyValue".to_string()),
         "{notes:?}"
     );
-    assert!(
-        notes.contains(
-            &"custom properties bound back to the view model with a value of their own (Rive's writes it there as it starts; Zuri's view model keeps its own)"
-                .to_string()
-        ),
-        "{notes:?}"
-    );
+    let x = all(&source, "Property").into_iter().find(|property| property["name"] == "x").expect(&source);
+    let on = all(&source, "Property").into_iter().find(|property| property["name"] == "on").expect(&source);
+    assert_eq!((&x["value"], &on["value"]), (&json!(3.0), &json!(false)), "{source}");
     // (So a color (592, its value 836) and a string (130, 246) bound back to `tint` and
     // `label`: their keys (KeyFrameColor 37, KeyFrameString 142) key those Properties. (A
     // bind takes no place: the string is the third.)
     let mut objects = vec![(2, vec![(parent, U(0))])];
     objects.extend(custom(592, 836, &[0, 1], vec![(587, U(1))]));
     objects.extend(custom(130, 246, &[0, 2], vec![(587, U(1))]));
+    // (The color and the string with values of their own: `tint` and `label` start with them.)
+    objects[1].1.push((836, C(0xff00_ebf5)));
+    objects[3].1.push((246, S("#hey")));
     objects.push((31, vec![(55, S("go")), (56, U(10)), (57, U(10))]));
     objects.extend([
         (25, vec![(51, U(2))]),
@@ -5130,6 +5131,10 @@ fn a_rive_file_comes_in_with_its_view_model() {
         ]
     );
     assert!(!notes.iter().any(|note| note.contains("CustomProperty")), "{notes:?}");
+    let label = all(&source, "Property").into_iter().find(|property| property["name"] == "label").expect(&source);
+    let tint = all(&source, "Property").into_iter().find(|property| property["name"] == "tint").expect(&source);
+    // (A string that begins with # is a `textValue`, and only that.)
+    assert_eq!((&tint["value"], &label["textValue"], label.get("value")), (&json!("#00ebf5"), &json!("#hey"), None));
     // (In a blend of Rive's that resets (536: 2; asked for), that animation's color is laid
     // over what it is, not put back first: said.)
     let mut blended = model.clone();
@@ -5145,10 +5150,15 @@ fn a_rive_file_comes_in_with_its_view_model() {
         (75, vec![(165, U(0))]),
     ]);
     let (_, notes) = import_bytes_with("blend.riv", &riv_bytes(7, &[], &blended), zuri_import::Options { rive_blend: true }).unwrap();
-    assert!(
-        notes.contains(&"blends that reset, of animations that key a custom color (it is laid over what it is, not put back first)".to_string()),
-        "{notes:?}"
-    );
+    let tinted = "blends stacked as Rive's, or direct, of animations that key a custom color (it is laid over what it is each frame, not faded from where it began nor put back first)";
+    // (So for a direct blend of it (73, 77), Rive's blend asked for or not.)
+    let mut direct = model.clone();
+    direct.push((1, vec![(7, F(100.0)), (8, F(100.0)), (583, U(0))]));
+    direct.extend(objects_tinted.clone());
+    direct.extend([(53, vec![(138, S("m"))]), (57, vec![]), (63, vec![]), (65, vec![(151, U(1))]), (73, vec![]), (77, vec![(165, U(0)), (297, F(50.0))])]);
+    let (_, direct_notes) = import_bytes("direct.riv", &riv_bytes(7, &[], &direct)).unwrap();
+    assert!(direct_notes.contains(&tinted.to_string()), "{direct_notes:?}");
+    assert!(notes.contains(&tinted.to_string()), "{notes:?}");
     // A host of the view model (583) holds three nested artboards: of `Kid`, which has no view
     // model of its own and binds a Node's opacity (18) to the number (`x`, 0) by its place, so
     // reads the host's; of `Own`, of the host's view model itself; and of `Kid` again, bound by a
@@ -5190,6 +5200,14 @@ fn a_rive_file_comes_in_with_its_view_model() {
     // view model, and has a Property of its own for what it reads of a host's (`on`, Host's), bound
     // from Host, where it is, and not from Other, which has none: as in Rive, where each finds
     // it in what its host hands down.)
+    // (A custom property with a value of its own in `Own`, bound back to `x`: Own starts as its
+    // host has it, not with that value: said.)
+    let mut owned = shared.clone();
+    let at = owned.iter().position(|o| o.1.iter().any(|prop| prop.0 == 4 && matches!(&prop.1, S(name) if *name == "Own"))).unwrap() + 1;
+    owned.splice(at..at, [(127, vec![(parent, U(0)), (243, F(3.0))]), bind(243, &[0, 0], vec![(587, U(1))])]);
+    let (_, said) = import_bytes("owned.riv", &riv_bytes(7, &[], &owned)).unwrap();
+    let copied = "custom properties with a value of their own in an artboard that a list copies or that shares its host's view model (each copy starts as its item or its host has it)";
+    assert!(said.contains(&copied.to_string()), "{said:?}");
     let mut torn = shared.clone();
     torn.extend([(1, vec![(4, S("Other")), (7, F(10.0)), (8, F(10.0)), (583, U(1))]), (92, vec![(parent, U(0)), (4, S("there")), (197, U(3))])]);
     let (source, said) = import_bytes("torn.riv", &riv_bytes(7, &[], &torn)).unwrap();
@@ -5529,6 +5547,12 @@ fn a_rive_file_comes_in_with_its_component_lists() {
         import_bytes("list.riv", &riv_bytes(7, &[], &objects)).unwrap()
     };
     let rows = [(1, 0), (1, 1)];
+    // (A custom property of Row with a value of its own (3) bound back to `w`: each copy starts
+    // with its item's: said.)
+    let custom = vec![(127, vec![(5, U(0)), (243, F(3.0))]), (447, vec![(586, U(243)), (588, D(vec![1, 0])), (587, U(1))])];
+    let (_, notes) = file(&rows, false, false, custom);
+    let copied = "custom properties with a value of their own in an artboard that a list copies or that shares its host's view model (each copy starts as its item or its host has it)";
+    assert!(notes.contains(&copied.to_string()), "{notes:?}");
     let (source, notes) = file(&rows, false, false, vec![]);
     zuri_import::build(&source, &assets()).unwrap();
     assert!(notes.is_empty(), "{notes:?}");

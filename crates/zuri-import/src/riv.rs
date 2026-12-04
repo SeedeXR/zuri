@@ -195,6 +195,10 @@ struct Riv<'a> {
     /// The animations, by their number among the artboard's, that key a custom color that is
     /// a Property: Zuri's blend that resets lays such a color over what it is.
     tinting: BTreeSet<usize>,
+    /// The values the custom properties bound back give their Properties as they start (the
+    /// key, `value` or `textValue`), and the artboards whose Properties so start.
+    starts: Vec<(String, (&'static str, J))>,
+    started: BTreeSet<usize>,
     /// For each object, the objects inside it, in the order of the file.
     inside: Vec<Vec<usize>>,
     /// What is left out: a kind of thing, and how many of it.
@@ -405,6 +409,13 @@ const SEVERAL: &str = "clipping by what holds several Shapes and is no group (a 
 fn places_it(key: u64) -> bool {
     matches!(key, 13..=17 | 89..=91)
 }
+
+/// Said of a blend stacked as Rive's of an animation that keys a custom color.
+const TINTED: &str = "blends stacked as Rive's, or direct, of animations that key a custom color (it is laid over what it is each frame, not faded from where it began nor put back first)";
+
+/// Said of custom properties whose own values start their Properties where those are a
+/// list's copies' or shared with a host: each copy starts as its item or its host has it.
+const COPIED: &str = "custom properties with a value of their own in an artboard that a list copies or that shares its host's view model (each copy starts as its item or its host has it)";
 
 /// The place of nothing: what a ClippingShape clips to where what it names holds no Shape
 /// that shows. Rive's clips all of it away, and Zuri's Clip to a group with nothing in it.
@@ -1005,6 +1016,13 @@ impl<'a> Riv<'a> {
         // another kind than its input is none Rive would load.
         let input = |of: &Obj| of.get("inputId").and_then(|_| inputs.get(of.u("inputId", 0) as usize)).cloned();
         let animation = |of: &Obj| of.get("animationId").and_then(|_| animations.get(of.u("animationId", 0) as usize));
+        // (Whether a blend of the state's animations keys a custom color: one stacked as Rive's,
+        // a direct one among them, lays it over what it is each frame.)
+        let tinting = self.tinting.clone();
+        let tints = |state: &Part| {
+            let ids = state.parts.iter().filter_map(|with| objects[with.at].get("animationId").map(|_| objects[with.at].u("animationId", 0) as usize));
+            ids.into_iter().any(|id| tinting.contains(&id))
+        };
         let mut children = Vec::new();
         for layer in part.parts.iter().filter(|layer| kind(layer) == "StateMachineLayer") {
             if !layer.parts.iter().any(|state| kind(state) == "EntryState") {
@@ -1039,13 +1057,8 @@ impl<'a> Riv<'a> {
                         if self.rive_blend {
                             let reset = from.u("flags", 0) & 2 != 0;
                             o.insert("stack".into(), json!(if reset { "design" } else { "frame" }));
-                            // (Zuri's puts a number back to its design value, not a color.)
-                            let ids = state
-                                .parts
-                                .iter()
-                                .filter_map(|with| objects[with.at].get("animationId").map(|_| objects[with.at].u("animationId", 0) as usize));
-                            if reset && ids.into_iter().any(|id| self.tinting.contains(&id)) {
-                                self.leave("blends that reset, of animations that key a custom color (it is laid over what it is, not put back first)");
+                            if tints(state) {
+                                self.leave(TINTED);
                             }
                         } else if state
                             .parts
@@ -1071,6 +1084,9 @@ impl<'a> Riv<'a> {
                             o.insert("stack".into(), json!("frame"));
                         } else {
                             self.leave(BLENDED);
+                        }
+                        if tints(state) {
+                            self.leave(TINTED);
                         }
                     }
                     // (It keeps its number among the states, and does nothing.)
@@ -3567,10 +3583,12 @@ impl<'a> Riv<'a> {
                         | ("CustomPropertyString", "string")
                 )
             };
-            if let Some((name, _)) = self.source(o).ok().filter(kinds) {
-                // (Rive's bind writes the custom property's value to the view model as it starts.)
-                if self.objects[to].get("propertyValue").is_some() {
-                    self.leave("custom properties bound back to the view model with a value of their own (Rive's writes it there as it starts; Zuri's view model keeps its own)");
+            if let Some((name, kind)) = self.source(o).ok().filter(kinds) {
+                // (Rive's bind writes the custom property's value to the view model as it starts:
+                // the Property starts with it.)
+                let of = &self.objects[to];
+                if let Some(start) = of.get("propertyValue").and_then(|_| valued(kind, Some(of), 0)) {
+                    self.starts.push((name.clone(), start));
                 }
                 // (One Property a custom property keys: a second it is bound back to is left.)
                 if self.fed.insert(to, name).is_some() {
@@ -4062,6 +4080,8 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         objects: &objects,
         rive_blend,
         tinting: BTreeSet::new(),
+        starts: Vec::new(),
+        started: BTreeSet::new(),
         inside,
         left: BTreeMap::new(),
         stack: Vec::new(),
@@ -4621,6 +4641,15 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 continue;
             }
             binds.extend(r.bound(last, o));
+        }
+        // (One key of the value: a string that begins with # is a `textValue`.)
+        for (name, (key, value)) in std::mem::take(&mut r.starts) {
+            for property in properties.iter_mut().filter(|property| property["name"] == name).filter_map(J::as_object_mut) {
+                property.remove("value");
+                property.remove("textValue");
+                property.insert(key.into(), value.clone());
+                r.started.insert(board);
+            }
         }
         // (Only what a Track will be of: keys of a kind that is not imported name nothing.)
         let keyed = anims.iter().flat_map(|anim| &anim.tracks).filter_map(|(object, key, frames)| {
@@ -5304,8 +5333,10 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             }
         }
     }
+    let mut copied = 0;
     for (board, list, of, items) in kept {
         let (Some(properties), Some(name)) = (r.properties.get(&of), r.names.get(&list)) else { continue };
+        copied += usize::from(r.started.contains(&of));
         let mut starts = Vec::new();
         for (copy, (model, instance)) in items.iter().enumerate() {
             // (Its view model's own properties: not those of one in it, nor a host's.)
@@ -5332,6 +5363,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         for &(nest, of) in nests.iter().filter(|nest| !r.lists.contains_key(&nest.0)) {
             let (Some(of), Some(mine), Some(name)) = (of, r.properties.get(&host), r.names.get(&nest)) else { continue };
             let Some(theirs) = r.properties.get(&of) else { continue };
+            copied += usize::from(r.started.contains(&of));
             let pathed = objects[nest].get("dataBindPathIds").is_some();
             // (The number of the host's property it is bound to by a path, where that is its model.)
             let through = nested_model(model_of[host], nest).filter(|(model, _)| Some(*model) == model_of[of]).map(|(_, n)| n);
@@ -5359,6 +5391,9 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 attach(artboard, &mut binds);
             }
         }
+    }
+    for _ in 0..copied {
+        r.leave(COPIED);
     }
     // What a nested artboard's inputs are given starts them there.
     for (board, nest, of, machine, input, kind, value, place, said) in given {
