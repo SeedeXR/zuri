@@ -448,7 +448,9 @@ What is imported:
   20% and 41% off to the same.
 - A nested artboard shares its host's view model (2026-12-04), as Rive hands the host's
   instance down to what it nests: one of the host's view model, its own or the one an
-  artboard of none reads by its binds' places, has each Property bound into it both ways
+  artboard of none reads by its binds' places (or, where it reads none by place and it or
+  what it nests reads by name, the one the artboards that nest it hand down, where they
+  agree), has each Property bound into it both ways
   (`direction` `twoWay` on a Bind with `into`), so that what it sets (a listener, a
   transition, a key, a bind back) comes up to the host, and a trigger it fires fires
   there. Not one bound to a view model by a path of its own, nor a list's rows (each has

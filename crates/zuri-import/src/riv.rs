@@ -3986,13 +3986,15 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
     r.nested = held.iter().map(|nests| nests.iter().filter(|nest| r.nests.contains_key(&nest.0)).filter_map(|nest| nest.1).collect()).collect();
     // An artboard of no view model of its own reads its host's (Rive's data context): the one
     // all its binds that read by place read, where they read any (bound in both ways: `shared`).
-    let model_of: Vec<Option<u64>> = boards
-        .iter()
-        .enumerate()
-        .map(|(n, places)| {
-            let (at, from) = (places[0], &objects[places[0]]);
-            let end = boards.get(n + 1).map_or(objects.len(), |next| next[0]);
-            let mut read = objects[at + 1..end].iter().filter(|o| o.name().starts_with("DataBind") && o.u("flags", 0) & 16 == 0).filter_map(|o| {
+    // (The binds of the artboard `n`: the objects after it, to the next.)
+    let binds = |n: usize| {
+        let end = boards.get(n + 1).map_or(objects.len(), |next| next[0]);
+        objects[boards[n][0] + 1..end].iter().filter(|o| o.name().starts_with("DataBind"))
+    };
+    let mut model_of: Vec<Option<u64>> = (0..boards.len())
+        .map(|n| {
+            let from = &objects[boards[n][0]];
+            let mut read = binds(n).filter(|o| o.u("flags", 0) & 16 == 0).filter_map(|o| {
                 let Some(Val::Bytes(bytes)) = o.get("sourcePathIds") else { return None };
                 ids(bytes).first().copied()
             });
@@ -4003,6 +4005,30 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             ((model as usize) < models.len()).then_some(model)
         })
         .collect();
+    // (Else, where it has no view model and reads none by place, the one the artboards that nest
+    // it are of, where they agree, by what hands theirs down (made, not bound by a path of its
+    // own): so through one that reads nothing itself to one that reads by name below it.)
+    // ponytail: a round for each level of nesting, of which Zuri makes 8; till nothing changes
+    // if that limit goes.
+    let free: Vec<bool> =
+        (0..boards.len()).map(|n| objects[boards[n][0]].get("viewModelId").is_none() && !binds(n).any(|o| o.u("flags", 0) & 16 == 0)).collect();
+    let hands = |nest: &(usize, Option<usize>)| r.nests.contains_key(&nest.0) && objects[nest.0].get("dataBindPathIds").is_none();
+    // (And only where it, or what it nests, reads by name: one that reads nothing needs none.)
+    let mut wants: Vec<bool> = (0..boards.len()).map(|n| binds(n).any(|o| o.u("flags", 0) & 16 != 0)).collect();
+    for _ in 0..8 {
+        for host in 0..boards.len() {
+            wants[host] |= held[host].iter().any(|nest| nest.1.is_some_and(|of| wants[of]));
+        }
+    }
+    for _ in 0..8 {
+        for of in (0..boards.len()).filter(|of| wants[*of]) {
+            let mut hosts =
+                held.iter().enumerate().filter(|(_, nests)| nests.iter().any(|nest| nest.1 == Some(of) && hands(nest))).map(|(host, _)| model_of[host]);
+            if let (true, None, Some(Some(first))) = (free[of], model_of[of], hosts.next()) {
+                model_of[of] = hosts.all(|model| model == Some(first)).then_some(first);
+            }
+        }
+    }
     let (mut children, mut used) = (Vec::new(), BTreeSet::new());
     r.boarded = boards
         .iter()

@@ -5,6 +5,36 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 05:59:24 - Session 4 (continued): an artboard of no view model that reads by name takes its hosts'
+
+**Found at the start of this unit.** aa138ee (shared view models) on `main`. futuristic's binds by
+name (208): artboards of no view model reading `primaryColor` and the like, which Rive finds in
+the data context their host hands down.
+
+**Done (importer only; the lite is unchanged).** `model_of`, after its own and the one read by
+place: an artboard of no view model that reads none by place, and that reads by name or nests
+what does (`wants`), takes the model of the artboards that nest it, where they agree, counting
+only what hands down (made, not bound by a path of its own); eight rounds (Zuri nests eight deep,
+`ponytail:`). `binds(n)`: the binds of an artboard, shared by the passes. importing.md, todo.
+
+**Verified.** The view-model import test: `Named` (by name) shared; nested also by an artboard of
+the other model, its hosts disagree: none, said, nothing shared; through `Mid` (reading nothing)
+to `Deep` (by name): both shared; nested only by what has a path of its own: none, said; one
+with a view model not in the file: none. futuristic: binds by name 208 to 80 (the rest are of a
+view model bound by a NestedArtboard's own path, which is a view model as a property, not yet),
+conditions 6 to 2, binds of what is not in the document 4 to 11 (resolved now, of objects left
+out); its renders at 1 and 3 s as `main`'s (intro). Mutations killed: 6 of 7 over two rounds;
+left: an unmade nest's vote (`held` holds only shown nests; a dropped one needs a ring or depth
+past 8 in a test). Reviews: ponytail (`binds(n)` once, the rounds' note; refused: rounds as many as
+artboards, cubic on a file of many); code review (what hands down votes, the chain through one
+that reads nothing, an artboard's own model never replaced, the rounds' note, the second scan,
+the torn test's nothing shared, the trail). Gates: verify.sh green here; CI and the engines by
+the waiter.
+
+**Open.** A view model as a property (futuristic's 80, 2 conditions).
+
+---
+
 ## 2026-12-04 05:18:52 - Session 4 (continued): a nested artboard shares its host's view model
 
 **Found at the start of this unit.** c6875ab (value curves) on `main`. character-selection's

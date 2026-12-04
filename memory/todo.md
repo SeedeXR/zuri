@@ -20,7 +20,9 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
 - Rich text: shaping for complex scripts and ligatures; several ranges of a modifier with
   Rive's modes; justified lines.
 - View-model depth: a list Property that holds its items; nested view models as properties
-  (a nested artboard sharing its host's view model came in 2026-12-04: a Bind `into` both ways).
+  (a nested artboard sharing its host's view model came in 2026-12-04: a Bind `into` both ways;
+  one of none reading by name takes its hosts', the same day). Left: a view model as a property
+  (a NestedArtboard bound by a path of its own: futuristic's 80 binds by name).
 - Keyboard: focus through nested artboards; Rive's capture and bubbling; an outside press
   that blurs; gamepad and text input.
 - Constraints: an IK chain on top of another constraint; overlapping chains in Rive's order.

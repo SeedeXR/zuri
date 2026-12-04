@@ -4414,8 +4414,12 @@ fn a_rive_file_comes_in_with_its_view_model() {
     // being 1: left out, and said. (The number times 3 over 1 is over a third, unrounded.)
     let names = [vec![0, 9, 2, 0, 2], b"zz".to_vec(), vec![1, 2], b"on".to_vec(), vec![1, 4, 1, 7, 1, 1], vec![2, 4, 1, 7, 1, 0]].concat();
     let side = |bindable: u64, key: u64, ids: &[u8], flags: u64| [(bindable, vec![]), bind(key, ids, vec![(587, U(flags))]), (479, vec![])];
-    let mut machine =
-        vec![(642, vec![]), (106, vec![(212, D(names))]), (1, vec![(7, F(100.0)), (8, F(100.0)), (583, U(0))]), (2, vec![(parent, U(0)), (4, S("pad"))])];
+    let mut machine = vec![
+        (642, vec![]),
+        (106, vec![(212, D(names.clone()))]),
+        (1, vec![(7, F(100.0)), (8, F(100.0)), (583, U(0))]),
+        (2, vec![(parent, U(0)), (4, S("pad"))]),
+    ];
     machine.extend([(31, vec![(55, S("idle"))]), (53, vec![(138, S("machine"))]), (57, vec![]), (63, vec![]), (65, vec![(151, U(1))])]);
     machine.extend([(61, vec![(149, U(0))]), (65, vec![(151, U(1))]), (482, vec![(650, U(5))])]);
     machine.extend(side(473, 636, &[0, 0], 0));
@@ -4547,16 +4551,24 @@ fn a_rive_file_comes_in_with_its_view_model() {
     // reads the host's; of `Own`, of the host's view model itself; and of `Kid` again, bound to
     // a view model by a path of its own (582). The first two share the host's instance, as
     // Rive hands it down: each Property bound into them both ways. The third has its own.
+    // (And of `Named`, of none, which reads `on` by its name (the manifest's path 7): it takes
+    // the view model of what nests it, and is shared too.)
     let mut shared = model.clone();
     shared.extend([
+        (642, vec![]),
+        (106, vec![(212, D(names.clone()))]),
         (1, vec![(4, S("Host")), (7, F(100.0)), (8, F(100.0)), (583, U(0))]),
         (92, vec![(parent, U(0)), (4, S("kid")), (197, U(1))]),
         (92, vec![(parent, U(0)), (4, S("own")), (197, U(2))]),
         (92, vec![(parent, U(0)), (4, S("apart")), (197, U(1)), (582, D(vec![0, 6]))]),
+        (92, vec![(parent, U(0)), (4, S("named")), (197, U(3))]),
         (1, vec![(4, S("Kid")), (7, F(10.0)), (8, F(10.0))]),
         (2, vec![(parent, U(0))]),
         bind(18, &[0, 0], vec![]),
         (1, vec![(4, S("Own")), (7, F(10.0)), (8, F(10.0)), (583, U(0))]),
+        (1, vec![(4, S("Named")), (7, F(10.0)), (8, F(10.0))]),
+        (2, vec![(parent, U(0))]),
+        bind(18, &[7], vec![(587, U(16))]),
     ]);
     let (source, said) = import_bytes("shared.riv", &riv_bytes(7, &[], &shared)).unwrap();
     zuri_import::build(&source, &assets()).unwrap();
@@ -4566,7 +4578,42 @@ fn a_rive_file_comes_in_with_its_view_model() {
         .collect();
     let bound = |name: &str| nests.iter().find(|nest| nest.0 == name).map(|nest| nest.1.clone()).unwrap();
     let on = json!({ "type": "Bind", "source": "on", "into": "on", "direction": "twoWay" });
-    assert!(bound("kid").contains(&on) && bound("own").contains(&on), "{nests:?}");
+    assert!(bound("kid").contains(&on) && bound("own").contains(&on) && bound("named").contains(&on), "{nests:?}");
+    assert!(!said.iter().any(|note| note.starts_with("binds by a name that is not one of")), "{said:?}");
+    // (Nested also in an artboard of the other view model, its hosts do not agree: it takes none,
+    // and its bind by name is said.)
+    let mut torn = shared.clone();
+    torn.extend([(1, vec![(4, S("Other")), (7, F(10.0)), (8, F(10.0)), (583, U(1))]), (92, vec![(parent, U(0)), (197, U(3))])]);
+    let (source, said) = import_bytes("torn.riv", &riv_bytes(7, &[], &torn)).unwrap();
+    assert!(said.iter().any(|note| note.starts_with("binds by a name that is not one of")), "{said:?}");
+    let named = all(&source, "NestedArtboard").into_iter().find(|nest| nest["name"] == "named").unwrap();
+    assert!(named.get("children").is_none(), "{named}");
+    // (Through `Mid`, of none and reading nothing, nested in the host: `Deep` below it, reading
+    // `on` by name, takes the host's model, and both are shared. Nested only by what is bound by
+    // a path of its own, it takes none.)
+    let mut deep = shared[..shared.len() - 3].to_vec();
+    deep.extend([
+        (1, vec![(4, S("Mid")), (7, F(10.0)), (8, F(10.0))]),
+        (92, vec![(parent, U(0)), (4, S("deep")), (197, U(4))]),
+        (1, vec![(4, S("Deep")), (7, F(10.0)), (8, F(10.0))]),
+        (2, vec![(parent, U(0))]),
+        bind(18, &[7], vec![(587, U(16))]),
+    ]);
+    let at = model.len() + 6; // (`named`, after the manifest, the host and its three others)
+    deep[at] = (92, vec![(parent, U(0)), (4, S("mid")), (197, U(3))]);
+    let (source, said) = import_bytes("deep.riv", &riv_bytes(7, &[], &deep)).unwrap();
+    let nest = |name: &str| all(&source, "NestedArtboard").into_iter().find(|nest| nest["name"] == name).unwrap();
+    assert!(nest("mid")["children"].as_array().unwrap().contains(&on) && nest("deep")["children"].as_array().unwrap().contains(&on), "{said:?}");
+    // (One with a view model of its own, even one not in the file (9), takes none from its host.)
+    let mut stray = shared.clone();
+    let at_named = stray.iter().rposition(|o| o.0 == 1).unwrap();
+    stray[at_named] = (1, vec![(4, S("Named")), (7, F(10.0)), (8, F(10.0)), (583, U(9))]);
+    let (source, said) = import_bytes("stray.riv", &riv_bytes(7, &[], &stray)).unwrap();
+    let named = all(&source, "NestedArtboard").into_iter().find(|nest| nest["name"] == "named").unwrap();
+    assert!(named.get("children").is_none() && said.iter().any(|note| note.starts_with("binds by a name")), "{said:?}");
+    deep[at] = (92, vec![(parent, U(0)), (4, S("mid")), (197, U(3)), (582, D(vec![0, 6]))]);
+    let (_, said) = import_bytes("deep.riv", &riv_bytes(7, &[], &deep)).unwrap();
+    assert!(said.iter().any(|note| note.starts_with("binds by a name that is not one of")), "{said:?}");
     assert!(bound("kid").iter().all(|bind| bind["direction"] == "twoWay") && bound("apart").is_empty(), "{nests:?}");
     assert!(all(&source, "Bind").iter().any(|bind| bind["source"] == "x" && bind["property"] == "opacity"), "Kid reads its own copy of it: {said:?}");
 }
