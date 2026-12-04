@@ -1603,6 +1603,11 @@ fn a_rive_file_comes_in_with_its_state_machines() {
         (1037, vec![(980, U(2))]),
         (168, vec![(980, U(3)), (389, U(9))]),
         (61, vec![(149, U(1))]),
+        // (A way back with an action as it ends and a condition not imported: left out, and
+        // its action not said.)
+        (65, vec![(151, U(1)), (158, U(500))]),
+        (118, vec![(980, U(3)), (227, U(1)), (229, F(2.0))]),
+        (71, vec![(155, U(0)), (156, U(5))]),
     ];
     let (source, mut notes) = scene(None, acts);
     notes.sort();
@@ -1610,6 +1615,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
         notes,
         [
             "events a state fires as it is come to or left",
+            "transitions with a condition that is not imported",
             "what a state does as it is come to or left",
             "what a transition does as it ends, where it takes time (it is done as it starts) (2)",
             "what a transition does that is not to an input of its machine, nor a plain change of its view model"
@@ -4526,6 +4532,14 @@ fn a_rive_file_comes_in_with_its_view_model() {
     machine.extend([(65, vec![(151, U(1))]), (68, vec![(155, U(0))])]);
     machine.extend([(473, vec![(636, F(4.0))]), bind(636, &[0, 0], vec![(587, U(1))]), (487, vec![(980, U(2))])]);
     machine.extend([(472, vec![(634, B(true))]), bind(634, &[0, 3], vec![(587, U(1))]), (487, vec![(980, U(2))])]);
+    // (And states that blend by a number of the view model (Rive's BlendState1DViewModel): the
+    // property just before each, bound to `x` (and back to the enum, which it does not read);
+    // through a converter, said.)
+    machine.extend([(473, vec![]), bind(636, &[0, 0], vec![]), bind(636, &[0, 5], vec![(587, U(1))]), (528, vec![]), (75, vec![(165, U(0))])]);
+    machine.extend([(473, vec![]), bind(636, &[0, 0], vec![(660, U(8))]), (528, vec![]), (75, vec![(165, U(0))])]);
+    // (And one that holds no property, its binds those of a transition's condition: said.)
+    machine.extend([(61, vec![(149, U(0))]), (65, vec![(151, U(1))]), (482, vec![])]);
+    machine.extend([bind(636, &[0, 0], vec![]), (528, vec![]), (75, vec![(165, U(0))])]);
     // A listener of the machine's, for a change of the enum (11, its path 0, 5): it turns
     // the bool on, adds 1 to the number (from itself through the converter that adds 1),
     // fires the trigger, and sets the string (which Zuri's Actions do not: said).
@@ -4577,6 +4591,13 @@ fn a_rive_file_comes_in_with_its_view_model() {
     );
     assert!(said.contains(&"ListenerViewModelChange (5)".to_string()), "{said:?}");
     assert!(said.contains(&"what a listener for a change of the view model brings to the pointer (it has no pointer)".to_string()), "{said:?}");
+    let blends: Vec<_> = all(&machined, "State").into_iter().filter(|state| state["kind"] == "blend").map(|state| state["input"].clone()).collect();
+    assert_eq!(blends, [json!("x"), json!(null), json!(null)]);
+    assert!(said.contains(&"blend states by a view model's property that holds none".to_string()), "{said:?}");
+    assert!(
+        said.contains(&"blend states by a view model's property that is not a number read as it is (by a converter, or of another kind)".to_string()),
+        "{said:?}"
+    );
     let transitions = all(&machined, "Transition");
     assert_eq!(transitions.len(), 6, "{said:?} {transitions:?}");
     assert_eq!(
@@ -4604,7 +4625,7 @@ fn a_rive_file_comes_in_with_its_view_model() {
     assert_eq!(transitions[2]["children"], json!([{ "type": "Condition", "input": "label", "op": "eq", "textValue": "#hi" }]));
     assert_eq!(transitions[3]["children"], json!([{ "type": "Condition", "input": "tint", "op": "eq", "value": "#ff0000" }]));
     assert_eq!(transitions[4]["children"], json!([{ "type": "Condition", "input": "label", "op": "eq", "with": "label" }]));
-    assert!(said.contains(&"transitions with a condition that is not imported (5)".to_string()), "{said:?}");
+    assert!(said.contains(&"transitions with a condition that is not imported (6)".to_string()), "{said:?}");
     zuri_import::build(&machined, &assets()).unwrap();
     // Drawn: the box where the number puts it (30, not 70), in the color (green).
     let pixel_at = |source: &str, x: u32, y: u32| pixel(&render(source, 100, 100, 0.0), 100, x, y);

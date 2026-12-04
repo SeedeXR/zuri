@@ -49,7 +49,9 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
 The way forward: the importer gaps the samples show (nested inputs keyed and a nested
 animation's speed and play are done, 2026-12-04; keys of a layout's lengths, opacity and
 absolute sides, of a gradient's opacity, and a hidden path's passed over, the same day; a
-transition's actions, the same day; left: a state's actions as it is come to or left;
+transition's actions, and a blend by a view model's number, the same day (futuristic's
+speedometer is blended by CustomPropertyNumbers that its animations key: CustomProperty keys
+are what it waits on); left: a state's actions as it is come to or left;
 a rectangle's corners keyed apart, a ClippingShape's isVisible, a TrimPath's start under no
 Stroke, CustomProperty keys; cubic value eases that bulge came in the same day), then each partly done item's lack above, smallest player cost first, each
 measured against the lite budget.

@@ -1,4 +1,3 @@
-BlendState1DViewModel (2)
 CustomPropertyGroup
 ListenerViewModelChange (2)
 StateMachineFireTrigger
@@ -12,6 +11,7 @@ binds of a color to a stop of a gradient that is faded (2)
 binds of what an animation keys (Rive's animation has it until the value changes; Zuri's bind, every frame) (2)
 binds of what is not in the document (14)
 binds through a converter that Zuri has no Bind for (a formula, a range, an interpolator and the like)
+blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix: `zuri import --rive-blend` has Rive's, and the editor asks) (2)
 constraints that follow what is not in the document
 dash offsets (before the offset, a path that is not a whole number of dashes and gaps long is dashed otherwise)
 feather offsets in the artboard's space on a shape turned or sized by keys (they turn and size with it)

@@ -5,6 +5,35 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 12:30:17 - Session 4 (continued): a Rive blend state by a view model's number comes in
+
+**Found at the start of this unit.** 5c2cd26 (a transition's actions) pushed to `ci`, its waiter
+running. futuristic's two blend states (Speed Blend, Nav Move) are Rive's BlendState1DViewModel:
+they came in as States of no kind, blending nothing. rive-runtime's `BlendState1DViewModel::import`
+(read) takes the latest BindableProperty before it, whose binds read the view model's number.
+
+**Done.** `blended_by`: the binds just before the state, after a Bindable, the one that reads
+(not one back), its source a number read as it is: the blend State's `input`. Through a
+converter or of another kind, or with no property before it, said. And from the last unit's
+review: a transition's action notes are said only where it is kept, and a Bindable goes to a
+transition only before a change that is the transition's (`parentKind` 1). importing.md, todo.
+
+**Verified.** The view-model test (by `x`, with a bind back to the enum before which it does not
+read; by a converter, said; after a condition's binds, said). Mutations: 3 of 3, then 4 of 4 on
+the review's fixes, killed (an earlier `Bindable`-kind check survived, and was the review's last
+point, now its own note). futuristic: its blends go by `speedControl` and `navArrowControl`; no
+pixel changes, as the animations they blend key only CustomPropertyNumbers (SpeedValue,
+ArcValue, Nav Arrow Distance), which Zuri does not import yet: the next unit. Its renders at 1,
+3 and 6 s as before (2.36 %); the other samples import byte for byte as before. Reviews:
+ponytail (lean already); code review (the state's change and the Bindable, the notes of a
+transition not kept, the docs bullet, this entry, the Bindable check: all done; the first has no
+test that can tell, as nothing is made of a property a transition holds by itself). Gates:
+verify.sh green here; CI and the engines by the waiter.
+
+**Open.** CustomProperty keys and binds (futuristic's speedometer).
+
+---
+
 ## 2026-12-04 12:08:23 - Session 4 (continued): what a Rive transition does to an input comes in
 
 **Found at the start of this unit.** d30be23 (shrink) on `main`. futuristic's launch click left

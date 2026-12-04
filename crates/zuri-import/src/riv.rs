@@ -1000,7 +1000,7 @@ impl<'a> Riv<'a> {
                     // Zuri's blend unless Rive's is asked for (`BLENDED`, importing.md): Rive's
                     // lays each animation over what the frame before left, or over the
                     // design values where a 1D blend resets (its flag 2).
-                    "BlendState1DInput" => {
+                    "BlendState1DInput" | "BlendState1DViewModel" => {
                         o.insert("kind".into(), json!("blend"));
                         if self.rive_blend {
                             o.insert("stack".into(), json!(if from.u("flags", 0) & 2 != 0 { "design" } else { "frame" }));
@@ -1014,7 +1014,11 @@ impl<'a> Riv<'a> {
                             // (One animation alone is wholly on, in Rive's as in Zuri's.)
                             self.leave(BLENDED);
                         }
-                        o.extend(input(from).filter(|input| input.1 == "StateMachineNumber").map(|input| ("input".to_string(), json!(input.0))));
+                        let by = match from.name() {
+                            "BlendState1DViewModel" => self.blended_by(state.at),
+                            _ => input(from).filter(|input| input.1 == "StateMachineNumber").map(|input| input.0),
+                        };
+                        o.extend(by.map(|by| ("input".to_string(), json!(by))));
                     }
                     "BlendStateDirect" => {
                         o.insert("kind".into(), json!("direct"));
@@ -1302,7 +1306,8 @@ impl<'a> Riv<'a> {
             self.leave(&note);
         }
         o.extend(lots.map(|lots| ("chance".to_string(), num(lots as f64))));
-        let (mut tests, mut held) = (Vec::new(), (None, Vec::new()));
+        // (What its actions leave out is said only where it is kept.)
+        let (mut tests, mut held, mut said) = (Vec::new(), (None, Vec::new()), Vec::new());
         for test in &part.parts {
             let with = &objects[test.at];
             let (op, known) = (with.u("opValue", 0) as usize, input(with));
@@ -1356,7 +1361,7 @@ impl<'a> Riv<'a> {
                 ("ListenerFireEvent", _) => match place_of(with, "eventId", places).and_then(|event| events.get(&event)).filter(|_| !o.contains_key("emit")) {
                     Some(event) => {
                         if with.u("flags", 0) & 1 != 0 && o.contains_key("blend") {
-                            self.leave(AT_END);
+                            said.push(AT_END);
                         }
                         o.insert("emit".into(), json!(event));
                     }
@@ -1368,11 +1373,11 @@ impl<'a> Riv<'a> {
                         _ => changed(with, input(with)),
                     };
                     if change.is_empty() {
-                        self.leave("what a transition does that is not to an input of its machine, nor a plain change of its view model");
+                        said.push("what a transition does that is not to an input of its machine, nor a plain change of its view model");
                         continue;
                     }
                     if with.u("flags", 0) & 1 != 0 && o.contains_key("blend") {
-                        self.leave(AT_END);
+                        said.push(AT_END);
                     }
                     let change = change.into_iter().map(|(of, value)| (of.to_string(), value));
                     tests.push(J::Object(std::iter::once(("type".to_string(), json!("Action"))).chain(change).collect()));
@@ -1384,6 +1389,7 @@ impl<'a> Riv<'a> {
             }
         }
         o.insert("children".into(), J::Array(tests));
+        said.into_iter().for_each(|note| self.leave(note));
         Some(J::Object(o))
     }
 
@@ -3138,6 +3144,30 @@ impl<'a> Riv<'a> {
         }
     }
 
+    /// The number of the view model that the blend state `at` goes by: Rive's reads the
+    /// property just before it in the file, which its binds bind to that number. None, and
+    /// said, for any other.
+    fn blended_by(&mut self, at: usize) -> Option<String> {
+        let binds: Vec<&Obj> = self.objects[..at].iter().rev().take_while(|o| o.name() == "DataBindContext").collect();
+        if at.checked_sub(binds.len() + 1).is_none_or(|held| !self.objects[held].name().starts_with("Bindable")) {
+            self.leave("blend states by a view model's property that holds none");
+            return None;
+        }
+        // (The bind that reads it, not one back.)
+        let read = binds.into_iter().find(|bind| bind.u("flags", 0) & 3 != 1);
+        match read.map(|bind| (self.source(bind), self.converted(bind) == Some(SAME))) {
+            Some((Ok((name, "number")), true)) => Some(name),
+            Some((Err(note), _)) => {
+                self.leave(note);
+                None
+            }
+            _ => {
+                self.leave("blend states by a view model's property that is not a number read as it is (by a converter, or of another kind)");
+                None
+            }
+        }
+    }
+
     /// What the converter of the bind `bind` does, where Zuri can say it (a bind of none
     /// does nothing); or none. A group does its converters' in turn.
     fn converted(&self, bind: &Obj) -> Option<Converted> {
@@ -3617,7 +3647,10 @@ fn machines(objects: &[Obj], places: &[usize], end: usize) -> Vec<Part> {
             // after that the property's binds, a step deeper.)
             _ if name.starts_with("Bindable")
                 && open.iter().any(|(deep, part)| *deep == 3 && objects[part.at].name().ends_with("Transition"))
-                && objects[at + 1..end].iter().find(|o| !o.name().starts_with("DataBind")).is_some_and(|o| o.name() == "ListenerViewModelChange") =>
+                && objects[at + 1..end]
+                    .iter()
+                    .find(|o| !o.name().starts_with("DataBind"))
+                    .is_some_and(|o| o.name() == "ListenerViewModelChange" && (o.u("flags", 0) >> 1 & 3) == 1) =>
             {
                 4
             }

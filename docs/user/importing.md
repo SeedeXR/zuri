@@ -470,6 +470,9 @@ What is imported:
   `emit`; what it does to the focus is said. Rive's done as it ends
   is the same where the transition takes no time; where it takes time it is done as it
   starts, and said. futuristic's launch now brings up its dashboard (`dashboardReady`).
+- A blend state by a number of the view model
+  (Rive's BlendState1DViewModel) is a blend State whose `input` is that number's Property;
+  through a converter, or of another kind, it is said and has none.
 
 What is not imported: the command says which of these a file has ("not imported: ...";
 `notes` with `--json` and from the MCP tool).
