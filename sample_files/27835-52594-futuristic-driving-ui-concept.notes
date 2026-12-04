@@ -1,7 +1,6 @@
 BlendState1DViewModel (2)
 CustomPropertyGroup
-ListenerBoolChange
-ListenerViewModelChange (5)
+ListenerViewModelChange (2)
 StateMachineFireTrigger
 TrimPath (3)
 binds of CustomPropertyBoolean's propertyValue (2)

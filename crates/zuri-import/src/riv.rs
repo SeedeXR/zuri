@@ -1056,6 +1056,9 @@ impl<'a> Riv<'a> {
                         }
                         ("StateTransition" | "BlendStateTransition", _) => inside.extend(self.transition(of, (from, long), &states, &input, told)),
                         ("StateMachineFireEvent", _) => self.leave("events a state fires as it is come to or left"),
+                        (does, _) if does.starts_with("Listener") || does.starts_with("FocusAction") => {
+                            self.leave("what a state does as it is come to or left")
+                        }
                         _ => self.pass(of.at),
                     }
                 }
@@ -1178,30 +1181,21 @@ impl<'a> Riv<'a> {
             for action in &listener.parts {
                 let does = &objects[action.at];
                 // What it does to an input: the first is the Listener's own, the others Actions of it.
-                let change = match (does.name(), input(does).filter(|_| does.get("nestedInputId").is_none())) {
+                let change = match does.name() {
                     // (What it listens for is said above.)
-                    (name, _) if name.starts_with("ListenerInputType") => continue,
+                    name if name.starts_with("ListenerInputType") => continue,
                     // (A property it holds, and its binds, for the change after them.)
-                    (name, _) if name.starts_with("Bindable") => {
+                    name if name.starts_with("Bindable") => {
                         held = (Some(does), Vec::new());
                         continue;
                     }
-                    ("DataBindContext", _) => {
+                    "DataBindContext" => {
                         held.1.push(does);
                         continue;
                     }
-                    ("ListenerViewModelChange", _) => self.changed(&std::mem::take(&mut held), does),
-                    ("ListenerBoolChange", Some((input, "StateMachineBool"))) if does.u("value", 1) == 2 => {
-                        vec![("input", json!(input)), ("action", json!("toggle"))]
-                    }
-                    ("ListenerBoolChange", Some((input, "StateMachineBool"))) => {
-                        vec![("input", json!(input)), ("action", json!("set")), ("value", json!(does.u("value", 1)))]
-                    }
-                    ("ListenerNumberChange", Some((input, "StateMachineNumber"))) => {
-                        vec![("input", json!(input)), ("action", json!("set")), ("value", num(does.f("value", 0.0)))]
-                    }
-                    ("ListenerTriggerChange", Some((input, "StateMachineTrigger"))) => vec![("input", json!(input)), ("action", json!("fire"))],
-                    ("ListenerFireEvent", _) => match place(does, "eventId").and_then(|event| events.get(&event)).filter(|_| !o.contains_key("emit")) {
+                    "ListenerViewModelChange" => self.changed(&std::mem::take(&mut held), does),
+                    "ListenerBoolChange" | "ListenerNumberChange" | "ListenerTriggerChange" => changed(does, input(does)),
+                    "ListenerFireEvent" => match place(does, "eventId").and_then(|event| events.get(&event)).filter(|_| !o.contains_key("emit")) {
                         Some(event) => vec![("emit", json!(event))],
                         None => vec![],
                     },
@@ -1209,19 +1203,17 @@ impl<'a> Riv<'a> {
                     // `target`; another object is not said), off everything, or on as Tab and the
                     // arrows take it.
                     // (Rive's on what cannot have focus does nothing: nor does it here.)
-                    ("FocusActionTarget", _) if data.is_none_or(|data| data.u("canFocus", 1) == 0) && place(does, "targetId") == place(from, "targetId") => {
-                        continue
-                    }
-                    ("FocusActionTarget", _) if !o.contains_key("focus") && place(does, "targetId") == place(from, "targetId") => {
+                    "FocusActionTarget" if data.is_none_or(|data| data.u("canFocus", 1) == 0) && place(does, "targetId") == place(from, "targetId") => continue,
+                    "FocusActionTarget" if !o.contains_key("focus") && place(does, "targetId") == place(from, "targetId") => {
                         vec![("focus", json!("target"))]
                     }
-                    ("FocusActionClear", _) if !o.contains_key("focus") => vec![("focus", json!("clear"))],
-                    ("FocusActionTraversal", _) if !o.contains_key("focus") => {
+                    "FocusActionClear" if !o.contains_key("focus") => vec![("focus", json!("clear"))],
+                    "FocusActionTraversal" if !o.contains_key("focus") => {
                         // (A kind Rive added since is `next` there, as one it does not know.)
                         let way = ["next", "previous", "up", "down", "left", "right"].get(does.u("traversalKind", 0) as usize).unwrap_or(&"next");
                         vec![("focus", json!(way))]
                     }
-                    ("ListenerAlignTarget", _) => match self.group(place(does, "targetId")).filter(|_| !o.contains_key("alignTarget")) {
+                    "ListenerAlignTarget" => match self.group(place(does, "targetId")).filter(|_| !o.contains_key("alignTarget")) {
                         Some(to) => vec![("alignTarget", json!(to)), ("preserveOffset", json!(does.u("preserveOffset", 0) != 0))],
                         None => vec![],
                     },
@@ -1310,7 +1302,7 @@ impl<'a> Riv<'a> {
             self.leave(&note);
         }
         o.extend(lots.map(|lots| ("chance".to_string(), num(lots as f64))));
-        let mut tests = Vec::new();
+        let (mut tests, mut held) = (Vec::new(), (None, Vec::new()));
         for test in &part.parts {
             let with = &objects[test.at];
             let (op, known) = (with.u("opValue", 0) as usize, input(with));
@@ -1355,6 +1347,35 @@ impl<'a> Riv<'a> {
                         Some(event) => drop(o.insert("emit".into(), json!(event))),
                         None => self.pass(test.at),
                     }
+                }
+                // What it does to an input (bit 0 of its flags: as it ends, else as it starts):
+                // an Action, which Zuri's does as it starts. (They are the same where it takes no time.)
+                // (A property it holds, and its binds, for the change of the view model after them.)
+                (name, _) if name.starts_with("Bindable") => held = (Some(with), test.parts.iter().map(|bind| &objects[bind.at]).collect()),
+                // (And an event it fires, as Rive's fires as it starts or as it ends.)
+                ("ListenerFireEvent", _) => match place_of(with, "eventId", places).and_then(|event| events.get(&event)).filter(|_| !o.contains_key("emit")) {
+                    Some(event) => {
+                        if with.u("flags", 0) & 1 != 0 && o.contains_key("blend") {
+                            self.leave(AT_END);
+                        }
+                        o.insert("emit".into(), json!(event));
+                    }
+                    None => self.pass(test.at),
+                },
+                (does, _) if does.starts_with("Listener") || does.starts_with("FocusAction") => {
+                    let change = match does {
+                        "ListenerViewModelChange" => self.changed(&std::mem::take(&mut held), with),
+                        _ => changed(with, input(with)),
+                    };
+                    if change.is_empty() {
+                        self.leave("what a transition does that is not to an input of its machine, nor a plain change of its view model");
+                        continue;
+                    }
+                    if with.u("flags", 0) & 1 != 0 && o.contains_key("blend") {
+                        self.leave(AT_END);
+                    }
+                    let change = change.into_iter().map(|(of, value)| (of.to_string(), value));
+                    tests.push(J::Object(std::iter::once(("type".to_string(), json!("Action"))).chain(change).collect()));
                 }
                 _ => {
                     self.leave("transitions with a condition that is not imported");
@@ -3527,6 +3548,26 @@ fn above(model: u64, at: u64) -> u64 {
     (model + 1) << 48 | at
 }
 
+/// Said of what a transition does as it ends (Rive's), where it takes time: Zuri's Actions and
+/// `emit` are done as it starts.
+const AT_END: &str = "what a transition does as it ends, where it takes time (it is done as it starts)";
+
+/// What the listener action `does` does to the input `known` it names, as a Listener's or an
+/// Action's fields: none for what is no change of an input of the machine (nor of a nested one).
+fn changed(does: &Obj, known: Option<(String, &'static str)>) -> Vec<(&'static str, J)> {
+    match (does.name(), known.filter(|_| does.get("nestedInputId").is_none())) {
+        ("ListenerBoolChange", Some((input, "StateMachineBool"))) if does.u("value", 1) == 2 => vec![("input", json!(input)), ("action", json!("toggle"))],
+        ("ListenerBoolChange", Some((input, "StateMachineBool"))) => {
+            vec![("input", json!(input)), ("action", json!("set")), ("value", json!(does.u("value", 1)))]
+        }
+        ("ListenerNumberChange", Some((input, "StateMachineNumber"))) => {
+            vec![("input", json!(input)), ("action", json!("set")), ("value", num(does.f("value", 0.0)))]
+        }
+        ("ListenerTriggerChange", Some((input, "StateMachineTrigger"))) => vec![("input", json!(input)), ("action", json!("fire"))],
+        _ => vec![],
+    }
+}
+
 /// The object the id `id` of `of` names: a place among `places`.
 fn place_of(of: &Obj, id: &str, places: &[usize]) -> Option<usize> {
     of.get(id).and_then(|_| places.get(of.u(id, 0) as usize)).copied()
@@ -3562,12 +3603,24 @@ fn machines(objects: &[Obj], places: &[usize], end: usize) -> Vec<Part> {
             // An event that is fired is the transition's it comes after, or the state's.
             // (What a state blends has none: after it, the state's.)
             _ if name.starts_with("StateMachineFire") => match open.last() {
-                Some(last) if last.0 >= 3 && !objects[last.1.at].name().starts_with("BlendAnimation") => 4,
+                Some(last) if last.0 >= 4 || (last.0 == 3 && objects[last.1.at].name().ends_with("Transition")) => 4,
                 _ => 3,
             },
             // (An input, a layer, a listener.)
             _ if name.starts_with("StateMachine") => 1,
             _ if name.ends_with("Transition") || name.starts_with("BlendAnimation") || name == "KeyboardInput" => 3,
+            // (A listener's action may be a transition's or a state's instead, as its flags'
+            // bits 1 and 2 say: `ListenerAction::parentKind`, 1 and 2.)
+            _ if (name.starts_with("Listener") || name.starts_with("FocusAction")) && (o.u("flags", 0) >> 1 & 3) == 1 => 4,
+            _ if (name.starts_with("Listener") || name.starts_with("FocusAction")) && (o.u("flags", 0) >> 1 & 3) == 2 => 3,
+            // (A transition's change of a view model: before it, the property it holds, and
+            // after that the property's binds, a step deeper.)
+            _ if name.starts_with("Bindable")
+                && open.iter().any(|(deep, part)| *deep == 3 && objects[part.at].name().ends_with("Transition"))
+                && objects[at + 1..end].iter().find(|o| !o.name().starts_with("DataBind")).is_some_and(|o| o.name() == "ListenerViewModelChange") =>
+            {
+                4
+            }
             // (Every kind of state, known here or not: a transition counts them.)
             // (A listener's actions: its changes, and what it does to the focus.)
             _ if name.ends_with("State") || name.starts_with("BlendState") || name.starts_with("Listener") || name.starts_with("FocusAction") => 2,

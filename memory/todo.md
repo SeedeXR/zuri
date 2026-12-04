@@ -36,9 +36,20 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   unexplained bone; the lite budget (95.8 KB of 100 KB after the HashMaps went, 96,160 in the gate with a nested
   artboard's `speed` on 2026-12-04; 96,591 with a Bind into one both ways, tripwire 96,800; kept under it by savings
   first: the owner, 2026-12-03).
+- futuristic (2026-12-04): Rive's own player with its view model bound (`player.html?bind`)
+  shows the whole dashboard at once; its low-level runtime (`rive.html`, nothing bound) shows
+  the launch screen, as Zuri does (2.36 % off since `shrink`). Since a transition's actions
+  came in (2026-12-04: one was counted as a state, sending the Accelerator layer's entry to
+  its exit) a click on launch brings Zuri's dashboard up as Rive's (`dashboardReady`); its
+  text is in fonts the file has not and its map a picture it has not (Rive's player fetches
+  both). Why Rive's bound player shows the dashboard with no click is still open; the
+  map Zuri draws in the launch circle is the Start Button's "Map photo", which the low-level
+  page draws no picture of (it decodes pictures after it draws), so that difference is the
+  reference's, not Zuri's.
 The way forward: the importer gaps the samples show (nested inputs keyed and a nested
 animation's speed and play are done, 2026-12-04; keys of a layout's lengths, opacity and
-absolute sides, of a gradient's opacity, and a hidden path's passed over, the same day; left:
+absolute sides, of a gradient's opacity, and a hidden path's passed over, the same day; a
+transition's actions, the same day; left: a state's actions as it is come to or left;
 a rectangle's corners keyed apart, a ClippingShape's isVisible, a TrimPath's start under no
 Stroke, CustomProperty keys; cubic value eases that bulge came in the same day), then each partly done item's lack above, smallest player cost first, each
 measured against the lite budget.

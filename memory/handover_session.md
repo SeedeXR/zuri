@@ -5,6 +5,47 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 12:08:23 - Session 4 (continued): what a Rive transition does to an input comes in
+
+**Found at the start of this unit.** d30be23 (shrink) on `main`. futuristic's launch click left
+the dashboard down: its Accelerator layer went from its entry straight to its exit. Rive's
+listener actions may be a transition's or a state's (rive-runtime `ListenerAction::parentKind`,
+the bits 1 and 2 of `flags`, 980; bit 0: at start or at end, `performListenerActions`, read
+from its source): one on the transition out of "Accelerator appears" (set `dashboardReady` as
+it ends) was counted among the layer's states, so every state after it was one off.
+
+**Done.** In `machines()`, a listener action whose flags say transition goes under the
+transition (4), state under the state (3), and a Bindable right after a transition is held for
+the view-model change after it (4). `transition()` makes each an `Action`: an input's change
+through `changed` (a free function now shared with listeners), a view model's through
+`self.changed` as listeners do; done as the transition starts, the same as Rive's at its end
+where it takes no time, and said where it takes time. An event it fires is its `emit`; what it does to the focus is said. A state's
+action is said (Zuri's States have none). futuristic: the launch click sets `dashboardReady`, and Speed Control, Nav Control
+and Gear State move on, as Rive's; Eco, Sport and Autonomous set `drivingMode` (three
+ListenerViewModelChange notes gone). importing.md, todo.
+
+**Verified.** The state machines import test (a state's action between two states, which
+does not shift them: the lamp lights; On set as the transition starts, the level as it ends,
+said; the focus cleared, said; an event as it ends, its `emit`; the entry's event after its
+action, said); the view-model test (a transition that, after a condition, sets the number and
+the bool through binds back). Mutations: 7 of 7, then 5 of 5 on the review's fixes, killed.
+futuristic at rest against Rive: 2.36 % at 1, 3 and 6 s, as before; its click through the web
+package now brings the dashboard up (beside Rive's bound player: the text in fonts and the map
+in a picture the file has not). The other samples import byte for byte as `main`'s. One run of
+the import tests failed once while the review fork ran beside it and did not again in three
+runs (its output was not kept). Reviews: ponytail (the listener match on the name alone, the
+clone gone, the nested `match` flattened; refused: one helper for an Action's fields, which
+saves no line, and the two flag rules folded into one); code review (a transition's view-model
+change after a condition or another change was lost: the property is now its by looking past
+its binds for the change; focus actions of a transition or state counted as states; a state's
+event after its action swallowed; a transition's event dropped: all fixed, each tested). Gates: verify.sh green here; CI and the
+engines by the waiter.
+
+**Open.** A state's actions as it is come to or left (Zuri's States have no Actions); why
+Rive's bound player shows futuristic's dashboard with no click.
+
+---
+
 ## 2026-12-04 07:26:08 - Session 4 (continued): a Layout shrinks; futuristic's launch button where Rive's is
 
 **Found at the start of this unit.** 167295b (view models as properties) on `main`. futuristic's

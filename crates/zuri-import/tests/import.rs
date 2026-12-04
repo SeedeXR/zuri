@@ -1581,6 +1581,48 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     inst.advance(0.1);
     assert_eq!((lamp(&mut inst)[3], inst.take_events()), (0, vec!["ping".to_string(), "ping".to_string()]));
 
+    // What a transition does to an input (a listener's action, its flags saying whose:
+    // 2 a transition's as it starts, 3 as it ends), and a state's (4), which is no state
+    // of the layer: the entry goes to the lamp out (1), which goes to lit over half a
+    // second, turning On, and setting the level to 7 as it ends (as it starts, said).
+    let acts = vec![
+        (53, vec![(138, S("Acts"))]),
+        (59, vec![(138, S("On"))]),
+        (56, vec![(138, S("level"))]),
+        (57, vec![]),
+        (63, vec![]),
+        (65, vec![(151, U(1))]),
+        (117, vec![(980, U(4)), (227, U(0))]),
+        // (The entry's own event, after its action: said, as a state's are.)
+        (169, vec![(392, U(9))]),
+        (61, vec![(149, U(0))]),
+        (65, vec![(151, U(2)), (158, U(500))]),
+        (117, vec![(980, U(2)), (227, U(0))]),
+        (118, vec![(980, U(3)), (227, U(1)), (229, F(7.0))]),
+        // (Its focus cleared, said; "ping" said as it ends: its `emit`, as it starts.)
+        (1037, vec![(980, U(2))]),
+        (168, vec![(980, U(3)), (389, U(9))]),
+        (61, vec![(149, U(1))]),
+    ];
+    let (source, mut notes) = scene(None, acts);
+    notes.sort();
+    assert_eq!(
+        notes,
+        [
+            "events a state fires as it is come to or left",
+            "what a state does as it is come to or left",
+            "what a transition does as it ends, where it takes time (it is done as it starts) (2)",
+            "what a transition does that is not to an input of its machine, nor a plain change of its view model"
+        ]
+    );
+    let file = File::load(&zuri_import::build(&source, &assets()).unwrap()).unwrap();
+    let mut inst = Instance::new(&file, 0).unwrap();
+    inst.autoplay();
+    inst.advance(0.1);
+    assert_eq!((inst.number("On"), inst.number("level"), inst.take_events()), (Some(1.0), Some(7.0), vec!["ping".to_string()]), "{source}");
+    inst.advance(1.0);
+    assert_eq!(lamp(&mut inst), [0, 0, 255, 255], "{source}");
+
     // What a transition says, and what a state is. A machine called what a Shape is:
     // the Shape, which a listener moves, gets another name. The first state draws lots
     // (536) between its ways out: to the second (its name is the first's, so it has a
@@ -4479,6 +4521,11 @@ fn a_rive_file_comes_in_with_its_view_model() {
     machine.extend([(65, vec![(151, U(1))]), (482, vec![])]);
     machine.extend(side(472, 634, &[7], 0));
     machine.push((481, vec![(647, B(true))]));
+    // (And one that, as it starts (980: 2), sets the number to 4 and the bool on, each the
+    // property it holds bound back; after a condition, on an input the machine has not.)
+    machine.extend([(65, vec![(151, U(1))]), (68, vec![(155, U(0))])]);
+    machine.extend([(473, vec![(636, F(4.0))]), bind(636, &[0, 0], vec![(587, U(1))]), (487, vec![(980, U(2))])]);
+    machine.extend([(472, vec![(634, B(true))]), bind(634, &[0, 3], vec![(587, U(1))]), (487, vec![(980, U(2))])]);
     // A listener of the machine's, for a change of the enum (11, its path 0, 5): it turns
     // the bool on, adds 1 to the number (from itself through the converter that adds 1),
     // fires the trigger, and sets the string (which Zuri's Actions do not: said).
@@ -4531,7 +4578,14 @@ fn a_rive_file_comes_in_with_its_view_model() {
     assert!(said.contains(&"ListenerViewModelChange (5)".to_string()), "{said:?}");
     assert!(said.contains(&"what a listener for a change of the view model brings to the pointer (it has no pointer)".to_string()), "{said:?}");
     let transitions = all(&machined, "Transition");
-    assert_eq!(transitions.len(), 5, "{said:?} {transitions:?}");
+    assert_eq!(transitions.len(), 6, "{said:?} {transitions:?}");
+    assert_eq!(
+        transitions[5]["children"],
+        json!([
+            { "type": "Action", "input": "x", "action": "set", "value": 4.0 },
+            { "type": "Action", "input": "on", "action": "set", "value": 1 }
+        ])
+    );
     assert_eq!(
         transitions[1]["children"],
         json!([

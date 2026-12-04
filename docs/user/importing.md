@@ -464,6 +464,12 @@ What is imported:
   host's, as Rive finds it in what the host hands down. futuristic's 208 binds by name all
   come in.
   character-selection's menu now opens a character's page when clicked.
+- What a transition does to an input or a view-model property (Rive's listener actions on
+  a transition: they were counted among the layer's states, which sent futuristic's entry
+  to the exit): an `Action` of the Transition, done as it starts; an event it fires, its
+  `emit`; what it does to the focus is said. Rive's done as it ends
+  is the same where the transition takes no time; where it takes time it is done as it
+  starts, and said. futuristic's launch now brings up its dashboard (`dashboardReady`).
 
 What is not imported: the command says which of these a file has ("not imported: ...";
 `notes` with `--json` and from the MCP tool).
@@ -477,7 +483,8 @@ What is not imported: the command says which of these a file has ("not imported:
   state stacked as Rive's (a State's `stack`: over the frame before, or over the design
   values where Rive's 1D blend resets; its direct state never does), and nothing is said. A direct blend by an input goes by a number up to 1, where
   Rive's goes to 100 (it comes in, and is said: give it a hundredth); events a state
-  fires as it is come to or left, and a second event of one transition or listener;
+  fires as it is come to or left, and what a state does then; a second event
+  of one transition or listener;
   a trigger of a view model that a transition fires; the wait before a blend is left
   (Rive waits on one of the blend's animations, Zuri on a state's own: it is left at
   once); transitions with a condition on a view model's property through a converter
