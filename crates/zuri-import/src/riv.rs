@@ -396,7 +396,16 @@ const CONSTRAINTS: [&str; 7] =
 /// Why a clipping is left out.
 const NOT_ONE: &str = "clipping by what is not in the document (it is drawn whole)";
 const SEVERAL: &str = "clipping by what holds several Shapes and is no group (a layout: it is drawn whole)";
-const NO_SHAPE: &str = "clipping by what has no Shape that shows (Rive draws nothing of what is clipped: it is drawn whole)";
+
+/// Whether a Rive key of `key` places what it keys, or what is in it: its place, turn and
+/// size, a bone's length, a root bone's place.
+fn places_it(key: u64) -> bool {
+    matches!(key, 13..=17 | 89..=91)
+}
+
+/// The place of nothing: what a ClippingShape clips to where what it names holds no Shape
+/// that shows. Rive's clips all of it away, and Zuri's Clip to a group with nothing in it.
+const NOTHING: usize = usize::MAX;
 
 /// A point of a path that is bound to bones: its four shares, each with the bone it is
 /// of (one past the last for the bone that stands still).
@@ -2622,21 +2631,32 @@ impl<'a> Riv<'a> {
             self.leave("holes that are no path of points in a clockwise fill (they fill)");
         }
         let marked = |paint: &usize| {
-            self.objects[*paint].name() == "Stroke" && self.inside[*paint].iter().any(|of| matches!(self.objects[*of].name(), "TrimPath" | "DashPath"))
+            let (of, trimmed) = (&self.objects[*paint], |kinds: &[&str]| self.inside[*paint].iter().any(|of| kinds.contains(&self.objects[*of].name())));
+            (of.name() == "Stroke" && trimmed(&["TrimPath", "DashPath"])) || (of.name() == "Fill" && of.u("fillRule", 0) != 2 && trimmed(&["TrimPath"]))
         };
         if self.backwards(i) && self.up[i].is_some_and(|shape| self.inside[shape].iter().any(marked)) {
-            self.leave("paths a clockwise fill draws backwards, beside a trimmed or dashed stroke (it runs from the other end)");
+            self.leave("paths a clockwise fill draws backwards, beside a trimmed or dashed stroke or another trimmed fill (it runs from the other end)");
+        }
+        // (And what a constraint follows along the Shape's outline: Rive's goes as drawn.)
+        let followed = self.up[i]
+            .is_some_and(|shape| self.aims.iter().any(|(constraint, target)| *target == shape && self.objects[*constraint].name() == "FollowPathConstraint"));
+        if self.backwards(i) && followed {
+            self.leave("paths a clockwise fill draws backwards, that a constraint follows (it goes the other way)");
         }
         // (Rive's other fills, and clips to the Shape, have it as drawn: Zuri's the one way.
         // That matters to the nonzero rule where the Shape has several paths, and to a clip
         // by the clockwise rule.)
         let shape = self.up[i].unwrap_or(i);
         let several = self.inside[shape].iter().filter(|path| self.shows(**path)).count() > 1;
-        let nonzero = |paint: &usize| {
-            let paint = &self.objects[*paint];
-            paint.name() == "Fill" && paint.u("fillRule", 0) == 0 && paint.u("isVisible", 1) != 0
-        };
-        let clips = self.sources.iter().filter(|(_, source)| **source == Ok(shape)).map(|(clip, _)| self.objects[*clip].u("fillRule", 0)).collect::<Vec<_>>();
+        let nonzero = |paint: &usize| self.objects[*paint].name() == "Fill" && self.objects[*paint].u("fillRule", 0) == 0 && self.showing(*paint);
+        // (Of clips to it, or to what holds it.)
+        let holding: Vec<usize> = std::iter::successors(Some(shape), |at| self.up[*at]).collect();
+        let clips = self
+            .sources
+            .iter()
+            .filter(|(_, source)| source.is_ok_and(|source| holding.contains(&source)))
+            .map(|(clip, _)| self.objects[*clip].u("fillRule", 0))
+            .collect::<Vec<_>>();
         let shared = clips.contains(&2) || several && (clips.contains(&0) || self.inside[shape].iter().any(nonzero));
         if self.backwards(i) && shared {
             self.leave("paths a clockwise fill draws backwards, in a Shape of several paths that a nonzero fill or a clip has as well, or that a clockwise clip has (they have it backwards too)");
@@ -2809,11 +2829,13 @@ impl<'a> Riv<'a> {
     /// Whether the Shape of the path `i` has a fill that shows by the clockwise rule.
     fn clockwise(&self, i: usize) -> bool {
         self.up[i].is_some_and(|shape| {
-            self.inside[shape]
-                .iter()
-                .map(|paint| &self.objects[*paint])
-                .any(|paint| paint.name() == "Fill" && paint.u("fillRule", 0) == 2 && paint.u("isVisible", 1) != 0)
+            self.inside[shape].iter().any(|paint| self.objects[*paint].name() == "Fill" && self.objects[*paint].u("fillRule", 0) == 2 && self.showing(*paint))
         })
+    }
+
+    /// Whether the paint `paint` shows, at rest or by a key of its `isVisible` (41).
+    fn showing(&self, paint: usize) -> bool {
+        self.objects[paint].u("isVisible", 1) != 0 || self.moving.contains(&(paint, 41))
     }
 
     /// Where the object `i` stands in its artboard, in the design: its own place, turn
@@ -4476,7 +4498,9 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         // than `DEEPEST`.)
         let mut holds: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
         // (A Shape with no path that shows is none, nor is one in what a Solo does not show.)
-        for &shape in places.iter().filter(|at| objects[**at].name() == "Shape" && r.inside[**at].iter().any(|path| r.shows(*path))) {
+        for &shape in
+            places.iter().filter(|at| objects[**at].name() == "Shape" && r.inside[**at].iter().any(|path| r.shows(*path)) && r.reaches(**at, places[0]))
+        {
             for here in std::iter::successors(Some(shape), |at| r.up[*at]).take(2 * DEEPEST + 1) {
                 let held = holds.entry(here).or_default();
                 *held = (held.0 + 1, shape);
@@ -4484,18 +4508,24 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         }
         // (One that is off at rest is none, but where it is keyed on: then Zuri's `clip`.)
         let keyed_on = |clip: usize| anims.iter().flat_map(|anim| &anim.tracks).any(|track| track.0 == Some(clip) && track.1 == 94);
+        let rooted =
+            |at: usize| std::iter::successors(Some(at), |at| place_of(&objects[*at], "parentId", places)).take(2 * DEEPEST + 1).any(|at| at == places[0]);
         for &clip in places.iter().filter(|at| objects[**at].name() == "ClippingShape" && (objects[**at].u("isVisible", 1) != 0 || keyed_on(**at))) {
-            let source = match place_of(&objects[clip], "sourceId", places).and_then(|source| Some((source, *holds.get(&source)?))) {
-                Some((_, (1, shape))) => Ok(shape),
+            let source = match place_of(&objects[clip], "sourceId", places).map(|source| (source, holds.get(&source).copied())) {
+                Some((_, Some((1, shape)))) => Ok(shape),
                 // (What holds several is a group in Zuri, or a Shape that is: a layout clips
                 // by its box.)
-                Some((source, _)) if ["Node", "Solo", "Bone", "RootBone", "Shape"].contains(&objects[source].name()) => Ok(source),
-                Some(_) => Err(SEVERAL),
-                None => Err(NO_SHAPE),
+                Some((source, Some(_))) if ["Node", "Solo", "Bone", "RootBone", "Shape"].contains(&objects[source].name()) => Ok(source),
+                Some((_, Some(_))) => Err(SEVERAL),
+                // (What is in the artboard, by the file, and holds no Shape that shows, a Solo's not
+                // shown among them, clips all away; what nothing holds is not there to clip to.)
+                Some((source, None)) if rooted(source) => Ok(NOTHING),
+                Some((_, None)) => Err(NOT_ONE),
+                None => Err(NOT_ONE),
             };
             r.sources.insert(clip, source);
         }
-        let clipped: Vec<usize> = places.iter().filter_map(|at| r.sources.get(at)?.ok()).collect();
+        let clipped: Vec<usize> = places.iter().filter_map(|at| r.sources.get(at)?.ok()).filter(|source| *source != NOTHING).collect();
         // The paths that are bound to bones, and their bones, which a Skin finds by name.
         // (What a constraint places: what it is in, and for one that reaches up a chain of
         // bones, so many of those above.)
@@ -4653,6 +4683,11 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             r.boxes.entry(*target).or_insert_with(|| given.give(&name, &|name| !heard.contains_key(name)));
         }
         r.still = still.then(|| given.give("still", &|name| !heard.contains_key(name)));
+        // (And the group with nothing in it, where a clip is to nothing.)
+        r.names.remove(&NOTHING);
+        if places.iter().any(|clip| r.sources.get(clip) == Some(&Ok(NOTHING))) {
+            r.names.insert(NOTHING, given.give("nothing", &|name| !heard.contains_key(name)));
+        }
         let events = r.events_of(places);
         let (w, h) = (from.f("width", 0.0), from.f("height", 0.0));
         // What is in an artboard, and its own paints, are placed from its origin, a point of its box.
@@ -4682,6 +4717,11 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         // (The bone that stands still, for the points that no bone holds: where Rive's
         // world is, from the artboard's origin.)
         drawn.extend(r.still.iter().map(|still| json!({ "type": "Bone", "name": still })));
+        // (Where a clip to it was made.)
+        if !places.iter().any(|clip| r.sources.get(clip) == Some(&Ok(NOTHING)) && r.made.contains(clip)) {
+            r.names.remove(&NOTHING);
+        }
+        drawn.extend(r.names.get(&NOTHING).map(|nothing| json!({ "type": "Node", "name": nothing })));
         let clips = r.clips(i);
         if origin != (0.0, 0.0) || !clips.is_empty() {
             drawn.extend(clips);
@@ -4695,7 +4735,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         // (What holds several Shapes is clipped to as it is in the document: of this
         // artboard's clips, whose names are this artboard's.)
         let sources = r.sources.iter().filter(|(clip, _)| places.contains(clip)).filter_map(|(_, source)| source.ok());
-        whole.extend(sources.filter(|at| r.made.contains(at)).filter_map(|at| r.names.get(&at).cloned()));
+        whole.extend(sources.filter(|at| r.made.contains(at) || *at == NOTHING).filter_map(|at| r.names.get(&at).cloned()));
         for o in drawn.iter_mut() {
             r.aim(o, &mut unaimed);
             settle(o, &whole, &bones, &mut gone);
@@ -4765,7 +4805,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                         r.leave("joysticks in what is turned or flipped (their box is upright and unflipped)");
                     }
                     let moved = |at: &usize| {
-                        (13..=17).any(|key| r.moving.contains(&(*at, key)))
+                        r.moving.range((*at, 0)..(*at + 1, 0)).any(|(_, key)| places_it(*key))
                             || held.contains(at)
                             || objects[*at].name() == "LayoutComponent"
                             || r.inside[*at].iter().any(|c| objects[*c].name().ends_with("Constraint"))
@@ -4782,9 +4822,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 let (Some(name), Some(anim)) = (animated.get(index), anims.get(index)) else { continue };
                 // (Zuri's may not move a joystick's handle, nor what one follows: Rive's may.)
                 let loops = anim.tracks.iter().any(|(object, key, _)| {
-                    object.is_some_and(|at| {
-                        (objects[at].name() == "Joystick" && matches!(key, 299 | 300)) || (matches!(key, 13..=17 | 89..=91) && followed.contains(&at))
-                    })
+                    object.is_some_and(|at| (objects[at].name() == "Joystick" && matches!(key, 299 | 300)) || (places_it(*key) && followed.contains(&at)))
                 });
                 if loops {
                     r.leave("joysticks posing what moves a joystick's handle (the axis is left out)");

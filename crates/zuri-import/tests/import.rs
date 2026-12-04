@@ -895,7 +895,38 @@ fn a_rive_file_comes_in_with_its_shapes() {
     // (Its trimmed stroke runs from the other end in Zuri, Rive's the way it was drawn: said.
     // A hole that is no path of points Rive draws backwards too, and Zuri's cannot be: said.)
     let trimmed = vec![(STROKE, vec![(parent, U(1))]), (SOLID, vec![(parent, U(9))]), (47, vec![(parent, U(9)), (114, F(0.5))])];
-    assert_eq!(wound(vec![(128, U(2))], trimmed).1, ["paths a clockwise fill draws backwards, beside a trimmed or dashed stroke (it runs from the other end)"]);
+    let ends = "paths a clockwise fill draws backwards, beside a trimmed or dashed stroke or another trimmed fill (it runs from the other end)";
+    assert_eq!(wound(vec![(128, U(2))], trimmed).1, [ends]);
+    // (So does another fill that is trimmed; and what a constraint follows along it (165),
+    // Rive's as drawn: said.)
+    let trimmed_fill = vec![(FILL, vec![(parent, U(1))]), (SOLID, vec![(parent, U(9))]), (47, vec![(parent, U(9)), (115, F(0.5))])];
+    assert_eq!(wound(vec![(128, U(2))], trimmed_fill).1, [ends]);
+    let following = vec![(NODE, vec![(parent, U(0))]), (165, vec![(parent, U(9)), (173, U(1))])];
+    assert!(wound(vec![(128, U(2))], following)
+        .1
+        .contains(&"paths a clockwise fill draws backwards, that a constraint follows (it goes the other way)".to_string()));
+    // (A clockwise clip to a group that holds the Shape and another has it too.)
+    let grouped = vec![
+        (23, vec![]),
+        artboard("Main"),
+        (NODE, vec![(parent, U(0))]),
+        (SHAPE, vec![(parent, U(1))]),
+        (POINTS_PATH, vec![(parent, U(2)), (closed, B(true)), (128, U(2))]),
+        (STRAIGHT, vec![(parent, U(3)), (vx, F(50.0)), (vy, F(25.0))]),
+        (STRAIGHT, vec![(parent, U(3)), (vx, F(50.0)), (vy, F(75.0))]),
+        (STRAIGHT, vec![(parent, U(3)), (vx, F(150.0)), (vy, F(75.0))]),
+        (FILL, vec![(parent, U(2)), (40, U(2))]),
+        (SOLID, vec![(parent, U(7))]),
+        (SHAPE, vec![(parent, U(1))]),
+        (RECTANGLE, vec![(parent, U(9)), (path_w, F(20.0)), (path_h, F(20.0))]),
+        (42, vec![(parent, U(0)), (92, U(1)), (93, U(2))]),
+    ];
+    assert!(scene(grouped).2.iter().any(|note| note.starts_with("paths a clockwise fill draws backwards, in a Shape")));
+    // (A clockwise fill hidden at rest that an animation shows turns it about too.)
+    let mut shown = square(vec![(128, U(2))], 2);
+    shown[8].1.push((41, B(false)));
+    shown.extend([(ANIMATION, vec![]), (25, vec![(51, U(7))]), (26, vec![(53, U(41))]), (84, vec![(67, U(0)), (181, B(true))])]);
+    assert!(scene(shown).1.contains("M150 25 L150 75"));
     let mut holed = vec![(23, vec![]), artboard("Main")];
     holed.extend(boxed(1, 60.0, 0xffff_0000));
     holed[3].1.push((770, B(true)));
@@ -1947,7 +1978,7 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
     };
     let at = |px: &[u8], x: u32| pixel(px, 200, x, 50);
     let (red, green, none) = ([255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 0, 0]);
-    let no_shape = "clipping by what has no Shape that shows (Rive draws nothing of what is clipped: it is drawn whole)";
+    let no_source = "clipping by what is not in the document (it is drawn whole)";
 
     // A group (place 1) that holds a red bar right across (2 to 5), clipped to a
     // hidden square at 50 (6 to 9): the bar shows where the square is, and the square,
@@ -2000,8 +2031,8 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
     // Clipped to a group that holds one Shape: to that Shape. To a group that holds two,
     // or to a Shape that holds a Shape (which is a group in the document): to all of
     // them, each where it stands (two side by side: the second 50 further on). To one that
-    // holds none: not clipped, and said.
-    let grouped = |held: &[u64]| {
+    // holds none: all clipped away, as Rive's (a Clip to a group with nothing in it).
+    let grouped_objects = |held: &[u64]| {
         let mut objects = vec![(2, vec![(parent, U(0))])];
         objects.extend(boxed(2, 1, 100.0, 200.0, 0xffff_0000, 0));
         objects.push((2, vec![(parent, U(0))]));
@@ -2010,8 +2041,9 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
         }
         // (The bar itself is what is clipped here, not its group.)
         objects.push((42, vec![(parent, U(2)), (92, U(6))]));
-        scene(objects)
+        objects
     };
+    let grouped = |held: &[u64]| scene(grouped_objects(held));
     let (px, _, notes) = grouped(&[6]);
     assert_eq!((at(&px, 50), at(&px, 150), notes.len()), (red, none, 0));
     for held in [&[6, 6][..], &[6, 7]] {
@@ -2020,7 +2052,21 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
         assert_eq!((at(&px, 50), at(&px, 75), at(&px, 100), notes.len(), source.contains("Clip")), (red, none, side_by_side, 0, true), "{held:?}");
     }
     let (px, source, notes) = grouped(&[]);
-    assert_eq!((at(&px, 150), notes, source.contains("Clip")), (red, vec![no_shape.to_string()], false));
+    assert_eq!((at(&px, 50), at(&px, 150), notes.len(), source.contains(r#""source": "nothing""#)), (none, none, 0, true), "{notes:?} {source}");
+    // (Nor where the clip to nothing is not made: here what it is in is held by nothing.)
+    let mut unmade = grouped_objects(&[]);
+    unmade[0].1 = vec![(parent, U(99))];
+    assert!(!scene(unmade).1.contains("nothing"));
+    // (The group with nothing in it is of that artboard alone: a second has none.)
+    let board = (1, vec![(7, F(200.0)), (8, F(100.0))]);
+    let second = [vec![board.clone()], grouped_objects(&[]), vec![board]].concat();
+    let (source, _) = import_bytes("two.riv", &riv_bytes(7, &[], &second)).unwrap();
+    assert_eq!(source.matches(r#""name": "nothing""#).count(), 1, "{source}");
+    // (To what is not in the file at all: Rive's leaves it out, and it is drawn whole: said.)
+    let mut astray = clipped(vec![]);
+    astray.last_mut().unwrap().1 = vec![(parent, U(1)), (92, U(99))];
+    let (px, source, notes) = scene(astray);
+    assert_eq!((at(&px, 150), notes, source.contains("Clip")), (red, vec![no_source.to_string()], false));
     // (A layout that holds several is no group in Zuri: a Clip to it would be to its box.)
     let mut laid = vec![(2, vec![(parent, U(0))])];
     laid.extend(boxed(2, 1, 100.0, 200.0, 0xffff_0000, 0));
@@ -2049,8 +2095,13 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
     objects.push((2, vec![(parent, U(6))]));
     objects.extend(boxed(13, 12, 150.0, 40.0, 0xff00_ff00, 1));
     objects.push((42, vec![(parent, U(1)), (92, U(6))]));
-    let (px, _, notes) = scene(objects);
+    let (px, _, notes) = scene(objects.clone());
     assert_eq!((at(&px, 50), at(&px, 150), notes.len()), (none, red, 0));
+    // (To a Shape in what the Solo does not show: it has no Shape that shows, and all is
+    // clipped away, as Rive's.)
+    objects.last_mut().unwrap().1 = vec![(parent, U(1)), (92, U(8))];
+    let (px, _, notes) = scene(objects);
+    assert_eq!((at(&px, 50), at(&px, 150), notes.len()), (none, none, 0));
     // (A Shape that holds a group or a Shape is a group in the document: the Clip is to
     // that group, which holds the Shape.)
     for held in [2, 3] {

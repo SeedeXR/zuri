@@ -5,6 +5,44 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 00:08:57 - Session 4 (continued): a clip to nothing clips all away
+
+**Found at the start of this unit.** 66295eb (paths drawn backwards) on `ci`, its waiter on
+CI. "clipping by what has no Shape that shows" (studiorun 12, character-selection 1): Rive
+draws nothing of what is clipped, Zuri drew it whole. Zuri's Clip to a group with nothing in
+it clips all away already (schema). Measured again with each file's state machine playing
+(`states.html?sm=`, not `player.html`, which plays a file's first animation): the last entry's
+numbers were of the first animation. By the machine, 66295eb took hard-choice from 6.90 to
+3.60 % off Rive's player (what is left: the car's idle bounce, timing) and futuristic from
+0.92 to 0.73; studiorun at rest is 0.13 % off (its 74 % was the first animation).
+
+**Done.** Importer only: a ClippingShape whose source is in the artboard (by the file's
+parents) and holds no Shape that shows (a Solo's unshown branch counts as none, `reaches`)
+is a Clip to a group with nothing in it (`NOTHING`, a place past the last; the group is named
+`nothing` and put in the artboard where such a Clip is made). A source that nothing holds or
+that is not in the file is drawn whole, said as "clipping by what is not in the document".
+From this unit's code review, of the last unit's: a trimmed fill beside a path drawn
+backwards, and a constraint that follows it, are said; clips to what holds the Shape count;
+a clockwise fill shown by a key counts (`showing`); the joystick's "in what moves" check takes
+a bone's length and a root bone's place too (`places_it`, one helper for both checks).
+importing.md, todo, the samples' notes.
+
+**Verified.** `a_rive_file_comes_in_with_its_clips_and_trims` (a group of no Shape: all
+clipped away, Clip to `nothing`; a source not in the file: drawn whole, said; a clip not made:
+no `nothing`; a second artboard: none; a Shape in an unshown Solo branch: all clipped away;
+the keyed clip of a source held by nothing, as before), `..._shapes` (the trimmed fill, the
+constraint, a clockwise clip to the group, a fill shown by a key). Mutations: 5 of 5, then 8
+of 8 killed (`mutate_nothing.py`, `mutate_nothing2.py`). Against Rive's player:
+character-selection 1.93 % off, now 0.78; studiorun at rest as before (what is clipped is not
+on its first screen). Lite unchanged (importer only). Reviews: ponytail (one note for what is
+not there: taken). Code review: all taken, as above, and the orphan source (the Solo fix
+first counted it as nothing; the keyed-clip test caught it: by the file's parents now).
+Gates: verify.sh green here; CI and the engines by the waiter.
+
+**Open.** The rest of Milestone 1 as in todo.md.
+
+---
+
 ## 2026-12-04 23:50:52 - Session 4 (continued): a path Rive draws backwards for a clockwise fill
 
 **Found at the start of this unit.** e59d68f (joysticks in groups) on `main` by its waiter (CI

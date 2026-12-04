@@ -234,10 +234,12 @@ What is imported:
   marked as drawn the other way, or as a hole (not both), Rive draws backwards for a
   clockwise fill (its `path_composer.cpp`, measured against its player on 2026-12-04):
   it comes in drawn backwards, so it fills (a hole cuts). Its stroke, where trimmed or
-  dashed, then runs from the other end (Rive's goes the way it was drawn), a hole
+  dashed, and another fill that is trimmed, then run from the other end, and a
+  constraint that follows it goes the other way (Rive's go the way it was drawn), a hole
   that is a rectangle, an ellipse, a polygon, a star or a triangle fills, and a nonzero
-  fill of the same Shape of several paths, a clip to it by that rule, or a clockwise clip
-  to it, has it backwards too (Rive's have it as drawn): each said.
+  fill of the same Shape of several paths, a clip to it or to what holds it by that rule,
+  or a clockwise clip so, has it backwards too (Rive's have it as drawn): each said. A
+  clockwise fill that is hidden but shown by a key counts as one that shows.
 - Images, each with the picture it shows: a picture that is in the file comes into
   the document as an ImageAsset, with its bytes as the file has them (PNG, JPEG or
   WebP: a host decodes them) and its size where the file says it, once however many
@@ -674,11 +676,13 @@ What is not imported: the command says which of these a file has ("not imported:
 - A rounded corner of a path that bones bend is rounded as it stands in the design,
   and its curve is carried by the bones of its corner: Rive rounds it again as it
   bends. A key of such a rounding is left out and said.
-- Clipping by what has no Shape that shows at all, which in Rive draws nothing of what
-  is clipped: it is drawn whole, and said. (Clipping by a group that holds several
-  Shapes, or by a Shape that holds others, comes in: a Clip to a group clips to all
-  the Shapes drawn in it, as Rive's.) So is clipping by what is left out of the
-  document, and by a layout that holds several Shapes (a Clip to it would be to its box).
+- Clipping by what is not in the file, or that nothing holds: it is drawn whole, and
+  said (Rive's leaves the clip out). So is clipping by what is left out of the document, and by a layout that
+  holds several Shapes (a Clip to it would be to its box). (Clipping by a group that
+  holds several Shapes, or by a Shape that holds others, comes in: a Clip to a group
+  clips to all the Shapes drawn in it, as Rive's; and by what has no Shape that shows at
+  all, a Solo's that it does not show among them, since 2026-12-05: a Clip to a group
+  with nothing in it, named `nothing`, so all is clipped away, as Rive draws nothing of it.)
 - Rounded corners on
   polygons and stars, corners rounded inwards, the additive
   blend mode, and a path inside a group that is inside a Shape.
