@@ -5,6 +5,49 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 00:38:10 - Session 4 (continued): a color or a string Property keyed (Rive's custom colors and strings)
+
+**Found at the start of this unit.** 66295eb (paths drawn backwards) on `main` (CI success,
+engines exit 0); fec3d4e (clips to nothing) on `ci`, its waiter on CI. futuristic keys custom
+colors (6) and a string (1), bound back to its view model: Zuri keyed no color nor string
+Property. Rive's AnimationReset (`animation_reset.cpp`, read) keeps colors as numbers.
+
+**Done.** Core: a Track keys a Property of any kind but a trigger (`json.rs`); a color's and
+a string's keys are of its kind (`file.rs`, by the Property's type); a color mixes as colors do,
+in a fade from where it began (its place in `pose`, restored as a number's; not in a state
+stacked as Rive's, where it is laid over what it is each frame: a ponytail), a string whole from
+half way. The compiler refuses a key of another kind than its Property's (a color to a string, a
+number to a color; a string that begins with # is a `textValue`). Importer: a custom color or
+string bound back, as it is, to its kind of the view model is that Property, its keys colors or
+strings; a fed custom is no longer said as an object passed over; a blend of Rive's that resets
+of an animation that keys a custom color is said. format.md, importing.md, parity, todo, the
+sample's notes (futuristic: 9 notes gone; one note that a custom's own value is not written to
+the view model as Rive's writes it, now of 3). LITE_LIMIT raised from 97,600 to 97,800 (the owner's
+rule: savings first, then a raise with its reason): 97,600 here against 97,385 before; forms
+measured, written in build.mjs (helpers for any kind 97,853; the pose filtered 97,752; guarded by
+the state's kind 97,600, in; the color out of the pose 97,472, a fade of it chasing itself).
+
+**Verified.** `an_animation_keys_a_view_model_property` (a color between keys; a string from
+half way; a fade from a state keying neither, in tenths: half way at half way; keys of the wrong
+kind refused), `a_rive_file_comes_in_with_its_view_model` (the color's and the string's Tracks,
+no custom said; the resetting blend said), `..._clips_and_trims` (a clip of the whole artboard to
+nothing). Mutations: 12 of 12 (three first survived: the fade test added), then 4 of 4 killed
+(`mutate_custom.py`, `mutate_custom2.py`, `mutate_custom3.py`). futuristic at rest as before
+against Rive's player by its machine (0.73 %): the colors are of the dashboard's states. Reviews:
+ponytail (lean already). Code review: a clip of the whole artboard to nothing was left out (the
+artboard's own Clip made after the check: fixed, tested); keys of another kind than their
+Property's (refused, tested); a color in a stacked state is not put back to its design value
+(said by the importer where Rive's blend resets; the core's ponytail names it); a source deeper
+than the walks (declined: DEEPEST bounds what a document can hold); a test of the bone keys
+(declined: `places_it` is one helper, and its mutation was killed by the root-bone test); the
+tripwire's raise (declined: the owner's rule allows it after savings, written in build.mjs); the
+handover (this entry). Gates: verify.sh green here; CI and the engines by the waiter.
+
+**Open.** A custom property's own value written to the view model as it starts, as Rive's
+(said, 3 in futuristic). The rest of Milestone 1 as in todo.md.
+
+---
+
 ## 2026-12-05 00:08:57 - Session 4 (continued): a clip to nothing clips all away
 
 **Found at the start of this unit.** 66295eb (paths drawn backwards) on `ci`, its waiter on

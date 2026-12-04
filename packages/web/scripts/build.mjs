@@ -37,8 +37,14 @@ mkdirSync(dist, { recursive: true });
 // here. Raised from 97,400 the same day for a Rectangle's corners each a radius of their own
 // (hard-choice keys them apart): about 160 bytes, 97,311 here; a corner's fallback to the first
 // moved into the JSON compiler to keep it out of the player, and a loop for the four corners
-// measured larger.)
-const LITE_LIMIT = 97_600; // bytes, brotli: a tripwire, not the budget (100 KB)
+// measured larger. Raised from 97,600 on 2026-12-05 for keys of a color or a string Property
+// (Rive's keyed custom colors and strings: futuristic keys 7) and a color's place in a fade's
+// start pose, as Rive's AnimationReset keeps colors: 97,600 here, against 97,385 before, so
+// over in CI's build. Forms measured: helpers that read and write a Property of any kind,
+// 97,853; the pose filtered for stacked states, 97,752; the pose's color guarded by the
+// state's kind, 97,600 (in); the color left out of the pose, 97,472, a fade of a color then
+// chasing itself, unlike Rive's.)
+const LITE_LIMIT = 97_800; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

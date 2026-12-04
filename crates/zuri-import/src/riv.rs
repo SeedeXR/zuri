@@ -192,6 +192,9 @@ struct Riv<'a> {
     objects: &'a [Obj],
     /// Blend and direct states blend as Rive's (`stack`), as the person importing asked.
     rive_blend: bool,
+    /// The animations, by their number among the artboard's, that key a custom color that is
+    /// a Property: Zuri's blend that resets lays such a color over what it is.
+    tinting: BTreeSet<usize>,
     /// For each object, the objects inside it, in the order of the file.
     inside: Vec<Vec<usize>>,
     /// What is left out: a kind of thing, and how many of it.
@@ -1034,7 +1037,16 @@ impl<'a> Riv<'a> {
                     "BlendState1DInput" | "BlendState1DViewModel" => {
                         o.insert("kind".into(), json!("blend"));
                         if self.rive_blend {
-                            o.insert("stack".into(), json!(if from.u("flags", 0) & 2 != 0 { "design" } else { "frame" }));
+                            let reset = from.u("flags", 0) & 2 != 0;
+                            o.insert("stack".into(), json!(if reset { "design" } else { "frame" }));
+                            // (Zuri's puts a number back to its design value, not a color.)
+                            let ids = state
+                                .parts
+                                .iter()
+                                .filter_map(|with| objects[with.at].get("animationId").map(|_| objects[with.at].u("animationId", 0) as usize));
+                            if reset && ids.into_iter().any(|id| self.tinting.contains(&id)) {
+                                self.leave("blends that reset, of animations that key a custom color (it is laid over what it is, not put back first)");
+                            }
                         } else if state
                             .parts
                             .iter()
@@ -2339,6 +2351,8 @@ impl<'a> Riv<'a> {
             }
             // (Type 9 was the PathComposer of older files: every Shape has one, and it draws nothing.)
             "" if from.ty == 9 => None,
+            // (A custom property that is a Property of the view model is that, not passed over.)
+            _ if self.fed.contains_key(&i) => None,
             _ => {
                 self.pass(i);
                 None
@@ -3540,11 +3554,19 @@ impl<'a> Riv<'a> {
         }
         let key = o.u("propertyKey", 0);
         let property = u16::try_from(key).ok().and_then(property).map_or("", |property| property.0);
-        // A custom property bound only back, as it is, to a number or a bool of the view model
-        // is that Property: what keys it keys the Property. (Zuri keys no color nor string.)
+        // A custom property bound only back, as it is, to a number, a bool, a color or a string
+        // of the view model is that Property: what keys it keys the Property.
         // (Not one that writes once (4): Rive's leaves the value to what else changes it.)
         if property == "propertyValue" && o.u("flags", 0) & 7 == 1 && self.converted(o) == Some(SAME) {
-            let kinds = |(_, of): &(String, &str)| matches!((class, *of), ("CustomPropertyNumber", "number") | ("CustomPropertyBoolean", "bool"));
+            let kinds = |(_, of): &(String, &str)| {
+                matches!(
+                    (class, *of),
+                    ("CustomPropertyNumber", "number")
+                        | ("CustomPropertyBoolean", "bool")
+                        | ("CustomPropertyColor", "color")
+                        | ("CustomPropertyString", "string")
+                )
+            };
             if let Some((name, _)) = self.source(o).ok().filter(kinds) {
                 // (Rive's bind writes the custom property's value to the view model as it starts.)
                 if self.objects[to].get("propertyValue").is_some() {
@@ -4039,6 +4061,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
     let mut r = Riv {
         objects: &objects,
         rive_blend,
+        tinting: BTreeSet::new(),
         inside,
         left: BTreeMap::new(),
         stack: Vec::new(),
@@ -4717,12 +4740,12 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         // (The bone that stands still, for the points that no bone holds: where Rive's
         // world is, from the artboard's origin.)
         drawn.extend(r.still.iter().map(|still| json!({ "type": "Bone", "name": still })));
-        // (Where a clip to it was made.)
+        // (Where a clip to it was made, the artboard's own among them.)
+        let clips = r.clips(i);
         if !places.iter().any(|clip| r.sources.get(clip) == Some(&Ok(NOTHING)) && r.made.contains(clip)) {
             r.names.remove(&NOTHING);
         }
         drawn.extend(r.names.get(&NOTHING).map(|nothing| json!({ "type": "Node", "name": nothing })));
-        let clips = r.clips(i);
         if origin != (0.0, 0.0) || !clips.is_empty() {
             drawn.extend(clips);
             drawn = vec![json!({ "type": "Node", "x": num(origin.0), "y": num(origin.1), "children": drawn })];
@@ -4914,7 +4937,14 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 // (A nested artboard's input keyed is its Property's `value`: a bool's held. So
                 // is a custom property that is a Property.)
                 if let (Some(fed), Some("nestedValue" | "propertyValue")) = (object.and_then(|at| r.fed.get(&at)).cloned(), of) {
-                    let held = matches!(objects[object.unwrap_or_default()].name(), "NestedBool" | "CustomPropertyBoolean");
+                    let kind = objects[object.unwrap_or_default()].name();
+                    let held = matches!(kind, "NestedBool" | "CustomPropertyBoolean");
+                    // (A color's keys are colors, a string's strings.)
+                    let turn = match kind {
+                        "CustomPropertyColor" => Turn::Color(1.0),
+                        "CustomPropertyString" => Turn::Text,
+                        _ => Turn::Same,
+                    };
                     let keys: Option<Vec<J>> = frames
                         .iter()
                         .enumerate()
@@ -4922,7 +4952,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                             "KeyFrameBool" if held => {
                                 Some(json!({ "type": "Key", "frame": num(objects[*k].u("frame", 0) as f64 - start), "value": objects[*k].u("value", 0), "interp": "hold" }))
                             }
-                            _ if !held => r.key(*k, frames.get(n + 1).copied(), &Turn::Same, start, places),
+                            _ if !held => r.key(*k, frames.get(n + 1).copied(), &turn, start, places),
                             _ => None,
                         })
                         .collect();
@@ -5221,6 +5251,10 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         if let Some(first) = from.get("defaultStateMachineId").map(|_| from.u("defaultStateMachineId", 0) as usize).filter(|first| *first < order.len()) {
             order[..=first].rotate_right(1);
         }
+        let tints = |anim: &Anim| {
+            anim.tracks.iter().any(|(object, ..)| object.is_some_and(|at| objects[at].name() == "CustomPropertyColor" && r.fed.contains_key(&at)))
+        };
+        r.tinting = anims.iter().enumerate().filter(|(_, anim)| tints(anim)).map(|(n, _)| n).collect();
         let made: Vec<J> = order
             .into_iter()
             .map(|at| {

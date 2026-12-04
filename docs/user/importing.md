@@ -483,12 +483,13 @@ What is imported:
   `emit`; what it does to the focus is said. Rive's done as it ends
   is the same where the transition takes no time; where it takes time it is done as it
   starts, and said. futuristic's launch now brings up its dashboard (`dashboardReady`).
-- A custom property (CustomPropertyNumber or CustomPropertyBoolean, 2026-12-04) bound only
-  back, as it is, to a number or a bool of the view model is that Property: what keys it
-  keys the Property. futuristic's speedometer then rises as Rive's does: its
-  `speedControl` 9.6 a second (Rive's player, measured), `speedValue` with it. A color's or
-  a string's, one bound from the view model or through a converter: said; so is one with a
-  value of its own, which Rive's bind writes to the view model as it starts.
+- A custom property (CustomPropertyNumber or CustomPropertyBoolean, 2026-12-04; a color's
+  and a string's, 2026-12-05) bound only back, as it is, to a property of its kind of the
+  view model is that Property: what keys it keys the Property. futuristic's speedometer
+  then rises as Rive's does: its `speedControl` 9.6 a second (Rive's player, measured),
+  `speedValue` with it; its `Primary Color` and `Gear` are keyed as Rive's. One bound from
+  the view model or through a converter: said; so is one with a value of its own, which
+  Rive's bind writes to the view model as it starts.
 - Listeners for an event reported (2026-12-04): Zuri's `event` Listener, which `hears` the
   Event by its name: one a nested artboard reports, its event as that artboard has it (Rive's
   resolves it there), or one of the artboard's own. hard-choice's switches report ON and OFF

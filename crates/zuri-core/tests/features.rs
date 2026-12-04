@@ -7085,10 +7085,78 @@ fn an_animation_keys_a_view_model_property() {
     let colored = r##"{ "zuri": 1, "children": [ { "type": "Artboard", "children": [
       { "type": "ViewModel", "children": [ { "type": "Property", "name": "tint", "valueType": "color" } ] },
       { "type": "Animation", "children": [ { "type": "Track", "target": "tint", "property": "colorValue", "children": [ { "type": "Key", "colorValue": "#ff0000" } ] } ] } ] } ] }"##;
-    for source in [colored.to_string(), colored.replace(r#""property": "colorValue""#, r#""property": "value""#)] {
-        let error = json::compile(&source, &|_| unreachable!()).expect_err("refused").to_string();
-        assert!(error.contains("a Property is keyed by its `value`, and only a number"), "{error}");
+    let error = json::compile(colored, &|_| unreachable!()).expect_err("refused").to_string();
+    assert!(error.contains("a Property is keyed by its `value`"), "{error}");
+    // (A color's and a string's `value` is keyed: the color mixed as colors are, between keys
+    // and in a fade from where it began; the string whole, from half way. A trigger's is not.)
+    let keyed = load(
+        r##"{ "type": "Artboard", "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "tint", "valueType": "color", "value": "#000000" },
+            { "type": "Property", "name": "said", "valueType": "string", "value": "no" }, { "type": "Property", "name": "go", "valueType": "bool" } ] },
+          { "type": "Animation", "name": "warm", "fps": 10, "duration": 10, "children": [
+            { "type": "Track", "target": "tint", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": "#000000" }, { "type": "Key", "frame": 10, "value": "#ff0000" } ] },
+            { "type": "Track", "target": "said", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": "no" }, { "type": "Key", "frame": 6, "value": "yes" } ] } ] },
+          { "type": "Animation", "name": "cold", "fps": 10, "duration": 10, "children": [
+            { "type": "Track", "target": "tint", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": "#0000ff" } ] } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+            { "type": "State", "name": "a", "animation": "warm", "children": [ { "type": "Transition", "to": "b", "blend": 1, "children": [ { "type": "Condition", "input": "go", "value": 1 } ] } ] },
+            { "type": "State", "name": "b", "animation": "cold" } ] } ] } ] }"##,
+    );
+    let mut inst = play(&keyed);
+    inst.advance(0.5);
+    let red = |inst: &Instance| inst.color("tint").map(|tint| [(tint >> 16) & 0xff, tint & 0xff]);
+    assert_eq!((red(&inst), inst.string("said")), (Some([128, 0]), Some("no")));
+    inst.advance(0.2);
+    assert_eq!((red(&inst), inst.string("said")), (Some([179, 0]), Some("yes")));
+    // (Faded half way to `cold`, from where it began: `warm` at its end (255) and `cold`'s
+    // blue, half of each.)
+    inst.set_bool("go", true);
+    inst.advance(0.5);
+    assert_eq!(red(&inst), Some([128, 128]));
+    // (Faded from a state that keys neither into one that keys both, in tenths of a second:
+    // the color from where it began, half way at half way, not a little further each frame;
+    // the string still its own before half way, the new one after.)
+    let mut inst = play(&load(
+        r##"{ "type": "Artboard", "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "tint", "valueType": "color", "value": "#000000" },
+            { "type": "Property", "name": "said", "valueType": "string", "value": "no" }, { "type": "Property", "name": "go", "valueType": "bool" } ] },
+          { "type": "Animation", "name": "cold", "fps": 10, "duration": 10, "children": [
+            { "type": "Track", "target": "tint", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": "#0000ff" } ] },
+            { "type": "Track", "target": "said", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": "cold" } ] } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+            { "type": "State", "name": "a", "children": [ { "type": "Transition", "to": "b", "blend": 1, "children": [ { "type": "Condition", "input": "go", "value": 1 } ] } ] },
+            { "type": "State", "name": "b", "animation": "cold" } ] } ] } ] }"##,
+    ));
+    inst.set_bool("go", true);
+    for _ in 0..3 {
+        inst.advance(0.1);
     }
+    assert_eq!(inst.string("said"), Some("no"));
+    for _ in 0..2 {
+        inst.advance(0.1);
+    }
+    assert_eq!((red(&inst), inst.string("said")), (Some([0, 128]), Some("cold")));
+    // (Each key gives a value of the Property's kind: a color to a string, or a number to a
+    // color, is refused; a string that begins with # is a `textValue`.)
+    let typed = |kind: &str, key: &str| {
+        let source = format!(
+            r##"{{ "zuri": 1, "children": [ {{ "type": "Artboard", "children": [
+          {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "it", "valueType": "{kind}" }} ] }},
+          {{ "type": "Animation", "children": [ {{ "type": "Track", "target": "it", "property": "value", "children": [ {{ "type": "Key", {key} }} ] }} ] }} ] }} ] }}"##
+        );
+        json::compile(&source, &|_| unreachable!()).map(|_| ()).map_err(|e| e.to_string())
+    };
+    assert!(typed("string", r##""value": "#ff0000""##).is_err_and(|e| e.contains("gives a string")));
+    assert!(typed("color", r#""value": 3"#).is_err_and(|e| e.contains("gives a color")));
+    assert!(typed("number", r#""value": "hi""#).is_err_and(|e| e.contains("gives a number")));
+    assert_eq!(
+        [typed("string", r##""textValue": "#1""##), typed("color", r##""value": "#ff0000""##), typed("number", r#""frame": 0"#)],
+        [Ok(()), Ok(()), Ok(())]
+    );
+    let trigger = r##"{ "zuri": 1, "children": [ { "type": "Artboard", "children": [
+      { "type": "ViewModel", "children": [ { "type": "Property", "name": "fire", "valueType": "trigger" } ] },
+      { "type": "Animation", "children": [ { "type": "Track", "target": "fire", "property": "value", "children": [ { "type": "Key", "value": 1 } ] } ] } ] } ] }"##;
+    assert!(json::compile(trigger, &|_| unreachable!()).is_err());
 }
 
 #[test]

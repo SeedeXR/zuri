@@ -334,10 +334,12 @@ and can paint its own box:
   time of the timeline, and it plays on backwards from there; a State's `exitTime`
   counts what has been played, either way.
 - A **Track** can also key a view-model Property: its `target` is the Property's name and
-  its `property` `value` (a number, a bool as 0 or 1, an enum's place); a Bind carries
-  it on, into a nested artboard too. In a cross-fade a number goes from what it was as
-  the fade began, and in a blend it is mixed as any value is (Rive's do the same); a bool
-  or an enum is whole from half way.
+  its `property` `value` (a number, a bool as 0 or 1, a color as `"#rrggbb"`, a string,
+  an enum's place; not a trigger); a Bind carries it on, into a nested artboard too. In a
+  cross-fade a number or a color goes from what it was as the fade began, and in a blend
+  it is mixed as any value is (Rive's do the same; a color in a `direct` state, or a
+  blend stacked as Rive's, mixes over what it is each frame); a bool, an enum or a string
+  is whole from half way.
 - A **Track** animates one property of one object. Any number or color property can be
   animated, including gradient stops, trim values, 3D rotation, shader parameters and font weight.
   The property has to be one the `target` has, and one that holds a value: a Stroke

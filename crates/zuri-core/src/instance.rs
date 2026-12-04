@@ -1016,7 +1016,26 @@ impl Instance {
             // one keyed by the second only goes on over what the frame before left, as a
             // node's value does, and Rive's.)
             if tr.node == NONE {
-                let (s, PVal::F(to)) = (tr.slot as usize, v) else { continue };
+                let s = tr.slot as usize;
+                // (A color's mixed as colors are; a string's whole from half way, as a bool's.)
+                let vm = &mut self.vm[s];
+                let to = match v {
+                    PVal::F(to) => to,
+                    PVal::C(to) => {
+                        let to = lerp_color(vm.color, to, mix);
+                        if to != vm.color {
+                            (vm.color, vm.touched, self.dirty) = (to, true, true);
+                        }
+                        continue;
+                    }
+                    PVal::S(to) => {
+                        if mix >= 0.5 && to != vm.text {
+                            (vm.text, vm.touched, self.dirty) = (to, true, true);
+                        }
+                        continue;
+                    }
+                    _ => continue,
+                };
                 let def = &self.def().vm[s];
                 let most = if def.ty == 5 { def.options.len().saturating_sub(1) as f32 } else { 1.0 };
                 let cur = self.vm[s].num;
@@ -1149,6 +1168,7 @@ impl Instance {
                 for (n, key, v) in &rt.base {
                     match (*key, v) {
                         (VM_KEY, PVal::F(v)) => self.vm[*n as usize].num = *v,
+                        (VM_KEY, PVal::C(v)) => self.vm[*n as usize].color = *v,
                         _ => self.set(*n, *key, v.clone()),
                     }
                 }
@@ -1179,11 +1199,18 @@ impl Instance {
         // a set of them if rigs of hundreds come.
         let mut out: Vec<(u32, u16, PVal)> = Vec::new();
         for tr in st.anim.into_iter().chain(st.blend.iter().map(|b| b.0)).flat_map(|a| &ab.anims[a].tracks) {
-            // (A number Property as its slot and `VM_KEY`: what a fade starts it from, as Rive's
-            // AnimationReset holds; a bool's or an enum's is whole from half way, from none.)
+            // (A number or a color Property as its slot and `VM_KEY`: what a fade starts it from,
+            // as Rive's AnimationReset holds; a bool's, an enum's or a string's is whole from half
+            // way, from none.)
             let (n, key, v) = match tr.node {
-                NONE if ab.vm[tr.slot as usize].ty != 0 => continue,
-                NONE => (tr.slot, VM_KEY, Some(PVal::F(self.vm[tr.slot as usize].num))),
+                NONE => match (ab.vm[tr.slot as usize].ty, &self.vm[tr.slot as usize]) {
+                    (0, vm) => (tr.slot, VM_KEY, Some(PVal::F(vm.num))),
+                    // ponytail: not in a state stacked as Rive's (`direct`, a blend so): a color
+                    // there mixes over what it is each frame, from no start; arms for it in
+                    // `apply_state`'s stacking if a file keys one so.
+                    (3, vm) if st.kind != 5 && (st.kind != 4 || st.stack == 0) => (tr.slot, VM_KEY, Some(PVal::C(vm.color))),
+                    _ => continue,
+                },
                 n => (n, tr.prop, self.get(n, tr.prop).cloned().or_else(|| unset(tr.prop))),
             };
             if !out.iter().any(|o| (o.0, o.1) == (n, key)) {

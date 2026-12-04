@@ -76,7 +76,7 @@ Last updated 2026-12-03.
 
 | Feature | Status | Notes / proof |
 |---|---|---|
-| View models with number, boolean, trigger, color, string, enum properties | Done | `runtime.rs`, `features.rs: enums_binds...` |
+| View models with number, boolean, trigger, color, string, enum properties | Done | `runtime.rs`, `features.rs: enums_binds...`; each but a trigger keyed by an animation, a color mixed (in a fade from where it began, as Rive's AnimationReset) and a string whole from half way (`features.rs: an_animation_keys_a_view_model_property`) |
 | Host reads and writes properties by name | Done | C, wasm/TS, C# and Unreal APIs |
 | Bind a property to any scene property | Done | `features.rs: binds_scale_numbers...` |
 | Converters | Partial | On numbers: multiply + add, a range (`min` / `max`) and rounding to a whole number (`round`: nearest, down, up) (`features.rs: binds_keep_a_number...`); number to text with `decimals` and a `format` (`features.rs: numbers_bound_to_text...`). A Bool is turned round with `"mul": -1, "add": 1`. The text of a value: `pad` / `padWith` / `padEnd`, `trim`, `trimZeros`, `commas` (`features.rs: numbers_bound_to_text...`). `smooth`: a number or a color goes to a new value over a time (Rive's Interpolator; evenly, no easing) (`features.rs: a_bind_that_is_smooth...`). Rive's list of converters was read on 2026-11-29 (rive.app/docs/editor/data-binding/converters). Not there: Formula and converter scripts (see Scripting), a color written as text, a range map's modulo and easing, converters as assets shared between Binds or grouped (a Bind applies its own in a fixed order: multiply and add, limits, rounding, decimals, trimming zeros, commas, padding, format). |

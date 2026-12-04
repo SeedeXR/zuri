@@ -317,10 +317,24 @@ pub fn compile(src: &str, load: Loader) -> Result<Vec<RawObject>> {
                 if !want.is_empty() && !want.contains(&got) {
                     bail!("{path}: \"{name}\" is a {}; this needs: {}", names_of(&[got]), names_of(want));
                 }
-                // (A Property is keyed by its `value`: a number, a bool or an enum's.)
-                let numbered = matches!(c.out[*target as usize].uint(p::VALUE_TYPE).unwrap_or(0), 0 | 1 | 5);
+                // (A Property is keyed by its `value`: any but a trigger's.)
+                let numbered = c.out[*target as usize].uint(p::VALUE_TYPE) != Some(2);
                 if got == t::PROPERTY_NODE && tracked && !(valued && numbered) {
-                    bail!("{path}: a Property is keyed by its `value`, and only a number, a bool (0 or 1) or an enum (its place)");
+                    bail!("{path}: a Property is keyed by its `value`: a number, a bool (0 or 1), a color, a string or an enum (its place), not a trigger");
+                }
+                // (Each key of it gives a value of its kind: a color "#rrggbb", a string text
+                // (one that begins with # as `textValue`), the rest a number.)
+                if got == t::PROPERTY_NODE && tracked {
+                    let (want, what) = match c.out[*target as usize].uint(p::VALUE_TYPE) {
+                        Some(3) => (p::COLOR_VALUE, "a color, \"#rrggbb\""),
+                        Some(4) => (p::TEXT_VALUE, "a string (`textValue` for one that begins with #)"),
+                        _ => (p::VALUE, "a number"),
+                    };
+                    let given = |key: &&RawObject| key.type_key == t::KEY && key.uint(PARENT) == Some(idx as u64);
+                    let other = |k: u16| k != want && [p::VALUE, p::COLOR_VALUE, p::TEXT_VALUE].contains(&k);
+                    if c.out.iter().filter(given).any(|key| key.props.iter().any(|(k, _)| other(*k))) {
+                        bail!("{path}: each key of \"{name}\" gives {what}");
+                    }
                 }
                 // A Track animates a property of its target: one that object has.
                 let keyed = c.out[idx].uint(p::PROPERTY).filter(|_| c.out[idx].type_key == t::TRACK).and_then(|k| schema::prop(k as u16));

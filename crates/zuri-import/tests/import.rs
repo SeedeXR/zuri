@@ -2053,6 +2053,11 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
     }
     let (px, source, notes) = grouped(&[]);
     assert_eq!((at(&px, 50), at(&px, 150), notes.len(), source.contains(r#""source": "nothing""#)), (none, none, 0, true), "{notes:?} {source}");
+    // (So for a clip of the whole artboard.)
+    let mut whole = grouped_objects(&[]);
+    whole.last_mut().unwrap().1 = vec![(parent, U(0)), (92, U(6))];
+    let (px, source, notes) = scene(whole);
+    assert_eq!((at(&px, 50), at(&px, 150), notes.len(), source.contains(r#""source": "nothing""#)), (none, none, 0, true), "{notes:?} {source}");
     // (Nor where the clip to nothing is not made: here what it is in is held by nothing.)
     let mut unmade = grouped_objects(&[]);
     unmade[0].1 = vec![(parent, U(99))];
@@ -5097,6 +5102,51 @@ fn a_rive_file_comes_in_with_its_view_model() {
             &"custom properties bound back to the view model with a value of their own (Rive's writes it there as it starts; Zuri's view model keeps its own)"
                 .to_string()
         ),
+        "{notes:?}"
+    );
+    // (So a color (592, its value 836) and a string (130, 246) bound back to `tint` and
+    // `label`: their keys (KeyFrameColor 37, KeyFrameString 142) key those Properties. (A
+    // bind takes no place: the string is the third.)
+    let mut objects = vec![(2, vec![(parent, U(0))])];
+    objects.extend(custom(592, 836, &[0, 1], vec![(587, U(1))]));
+    objects.extend(custom(130, 246, &[0, 2], vec![(587, U(1))]));
+    objects.push((31, vec![(55, S("go")), (56, U(10)), (57, U(10))]));
+    objects.extend([
+        (25, vec![(51, U(2))]),
+        (26, vec![(53, U(836))]),
+        (37, vec![(67, U(0)), (88, C(0xffff_0000))]),
+        (37, vec![(67, U(10)), (88, C(0xff00_00ff))]),
+    ]);
+    objects.extend([(25, vec![(51, U(3))]), (26, vec![(53, U(246))]), (142, vec![(67, U(5)), (280, S("yo"))])]);
+    let objects_tinted = objects.clone();
+    let (source, notes) = scene(objects);
+    zuri_import::build(&source, &assets()).unwrap();
+    assert_eq!(
+        all(&source, "Track"),
+        [
+            json!({ "type": "Track", "target": "tint", "property": "value", "children": [
+                { "type": "Key", "frame": 0.0, "value": "#ff0000", "interp": "hold" }, { "type": "Key", "frame": 10.0, "value": "#0000ff", "interp": "hold" } ] }),
+            json!({ "type": "Track", "target": "label", "property": "value", "children": [ { "type": "Key", "frame": 5.0, "textValue": "yo", "interp": "hold" } ] })
+        ]
+    );
+    assert!(!notes.iter().any(|note| note.contains("CustomProperty")), "{notes:?}");
+    // (In a blend of Rive's that resets (536: 2; asked for), that animation's color is laid
+    // over what it is, not put back first: said.)
+    let mut blended = model.clone();
+    blended.push((1, vec![(7, F(100.0)), (8, F(100.0)), (583, U(0))]));
+    blended.extend(objects_tinted.clone());
+    blended.extend([
+        (53, vec![(138, S("m"))]),
+        (56, vec![(138, S("level"))]),
+        (57, vec![]),
+        (63, vec![]),
+        (65, vec![(151, U(1))]),
+        (76, vec![(167, U(0)), (536, U(2))]),
+        (75, vec![(165, U(0))]),
+    ]);
+    let (_, notes) = import_bytes_with("blend.riv", &riv_bytes(7, &[], &blended), zuri_import::Options { rive_blend: true }).unwrap();
+    assert!(
+        notes.contains(&"blends that reset, of animations that key a custom color (it is laid over what it is, not put back first)".to_string()),
         "{notes:?}"
     );
     // A host of the view model (583) holds three nested artboards: of `Kid`, which has no view

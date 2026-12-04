@@ -826,7 +826,13 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             let mut keys = Vec::new();
             for (frame, k) in order {
                 let ko = o(k);
-                let val = match def.kind {
+                // (A Property's key is of its kind: a color's a color, a string's a string.)
+                let kind = match out.vm.get(slot as usize).map(|v| v.ty) {
+                    Some(3) => Kind::Color,
+                    Some(4) => Kind::Str,
+                    _ => def.kind,
+                };
+                let val = match kind {
                     Kind::Float => PVal::F(f(ko, p::VALUE)),
                     Kind::Color => PVal::C(ko.color(p::COLOR_VALUE).unwrap_or(schema::DEFAULT_COLOR)),
                     Kind::Str if def.key == p::D => PVal::P(Arc::new(
