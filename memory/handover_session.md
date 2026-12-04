@@ -5,6 +5,43 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 03:11:27 - Session 4 (continued): Rive keys of layouts, gradient opacity, hidden paths
+
+**Found at the start of this unit.** 19e43d1 (nested speed) on `main`. The samples' "keys of"
+lines that need no player change: a layout's width and height (character-selection 8 and 6,
+futuristic 9), its opacity (2), its absolute sides (3), a gradient's opacity (5), a hidden path's
+scale and points (hard-choice 18, studiorun 49).
+
+**Done (importer only; the lite is unchanged).** `keyed()`: a LayoutComponent's width or height
+where fixed in points (not filling, hugging, percent, no unit or auto), its opacity; a style's
+absolute side in points as the layout's `x`/`y` (start: moved by its own place; an end its start
+does not outdo: negated), not where its sides' units are keyed; the style's layout found by
+`styled` (held, or named by `styleId`), for margins too. A key of a side in no unit (Yoga's
+unset) passes quietly; `positionTypeValue` and the units are still said. A layout's length in no
+unit or auto is as large as what it holds at rest too (it was given its number). A gradient's
+opacity keyed: each stop's color keyed, its alpha so much (`faded`; the stops named), not where
+any animation keys a stop's color; an elastic ease said once. `unseen`: a hidden path (flag 1, its
+flags unkeyed) and its points. importing.md, parity.md, todo.
+
+**Verified.** `a_layouts_keyed_width_lays_it_out_again` (core: the row laid out again, an
+absolute layout's keyed `x` and opacity). The layouts import test (fixed width, opacity, left and
+right sides, a filling width said, percent and keyed units said, an auto width not given nor
+keyed, a style named by `styleId`, the type key said, an unset side quiet); the animations test
+(a gradient's opacity on both stops in pixels, an elastic said once, a stop keyed elsewhere said,
+a hidden path's keys quiet, keyed flags said). The samples lose 15 note lines; their renders at
+1 and 3 s are the same as `main`'s (what was keyed is in later states). Mutations killed: 17 of
+17. Once, a run of the import tests failed in the draw-rules test with nothing changed between
+it and a passing run; six runs since passed, and the mutations were run again on a green tree.
+Reviews: ponytail (`faded` once, the stop's color as the file's idiom, a plainer filter, the
+units' name built, a doubled doc phrase); code review (the quiet arm only for the four sides and
+their unkeyed units, points only for a fixed length, stop colors keyed in any animation, the
+elastic note once, a style named by `styleId`, a wrapping cast gone with `moving`, the trail).
+Gates: verify.sh green here (lite 96,160 brotli in the gate, unchanged); CI and the engines by the waiter.
+
+**Open.** The other "keys of" lines (see the todo's way forward).
+
+---
+
 ## 2026-12-04 02:17:00 - Session 4 (continued): a nested artboard's `speed`; Rive's nested animation speed and play
 
 **Found at the start of this unit.** 307140e (Cue triggers) on `main`. Keys of a nested

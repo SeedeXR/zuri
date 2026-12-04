@@ -629,7 +629,36 @@ impl<'a> Riv<'a> {
             ("SolidColor", "colorValue") => return Some((above(i)?.0, "color", Turn::Color(1.0))),
             // (A layout's margins in points are its own.)
             ("LayoutComponentStyle", "marginLeft" | "marginTop" | "marginRight" | "marginBottom") if from.u(&format!("{property}UnitsValue"), 0) == 1 => {
-                return above(i).filter(|layout| layout.1.name() == "LayoutComponent").map(|layout| (layout.0, property, Turn::Same));
+                return self.styled(i).map(|layout| (layout, property, Turn::Same));
+            }
+            ("LayoutComponent", "opacity") => (property, Turn::Same),
+            // (A layout placed absolutely by a side, in points, is placed by its `x` or `y`:
+            // from its start, or against its end where its start says nothing. See `layout`.)
+            // (Not where the units of its sides are keyed too: 621 to 624.)
+            ("LayoutComponentStyle", side) if side.starts_with("position") && from.u("positionTypeValue", 1) == 2 => {
+                if (621..=624).any(|units| self.moving.contains(&(i, units))) {
+                    return None;
+                }
+                let layout = self.styled(i)?;
+                let of = &self.objects[layout];
+                let (start, at) = match &side[8..] {
+                    "Left" | "Right" => ("Left", "x"),
+                    "Top" | "Bottom" => ("Top", "y"),
+                    _ => return None,
+                };
+                let points = |side: &str| from.u(&format!("position{side}UnitsValue"), 0);
+                let own = if self.composes { of.f(at, 0.0) } else { 0.0 };
+                return match (&side[8..] == start, points(start)) {
+                    (true, 1) => Some((layout, at, Turn::Moved(own))),
+                    (false, 0 | 3) if points(&side[8..]) == 1 && own == 0.0 => Some((layout, at, Turn::Negated)),
+                    _ => None,
+                };
+            }
+            // (A layout's length that is fixed, in points, is its own.)
+            ("LayoutComponent", "width" | "height") => {
+                let scale = if property == "width" { "layoutWidthScaleType" } else { "layoutHeightScaleType" };
+                let fixed = |style: &Obj| style.u(scale, 0) == 0 && style.u(&format!("{property}UnitsValue"), 1) == 1;
+                return self.style(i).is_none_or(fixed).then_some((i, property, Turn::Same));
             }
             // (A run's text is its own.)
             ("TextValueRun", "text") => return Some((i, "text", Turn::Text)),
@@ -1301,10 +1330,33 @@ impl<'a> Riv<'a> {
         drawn
     }
 
+    /// The stops of the gradient `i`, where its opacity may be keyed as their colors' alpha:
+    /// no animation keys their colors (38). None for what is no gradient, or where one does.
+    fn faded(&self, i: usize) -> Option<Vec<usize>> {
+        if !matches!(self.objects[i].name(), "LinearGradient" | "RadialGradient") {
+            return None;
+        }
+        let stops: Vec<usize> = self.inside[i].iter().copied().filter(|at| self.objects[*at].name() == "GradientStop").collect();
+        (!stops.iter().any(|stop| self.moving.contains(&(*stop, 38)))).then_some(stops)
+    }
+
+    /// The LayoutComponent whose style is the LayoutComponentStyle `style` (held, or named by
+    /// its `styleId`), as `style` finds it.
+    fn styled(&self, style: usize) -> Option<usize> {
+        let of =
+            |layout: &usize| self.objects[*layout].name() == "LayoutComponent" && self.style(*layout).is_some_and(|at| std::ptr::eq(at, &self.objects[style]));
+        self.places.iter().copied().find(of)
+    }
+
     /// Whether `i` is (in) a paint of a Shape that is hidden (the paints of which are not in
-    /// the document) and whose being hidden is not keyed.
-    // (Not its paths: a hidden Shape still clips, and takes the pointer.)
+    /// the document) and whose being hidden is not keyed; or a path that is hidden (not part
+    /// of its Shape) and whose flags are not keyed, or a point of one.
+    // (Not a hidden Shape's paths: a hidden Shape still clips, and takes the pointer.)
     fn unseen(&self, i: usize) -> bool {
+        let i = if self.objects[i].name().ends_with("Vertex") { self.up[i].unwrap_or(i) } else { i };
+        if is_path(self.objects[i].name()) {
+            return self.objects[i].u("pathFlags", 0) & 1 != 0 && !self.moving.contains(&(i, 128));
+        }
         let mut up = std::iter::successors(Some(i), |at| self.up[*at]);
         up.by_ref().any(|at| matches!(self.objects[at].name(), "Fill" | "Stroke"))
             && up.next().is_some_and(|shape| {
@@ -2243,6 +2295,8 @@ impl<'a> Riv<'a> {
                 1 => fill[n] = Some(from.f(share, 1.0)),
                 2 => {}
                 _ if style.is_some_and(|style| style.u(units, 1) == 2) => self.leave("lengths of layouts that are shares of the room (percent)"),
+                // (A length in no unit (0) or auto (3) Yoga leaves to what it holds.)
+                _ if style.is_some_and(|style| matches!(style.u(units, 1), 0 | 3)) => {}
                 _ => put(&mut o, side, num(from.f(side, 0.0)), 0.0),
             }
         }
@@ -4037,7 +4091,12 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         // (A layout that clips is clipped to itself, by name.)
         let clipping = places.iter().copied().filter(|at| objects[*at].name() == "LayoutComponent" && objects[*at].u("clip", 0) != 0);
         let ruling = places.iter().filter(|at| objects[**at].name() == "DrawRules").filter_map(|rules| r.up[*rules]);
+        // (The stops of a gradient whose opacity is keyed are found by name, for their colors.)
+        let faded = anims.iter().flat_map(|anim| &anim.tracks).filter_map(|(object, key, _)| {
+            object.filter(|_| u16::try_from(*key).ok().and_then(property).map(|of| of.0) == Some("opacity")).and_then(|at| r.faded(at))
+        });
         let found: Vec<usize> = keyed
+            .chain(faded.flatten())
             .chain(ruling)
             .chain(listened)
             .chain(clipped)
@@ -4284,6 +4343,28 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     }
                     continue;
                 }
+                // (A gradient's opacity keyed is the alpha of each of its stops' colors, keyed: Zuri's
+                // gradient has none of its own. Not where any animation keys a stop's color too.)
+                if let (Some(gradient), Some(stops), Some("opacity")) = (*object, object.and_then(|at| r.faded(at)), of) {
+                    if r.made.contains(&gradient) && r.kinds(frames, &Turn::Same) {
+                        let keys: Vec<J> =
+                            frames.iter().enumerate().filter_map(|(n, k)| r.key(*k, frames.get(n + 1).copied(), &Turn::Same, start, places)).collect();
+                        // (A color does not swing past its key.)
+                        if keys.iter().any(|key| key["interp"].as_str().is_some_and(|interp| interp.starts_with("elastic"))) {
+                            r.leave("elastic eases of a color (Zuri's color does not swing past its key)");
+                        }
+                        for stop in stops {
+                            let Some(target) = r.target(stop).cloned() else { continue };
+                            let color = if let Some(Val::Color(color)) = objects[stop].get("colorValue") { *color } else { 0xffff_ffff };
+                            let mut keys = keys.clone();
+                            for (key, k) in keys.iter_mut().zip(frames) {
+                                key["value"] = hex(color, objects[*k].f("value", 0.0));
+                            }
+                            tracks.push(json!({ "type": "Track", "target": target, "property": "color", "children": keys }));
+                        }
+                        continue;
+                    }
+                }
                 // (Which group a Solo shows, and which DrawTarget a DrawRules has on: by its
                 // place; Zuri's `solo` and `drawAt` (of what holds the rules) by its number.)
                 let chosen = match (object, of) {
@@ -4346,6 +4427,13 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     // (Keys of a paint of a Shape that is hidden, and not keyed to show, are of
                     // what Rive draws nothing of either: no loss.)
                     _ if object.is_some_and(|object| r.unseen(object)) => {}
+                    // (Of a layout's side that it is placed by in no unit, as Yoga has it: unset.)
+                    _ if object.zip(of).is_some_and(|(at, of)| {
+                        objects[at].name() == "LayoutComponentStyle"
+                            && matches!(of, "positionLeft" | "positionRight" | "positionTop" | "positionBottom")
+                            && objects[at].u(&format!("{of}UnitsValue"), 0) == 0
+                            && !(621..=624).any(|units| r.moving.contains(&(at, units)))
+                    }) => {}
                     _ => {
                         let what = object.map(|object| objects[object].name()).filter(|name| !name.is_empty()).unwrap_or("an object of no known kind");
                         r.leave(&format!("keys of {what} {}", of.map_or(key.to_string(), str::to_string)));

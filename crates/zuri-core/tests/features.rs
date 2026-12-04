@@ -6624,6 +6624,31 @@ fn layouts_keep_their_margins_and_absolute_ones_stand_where_they_say() {
 }
 
 #[test]
+fn a_layouts_keyed_width_lays_it_out_again() {
+    // A row from the corner: `a` (red) keyed from 20 across to 50, then `b` (blue), 20, and
+    // `c` (green), absolute, keyed from 0 to 5 across and faded to nothing at the end.
+    let file = load(
+        r##"{ "type": "Artboard", "width": 100, "height": 20, "children": [
+          { "type": "Layout", "width": 100, "height": 20, "children": [
+            { "type": "Layout", "name": "a", "width": 20, "height": 20, "children": [ { "type": "Fill", "color": "#ff0000" } ] },
+            { "type": "Layout", "width": 20, "height": 20, "children": [ { "type": "Fill", "color": "#0000ff" } ] },
+            { "type": "Layout", "name": "c", "width": 10, "height": 10, "absolute": true, "children": [ { "type": "Fill", "color": "#00ff00" } ] } ] },
+          { "type": "Animation", "name": "grow", "fps": 60, "duration": 60, "children": [
+            { "type": "Track", "target": "a", "property": "width", "children": [ { "type": "Key", "frame": 0, "value": 20 }, { "type": "Key", "frame": 60, "value": 50 } ] },
+            { "type": "Track", "target": "c", "property": "x", "children": [ { "type": "Key", "frame": 0, "value": 0 }, { "type": "Key", "frame": 60, "value": 5 } ] },
+            { "type": "Track", "target": "c", "property": "opacity", "children": [ { "type": "Key", "frame": 0, "value": 1 }, { "type": "Key", "frame": 60, "value": 0 } ] } ] } ] }"##,
+    );
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+    let mut inst = play(&file);
+    let at = pixels(&mut inst);
+    assert_eq!((at(2, 15), at(30, 10), at(2, 2)), (RED, BLUE, GREEN));
+    inst.advance(1.0);
+    let at = pixels(&mut inst);
+    assert_eq!((at(45, 10), at(60, 10), at(75, 10), at(7, 2)), (RED, BLUE, CLEAR, RED), "a is 50 across, b after it, c gone");
+}
+
+#[test]
 fn a_layout_snaps_to_its_childrens_own_boxes() {
     // A column that scrolls and snaps, of rows 20 down with 10 of margin above each: their
     // own boxes start at 10, 40, 70 of the way, their margins at 0, 30, 60. Taken 15 and let

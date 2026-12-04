@@ -1312,6 +1312,37 @@ fn a_rive_file_comes_in_with_its_animations() {
     }
     let (first, last) = (at(&source, 0.0, 50, 20), at(&source, 1.0, 50, 20));
     assert!(first[2] > 40 && last[2] == 0 && last[0] == 255 && notes.is_empty(), "{first:?} {last:?} {notes:?}");
+    // Its opacity keyed (46: 0.5 to 1) is each stop's color keyed, its alpha so much: Zuri's
+    // gradient has no opacity. Not where the animation keys a stop's color too: said.
+    let mut faded = gradient[..6].to_vec();
+    faded.extend(keyed(2, 46));
+    faded.extend([key(0, 0.5, vec![(68, U(1))]), key(10, 1.0, vec![])]);
+    let (source, notes) = import_bytes("faded.riv", &riv_bytes(7, &[], &faded)).unwrap();
+    let stops: Vec<_> = all(&source, "Track")
+        .iter()
+        .map(|track| (track["property"].clone(), track["children"][0]["value"].clone(), track["children"][1]["value"].clone()))
+        .collect();
+    assert_eq!(
+        (stops, notes.len()),
+        (vec![(json!("color"), json!("#ff000080"), json!("#ff0000")), (json!("color"), json!("#0000ff80"), json!("#0000ff"))], 0),
+        "{source}"
+    );
+    assert!((at(&source, 0.0, 10, 20)[3] < 140) && (at(&source, 1.0, 10, 20)[3] == 255), "faded in");
+    // (Along an elastic swing, said once for all the stops: a color does not swing past its key.)
+    let mut swung = [&gradient[..5], &[(174, vec![(405, U(1))]), gradient[5].clone()]].concat();
+    swung.extend(keyed(2, 46));
+    swung.extend([key(0, 0.5, vec![(68, U(2)), (69, U(5))]), key(10, 1.0, vec![])]);
+    let (_, notes) = import_bytes("swung.riv", &riv_bytes(7, &[], &swung)).unwrap();
+    assert_eq!(notes, ["elastic eases of a color (Zuri's color does not swing past its key)"]);
+    // (A stop's color keyed in another animation is said too.)
+    let mut other = faded.clone();
+    other.extend([animation(vec![]), keyed(4, 38)[0].clone(), keyed(4, 38)[1].clone(), (37, vec![(67, U(0)), (88, C(0xff00_00ff))])]);
+    let (_, notes) = import_bytes("other.riv", &riv_bytes(7, &[], &other)).unwrap();
+    assert_eq!(notes, ["keys of LinearGradient opacity"]);
+    gradient.extend(keyed(2, 46));
+    gradient.push(key(0, 0.5, vec![]));
+    let (_, notes) = import_bytes("gradient.riv", &riv_bytes(7, &[], &gradient)).unwrap();
+    assert_eq!(notes, ["keys of LinearGradient opacity"]);
 
     // The points of a path keyed: Zuri keys the path's outline. A red square from (20, 20)
     // to (60, 60), its corners at the places 3 to 6, and the two on the right (4 and 5)
@@ -1337,6 +1368,24 @@ fn a_rive_file_comes_in_with_its_animations() {
         cornered(animations)
     };
     let keys = |source: &str| source.matches(r#""type": "Key""#).count();
+    // (A path that is hidden (pathFlags 128: 1) is not part of its Shape: keys of its points
+    // and of its scale (16) are of nothing drawn, and nothing is said of them.)
+    let (_, notes) = cornered(vec![]);
+    assert!(notes.is_empty(), "{notes:?}");
+    let mut hidden = vec![(1, vec![(7, F(200.0)), (8, F(100.0))]), (3, vec![(parent, U(0))]), (16, vec![(parent, U(1)), (32, B(true)), (128, U(1))])];
+    hidden.extend([(20.0, 20.0), (60.0, 20.0), (60.0, 60.0)].map(|(px, py)| (5, vec![(parent, U(2)), (24, F(px)), (25, F(py))])));
+    hidden.push((31, vec![(56, U(10)), (57, U(10))]));
+    hidden.extend(keyed(3, 24));
+    hidden.push(key(0, 30.0, vec![]));
+    hidden.extend(keyed(2, 16));
+    hidden.push(key(0, 2.0, vec![]));
+    let (source, notes) = import_bytes("hidden.riv", &riv_bytes(7, &[], &hidden)).unwrap();
+    assert!(notes.is_empty() && !source.contains(r#""type": "Track""#), "{notes:?} {source}");
+    // (Its flags keyed (KeyFrameId 50), it may be shown: they are said.)
+    hidden.extend(keyed(2, 128));
+    hidden.push((50, vec![(67, U(0)), (122, U(0))]));
+    let (_, notes) = import_bytes("hidden.riv", &riv_bytes(7, &[], &hidden)).unwrap();
+    assert!(notes.contains(&"keys of PointsPath scaleX".to_string()), "{notes:?}");
     // Both straight: the outline goes straight from the one to the other, and that is
     // two keys; half way, the square reaches to 110.
     let (source, notes) = square([vec![(68, U(1))], vec![(68, U(1))]], &[10]);
@@ -4546,7 +4595,7 @@ fn a_rive_file_comes_in_with_its_layouts() {
     // Its style (3) is the artboard's to hold, and the layout's by its `styleId`: it fills
     // the room across, its corners rounded 3. Beside it a layout placed absolutely (6, 7),
     // which does not keep the other from stretching.
-    let column = [
+    let boxes = vec![
         (23, vec![]),
         (1, vec![(7, F(100.0)), (8, F(100.0))]),
         (420, vec![(parent, U(0)), (598, U(0)), (632, U(2))]),
@@ -4557,11 +4606,57 @@ fn a_rive_file_comes_in_with_its_layouts() {
         (409, vec![(parent, U(0)), (7, F(10.0)), (8, F(10.0))]),
         (420, vec![(parent, U(6)), (597, U(2)), (516, F(0.0)), (621, U(1)), (518, F(50.0)), (623, U(1))]),
     ];
-    let (column, _) = import_bytes("column.riv", &riv_bytes(7, &[], &column)).unwrap();
+    let (column, _) = import_bytes("column.riv", &riv_bytes(7, &[], &boxes)).unwrap();
     let root = &all(&column, "Layout")[0];
     assert_eq!((&root["flow"], &root["alignItems"], root.get("justify")), (&json!("column"), &json!("stretch"), None));
     assert_eq!(all(&column, "Layout")[2]["radius"], json!(3.0));
     assert_eq!((pixel(&render(&column, 100, 100, 0.0), 100, 90, 10), pixel(&render(&column, 100, 100, 0.0), 100, 10, 10)), (red, red));
+    // Keyed: of the one placed absolutely (6, its style 7), its width (7) and opacity (18) are
+    // its own, and its place by its left side (516) is its `x`; one placed against its right
+    // (517) alone (8, 9) is placed by `x` taken away. The width of one that fills (2) is
+    // said; a side in no unit (518 of 3), which Yoga leaves unset, is passed over.
+    // (And one placed by its left side as a share of the room (10, 11): its keys are said; one
+    // whose width is auto (12, 13: 607 is 3), which Yoga sizes to what it holds: its width is
+    // not given, and its keys are said; one placed by its left side whose style the artboard
+    // holds and it names by `styleId` (14, 15): keyed as its own. A key of how a layout is
+    // placed (597) is said, unlike a key of a side in no unit.)
+    let mut keyed = boxes.clone();
+    keyed.extend([(409, vec![(parent, U(0)), (7, F(10.0)), (8, F(10.0))]), (420, vec![(parent, U(8)), (597, U(2)), (517, F(5.0)), (622, U(1))])]);
+    keyed.extend([(409, vec![(parent, U(0)), (7, F(10.0)), (8, F(10.0))]), (420, vec![(parent, U(10)), (597, U(2)), (516, F(0.5)), (621, U(2))])]);
+    keyed.extend([
+        (409, vec![(parent, U(0)), (7, F(10.0)), (8, F(10.0))]),
+        (420, vec![(parent, U(12)), (597, U(2)), (607, U(3)), (516, F(0.0)), (621, U(1)), (518, F(0.0)), (623, U(1))]),
+    ]);
+    keyed.extend([(409, vec![(parent, U(0)), (7, F(10.0)), (8, F(10.0)), (494, U(15))]), (420, vec![(parent, U(0)), (597, U(2)), (516, F(1.0)), (621, U(1))])]);
+    keyed.push((31, vec![(55, S("go")), (56, U(10)), (57, U(10))]));
+    let keys =
+        [(6, 7, 30.0), (6, 18, 0.5), (7, 516, 20.0), (9, 517, 8.0), (2, 7, 40.0), (3, 518, 3.0), (11, 516, 0.2), (12, 7, 30.0), (15, 516, 7.0), (3, 597, 2.0)];
+    for (object, property, value) in keys {
+        keyed.extend([(25, vec![(51, U(object))]), (26, vec![(53, U(property))]), (30, vec![(70, F(value))])]);
+    }
+    let (source, notes) = import_bytes("keyed.riv", &riv_bytes(7, &[], &keyed)).unwrap();
+    zuri_import::build(&source, &assets()).unwrap();
+    let tracks: Vec<_> = all(&source, "Track").iter().map(|track| (track["property"].clone(), track["children"][0]["value"].clone())).collect();
+    let x = |v: f64| (json!("x"), json!(v));
+    assert_eq!(tracks, [(json!("width"), json!(30.0)), (json!("opacity"), json!(0.5)), x(20.0), x(-8.0), x(7.0)]);
+    assert_eq!(
+        notes,
+        [
+            "keys of LayoutComponent width (2)",
+            "keys of LayoutComponentStyle positionLeft",
+            "keys of LayoutComponentStyle positionTypeValue",
+            "lengths of layouts that are shares of the room (percent)"
+        ]
+    );
+    assert_eq!(all(&source, "Layout").iter().filter(|layout| layout["width"] == json!(10.0)).count(), 4, "the auto one has none: {source}");
+    // (Its side's units keyed too (621), a key of its side is said.)
+    let mut units = boxes.clone();
+    units.push((31, vec![(55, S("go")), (56, U(10)), (57, U(10))]));
+    for (object, property, value) in [(7, 516, 20.0), (7, 621, 2.0)] {
+        units.extend([(25, vec![(51, U(object))]), (26, vec![(53, U(property))]), (30, vec![(70, F(value))])]);
+    }
+    let (source, notes) = import_bytes("units.riv", &riv_bytes(7, &[], &units)).unwrap();
+    assert!(all(&source, "Track").is_empty() && notes.contains(&"keys of LayoutComponentStyle positionLeft".to_string()), "{notes:?}");
 }
 
 #[test]

@@ -402,7 +402,8 @@ What is imported:
 - The machine an artboard says is played is the first, which is the one Zuri plays.
 - Layouts (2026-12-01): a LayoutComponent is a Layout, and an artboard that holds one
   is a Layout of its own size and style around what it holds (Rive's artboard is a
-  layout too). Its size: fixed (in points), as large as what it holds (Zuri's 0), or
+  layout too). Its size: fixed (in points), as large as what it holds (Zuri's 0; so is a
+  length in no unit or auto, which Yoga leaves to what it holds), or
   filling the room: along its parent's flow that is its share of what is to spare
   (`grow`), across it its parent's `stretch` (where all its siblings fill across). Its
   style: a row or a column, wrapping, where its children go (one of Rive's nine points
@@ -410,7 +411,10 @@ What is imported:
   `alignContent`), its gap along the flow, its padding, its least and most sizes, its
   corners' radius, its margins, placed absolutely by its left and top (else against its
   right and bottom, else where its parent places what it lays out: `placeX`, `placeY`;
-  keys of its margins too). Its fills and strokes paint
+  keys of its margins too, of a length that is fixed in points, of its opacity, and of the
+  side in points that places it absolutely, as keys of its `x` or `y`; a key of a side in no
+  unit, which Yoga leaves unset, changes nothing and is passed over; not where its sides'
+  units are keyed, said). A style is the layout's that names it by `styleId` or holds it. Its fills and strokes paint
   its box, and one that clips is clipped to it (and to the Shapes it is clipped to, as a
   group is). Its style is the one its `styleId` names. What a layout holds that is not a layout
   (a Shape, a Text, a group) Rive does not lay out: it is `absolute`, where its own
@@ -479,7 +483,8 @@ What is not imported: the command says which of these a file has ("not imported:
 - Of layouts: lengths that are shares of the room (percent), a row or a column in
   reverse, wrapping in reverse, a gap between the lines it wraps into other than the
   one along them, borders, grids and stacks, right to left, a ratio of the
-  sides kept, keys of where one is placed absolutely, corners of different radii, a
+  sides kept, keys of where one is placed absolutely by a share of the room or by a side
+  its start (left or top) outdoes, keys of a length that is not fixed in points, corners of different radii, a
   layout turned or scaled, one that goes to where it is laid out over time, a layout
   in a group (Rive lays it out as if the group were not there), layouts that fill
   across beside others that do not, an artboard of layouts placed by another point than
@@ -511,14 +516,19 @@ What is not imported: the command says which of these a file has ("not imported:
   until then; Zuri's writes every frame (said). A bind that Rive writes once comes in
   as one that writes every frame (said).
   A state machine's other binds (a blend or a listener by a view model's property).
+- Keys of a gradient's opacity: Zuri's gradient has none of its own (one at rest is in its
+  stops' colors), so each stop's color is keyed, its alpha so much, at the same frames;
+  not where any animation keys a stop's color too (said); an elastic ease of one does not
+  swing (said).
+- Keys of a path that is hidden, and of its points, are of nothing drawn (it is no part of
+  its Shape) and are left out, unsaid, unless its flags are keyed too.
 - Keys of where a round gradient starts or ends: its start is its center (`x0`, `y0`),
   and it is keyed by its `radius`, as wide as from its start to its end at each frame
   between the first of those keys and the last (a key at each frame where that does not
   go straight).
 - In animations ("keys of ..." names the object and the property): keys that are not
   numbers, colors or a run's text (what is hidden, events; which of a Solo's groups shows is in since
-  2026-12-01: such a Solo holds all of them, and Zuri's `solo` says which), a
-  gradient's own opacity, every key of a
+  2026-12-01: such a Solo holds all of them, and Zuri's `solo` says which), every key of a
   rectangle, ellipse, polygon or star that is not placed by its middle (its place is
   worked out from its size and its turn), a triangle's size, the paints of a Shape
   whose being hidden is keyed (of one hidden and not keyed so, they are of what Rive

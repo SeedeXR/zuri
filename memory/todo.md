@@ -33,7 +33,10 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   artboard's `speed` on 2026-12-04, tripwire 96,400; kept under it by savings
   first: the owner, 2026-12-03).
 The way forward: the importer gaps the samples show (nested inputs keyed and a nested
-animation's speed and play are done, 2026-12-04), then each partly done item's lack above, smallest player cost first, each
+animation's speed and play are done, 2026-12-04; keys of a layout's lengths, opacity and
+absolute sides, of a gradient's opacity, and a hidden path's passed over, the same day; left:
+a rectangle's corners keyed apart, a ClippingShape's isVisible, a TrimPath's start under no
+Stroke, CustomProperty keys, cubic value eases that bulge), then each partly done item's lack above, smallest player cost first, each
 measured against the lite budget.
 
 **Milestone 2 (GPU rendering).** Not started: the renderer trait or draw list, sparse strips,

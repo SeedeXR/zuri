@@ -23,9 +23,6 @@ keys of CustomPropertyBoolean propertyValue
 keys of CustomPropertyColor propertyValue (6)
 keys of CustomPropertyNumber propertyValue (10)
 keys of CustomPropertyString propertyValue
-keys of LayoutComponent opacity (2)
-keys of LayoutComponent width (9)
-keys of RadialGradient opacity (3)
 keys of TrimPath start (4)
 pictures that nothing drawn shows (2)
 text in a font that is not in the file (16)
