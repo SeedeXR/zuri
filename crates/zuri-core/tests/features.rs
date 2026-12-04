@@ -41,6 +41,32 @@ const RED: [u8; 4] = [255, 0, 0, 255];
 const CLEAR: [u8; 4] = [0, 0, 0, 0];
 
 #[test]
+fn a_clip_may_be_off_and_keyed_on() {
+    // A square clipped to a circle in the middle by a Clip that is off at rest, and that
+    // an animation keys on at frame 30 (of 60) and off again at frame 50.
+    let file = load(
+        r##"{ "type": "Artboard", "width": 100, "height": 100, "children": [
+          { "type": "Shape", "name": "mask", "x": 50, "y": 50, "children": [ { "type": "Ellipse", "width": 40, "height": 40 } ] },
+          { "type": "Node", "children": [
+            { "type": "Clip", "name": "cut", "source": "mask", "clip": false },
+            { "type": "Shape", "x": 50, "y": 50, "children": [ { "type": "Rectangle", "width": 100, "height": 100 }, { "type": "Fill", "color": "#ff0000" } ] } ] },
+          { "type": "Animation", "fps": 60, "duration": 60, "children": [ { "type": "Track", "target": "cut", "property": "clip", "children": [
+            { "type": "Key", "frame": 0, "value": 0, "interp": "hold" }, { "type": "Key", "frame": 30, "value": 1, "interp": "hold" },
+            { "type": "Key", "frame": 50, "value": 0, "interp": "hold" } ] } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    let corner = |inst: &mut Instance| {
+        let px = pixels(inst);
+        [px(5, 5), px(50, 50)]
+    };
+    assert_eq!(corner(&mut inst), [RED, RED], "off: drawn whole");
+    inst.advance(0.6);
+    assert_eq!(corner(&mut inst), [CLEAR, RED], "on: to the circle");
+    inst.advance(0.3);
+    assert_eq!(corner(&mut inst), [RED, RED], "off again");
+}
+
+#[test]
 fn clip_restricts_a_subtree_to_another_shapes_outline() {
     let file = load(
         r##"{ "type": "Artboard", "width": 100, "height": 100, "children": [
@@ -4683,7 +4709,9 @@ fn what_a_clip_cuts_away_is_not_there_to_touch() {
     // (What is picked there is the circle itself, which is no part of the group.)
     let inverted = r#", "invert": true"#;
     assert_eq!(heard(inverted, 50.0, 50.0), (vec![], true));
-    assert_eq!(heard(inverted, 90.0, 50.0), (all, true));
+    assert_eq!(heard(inverted, 90.0, 50.0), (all.clone(), true));
+    // Off, it cuts nothing away.
+    assert_eq!(heard(r#", "clip": false"#, 90.0, 50.0), (all, true));
 }
 
 #[test]

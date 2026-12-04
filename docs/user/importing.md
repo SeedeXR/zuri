@@ -333,7 +333,8 @@ What is imported:
 - Clipping shapes: the group or the Shape that has one is clipped, it and all in it,
   to the Shape it names, or to the one Shape that shows in the group it names, with
   the even-odd rule where the file says so. An artboard that has one has what is in
-  it clipped, and not its own paints. A clipping that is off is left out.
+  it clipped, and not its own paints. A clipping that is off is left out, but where it
+  is keyed on and off: then a Clip whose `clip` is keyed, held.
 
 - Animations, each with its frames a second, its length, how it loops, its speed and
   whether it goes a whole frame at a time (quantize).

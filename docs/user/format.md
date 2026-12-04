@@ -77,6 +77,8 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   a hole, or alone nothing; the way round is the path's own, so a mirror does not
   change it), as a Fill's `clockwise` fills.
   `"invert": true` clips to everything but the outline of `source`: a hole in its shape.
+  With `"clip": false` it clips nothing; keyed (a name, and a Track of its `clip`), a
+  clip comes and goes, as a card that lets what is in it out on hover.
   What a Clip cuts away is not there to be touched either: a Listener's `target` is
   not hit there, and nothing is picked there. (The pointer goes by the outline as the
   usual rule fills it, also where the Clip or a Fill says `evenodd` or `clockwise`.)

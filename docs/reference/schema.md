@@ -13,7 +13,7 @@ A canvas with its own size, content, animations, state machines and view model. 
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `width` | number | `0.0` | Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds. |
 | `height` | number | `0.0` | Height in artboard units. |
-| `clip` | boolean | `true` | Clip content to the artboard bounds. |
+| `clip` | boolean | `true` | Artboard: clip content to its bounds. Clip: whether it clips (off, what it is in is drawn whole, and has the pointer everywhere it is drawn); keyed, a clip that comes and goes. |
 
 ## Node
 
@@ -233,9 +233,11 @@ Clips its parent (and everything inside it) to the outline of `source`: a Shape,
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
+| `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `source` | reference |  | Clip: the Shape (or Text, Image, Model) whose outline clips, or a group whose Shapes do. Bind: the view-model Property to read. ScriptInput: the view-model Property whose value it is. |
 | `fillRule` | `nonzero` `evenodd` `clockwise` | `nonzero` | Which regions of a self-overlapping path are inside: where the outline winds round them at all (`nonzero`), an odd number of times (`evenodd`), or clockwise more than the other way (`clockwise`, as Rive's: an outline wound the other way is a hole, or nothing; the way round is the path's own, so a mirror does not change it). |
 | `invert` | boolean | `false` | `ik` Constraint: the chain bends the other way. Modifier: it changes what is outside its range and leaves what is inside. Clip: it cuts to all but the outline of its `source` (a hole in the shape of it). |
+| `clip` | boolean | `true` | Artboard: clip content to its bounds. Clip: whether it clips (off, what it is in is drawn whole, and has the pointer everywhere it is drawn); keyed, a clip that comes and goes. |
 
 ## Image
 

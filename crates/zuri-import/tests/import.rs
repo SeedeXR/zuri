@@ -1902,6 +1902,28 @@ fn a_rive_file_comes_in_with_its_clips_and_trims() {
     assert!(!source.contains("00ff00"), "a hidden Shape that is clipped to has its outline and no paint: {source}");
     // (One that is off clips nothing; the even-odd rule is said in Zuri's word.)
     assert_eq!(at(&scene(clipped(vec![(94, B(false))])).0, 150), red);
+    // (One keyed on and off is a Clip whose `clip` is keyed, held: here off at rest, on
+    // from frame 5 of 10, and off again from frame 8.)
+    let keyed = [
+        (31, vec![(55, S("clip")), (56, U(10)), (57, U(10))]),
+        (25, vec![(51, U(10))]),
+        (26, vec![(53, U(94))]),
+        (84, vec![(67, U(0)), (181, B(false))]),
+        (84, vec![(67, U(5)), (181, B(true))]),
+        (84, vec![(67, U(8)), (181, B(false))]),
+    ];
+    let (px, source, notes) = scene([clipped(vec![(94, B(false))]), keyed.to_vec()].concat());
+    let rest = all(&source, "Clip").remove(0)["clip"].clone();
+    let later = |seconds: f32| at(&render(&source, 200, 100, seconds), 150);
+    assert_eq!((at(&px, 150), later(0.6), later(0.9), rest, notes.len()), (red, none, red, json!(false), 0), "{notes:?} {source}");
+    // (Where its Clip is left out, as one to what is not in the document or of what is not,
+    // so are its keys: said. Here the square is held by nothing, then the group.)
+    for (place, gone) in [(5, "the square"), (0, "the group")] {
+        let mut astray = clipped(vec![(94, B(false))]);
+        astray[place].1[0] = (parent, U(99));
+        let (_, source, notes) = scene([astray, keyed.to_vec()].concat());
+        assert!(all(&source, "Clip").is_empty() && notes.contains(&"keys of ClippingShape isVisible".to_string()), "{gone}: {notes:?} {source}");
+    }
     assert!(scene(clipped(vec![(93, U(1))])).1.contains(r#""fillRule": "evenodd""#));
     // (And by the clockwise rule (2), as a fill's.)
     let (_, source, notes) = scene(clipped(vec![(93, U(2))]));

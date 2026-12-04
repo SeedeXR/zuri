@@ -5,6 +5,47 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 21:02:41 - Session 4 (continued): a Clip keyed on and off (Rive's ClippingShape isVisible)
+
+**Found at the start of this unit.** 0b760f6 (joysticks) on `main`. character-selection's black
+cards, the open lead of the last entry, were the probe's: its characters are bitmaps (24
+ImageAssets) and a Node probe never decodes them (`decodeImages` needs a browser). `zuri render`
+and the web player (`ZuriPlayer.create` decodes first) draw all three, as Rive's player does,
+bound or not (its `onStateChange` logged: SELECTION MENU's machine alone). Closed in todo.md.
+The same file keys a ClippingShape's `isVisible` (2 notes): card B lets Culthulu out on hover.
+
+**Done.** Core: a Clip's `clip` (key 30, the Artboard's, now a Clip's too; on by default) off
+clips nothing, in drawing (`clip_to`) and the pointer (`cut`); a Clip may be named (a Track keys
+it). Importer: a ClippingShape off at rest is made where its `isVisible` (94) is keyed, with
+`clip: false`; one keyed is named (`call`), and its keys are the Clip's `clip`, through the Solo
+and DrawRules key builder (a whole number holds from key to key in `sample`). Where the Clip is
+left out (`settle`: to what is not in the document, or of what is not), its keys are said
+("keys of ClippingShape isVisible") and no Track is written. format.md, importing.md, parity,
+schema text and schema.md, todo, the sample's notes.
+
+**Verified.** `a_clip_may_be_off_and_keyed_on` (off, on at frame 30, off at 50: the corner
+clear only between), the pointer through a Clip off (`what_a_clip_cuts_away...`),
+`a_rive_file_comes_in_with_its_clips_and_trims` (off at rest, keyed on at 5 and off at 8: drawn
+whole, clipped, whole; the Clip's rest `clip: false`; a dropped Clip's keys said, not written,
+for a source and an owner held by nothing). Mutations: 10 of 10 killed (`target/scratch/mutate_clip.py`;
+the rest value and an unmade owner first survived: asserts and a case added). In the browser,
+Rive's player and Zuri's web player side by side on character-selection: hovered, both let
+Culthulu's book out of card B; left, both clip it again. Lite 97,275 brotli (36 under the last;
+tripwire 97,600). Reviews: ponytail (the name through `call`; the keys through the Solo and
+DrawRules builder; one render per frame in the test: all taken; its `r.moving` for the keyed
+check was taken and then undone for the code review's one-check finding, `moving` being filled
+after `shows` and the skins read it). Code review: a Track to a Clip that `settle` leaves out
+broke the build (fixed: `kept`, tested both ways); no key back off was tested (added); the
+keyed check written twice (one `keyed_on` now); the handover (this entry). Gates: verify.sh
+green here; CI and the engines by the waiter.
+
+**Open.** character-selection's card A: Rive's Brute stands otherwise than Zuri's (not looked
+into). The rest of Milestone 1 as in todo.md: a state's actions as it is come to or left, keys
+of custom colors and strings, a joystick in what moves, a wrapped trimmed fill, futuristic's
+bound gradient stops.
+
+---
+
 ## 2026-12-04 18:21:59 - Session 4 (continued): Rive's joysticks come in
 
 **Found at the start of this unit.** a888dea (corners) on `main` (its Windows CI job failed

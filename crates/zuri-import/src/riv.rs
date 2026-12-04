@@ -2137,6 +2137,11 @@ impl<'a> Riv<'a> {
                 None => continue,
             };
             let mut o = Map::from_iter([("type".to_string(), json!("Clip")), ("source".to_string(), json!(source))]);
+            // (Keyed on and off: by its name; off at rest, `clip` says so.)
+            self.call(&mut o, clip, false);
+            if self.objects[clip].u("isVisible", 1) == 0 {
+                o.insert("clip".into(), json!(false));
+            }
             // (Its rule, as a fill's: see `paint`.)
             Self::name_of(&mut o, "fillRule", self.objects[clip].u("fillRule", 0), &["nonzero", "evenodd", "clockwise"]);
             clips.push(J::Object(o));
@@ -4416,7 +4421,9 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 *held = (held.0 + 1, shape);
             }
         }
-        for &clip in places.iter().filter(|at| objects[**at].name() == "ClippingShape" && objects[**at].u("isVisible", 1) != 0) {
+        // (One that is off at rest is none, but where it is keyed on: then Zuri's `clip`.)
+        let keyed_on = |clip: usize| anims.iter().flat_map(|anim| &anim.tracks).any(|track| track.0 == Some(clip) && track.1 == 94);
+        for &clip in places.iter().filter(|at| objects[**at].name() == "ClippingShape" && (objects[**at].u("isVisible", 1) != 0 || keyed_on(**at))) {
             let source = match place_of(&objects[clip], "sourceId", places).and_then(|source| Some((source, *holds.get(&source)?))) {
                 Some((_, (1, shape))) => Ok(shape),
                 // (What holds several is a group in Zuri, or a Shape that is: a layout clips
@@ -4526,7 +4533,10 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         });
         // (What moves a joystick's handle is found by its name.)
         let steering = places.iter().filter(|at| objects[**at].name() == "Joystick").filter_map(|stick| place_of(&objects[*stick], "handleSourceId", places));
+        // (A ClippingShape whose `isVisible` is keyed is found by its Clip's name.)
+        let switched = places.iter().copied().filter(|at| r.sources.get(at).is_some_and(|source| source.is_ok()) && keyed_on(*at));
         let found: Vec<usize> = keyed
+            .chain(switched)
             .chain(steering)
             .chain(faded.flatten())
             .chain(ruling)
@@ -4624,6 +4634,9 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             r.aim(o, &mut unaimed);
             settle(o, &whole, &bones, &mut gone);
         }
+        // (The ClippingShapes whose Clips `settle` keeps: made, and to what is in the document.)
+        let to_whole = |source: &std::result::Result<usize, &str>| source.ok().and_then(|source| r.names.get(&source)).is_some_and(|name| whole.contains(name));
+        let kept: BTreeSet<usize> = r.sources.iter().filter(|(clip, source)| r.made.contains(clip) && to_whole(source)).map(|(clip, _)| *clip).collect();
         // (`dropped` has left out, before drawing, what follows what is not made: what is
         // left out here follows what has no name, which nothing does that is made.)
         for (unaimed, why) in unaimed.into_iter().zip([UNSEEN, "draw rules over or under what is not in the document (drawn in place)"]) {
@@ -4864,8 +4877,11 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     }
                 }
                 // (Which group a Solo shows, and which DrawTarget a DrawRules has on: by its
-                // place; Zuri's `solo` and `drawAt` (of what holds the rules) by its number.)
+                // place; Zuri's `solo` and `drawAt` (of what holds the rules) by its number.
+                // Whether a ClippingShape clips (94): its Clip's `clip`, a whole number, held.)
                 let chosen = match (object, of) {
+                    // (Of a Clip that is in the document: made, and to what is; see `settle`.)
+                    (Some(clip), _) if *key == 94 => r.target(*clip).filter(|_| kept.contains(clip)).map(|target| (target, "clip")),
                     (Some(solo), Some("activeComponentId")) => r.solos.contains_key(solo).then(|| r.target(*solo)).flatten().map(|target| (target, "solo")),
                     // (Of an owner's last DrawRules only: Rive keeps no other.)
                     (Some(rules), Some("drawTargetId")) => r.up[*rules]
@@ -4875,10 +4891,14 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     _ => None,
                 };
                 if let (Some((target, property)), Some(at)) = (chosen, *object) {
-                    let value = |id: u64| if property == "solo" { r.shown(at, id) } else { r.draw_at(at, id) };
+                    let value = |id: u64| match property {
+                        "solo" => r.shown(at, id),
+                        "drawAt" => r.draw_at(at, id),
+                        _ => id,
+                    };
                     let keys: Vec<J> = frames
                         .iter()
-                        .filter(|k| objects[**k].name() == "KeyFrameId")
+                        .filter(|k| matches!(objects[**k].name(), "KeyFrameId" | "KeyFrameBool"))
                         .map(|k| json!({ "type": "Key", "frame": num(objects[*k].u("frame", 0) as f64 - start), "value": value(objects[*k].u("value", 0)) }))
                         .collect();
                     tracks.push(json!({ "type": "Track", "target": target, "property": property, "children": keys }));

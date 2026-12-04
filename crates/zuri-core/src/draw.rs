@@ -183,7 +183,8 @@ impl Instance {
     fn clip_to(&mut self, ab: &Artboard, n: u32, view: &Mat, r: &mut Raster) -> u32 {
         let mut clips = 0;
         for &c in &ab.nodes[n as usize].children {
-            if ab.nodes[c as usize].ty == t::CLIP_NODE {
+            // (One whose `clip` is off clips nothing.)
+            if ab.nodes[c as usize].ty == t::CLIP_NODE && self.u(c, p::CLIP) != 0 {
                 if let Some(src) = self.node_ref(c, p::SOURCE) {
                     let mut cs = Vec::new();
                     for o in self.outlined(src) {

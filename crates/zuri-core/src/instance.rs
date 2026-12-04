@@ -3141,6 +3141,7 @@ impl Instance {
         (node.ty == t::LAYOUT && self.u(n, p::SCROLL) != 0 && !self.hits(n, at))
             || node.children.iter().any(|c| {
                 ab.nodes[*c as usize].ty == t::CLIP_NODE
+                    && self.u(*c, p::CLIP) != 0
                     && self
                         .node_ref(*c, p::SOURCE)
                         .is_some_and(|source| self.outlined(source).iter().any(|o| self.hits(*o, at)) == (self.u(*c, p::INVERT) != 0))

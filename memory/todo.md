@@ -38,6 +38,13 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   first: the owner, 2026-12-03; 97,127 with Listeners for an event reported, 2026-12-04, about
 550 bytes in each of five forms measured: tripwire 97,400, the day's savings of 172 bytes in;
 97,311 with a Rectangle's corners each its own, about 160 bytes: tripwire 97,600).
+- character-selection (2026-12-04), closed: the black cards were the probe's, not Zuri's. The
+  characters are bitmaps (24 ImageAssets); a Node probe (`target/scratch/probe/cs.mjs`) never calls
+  `decodeImages`, which needs a browser's decoders, so it draws them as nothing. `zuri render`
+  (images decoded natively) draws all three characters at 1 s and 2 s, as Rive's player does bound
+  or not (its `onStateChange` and pictures alike); `ZuriPlayer.create` decodes before it plays.
+  Rive's low-level reference page draws them black for a reason of its own (not looked into).
+  Probes of a file with pictures: compare `zuri render`, not the Node package.
 - futuristic (2026-12-04): Rive's own player with its view model bound (`player.html?bind`)
   shows the whole dashboard at once; its low-level runtime (`rive.html`, nothing bound) shows
   the launch screen, as Zuri does (2.36 % off since `shrink`). Since a transition's actions
@@ -65,7 +72,7 @@ colors are bound through a fade, "binds of a color to a stop of a gradient that 
 fill that wraps past a closed path's start, joined as Rive's; listeners for an event reported
 came in the same day (hard-choice's switches report to their host as Rive's), and what a
 listener does to a nested artboard's input (hard-choice's "pick two" as Rive's); keys of a custom color or string (Zuri keys no color nor string Property); a state's actions as it is come to or left;
-a ClippingShape's isVisible (a rectangle's corners keyed apart came in the same day), a TrimPath's start under no
+a ClippingShape's isVisible keyed came in on 2026-12-04 (a Clip's `clip`; character-selection's card B lets Culthulu out on hover as Rive's; its card A's Brute stands otherwise than Rive's, not looked into) (a rectangle's corners keyed apart came in the same day), a TrimPath's start under no
 Stroke, CustomProperty keys; cubic value eases that bulge came in the same day), then each partly done item's lack above, smallest player cost first, each
 measured against the lite budget.
 
