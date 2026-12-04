@@ -1603,10 +1603,11 @@ fn a_rive_file_comes_in_with_its_state_machines() {
         (1037, vec![(980, U(2))]),
         (168, vec![(980, U(3)), (389, U(9))]),
         (61, vec![(149, U(1))]),
-        // (A way back with an action as it ends and a condition not imported: left out, and
-        // its action not said.)
-        (65, vec![(151, U(1)), (158, U(500))]),
+        // (A way back with an action as it ends, an ease along what is no curve (the event)
+        // and a condition not imported: left out, and its action and ease not said.)
+        (65, vec![(151, U(1)), (158, U(500)), (349, U(2)), (350, U(9))]),
         (118, vec![(980, U(3)), (227, U(1)), (229, F(2.0))]),
+        (169, vec![(392, U(99))]),
         (71, vec![(155, U(0)), (156, U(5))]),
     ];
     let (source, mut notes) = scene(None, acts);
@@ -4537,9 +4538,14 @@ fn a_rive_file_comes_in_with_its_view_model() {
     // through a converter, said.)
     machine.extend([(473, vec![]), bind(636, &[0, 0], vec![]), bind(636, &[0, 5], vec![(587, U(1))]), (528, vec![]), (75, vec![(165, U(0))])]);
     machine.extend([(473, vec![]), bind(636, &[0, 0], vec![(660, U(8))]), (528, vec![]), (75, vec![(165, U(0))])]);
+    // (And one whose property's only bind is back: it reads none, said.)
+    machine.extend([(473, vec![]), bind(636, &[0, 0], vec![(587, U(1))]), (528, vec![]), (75, vec![(165, U(0))])]);
     // (And one that holds no property, its binds those of a transition's condition: said.)
     machine.extend([(61, vec![(149, U(0))]), (65, vec![(151, U(1))]), (482, vec![])]);
     machine.extend([bind(636, &[0, 0], vec![]), (528, vec![]), (75, vec![(165, U(0))])]);
+    // (A way out of it that waits, which a blend cannot, and has a condition not imported:
+    // left out, and its wait not said.)
+    machine.extend([(65, vec![(151, U(1)), (152, U(4)), (160, U(500))]), (482, vec![])]);
     // A listener of the machine's, for a change of the enum (11, its path 0, 5): it turns
     // the bool on, adds 1 to the number (from itself through the converter that adds 1),
     // fires the trigger, and sets the string (which Zuri's Actions do not: said).
@@ -4592,7 +4598,9 @@ fn a_rive_file_comes_in_with_its_view_model() {
     assert!(said.contains(&"ListenerViewModelChange (5)".to_string()), "{said:?}");
     assert!(said.contains(&"what a listener for a change of the view model brings to the pointer (it has no pointer)".to_string()), "{said:?}");
     let blends: Vec<_> = all(&machined, "State").into_iter().filter(|state| state["kind"] == "blend").map(|state| state["input"].clone()).collect();
-    assert_eq!(blends, [json!("x"), json!(null), json!(null)]);
+    assert_eq!(blends, [json!("x"), json!(null), json!(null), json!(null)]);
+    assert!(said.contains(&"blend states by a view model's property that reads none of it".to_string()), "{said:?}");
+    assert!(!said.iter().any(|note| note.starts_with("waits before a blend")), "{said:?}");
     assert!(said.contains(&"blend states by a view model's property that holds none".to_string()), "{said:?}");
     assert!(
         said.contains(&"blend states by a view model's property that is not a number read as it is (by a converter, or of another kind)".to_string()),
@@ -4625,7 +4633,7 @@ fn a_rive_file_comes_in_with_its_view_model() {
     assert_eq!(transitions[2]["children"], json!([{ "type": "Condition", "input": "label", "op": "eq", "textValue": "#hi" }]));
     assert_eq!(transitions[3]["children"], json!([{ "type": "Condition", "input": "tint", "op": "eq", "value": "#ff0000" }]));
     assert_eq!(transitions[4]["children"], json!([{ "type": "Condition", "input": "label", "op": "eq", "with": "label" }]));
-    assert!(said.contains(&"transitions with a condition that is not imported (6)".to_string()), "{said:?}");
+    assert!(said.contains(&"transitions with a condition that is not imported (7)".to_string()), "{said:?}");
     zuri_import::build(&machined, &assets()).unwrap();
     // Drawn: the box where the number puts it (30, not 70), in the color (green).
     let pixel_at = |source: &str, x: u32, y: u32| pixel(&render(source, 100, 100, 0.0), 100, x, y);
@@ -4634,6 +4642,49 @@ fn a_rive_file_comes_in_with_its_view_model() {
     // is as wide as from its start to its end): said, not bound.
     let (source, notes) = scene(vec![(3, vec![(parent, U(0))]), (20, vec![(parent, U(1))]), (17, vec![(parent, U(2))]), bind(42, &[0, 0], vec![])]);
     assert!(notes.contains(&"binds of RadialGradient's startX".to_string()) && !source.contains("Bind"), "{notes:?}");
+    // A custom property (127, a number, of a group: place 2) bound only back to the number, as it
+    // is, is that Property: an animation's keys of it (243) key `x`. So with a bool (129, 245) and
+    // `on`, held. One bound from the number, one back through a converter (times 2), and one
+    // back to the bool: said, and the keys of the first two too.
+    let custom = |kind: u64, key: u64, ids: &[u8], more: Vec<(u64, Rv)>| [(kind, vec![(parent, U(1))]), bind(key, ids, more)];
+    let mut objects = vec![(2, vec![(parent, U(0))])];
+    // (Its own value, 3, Rive writes to the number as it starts: said.)
+    objects.push((127, vec![(parent, U(1)), (243, F(3.0))]));
+    objects.push(bind(243, &[0, 0], vec![(587, U(1))]));
+    objects.extend(custom(129, 245, &[0, 3], vec![(587, U(1))]));
+    objects.extend(custom(127, 243, &[0, 0], vec![]));
+    objects.extend(custom(127, 243, &[0, 0], vec![(587, U(1)), (660, U(1))]));
+    objects.extend(custom(127, 243, &[0, 3], vec![(587, U(1))]));
+    objects.push((31, vec![(55, S("go")), (56, U(10)), (57, U(10))]));
+    for (at, key) in [(2, 243), (4, 243), (5, 243)] {
+        objects.extend([
+            (25, vec![(51, U(at))]),
+            (26, vec![(53, U(key))]),
+            (30, vec![(67, U(0)), (68, U(1)), (70, F(5.0))]),
+            (30, vec![(67, U(10)), (68, U(1)), (70, F(9.0))]),
+        ]);
+    }
+    objects.extend([(25, vec![(51, U(3))]), (26, vec![(53, U(245))]), (84, vec![(67, U(4)), (181, B(true))])]);
+    // (The bool keyed by numbers: said, as of a custom property.)
+    objects.extend([(25, vec![(51, U(3))]), (26, vec![(53, U(245))]), (30, vec![(67, U(0)), (70, F(1.0))])]);
+    let (source, notes) = scene(objects);
+    assert_eq!(
+        all(&source, "Track"),
+        [
+            json!({ "type": "Track", "target": "x", "property": "value", "children": [ { "type": "Key", "frame": 0.0, "value": 5.0 }, { "type": "Key", "frame": 10.0, "value": 9.0 } ] }),
+            json!({ "type": "Track", "target": "on", "property": "value", "children": [ { "type": "Key", "frame": 4.0, "value": 1, "interp": "hold" } ] })
+        ]
+    );
+    assert!(notes.contains(&"keys of CustomPropertyNumber propertyValue (2)".to_string()), "{notes:?}");
+    assert!(notes.contains(&"binds of CustomPropertyNumber's propertyValue (3)".to_string()), "{notes:?}");
+    assert!(notes.contains(&"keys of a custom property of another kind than its view model's".to_string()), "{notes:?}");
+    assert!(
+        notes.contains(
+            &"custom properties bound back to the view model with a value of their own (Rive's writes it there as it starts; Zuri's view model keeps its own)"
+                .to_string()
+        ),
+        "{notes:?}"
+    );
     // A host of the view model (583) holds three nested artboards: of `Kid`, which has no view
     // model of its own and binds a Node's opacity (18) to the number (`x`, 0) by its place, so
     // reads the host's; of `Own`, of the host's view model itself; and of `Kid` again, bound by a

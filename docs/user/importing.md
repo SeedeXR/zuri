@@ -470,6 +470,12 @@ What is imported:
   `emit`; what it does to the focus is said. Rive's done as it ends
   is the same where the transition takes no time; where it takes time it is done as it
   starts, and said. futuristic's launch now brings up its dashboard (`dashboardReady`).
+- A custom property (CustomPropertyNumber or CustomPropertyBoolean, 2026-12-04) bound only
+  back, as it is, to a number or a bool of the view model is that Property: what keys it
+  keys the Property. futuristic's speedometer then rises as Rive's does: its
+  `speedControl` 9.6 a second (Rive's player, measured), `speedValue` with it. A color's or
+  a string's, one bound from the view model or through a converter: said; so is one with a
+  value of its own, which Rive's bind writes to the view model as it starts.
 - A blend state by a number of the view model
   (Rive's BlendState1DViewModel) is a blend State whose `input` is that number's Property;
   through a converter, or of another kind, it is said and has none.

@@ -241,7 +241,8 @@ struct Riv<'a> {
     /// (its artboard, what it plays), and whether it is off its own place.
     nests: BTreeMap<usize, (Map<String, J>, bool)>,
     /// The nested artboards' inputs that are keyed, each with the host's Property that keys
-    /// them (bound into them).
+    /// them (bound into them); and the custom properties that are the view model's (bound
+    /// back to it as they are), each with that Property, which their keys key.
     fed: BTreeMap<usize, String>,
     /// The NestedSimpleAnimations that nested artboards play, each with its nested artboard,
     /// its speed, and whether it is held (not playing, and keyed to play by no animation):
@@ -1286,6 +1287,8 @@ impl<'a> Riv<'a> {
         let lots = (state.u("flags", 0) & 1 != 0).then(|| of.u("randomWeight", 1));
         let to = of.get("stateToId").and_then(|_| states.get(of.u("stateToId", 0) as usize)).filter(|_| flags & 1 == 0 && lots != Some(0))?;
         let mut o = Map::from_iter([("type".to_string(), json!("Transition")), ("to".to_string(), json!(to))]);
+        // (What it leaves out is said only where it is kept: notes, and objects passed over.)
+        let (mut said, mut passed): (Vec<String>, Vec<usize>) = (Vec::new(), Vec::new());
         // The fade is in thousandths of a second, or (flag 2) hundredths of the state's
         // animation; the wait before it (if flag 4 has it on) likewise (flag 8), and
         // Zuri's is a part of the animation.
@@ -1297,17 +1300,14 @@ impl<'a> Riv<'a> {
                 put(&mut o, "exitTime", num(if flags & 8 != 0 { wait / 100.0 } else { seconds }), 0.0);
             }
             // (Rive waits on one of the animations of a blend; Zuri waits on a state's own.)
-            _ => self.leave("waits before a blend is left (it is left at once)"),
+            _ => said.push("waits before a blend is left (it is left at once)".into()),
         }
         if flags & 16 != 0 {
             o.insert("pause".into(), json!(true));
         }
-        if let Some(note) = self.eased(&mut o, part.at, None, places, 1, false) {
-            self.leave(&note);
-        }
+        said.extend(self.eased(&mut o, part.at, None, places, 1, false));
         o.extend(lots.map(|lots| ("chance".to_string(), num(lots as f64))));
-        // (What its actions leave out is said only where it is kept.)
-        let (mut tests, mut held, mut said) = (Vec::new(), (None, Vec::new()), Vec::new());
+        let (mut tests, mut held) = (Vec::new(), (None, Vec::new()));
         for test in &part.parts {
             let with = &objects[test.at];
             let (op, known) = (with.u("opValue", 0) as usize, input(with));
@@ -1350,7 +1350,7 @@ impl<'a> Riv<'a> {
                 (fires, _) if fires.starts_with("StateMachineFire") => {
                     match place_of(with, "eventId", places).and_then(|event| events.get(&event)).filter(|_| !o.contains_key("emit")) {
                         Some(event) => drop(o.insert("emit".into(), json!(event))),
-                        None => self.pass(test.at),
+                        None => passed.push(test.at),
                     }
                 }
                 // What it does to an input (bit 0 of its flags: as it ends, else as it starts):
@@ -1361,11 +1361,11 @@ impl<'a> Riv<'a> {
                 ("ListenerFireEvent", _) => match place_of(with, "eventId", places).and_then(|event| events.get(&event)).filter(|_| !o.contains_key("emit")) {
                     Some(event) => {
                         if with.u("flags", 0) & 1 != 0 && o.contains_key("blend") {
-                            said.push(AT_END);
+                            said.push(AT_END.into());
                         }
                         o.insert("emit".into(), json!(event));
                     }
-                    None => self.pass(test.at),
+                    None => passed.push(test.at),
                 },
                 (does, _) if does.starts_with("Listener") || does.starts_with("FocusAction") => {
                     let change = match does {
@@ -1373,11 +1373,11 @@ impl<'a> Riv<'a> {
                         _ => changed(with, input(with)),
                     };
                     if change.is_empty() {
-                        said.push("what a transition does that is not to an input of its machine, nor a plain change of its view model");
+                        said.push("what a transition does that is not to an input of its machine, nor a plain change of its view model".into());
                         continue;
                     }
                     if with.u("flags", 0) & 1 != 0 && o.contains_key("blend") {
-                        said.push(AT_END);
+                        said.push(AT_END.into());
                     }
                     let change = change.into_iter().map(|(of, value)| (of.to_string(), value));
                     tests.push(J::Object(std::iter::once(("type".to_string(), json!("Action"))).chain(change).collect()));
@@ -1389,7 +1389,8 @@ impl<'a> Riv<'a> {
             }
         }
         o.insert("children".into(), J::Array(tests));
-        said.into_iter().for_each(|note| self.leave(note));
+        said.iter().for_each(|note| self.leave(note));
+        passed.into_iter().for_each(|at| self.pass(at));
         Some(J::Object(o))
     }
 
@@ -3161,6 +3162,11 @@ impl<'a> Riv<'a> {
                 self.leave(note);
                 None
             }
+            // (Rive's then goes by the property's own value.)
+            None => {
+                self.leave("blend states by a view model's property that reads none of it");
+                None
+            }
             _ => {
                 self.leave("blend states by a view model's property that is not a number read as it is (by a converter, or of another kind)");
                 None
@@ -3377,6 +3383,19 @@ impl<'a> Riv<'a> {
         }
         let key = o.u("propertyKey", 0);
         let property = u16::try_from(key).ok().and_then(property).map_or("", |property| property.0);
+        // A custom property bound only back, as it is, to a number or a bool of the view model
+        // is that Property: what keys it keys the Property. (Zuri keys no color nor string.)
+        if property == "propertyValue" && o.u("flags", 0) & 3 == 1 && self.converted(o) == Some(SAME) {
+            let kinds = |(_, of): &(String, &str)| matches!((class, *of), ("CustomPropertyNumber", "number") | ("CustomPropertyBoolean", "bool"));
+            if let Some((name, _)) = self.source(o).ok().filter(kinds) {
+                // (Rive's bind writes the custom property's value to the view model as it starts.)
+                if self.objects[to].get("propertyValue").is_some() {
+                    self.leave("custom properties bound back to the view model with a value of their own (Rive's writes it there as it starts; Zuri's view model keeps its own)");
+                }
+                self.fed.insert(to, name);
+                return None;
+            }
+        }
         // (A round gradient's start bound would move its center and leave its radius.)
         let round = class == "RadialGradient" && property.starts_with("start");
         let Some((target, zuri, turn)) = self.keyed(to, property).filter(|_| !round) else {
@@ -4599,9 +4618,10 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                         continue;
                     }
                 }
-                // (A nested artboard's input keyed is its Property's `value`: a bool's held.)
-                if let (Some(fed), Some("nestedValue")) = (object.and_then(|at| r.fed.get(&at)).cloned(), of) {
-                    let held = objects[object.unwrap_or_default()].name() == "NestedBool";
+                // (A nested artboard's input keyed is its Property's `value`: a bool's held. So
+                // is a custom property that is a Property.)
+                if let (Some(fed), Some("nestedValue" | "propertyValue")) = (object.and_then(|at| r.fed.get(&at)).cloned(), of) {
+                    let held = matches!(objects[object.unwrap_or_default()].name(), "NestedBool" | "CustomPropertyBoolean");
                     let keys: Option<Vec<J>> = frames
                         .iter()
                         .enumerate()
@@ -4615,7 +4635,8 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                         .collect();
                     match keys {
                         Some(keys) => tracks.push(json!({ "type": "Track", "target": fed, "property": "value", "children": keys })),
-                        None => r.leave("keys of a nested artboard's input of another kind (they are as the input is)"),
+                        None if of == Some("nestedValue") => r.leave("keys of a nested artboard's input of another kind (they are as the input is)"),
+                        None => r.leave("keys of a custom property of another kind than its view model's"),
                     }
                     continue;
                 }

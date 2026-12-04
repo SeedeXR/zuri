@@ -2,9 +2,9 @@ CustomPropertyGroup
 ListenerViewModelChange (2)
 StateMachineFireTrigger
 TrimPath (3)
-binds of CustomPropertyBoolean's propertyValue (2)
+binds of CustomPropertyBoolean's propertyValue
 binds of CustomPropertyColor's propertyValue (2)
-binds of CustomPropertyNumber's propertyValue (5)
+binds of CustomPropertyNumber's propertyValue
 binds of CustomPropertyString's propertyValue
 binds of TrimPath's start
 binds of a color to a stop of a gradient that is faded (2)
@@ -17,9 +17,8 @@ dash offsets (before the offset, a path that is not a whole number of dashes and
 feather offsets in the artboard's space on a shape turned or sized by keys (they turn and size with it)
 fonts that no text that is drawn is in (2)
 images whose picture is not in the file (2)
-keys of CustomPropertyBoolean propertyValue
 keys of CustomPropertyColor propertyValue (6)
-keys of CustomPropertyNumber propertyValue (10)
+keys of CustomPropertyNumber propertyValue (2)
 keys of CustomPropertyString propertyValue
 keys of TrimPath start (4)
 pictures that nothing drawn shows (2)

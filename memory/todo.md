@@ -42,7 +42,8 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   came in (2026-12-04: one was counted as a state, sending the Accelerator layer's entry to
   its exit) a click on launch brings Zuri's dashboard up as Rive's (`dashboardReady`); its
   text is in fonts the file has not and its map a picture it has not (Rive's player fetches
-  both). Why Rive's bound player shows the dashboard with no click is still open; the
+  both). Rive's player shows the dashboard with no click because, given no state machine, it plays
+the file's first animation ("Dashboard idle"), not the machine (found 2026-12-04); the
   map Zuri draws in the launch circle is the Start Button's "Map photo", which the low-level
   page draws no picture of (it decodes pictures after it draws), so that difference is the
   reference's, not Zuri's.
@@ -51,7 +52,9 @@ animation's speed and play are done, 2026-12-04; keys of a layout's lengths, opa
 absolute sides, of a gradient's opacity, and a hidden path's passed over, the same day; a
 transition's actions, and a blend by a view model's number, the same day (futuristic's
 speedometer is blended by CustomPropertyNumbers that its animations key: CustomProperty keys
-are what it waits on); left: a state's actions as it is come to or left;
+are what it waits on: they came in the same day, a number's and a bool's, and a keyed number
+Property now mixes in a fade and a blend as Rive's; its arc waits on a TrimPath's start bound
+and keyed); left: keys of a custom color or string (Zuri keys no color nor string Property); a state's actions as it is come to or left;
 a rectangle's corners keyed apart, a ClippingShape's isVisible, a TrimPath's start under no
 Stroke, CustomProperty keys; cubic value eases that bulge came in the same day), then each partly done item's lack above, smallest player cost first, each
 measured against the lite budget.

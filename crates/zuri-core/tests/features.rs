@@ -6705,6 +6705,62 @@ fn a_layout_snaps_to_its_childrens_own_boxes() {
 }
 
 #[test]
+fn a_keyed_number_property_mixes_as_it_fades_and_blends() {
+    // `speed` keyed to 240 by `up`, faded into over a second when `go`: a straight line from
+    // where it was as the fade began (Rive's, measured: futuristic's speedometer rises 9.6 a
+    // second over its 25 s fade), not from what the frame before left. `shown` blends `none`
+    // (0) and `full` (240) by `speed`: it follows it, as Rive's does. A bool keyed is whole
+    // from half way.
+    let file = load(
+        r##"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "speed", "valueType": "number", "value": 60 },
+            { "type": "Property", "name": "shown", "valueType": "number" }, { "type": "Property", "name": "go", "valueType": "bool" },
+            { "type": "Property", "name": "lit", "valueType": "bool" }, { "type": "Property", "name": "top", "valueType": "number", "value": 1 } ] },
+          { "type": "Shape", "name": "dot" },
+          { "type": "Animation", "name": "idle", "duration": 60 },
+          { "type": "Animation", "name": "set", "duration": 60, "children": [
+            { "type": "Track", "target": "top", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": 7 } ] } ] },
+          { "type": "Animation", "name": "up", "duration": 60, "children": [
+            { "type": "Track", "target": "speed", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": 240 } ] },
+            { "type": "Track", "target": "lit", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": 1 } ] } ] },
+          { "type": "Animation", "name": "none", "duration": 60, "children": [
+            { "type": "Track", "target": "shown", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": 0 } ] } ] },
+          { "type": "Animation", "name": "full", "duration": 60, "children": [
+            { "type": "Track", "target": "shown", "property": "value", "children": [ { "type": "Key", "frame": 0, "value": 240 } ] } ] },
+          { "type": "StateMachine", "children": [
+            { "type": "Layer", "children": [
+              { "type": "State", "kind": "entry", "children": [ { "type": "Transition", "to": "idle" } ] },
+              { "type": "State", "name": "idle", "animation": "idle", "children": [
+                { "type": "Transition", "to": "up", "blend": 1, "children": [ { "type": "Condition", "input": "go", "value": 1 } ] } ] },
+              { "type": "State", "name": "up", "animation": "up" } ] },
+            { "type": "Layer", "children": [
+              { "type": "State", "kind": "entry", "children": [ { "type": "Transition", "to": "blend" } ] },
+              { "type": "State", "name": "blend", "kind": "blend", "input": "speed", "children": [
+                { "type": "BlendAnimation", "animation": "none", "value": 0 }, { "type": "BlendAnimation", "animation": "full", "value": 240 } ] } ] },
+            { "type": "Layer", "children": [
+              { "type": "State", "kind": "entry", "children": [ { "type": "Transition", "to": "calm" } ] },
+              { "type": "State", "name": "calm", "animation": "idle", "children": [
+                { "type": "Transition", "to": "d", "blend": 1, "children": [ { "type": "Condition", "input": "go", "value": 1 } ] } ] },
+              { "type": "State", "name": "d", "kind": "direct", "children": [ { "type": "BlendAnimation", "animation": "set", "value": 0.5 } ] } ] } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    inst.advance(0.1);
+    assert_eq!((inst.number("speed"), inst.number("shown"), inst.number("top")), (Some(60.0), Some(60.0), Some(1.0)));
+    inst.set_bool("go", true);
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        inst.advance(0.25);
+        let top = inst.number("top").unwrap();
+        seen.push((inst.number("speed").unwrap().round(), inst.number("lit").unwrap(), inst.number("shown").unwrap().round(), (top * 100.0).round() / 100.0));
+    }
+    // (And `top`, keyed to 7 by a direct state at half its weight, faded into at once: from
+    // its design value, 1, to half way, 4, and held there frame after frame.)
+    assert_eq!(seen, [(105.0, 0.0, 105.0, 1.75), (150.0, 1.0, 150.0, 2.5), (195.0, 1.0, 195.0, 3.25), (240.0, 1.0, 240.0, 4.0)]);
+    inst.advance(0.5);
+    assert_eq!(inst.number("top"), Some(4.0));
+}
+
+#[test]
 fn an_animation_keys_a_view_model_property() {
     // `level` keyed from 0 to 100 over a second: a Bind gives it to `dot`'s x here (red, up
     // top), and to the nested artboard's `x` (its blue dot's, below); the host reads it.

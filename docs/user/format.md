@@ -328,7 +328,9 @@ and can paint its own box:
   counts what has been played, either way.
 - A **Track** can also key a view-model Property: its `target` is the Property's name and
   its `property` `value` (a number, a bool as 0 or 1, an enum's place); a Bind carries
-  it on, into a nested artboard too.
+  it on, into a nested artboard too. In a cross-fade a number goes from what it was as
+  the fade began, and in a blend it is mixed as any value is (Rive's do the same); a bool
+  or an enum is whole from half way.
 - A **Track** animates one property of one object. Any number or color property can be
   animated, including gradient stops, trim values, 3D rotation, shader parameters and font weight.
   The property has to be one the `target` has, and one that holds a value: a Stroke

@@ -5,6 +5,53 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 13:12:07 - Session 4 (continued): Rive's custom properties key the view model; a keyed number mixes
+
+**Found at the start of this unit.** 59834fd (blends by a view model) on `main` by its waiter.
+futuristic's blends go by `speedControl`, but what they blend keys CustomPropertyNumbers
+(SpeedValue, ArcValue, Nav Arrow Distance), each bound back (flags 17: by name, to source) to
+the view model; and Acceleration Up keys SpeedControl. Measured in Rive's own player bound, its
+machine playing (`target/scratch/ref/meter.html`, new; `stateMachines` given): holding the
+accelerator, `speedControl` rises 9.6 a second, a straight line over the 25 s fade (flag 32 is
+early exit), and `speedValue` follows. And: Rive's high-level player given no state machine
+plays the file's first animation ("Dashboard idle"): why it showed the dashboard with no click.
+
+**Done.** Importer: a CustomPropertyNumber or CustomPropertyBoolean bound only back, as it is,
+to a view-model property of its kind is that Property (`fed`): its keys are a Track of the
+Property's `value` (a bool's held). One with a value of its own is said (Rive's bind writes it
+to the view model as it starts: rive-runtime `DataBind::bind`, `reconcileDirt`, read). Core: a
+keyed number Property mixes as any value: `apply` mixes it by `mix` from what it is; a fade's
+start pose (`pose`, `rt.base`) holds it (`VM_KEY`, by its slot) and puts it back each frame, as
+Rive's AnimationReset does; a direct state's starts from its design value. A bool's or an
+enum's is whole from half way, as before. From the review of the blend unit and this one: a
+blend that reads none of its property, and a custom key of another kind, have notes of their
+own; what a transition left out says nothing (its ease, its wait, an event passed over).
+format.md, importing.md, parity, todo.
+
+**Verified.** `a_keyed_number_property_mixes_as_it_fades_and_blends` (the fade 105, 150, 195,
+240; a bool whole from half way; a blend that follows its input; a direct state at half weight,
+faded into: 1.75 to 4, held); the view-model import test (custom number and bool keys; from the
+view model, through a converter, of another kind, with its own value, keyed by numbers: said);
+the state machines test (a dropped transition's ease, event and action not said). Mutations: core
+5 of 5, importer 6 of 6 and 6 of 6, killed (an earlier `held kind` check found redundant and
+dropped; the direct state's touched bookkeeping measured to buy nothing: a direct state never
+settles, on `main` as here, and on `main` its `top` read 7 where 4 is right). futuristic through
+the web package: `speedControl` 9.60, 19.20 ... 57.60 at 1 to 6 s (Rive's 9.52, 19.11 ... 57.68),
+`arcValue` 24.64 at 2 s (Rive's 24.6), `navArrowControl` 0.39 (0.39). Its arc does not move yet:
+it is a TrimPath's start bound to `arcValue` (the next unit). The other samples import and render
+as before. Lite: 96,620 in the gate (from 96,591): a form of `pose` with a loop and the apply as a
+`match` measured 96,489 to 96,986 by turns; the one kept, 96,620. Reviews: ponytail (the kind
+check one `matches!`; `VM_KEY` above `mixed`'s doc); code review (the direct state's design reset
+and mix, done; the custom property's own value, said; the blend that reads none and the custom
+key notes; what a dropped transition says; this entry: done. Refused: a host's write to a keyed
+number in a fade is put back each frame, as Rive's AnimationReset does; in a plain blend a number
+keyed by the second animation only goes on over the frame before, as a node's value does in
+Zuri's blend and Rive's). Gates: verify.sh green here; CI and the engines by the waiter.
+
+**Open.** A TrimPath's start bound and keyed (futuristic's arc); custom colors and strings keyed.
+
+---
+
 ## 2026-12-04 12:30:17 - Session 4 (continued): a Rive blend state by a view model's number comes in
 
 **Found at the start of this unit.** 5c2cd26 (a transition's actions) pushed to `ci`, its waiter

@@ -980,18 +980,23 @@ impl Instance {
         let frame = if a.quantize && frame < a.duration { (frame + (frame.abs().max(1.0) * 1e-6).min(0.01)).floor() } else { frame };
         for tr in &a.tracks {
             let Some(mut v) = sample(tr, frame) else { continue };
-            // A view-model Property's value: mixed as what does not blend is, there from half
-            // way (so that stacked and direct states do not heap up on what the last frame
-            // left), and a bool's or an enum's whole and one it has.
-            // ponytail: a number of two states half each is the one keyed second; blended,
-            // from a value taken once, if a file keys one in a blend.
+            // A view-model Property's value: a number mixed as any (a fade from what it started
+            // at, `pose`; a blend's second over its first; a direct state's over its design
+            // value), a bool's or an enum's whole and one it has, from half way. (In a blend
+            // one keyed by the second only goes on over what the frame before left, as a
+            // node's value does, and Rive's.)
             if tr.node == NONE {
                 let (s, PVal::F(to)) = (tr.slot as usize, v) else { continue };
                 let def = &self.def().vm[s];
                 let most = if def.ty == 5 { def.options.len().saturating_sub(1) as f32 } else { 1.0 };
-                let to = if def.ty == 0 { to } else { to.round().clamp(0.0, most) };
+                let cur = self.vm[s].num;
+                let to = match def.ty {
+                    0 => cur + (to - cur) * mix,
+                    _ if mix < 0.5 => continue,
+                    _ => to.round().clamp(0.0, most),
+                };
                 // (Written when it changes: a key that holds does not write it again each frame.)
-                if mix >= 0.5 && self.vm[s].num != to {
+                if cur != to {
                     (self.vm[s].num, self.vm[s].touched, self.dirty) = (to, true, true);
                 }
                 continue;
@@ -1112,7 +1117,10 @@ impl Instance {
                 // Mix from the pose the transition started at, not from last frame's mix:
                 // otherwise a property the outgoing state does not animate compounds.
                 for (n, key, v) in &rt.base {
-                    self.set(*n, *key, v.clone());
+                    match (*key, v) {
+                        (VM_KEY, PVal::F(v)) => self.vm[*n as usize].num = *v,
+                        _ => self.set(*n, *key, v.clone()),
+                    }
                 }
                 if let Some((from, time)) = &mut rt.from {
                     if !rt.pause {
@@ -1136,15 +1144,20 @@ impl Instance {
 
     /// The current value of every property `st`'s animations drive.
     fn pose(&self, ab: &Artboard, st: &State) -> Vec<(u32, u16, PVal)> {
-        let tracks = st.anim.into_iter().chain(st.blend.iter().map(|b| b.0)).flat_map(|a| &ab.anims[a].tracks).filter(|tr| tr.node != NONE);
-        let value = |tr: &Track| self.get(tr.node, tr.prop).cloned().or_else(|| unset(tr.prop));
         // Each property once, however many of the animations key it.
         // ponytail: a scan of what is listed so far, O(n²) in the properties a state keys;
         // a set of them if rigs of hundreds come.
         let mut out: Vec<(u32, u16, PVal)> = Vec::new();
-        for tr in tracks {
-            if !out.iter().any(|o| (o.0, o.1) == (tr.node, tr.prop)) {
-                out.extend(value(tr).map(|v| (tr.node, tr.prop, v)));
+        for tr in st.anim.into_iter().chain(st.blend.iter().map(|b| b.0)).flat_map(|a| &ab.anims[a].tracks) {
+            // (A number Property as its slot and `VM_KEY`: what a fade starts it from, as Rive's
+            // AnimationReset holds; a bool's or an enum's is whole from half way, from none.)
+            let (n, key, v) = match tr.node {
+                NONE if ab.vm[tr.slot as usize].ty != 0 => continue,
+                NONE => (tr.slot, VM_KEY, Some(PVal::F(self.vm[tr.slot as usize].num))),
+                n => (n, tr.prop, self.get(n, tr.prop).cloned().or_else(|| unset(tr.prop))),
+            };
+            if !out.iter().any(|o| (o.0, o.1) == (n, key)) {
+                out.extend(v.map(|v| (n, key, v)));
             }
         }
         out
@@ -1166,9 +1179,15 @@ impl Instance {
             // at its share. Stacked over the frame before (`frame`), it starts from what is
             // there. It is worked out in place (`tally` counts the frame as changed only if
             // the result differs).
+            // (A number Property is by its slot, `VM_KEY`: from its design value, and mixed by
+            // the fade as the rest. Touched each frame, as a direct state never settles.)
             let before = self.pose(ab, st);
             if st.stack != 1 {
                 for (n, key, _) in &before {
+                    if *key == VM_KEY {
+                        self.vm[*n as usize].num = ab.vm[*n as usize].num;
+                        continue;
+                    }
                     let raw = self.file.objects[ab.nodes[*n as usize].obj as usize].get(*key);
                     let design = raw.and_then(|raw| pval(*key, raw)).or_else(|| unset(*key)).unwrap_or(PVal::F(schema::default(*key)));
                     self.set(*n, *key, design);
@@ -1182,9 +1201,18 @@ impl Instance {
                     moving |= play(self, d.0, weight(&self.vm, d));
                 }
             }
-            let after: Vec<PVal> =
-                before.iter().map(|(n, key, old)| mixed(Some(old), self.get(*n, *key).cloned().unwrap_or_else(|| old.clone()), mix, *key)).collect();
+            let after: Vec<PVal> = before
+                .iter()
+                .map(|(n, key, old)| match (*key, old) {
+                    (VM_KEY, PVal::F(old)) => PVal::F(old + (self.vm[*n as usize].num - old) * mix),
+                    _ => mixed(Some(old), self.get(*n, *key).cloned().unwrap_or_else(|| old.clone()), mix, *key),
+                })
+                .collect();
             for ((n, key, old), v) in before.into_iter().zip(after) {
+                if let (VM_KEY, PVal::F(now)) = (key, &v) {
+                    self.vm[n as usize].num = *now;
+                    continue;
+                }
                 // Over the frame before, a value comes to rest only as near as floats allow,
                 // and may then go back and forth between two of them for ever: one that comes
                 // back to where it was two frames ago, to two float steps, stays where it is,
@@ -3732,6 +3760,10 @@ fn finished(text: &[u8], b: &crate::file::BindDef, number: bool) -> Vec<u8> {
     let at = if b.pad_end { text.len() } else { sign * zeros as usize };
     [&text[..at], &fill, &text[at..]].concat()
 }
+
+/// The key a fade's start pose (`pose`) gives a view-model Property, by its slot: no
+/// property of a node has it.
+const VM_KEY: u16 = u16::MAX;
 
 /// `v` mixed over the current value `cur` of property `prop`: numbers, colors and paths
 /// interpolate, the rest switches half-way.
