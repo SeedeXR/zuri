@@ -30,8 +30,12 @@ mkdirSync(dist, { recursive: true });
 // the gate, so 96,400, as CI's builds run about 125 bytes larger. Raised from 96,400 on
 // 2026-12-04 for a Bind `into` a nested artboard that takes back what it writes (Rive's nested
 // artboard shares its host's view model, which an imported menu needs to work): 96,591 in the
-// gate, cut from 96,684 (a string compared by where it is, not cloned).)
-const LITE_LIMIT = 96_800; // bytes, brotli: a tripwire, not the budget (100 KB)
+// gate, cut from 96,684 (a string compared by where it is, not cloned). Raised from 96,800
+// on 2026-12-04 for Listeners that hear an Event reported (Rive's event listener: 100 of
+// the samples' listeners; about 550 bytes in each of five forms measured, against 96,570
+// before; savings found that day, 2026-12-04, came to 133 and 39 bytes and are in): 97,127
+// here.)
+const LITE_LIMIT = 97_400; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

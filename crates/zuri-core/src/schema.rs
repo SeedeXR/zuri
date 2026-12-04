@@ -125,7 +125,7 @@ props! {
     DURATION = 38, "duration", Float, 60.0, "Animation length in frames.";
     LOOP = 39, "loop", Enum(names(&["oneshot", "loop", "pingpong"])), 0.0, "What happens when the animation reaches its end.";
     SPEED = 40, "speed", Float, 1.0, "Playback speed multiplier (an Animation's, or a State's on its animation). Below 0 it plays backwards: a one-shot from its end to its start, where it ends; a State's exit time counts what has been played either way. NestedArtboard: how fast time goes in it, for what it plays and all else in it; 0 holds it where it is (an animation at the frame it is at, its first until it has played), and below 0 is 0. Key it to start, stop or speed up what a nested artboard plays.";
-    TARGET = 41, "target", Ref, 0.0, "Track: the object to animate, or a view-model Property (its `value`). Listener: the shape or node that receives the pointer (omit for the whole artboard). Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under.";
+    TARGET = 41, "target", Ref, 0.0, "Track: the object to animate, or a view-model Property (its `value`). Listener: the shape or node that receives the pointer (omit for the whole artboard); an `event` Listener's, the NestedArtboard whose Event it hears. Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under.";
     PROPERTY = 42, "property", PropKey, 0.0, "Name of the property to animate or bind.";
     FRAME = 43, "frame", Float, 0.0, "Frame this Key or Cue sits on.";
     VALUE = 44, "value", Float, 0.0, "Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue.";
@@ -143,7 +143,7 @@ props! {
     EXIT_TIME = 56, "exitTime", Float, 0.0, "Fraction of the source animation (0..1) that must have played before the Transition may fire. 0 disables the wait.";
     INPUT = 57, "input", Ref, 0.0, "The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by, or a Cue fires. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight.";
     OP = 58, "op", Enum(names(&["eq", "ne", "lt", "le", "gt", "ge"])), 0.0, "Comparison a Condition applies between its input and `value`. Ignored for triggers.";
-    EVENT = 59, "event", Enum(names(&["enter", "exit", "down", "up", "click", "move", "change", "keyDown", "keyUp", "drag", "focus", "blur"])), 0.0, "What a Listener reacts to: a pointer event on its `target`; `drag`: each move of the pointer after it was pressed on the `target`, wherever it has gone since, until it is let go; `change`: the Property named by `with` got a new value (or, for a trigger, fired); `keyDown` / `keyUp`: the host reported a key (see `key`), with a `target` (which has a Focus) only while the focus is on it or inside it; `focus` / `blur`: the focus came onto its `target` (or inside it) or left it.";
+    EVENT = 59, "event", Enum(names(&["enter", "exit", "down", "up", "click", "move", "change", "keyDown", "keyUp", "drag", "focus", "blur", "event"])), 0.0, "What a Listener reacts to: a pointer event on its `target`; `drag`: each move of the pointer after it was pressed on the `target`, wherever it has gone since, until it is let go; `change`: the Property named by `with` got a new value (or, for a trigger, fired); `keyDown` / `keyUp`: the host reported a key (see `key`), with a `target` (which has a Focus) only while the focus is on it or inside it; `focus` / `blur`: the focus came onto its `target` (or inside it) or left it; `event`: the Event named by `hears` was reported in this step by its `target` (a NestedArtboard) or this artboard.";
     ACTION = 60, "action", Enum(names(&["set", "toggle", "fire", "add"])), 0.0, "What a Listener or Action does to its input: set it to `value`, toggle a bool, fire a trigger, or add `value`.";
     EMIT = 61, "emit", Ref, 0.0, "An Event to report to the host when this Transition or Listener fires, or this Cue is passed.";
     VALUE_TYPE = 62, "valueType", Enum(names(&["number", "bool", "trigger", "color", "string", "enum"])), 0.0, "Type of a view-model Property. An `enum` holds one of its Option children: `value` is the Option's position, counting from 0.";
@@ -283,6 +283,7 @@ props! {
     MARGIN_RIGHT = 199, "marginRight", Float, 0.0, "More margin on its right side, added to `margin`.";
     MARGIN_BOTTOM = 200, "marginBottom", Float, 0.0, "More margin on its bottom side, added to `margin`.";
     PLACE_X = 201, "placeX", Enum(names(&["start", "end", "flow"])), 0.0, "A Layout that is `absolute` in a Layout: where it stands across: from its parent's left edge (`start`), against its right edge (`end`: `x` moves it back from there with a negative number), or where its parent's `justify` (in a row) or `alignItems` (in a column) puts what it holds (`flow`); its margins kept, and `x` moving it from there.";
+    HEARS = 204, "hears", Str, 0.0, "Listener with event `event`: the name of the Event it hears, reported by its `target` (a NestedArtboard: an Event of what it plays, as Rive's event listener on a nested artboard) or, with no `target`, by this artboard (a Cue, a Transition or a Listener of its).";
     SHRINK = 203, "shrink", Float, 0.0, "A Layout inside a Layout: its share of what its parent's line is too long by, as its size weighs (0 keeps its own size). Children of `shrink` 1 that do not fit take it back each by its size, as a flexbox shrinks them, line by line (not in a Layout that scrolls).";
     PLACE_Y = 202, "placeY", Enum(names(&["start", "end", "flow"])), 0.0, "A Layout that is `absolute` in a Layout: where it stands down: from its parent's top edge, against its bottom edge, or where its parent puts what it holds (`flow`), as `placeX` across.";
     AXES = 182, "axes", Str, 0.0, "Text, Run: where a variable font is set on its axes other than the weight (`weight` is that), each a four-letter tag and a number: `opsz 14 slnt -10`. An axis it does not name, or the font has not, is as the font is; a `wght` here is set after `weight`, and wins. A Run's are set over its Text's (what it names is its own, the rest its Text's), but for the Text's `wght`: a Run has its own `weight`.";
@@ -341,7 +342,7 @@ types! {
     TRANSITION = 34, "Transition", [&[TO, BLEND, EXIT_TIME, EMIT, INTERP, EASE_X1, EASE_Y1, EASE_X2, EASE_Y2, PAUSE, CHANCE]], [STATE], "Leaves the parent State for `to` when all its Condition children hold. Action children run when it fires.";
     CONDITION = 35, "Condition", [&[INPUT, OP, VALUE, COLOR_VALUE, TEXT_VALUE, WITH, FOCUSED]], [TRANSITION], "A test on a view-model Property (or, with `focused`, on where the keyboard's focus is). One of a string or a color is `eq` or `ne` its `value` (a string, a #color) or its `with`; other tests of them are false, as in Rive.";
     ACTION_NODE = 38, "Action", [&[INPUT, ACTION, VALUE]], [TRANSITION, LISTENER], "Changes a view-model Property when the Transition or Listener it is in fires.";
-    LISTENER = 36, "Listener", [NAMED, &[TARGET, EVENT, INPUT, ACTION, VALUE, EMIT, WITH, KEY_NAME, ALIGN_TARGET, PRESERVE_OFFSET, FOCUS_MOVE]], [STATE_MACHINE], "Turns a pointer event on `target`, a key, or a change of a view-model Property, into changes of view-model Properties and an Event for the host.";
+    LISTENER = 36, "Listener", [NAMED, &[TARGET, EVENT, INPUT, ACTION, VALUE, EMIT, WITH, KEY_NAME, ALIGN_TARGET, PRESERVE_OFFSET, FOCUS_MOVE, HEARS]], [STATE_MACHINE], "Turns a pointer event on `target`, a key, an Event reported, or a change of a view-model Property, into changes of view-model Properties and an Event for the host.";
     EVENT_NODE = 37, "Event", [NAMED, &[ASSET, VOLUME, URL, URL_TARGET]], [ARTBOARD], "A named signal reported to the host application. With an `asset` (an AudioAsset) the host also plays that sound each time the event is reported; with a `url` it is asked to open that address.";
     VIEW_MODEL = 40, "ViewModel", [NAMED], [ARTBOARD], "The artboard's data contract with the host: a set of typed Properties.";
     PROPERTY_NODE = 41, "Property", [NAMED, &[VALUE_TYPE, VALUE, COLOR_VALUE, TEXT_VALUE]], [VIEW_MODEL], "A typed value the host, listeners and state machines read and write.";
@@ -443,10 +444,11 @@ pub fn ref_types(owner: u16, prop: u16) -> &'static [u16] {
         (SHADER_PAINT, ASSET) => &[SHADER_ASSET],
         (EVENT_NODE, ASSET) => &[AUDIO_ASSET],
         (BIND, SCRIPT) => &[SCRIPT_ASSET],
-        (LISTENER, TARGET) | (CONDITION, FOCUSED) => &[NODE, SHAPE, TEXT_NODE, IMAGE, MODEL, BONE, LAYOUT],
-        (DRAW_TARGET, TARGET) => &[NODE, SHAPE, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, BONE, LAYOUT],
-        (CLIP_NODE, SOURCE) => &[NODE, SHAPE, TEXT_NODE, IMAGE, MODEL, BONE, LAYOUT],
-        (CONSTRAINT, TARGET) | (LISTENER, ALIGN_TARGET) | (JOYSTICK, HANDLE_SOURCE) => &[NODE, SHAPE, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, BONE, LAYOUT],
+        (CLIP_NODE, SOURCE) | (CONDITION, FOCUSED) => &[NODE, SHAPE, TEXT_NODE, IMAGE, MODEL, BONE, LAYOUT],
+        // (A Listener's NestedArtboard is an `event` Listener's only: `File::from_objects` says.)
+        (CONSTRAINT, TARGET) | (LISTENER, ALIGN_TARGET) | (JOYSTICK, HANDLE_SOURCE) | (DRAW_TARGET, TARGET) | (LISTENER, TARGET) => {
+            &[NODE, SHAPE, IMAGE, TEXT_NODE, NESTED_ARTBOARD, MODEL, BONE, LAYOUT]
+        }
         (TEXT_NODE, FOLLOW) => &[SHAPE],
         (SKIN, TARGET) => &[BONE],
         _ => &[],

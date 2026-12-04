@@ -281,6 +281,8 @@ struct Riv<'a> {
     properties: BTreeMap<usize, Properties>,
     /// The places of the artboard being made: an id is a place among them.
     places: Vec<usize>,
+    /// Each artboard's places (its objects, by their ids within it).
+    boards: Vec<Vec<usize>>,
     /// Whether a layout's own place, turn and scale count (files of 7.3 on: before, Rive
     /// wrote them and placed it where it is laid out alone, `layout_component.cpp`).
     composes: bool,
@@ -1160,7 +1162,7 @@ impl<'a> Riv<'a> {
             let keys_on = match (self.focusable(at), data) {
                 (_, None) => None,
                 (Some(name), Some(_)) => Some(name),
-                (None, Some(_)) if at == Some(0) => None,
+                (None, Some(_)) if at == Some(places[0]) => None,
                 (None, Some(_)) => {
                     if !keyed.is_empty() {
                         self.leave("keys on what Zuri's Listeners cannot target (a nested artboard)");
@@ -1173,11 +1175,31 @@ impl<'a> Riv<'a> {
                 self.leave("keys on what cannot have focus (they hear nothing)");
                 keyed.clear();
             }
-            let target = self.group(place(from, "targetId")).filter(|_| !kinds.is_empty());
-            if (target.is_none() && !kinds.is_empty()) || kinds.len() + changes.len() + keyboards.len() < heard.len() || heard.is_empty() {
-                self.leave("listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key");
+            // An event reported (5): by the nested artboard it targets, its event as that
+            // artboard names it (Rive's resolves it there); with the artboard as its target, or
+            // none, one of this artboard's. Zuri's `event` Listener, which `hears` it.
+            let single = (from.name() == "StateMachineListenerSingle" && from.u("listenerTypeValue", 0) == 5).then_some(from);
+            let mut reported: Vec<(Option<String>, String)> = Vec::new();
+            for of in listener.parts.iter().map(|of| &objects[of.at]).filter(|of| of.name() == "ListenerInputTypeEvent").chain(single) {
+                let on = place(from, "targetId");
+                // (One made a NestedArtboard: not hidden, of an artboard of the file, within the limits.)
+                let nest = on.filter(|on| self.nests.contains_key(on));
+                let name = match nest.and_then(|nest| self.boards.get(objects[nest].u("artboardId", 0) as usize)) {
+                    Some(board) => place_of(of, "eventId", board).and_then(|event| self.events_of(board).remove(&event)),
+                    None if on.is_none_or(|on| on == places[0]) => place(of, "eventId").and_then(|event| events.get(&event).cloned()),
+                    None => None,
+                };
+                if let Some(name) = name {
+                    reported.push((nest.and_then(|nest| self.names.get(&nest).cloned()), name));
+                }
             }
-            if target.is_none() && changes.is_empty() && keyed.is_empty() {
+            let target = self.group(place(from, "targetId")).filter(|_| !kinds.is_empty());
+            if (target.is_none() && !kinds.is_empty()) || kinds.len() + changes.len() + keyboards.len() + reported.len() < heard.len() || heard.is_empty() {
+                self.leave(
+                    "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported",
+                );
+            }
+            if target.is_none() && changes.is_empty() && keyed.is_empty() && reported.is_empty() {
                 continue;
             }
             let mut o = Map::from_iter([("type".to_string(), json!("Listener"))]);
@@ -1246,11 +1268,16 @@ impl<'a> Riv<'a> {
                 said.extend(keys_on.as_ref().map(|on| ("target", json!(on))));
                 said
             });
-            for said in pointed.chain(changed).chain(keys) {
+            let events_heard = reported.into_iter().map(|(on, name)| {
+                let mut said = vec![("event", json!("event")), ("hears", json!(name))];
+                said.extend(on.map(|on| ("target", json!(on))));
+                said
+            });
+            for said in pointed.chain(changed).chain(keys).chain(events_heard) {
                 let mut o = o.clone();
                 o.extend(said.into_iter().map(|(key, value)| (key.to_string(), value)));
                 // (Bringing a group to the pointer is a pointer's: a change has none.)
-                if o["event"] == "change" || o["event"] == "keyDown" || o["event"] == "keyUp" {
+                if matches!(o["event"].as_str(), Some("change" | "keyDown" | "keyUp" | "event")) {
                     o.remove("alignTarget");
                     o.remove("preserveOffset");
                     // (Nor a focus to its target where it has none: a change's, an artboard's keys.)
@@ -3175,6 +3202,16 @@ impl<'a> Riv<'a> {
         }
     }
 
+    /// The events of the artboard whose places are `places`, each by a name of its own.
+    fn events_of(&self, places: &[usize]) -> BTreeMap<usize, String> {
+        let mut called = Names::default();
+        places
+            .iter()
+            .filter(|at| matches!(self.objects[**at].name(), "Event" | "OpenUrlEvent" | "AudioEvent"))
+            .map(|at| (*at, called.give(&self.called(*at).unwrap_or_else(|| "event".into()), &|_| true)))
+            .collect()
+    }
+
     /// What the converter of the bind `bind` does, where Zuri can say it (a bind of none
     /// does nothing); or none. A group does its converters' in turn.
     fn converted(&self, bind: &Obj) -> Option<Converted> {
@@ -3916,6 +3953,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         wrapped: BTreeSet::new(),
         model: (None, BTreeMap::new(), BTreeMap::new()),
         places: Vec::new(),
+        boards: Vec::new(),
         vms: (instances, values, items),
         lists: BTreeMap::new(),
         listed: Vec::new(),
@@ -4209,6 +4247,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         })
         .collect();
     let (mut children, mut used) = (Vec::new(), BTreeSet::new());
+    r.boards = boards.clone();
     r.boarded = boards
         .iter()
         .zip(&titles)
@@ -4496,13 +4535,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             r.boxes.entry(*target).or_insert_with(|| given.give(&name, &|name| !heard.contains_key(name)));
         }
         r.still = still.then(|| given.give("still", &|name| !heard.contains_key(name)));
-        // The artboard's events, each by a name of its own.
-        let mut called = Names::default();
-        let events: BTreeMap<usize, String> = places
-            .iter()
-            .filter(|at| matches!(objects[**at].name(), "Event" | "OpenUrlEvent" | "AudioEvent"))
-            .map(|at| (*at, called.give(&r.called(*at).unwrap_or_else(|| "event".into()), &|_| true)))
-            .collect();
+        let events = r.events_of(places);
         let (w, h) = (from.f("width", 0.0), from.f("height", 0.0));
         // What is in an artboard, and its own paints, are placed from its origin, a point of its box.
         let origin = (from.f("originX", 0.0) * w, from.f("originY", 0.0) * h);

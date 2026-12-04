@@ -277,6 +277,9 @@ pub struct Instance {
     depth: u32,
     by: Option<(usize, usize)>,
     events: Vec<u32>,
+    /// Where among `events` this step's begin: an `event` Listener of it, or of its host,
+    /// hears them as the step ends (the host takes them only between steps).
+    reported: usize,
     /// The triggers Cues fired this frame (their slots).
     cued: Vec<u32>,
     /// Artboard -> surface pixels, from the last render. Pointer input is mapped through it.
@@ -413,6 +416,7 @@ impl Instance {
             depth,
             by: None,
             events: Vec::new(),
+            reported: 0,
             cued: Vec::new(),
             view: Mat::IDENTITY,
             dirty: true,
@@ -788,6 +792,10 @@ impl Instance {
         let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
         self.time += dt as f64;
         self.steps = self.steps.wrapping_add(1);
+        // ponytail: what a Listener reports between steps (the pointer's) is heard by none;
+        // a window kept from the last step's end, which the host's taking does not clear, if a
+        // file needs it.
+        self.reported = self.events.len();
         #[cfg(scripts)]
         if let Some(vm) = self.scripts.as_mut() {
             vm.new_frame();
@@ -912,6 +920,24 @@ impl Instance {
             for child in &mut self.nested[i].1 {
                 active |= child.step(dt * pace, room);
                 self.has_shader |= child.has_shader;
+            }
+        }
+        // An `event` Listener hears what its target (each copy of it) or this artboard reported
+        // in this step, as Rive's hears a nested artboard's in its frame: once for each time.
+        // ponytail: what one reports here is heard by the Listeners after it only; a second
+        // pass over what this pass reported, if a file chains them so.
+        if let Player::Machine { idx, .. } = self.player {
+            for l in &file.artboards[self.ab].machines[idx].listeners {
+                let fresh = |of: &Instance| of.events[of.reported..].iter().filter(|e| l.hears == Some(**e)).count();
+                let mut times = if l.target.is_none() { fresh(self) } else { 0 };
+                for (n, copies) in &self.nested {
+                    if Some(*n) == l.target {
+                        times += copies.iter().map(fresh).sum::<usize>();
+                    }
+                }
+                for _ in 0..times {
+                    self.react(l);
+                }
             }
         }
         // Transforms follow from properties: nothing was set, or only colors and opacities,

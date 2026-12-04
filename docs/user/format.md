@@ -448,6 +448,11 @@ A state machine decides which animations play, in response to data.
   pointer leaves the surface in the middle of a press that began on its `target`, so
   that what `down` set does not stay set; that was the release, and it is not told
   again if the pointer comes back and is let go.
+- An `event` Listener hears an Event reported: the one named by `hears`, of what its
+  `target` (a NestedArtboard, any copy of it) plays, or with no `target` of this artboard
+  (a Cue, a Transition or a Listener of it), as the step it was reported in ends (Rive's
+  hears a nested artboard's in its frame). What a Listener reports between steps (the
+  pointer's) is heard by none.
 - A `drag` Listener fires at every move of the pointer after it was pressed on the
   `target`, wherever the pointer has gone since, until it is let go or leaves the
   surface: also in a nested artboard, and past the edge of a list that it is a row of.

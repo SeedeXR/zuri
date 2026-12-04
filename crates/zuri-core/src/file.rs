@@ -157,6 +157,7 @@ pub const EVENT_KEY_UP: u32 = 8;
 pub const EVENT_DRAG: u32 = 9;
 pub const EVENT_FOCUS: u32 = 10;
 pub const EVENT_BLUR: u32 = 11;
+pub const EVENT_EVENT: u32 = 12;
 /// What a Listener's `focus` does to the keyboard's focus.
 pub const FOCUS_TARGET: u32 = 1;
 pub const FOCUS_NEXT: u32 = 2;
@@ -169,6 +170,8 @@ pub struct Listener {
     pub target: Option<u32>,
     /// A `change` listener: the slot it watches.
     pub watch: Option<usize>,
+    /// An `event` listener: the Event it hears (an object of the file).
+    pub hears: Option<u32>,
     /// A `keyDown` / `keyUp` listener: the key it reacts to (None = any key).
     pub key: Option<Arc<str>>,
     pub event: u32,
@@ -1022,6 +1025,22 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                 },
             };
             let (event, key) = (u(o(l), p::EVENT), o(l).str(p::KEY_NAME));
+            // (An `event` Listener hears what its target, a NestedArtboard, or this artboard reports.)
+            let nested = target.is_some_and(|n| out.nodes[n as usize].ty == t::NESTED_ARTBOARD);
+            // (The Event it hears: of what its NestedArtboard plays, or of this artboard.)
+            let from = match target {
+                _ if event != EVENT_EVENT => None,
+                Some(n) if nested => o(out.nodes[n as usize].obj).uint(p::ARTBOARD_REF).map(|r| r as u32),
+                _ => Some(ab),
+            };
+            // (None where it names none: not the first Event of no name.)
+            let hears = from.zip(o(l).str(p::HEARS)).and_then(|(from, name)| kids(from, t::EVENT_NODE).find(|e| o(*e).str(p::NAME) == Some(name)));
+            if if event == EVENT_EVENT { !(target.is_none() || nested) || hears.is_none() } else { nested } {
+                bail!(
+                    "{}: an `event` Listener needs 'hears', the name of an Event of what its 'target' (a NestedArtboard) plays or, with none, of this artboard; no other Listener targets a NestedArtboard",
+                    describe(objects, l as usize)
+                );
+            }
             let watch = slot(l, p::WITH)?.filter(|_| event == EVENT_CHANGE);
             if event == EVENT_CHANGE && watch.is_none() {
                 bail!("{}: a `change` Listener needs 'with': the Property to watch", describe(objects, l as usize));
@@ -1054,7 +1073,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                     bail!("{}: 'preserveOffset' is for a Listener with 'alignTarget'", describe(objects, l as usize))
                 }
                 None => None,
-                Some(_) if keyed || matches!(event, EVENT_CHANGE | EVENT_FOCUS | EVENT_BLUR) => {
+                Some(_) if keyed || matches!(event, EVENT_CHANGE | EVENT_FOCUS | EVENT_BLUR | EVENT_EVENT) => {
                     bail!("{}: 'alignTarget' is for a Listener of a pointer event (there is no pointer to go to)", describe(objects, l as usize))
                 }
                 Some(r) => match out.local.get(&(r as u32)) {
@@ -1065,6 +1084,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             listeners.push(Listener {
                 target,
                 watch,
+                hears,
                 key: key.map(Arc::from),
                 event,
                 acts: acts(l)?,

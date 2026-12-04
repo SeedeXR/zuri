@@ -5,6 +5,58 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-04 14:35:37 - Session 4 (continued): a Listener hears an Event reported (Rive's event listener)
+
+**Found at the start of this unit.** c303714 (a trimmed Fill) on `main` by its waiter. The
+samples' largest gap left: listeners for an event reported (listenerTypeValue 5): 88 of
+studiorun's, all 12 of hard-choice's. rive-runtime's `notifyEventListeners` (read): a
+listener hears what its target, a nested artboard, reports, its `eventId` resolved in that
+artboard (else in its own, the artboard its target), in the frame it is reported.
+
+**Done.** Core: `event` (12) a Listener's event, `hears` (204) the Event's name, a NestedArtboard
+a target for it alone (`ref_types` and `from_objects` say). The loader finds the Event (of what
+the NestedArtboard plays, or of this artboard; refused where it has none) and the Listener holds
+it (`hears`). Each instance marks where its step's events begin (`reported`); as the host's step
+ends, after its nested artboards have stepped, an `event` Listener hears what its target (each
+copy) or the artboard reported, once for each time, as any Listener reacts (`react`: its
+actions, its event, its focus, the frame dirty). Importer: a
+listener of type 5 (or a ListenerInputTypeEvent) is an `event` Listener of the nested artboard
+it targets, its event named as that artboard names it (`events_of`, now shared), or of the
+artboard's own. format.md, importing.md, parity, schema text and schema.md, todo; `LITE_LIMIT`
+96,800 to 97,400, with its reason.
+
+**Verified.** `a_listener_hears_an_event_reported` (a nested Cue heard in its step, with its
+action, a trigger and the Listener's own event, once; the artboard's own Cue; an Event it has
+and never reports, and a frozen copy of the same artboard, heard by none; the events left a
+while untaken not heard again; refused: a pointer Listener on a NestedArtboard, one that hears
+nothing, one that hears what its target has not). The nested artboards import test (one of
+the nested artboard's event, one of the host's own, one on a group: said, once). Mutations:
+core 8 of 8, importer 5 of 5 killed (survivors first: the step's mark and which copy, the emit,
+the count: tests added). hard-choice through the web package: its switches report ON and OFF
+and the host's FAST, GOOD and CHEAP follow as Rive's player's (clicked at the same points; Rive
+then turns another switch on, through a nested input Zuri's does not import yet). Samples
+render as before; studiorun's listeners left out 89 to 19. Lite 97,127 here, 96,570 before:
+about 550 bytes in each of five forms (names compared each step, the Event found at load, a
+loop for an iterator, hearing in the next step or this one); the tripwire raised to 97,400 as
+the owner allows where savings do not cover a feature (the day's 172 bytes of them are in).
+After the reviews' fixes 97,299, and with the count as a plain loop 97,147.
+Reviews: ponytail (the targets' type lists as one, `hears` read where it is used, the hearing
+one expression, the importer's `matches!`). Code review: a listener on a hidden or unmade
+nested artboard made a Listener that would not load (now `nests`, what is made one); `act` for
+`react` (so dirty, its triggers in time and its focus); once per time reported (a list's copies
+each, three); an empty `hears` and `alignTarget` refused; the schema's words; the `ponytail:`
+upgrade paths; and a fault of before: keys on an artboard that is not the file's object 0 were
+dropped (`places[0]`; the focus test now after a spare artboard). Refused: an Event one `event`
+Listener reports is heard by those after it only (a second pass, if a file chains them: a
+`ponytail:`). Mutations of the fixes: 5 of 5 killed and the earlier 8 again (one survivor, an
+empty-name filter, was found redundant and dropped). Gates: verify.sh green here; CI and the
+engines by the waiter.
+
+**Open.** What a listener does to a nested artboard's input (hard-choice's host turning a
+switch; studiorun's 18 number and 7 trigger changes); events a Listener reports between steps.
+
+---
+
 ## 2026-12-04 13:29:25 - Session 4 (continued): a Fill is trimmed; futuristic's speedometer arc comes in
 
 **Found at the start of this unit.** 441872e (custom properties) in its waiter. futuristic's arc

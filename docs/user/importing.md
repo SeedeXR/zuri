@@ -479,6 +479,12 @@ What is imported:
   `speedControl` 9.6 a second (Rive's player, measured), `speedValue` with it. A color's or
   a string's, one bound from the view model or through a converter: said; so is one with a
   value of its own, which Rive's bind writes to the view model as it starts.
+- Listeners for an event reported (2026-12-04): Zuri's `event` Listener, which `hears` the
+  Event by its name: one a nested artboard reports, its event as that artboard has it (Rive's
+  resolves it there), or one of the artboard's own. hard-choice's switches report ON and OFF
+  to its host's FAST, GOOD and CHEAP, as in Rive's player (what its host then does to the
+  switches is a change of a nested artboard's input: not yet). studiorun's listeners left
+  out went from 89 to 19.
 - A blend state by a number of the view model
   (Rive's BlendState1DViewModel) is a blend State whose `input` is that number's Property;
   through a converter, or of another kind, it is said and has none.
@@ -505,7 +511,8 @@ What is not imported: the command says which of these a file has ("not imported:
   properties of different kinds, on what an object of the artboard holds, on anything
   else that is no input, or of another kind than its input (left out whole: they
   would hold always); listeners for anything but the pointer, a change of the
-  artboard's view model, the focus and keys (events, a gamepad, text) or for a button that
+  artboard's view model, the focus, keys and events reported (a gamepad, text; an event of
+  what is no nested artboard) or for a button that
   is not the first, keys held with a modifier and their repeats (Zuri's keys have neither),
   keys on what cannot have focus (they hear nothing in Rive), keys on a layout or a
   nested artboard (Zuri's key Listeners cannot target them), a listener for focus or blur that moves the focus (Zuri's does not), focus

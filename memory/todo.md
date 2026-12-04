@@ -35,7 +35,8 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   past converters (the other script kinds, the plugins' mobile and web builds); the editor's
   unexplained bone; the lite budget (95.8 KB of 100 KB after the HashMaps went, 96,160 in the gate with a nested
   artboard's `speed` on 2026-12-04; 96,591 with a Bind into one both ways, tripwire 96,800; kept under it by savings
-  first: the owner, 2026-12-03).
+  first: the owner, 2026-12-03; 97,127 with Listeners for an event reported, 2026-12-04, about
+550 bytes in each of five forms measured: tripwire 97,400, the day's savings of 172 bytes in).
 - futuristic (2026-12-04): Rive's own player with its view model bound (`player.html?bind`)
   shows the whole dashboard at once; its low-level runtime (`rive.html`, nothing bound) shows
   the launch screen, as Zuri does (2.36 % off since `shrink`). Since a transition's actions
@@ -56,7 +57,9 @@ are what it waits on: they came in the same day, a number's and a bool's, and a 
 Property now mixes in a fade and a blend as Rive's; its arc, a Fill trimmed by `arcValue` through
 Rive's normalizer, came in the same day: the gauge 36.7 % to 18.4 % off Rive's at 6 s of
 accelerating; left there: its text (fonts not in the file) and its dotted ring); left: a trimmed
-fill that wraps past a closed path's start, joined as Rive's; keys of a custom color or string (Zuri keys no color nor string Property); a state's actions as it is come to or left;
+fill that wraps past a closed path's start, joined as Rive's; listeners for an event reported
+came in the same day (hard-choice's switches report to their host as Rive's); next: what a
+listener does to a nested artboard's input (hard-choice's host then turns a switch); keys of a custom color or string (Zuri keys no color nor string Property); a state's actions as it is come to or left;
 a rectangle's corners keyed apart, a ClippingShape's isVisible, a TrimPath's start under no
 Stroke, CustomProperty keys; cubic value eases that bulge came in the same day), then each partly done item's lack above, smallest player cost first, each
 measured against the lite budget.

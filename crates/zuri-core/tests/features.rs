@@ -6729,6 +6729,69 @@ fn a_layout_snaps_to_its_childrens_own_boxes() {
 }
 
 #[test]
+fn a_listener_hears_an_event_reported() {
+    // `ping` is reported by a Cue of the nested artboard's animation, at its frame 5 (half
+    // a second in), and by a Cue of the host's own at 1.5 s. The host hears the nested one
+    // (`event`, its `target` the NestedArtboard): `got` goes up by 1, firing `seen`; and its
+    // own (no target): `mine` goes to 1. One for an Event the nested artboard has and never
+    // reports hears nothing, nor one of another copy of it that does not play (`frozen`).
+    // (The events are taken from the tenth step on: before, what is not this step's is not
+    // heard again.)
+    let source = r##"{ "type": "Artboard", "name": "Host", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "got", "valueType": "number" },
+            { "type": "Property", "name": "mine", "valueType": "number" }, { "type": "Property", "name": "never", "valueType": "number" },
+            { "type": "Property", "name": "seen", "valueType": "trigger" }, { "type": "Property", "name": "each", "valueType": "number" } ] },
+          { "type": "Event", "name": "ping" }, { "type": "Event", "name": "relay" },
+          { "type": "NestedArtboard", "name": "kid", "artboard": "Kid" },
+          { "type": "NestedArtboard", "name": "quiet", "artboard": "Quiet" },
+          { "type": "NestedArtboard", "name": "frozen", "artboard": "Kid", "speed": 0 },
+          { "type": "NestedArtboard", "name": "rows", "artboard": "Kid", "count": 3 },
+          { "type": "Node", "name": "field", "children": [ { "type": "Focus" } ] },
+          { "type": "Animation", "name": "own", "fps": 10, "duration": 20, "children": [ { "type": "Cue", "frame": 15, "emit": "ping" } ] },
+          { "type": "StateMachine", "children": [
+            { "type": "Layer", "children": [ { "type": "State", "kind": "entry", "children": [ { "type": "Transition", "to": "on" } ] },
+              { "type": "State", "name": "on", "animation": "own" } ] },
+            { "type": "Listener", "event": "event", "target": "kid", "hears": "ping", "input": "got", "action": "add", "value": 1, "emit": "relay",
+              "children": [ { "type": "Action", "input": "seen", "action": "fire" } ] },
+            { "type": "Listener", "event": "event", "hears": "ping", "input": "mine", "action": "set", "value": 1 },
+            { "type": "Listener", "event": "event", "target": "kid", "hears": "pong", "input": "never", "action": "set", "value": 1 },
+            { "type": "Listener", "event": "event", "target": "frozen", "hears": "ping", "input": "never", "action": "set", "value": 1 },
+            { "type": "Listener", "event": "event", "target": "rows", "hears": "ping", "input": "each", "action": "add", "value": 1, "focus": "next" } ] } ] },
+        { "type": "Artboard", "name": "Kid", "width": 10, "height": 10, "children": [
+          { "type": "Event", "name": "ping" }, { "type": "Event", "name": "pong" },
+          { "type": "Animation", "name": "go", "fps": 10, "duration": 10, "children": [ { "type": "Cue", "frame": 5, "emit": "ping" } ] } ] },
+        { "type": "Artboard", "name": "Quiet", "width": 10, "height": 10, "children": [ { "type": "Animation", "name": "still", "duration": 10 } ] }"##;
+    let file = load(source);
+    let mut inst = play(&file);
+    let (mut seen, mut relayed) = (Vec::new(), 0);
+    for _ in 0..20 {
+        inst.advance(0.1);
+        seen.push((inst.number("got").unwrap(), inst.number("mine").unwrap(), inst.number("never").unwrap()));
+        if seen.len() >= 10 {
+            relayed += inst.take_events().iter().filter(|e| *e == "relay").count();
+        }
+    }
+    // (It reports its own Event as it hears: once. One on a list hears each copy: three
+    // times; and moves the focus on, as a Listener does.)
+    assert_eq!((relayed, inst.number("each"), inst.focused()), (1, Some(3.0), Some("field")));
+    // (Heard in the step it was reported in, as Rive's is.)
+    assert_eq!((seen[3], seen[4], seen[13], seen[14]), ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0)), "{seen:?}");
+    // (A pointer Listener may not target a NestedArtboard, nor an `event` one hear nothing, nor
+    // an Event that what it targets has not (`quiet`'s), nor bring anything to the pointer.)
+    let hears = "an `event` Listener needs 'hears'";
+    for (from, to, why) in [
+        (r#""event": "event", "target": "kid""#, r#""event": "down", "target": "kid""#, hears),
+        (r#""hears": "pong", "#, "", hears),
+        (r#""target": "kid", "hears": "pong""#, r#""target": "quiet", "hears": "ping""#, hears),
+        (r#""hears": "pong", "#, r#""hears": "pong", "alignTarget": "field", "#, "'alignTarget' is for a Listener of a pointer event"),
+    ] {
+        let objects = json::compile(&format!(r#"{{ "zuri": 1, "children": [ {source} ] }}"#).replacen(from, to, 1), &|_| unreachable!()).unwrap();
+        let error = File::load(&format::write(&objects, 0).unwrap()).err();
+        assert!(error.as_ref().is_some_and(|e| e.0.contains(why)), "{from}: {error:?}");
+    }
+}
+
+#[test]
 fn a_keyed_number_property_mixes_as_it_fades_and_blends() {
     // `speed` keyed to 240 by `up`, faded into over a second when `go`: a straight line from
     // where it was as the fade began (Rive's, measured: futuristic's speedometer rises 9.6 a

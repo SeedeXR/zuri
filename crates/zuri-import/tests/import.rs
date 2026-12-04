@@ -1707,7 +1707,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     let said = [
         "blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix: `zuri import --rive-blend` has Rive's, and the editor asks) (2)",
         "direct blends by an input: Rive's goes to 100, Zuri's to 1 (give it a hundredth)",
-        "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key",
+        "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported",
         "transitions with a condition that is not imported",
     ];
     assert_eq!(notes, said);
@@ -1784,7 +1784,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
         "events a state fires as it is come to or left",
         "inputs with a / in their name (it is a -)",
         "keys on what cannot have focus (they hear nothing)",
-        "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key",
+        "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported",
         "transitions with a condition that is not imported",
         "waits before a blend is left (it is left at once)",
     ];
@@ -1829,7 +1829,10 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     zuri_import::build(&source, &assets()).unwrap();
     assert_eq!(
         notes,
-        ["layers with no state to start in", "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key"]
+        [
+            "layers with no state to start in",
+            "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported"
+        ]
     );
     assert_eq!((all(&source, "StateMachine").len(), all(&source, "Layer").len(), all(&source, "Listener").len()), (1, 0, 0));
     assert_eq!(all(&source, "StateMachine")[0]["name"], "State Machine");
@@ -2701,6 +2704,29 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
     let (drawn, notes, _) = import(vec![host("Main", many), host("Twig", vec![nest(2, vec![]), nest(2, vec![])]), leaf(0.0)]);
     assert_eq!(drawn.as_array().unwrap().iter().filter(|of| of["type"] == "NestedArtboard").count(), 1365);
     assert!(notes.contains(&"nested artboards past the 4096 that one instance may hold (35)".to_string()), "{notes:?}");
+    // A listener for an event (225: 5) the Leaf reports (399: its Event, `done`, its place 3,
+    // as Rive resolves it there) turns `lit` on; one for the host's own (its place 2, `mine`,
+    // the artboard its target) too: Zuri's `event` Listeners, which hear them. (One for an
+    // event of what is no nested artboard, a group, is said; so is one of a nested artboard
+    // that is hidden, which is none in the document.)
+    let mut leafy = leaf(0.0);
+    leafy.insert(3, (128, vec![(parent, U(0)), (4, S("done"))]));
+    let hidden = nest(1, vec![(129, U(1))]);
+    let mut main = host("Main", vec![nest(1, vec![]), (128, vec![(parent, U(0)), (4, S("mine"))]), (2, vec![(parent, U(0)), (4, S("box"))]), hidden]);
+    main.extend([(53, vec![(138, S("m"))]), (59, vec![(138, S("lit"))]), (57, vec![]), (63, vec![])]);
+    for (on, event) in [(1, 3), (0, 2), (3, 2), (4, 3)] {
+        main.extend([(114, vec![(224, U(on)), (225, U(5)), (399, U(event))]), (117, vec![(227, U(0))])]);
+    }
+    let (_, notes, source) = import(vec![main, leafy]);
+    assert_eq!(
+        all(&source, "Listener"),
+        [
+            json!({ "type": "Listener", "event": "event", "hears": "done", "target": "nested", "input": "lit", "action": "set", "value": 1 }),
+            json!({ "type": "Listener", "event": "event", "hears": "mine", "input": "lit", "action": "set", "value": 1 })
+        ]
+    );
+    let two = "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported (2)";
+    assert!(notes.contains(&two.to_string()), "{notes:?}");
 }
 
 #[test]
@@ -4597,7 +4623,10 @@ fn a_rive_file_comes_in_with_its_view_model() {
         ]
     );
     assert!(
-        said.contains(&"listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key (3)".to_string()),
+        said.contains(
+            &"listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported (3)"
+                .to_string()
+        ),
         "{said:?}"
     );
     assert!(said.contains(&"ListenerViewModelChange (5)".to_string()), "{said:?}");
@@ -5181,7 +5210,10 @@ fn a_rive_file_comes_in_with_its_focus() {
     // itself and loops: 4) holding `b` (5, which Tab passes by: 6); then a machine whose
     // listeners hear the focus and move it.
     let listener = |target: u64, kind: u64| (114, vec![(224, U(target)), (225, U(kind))]);
+    // (After an artboard of nothing, which a real file's backboard stands for: the artboard
+    // is no object 0, and keys on it are of it all.)
     let objects = vec![
+        (1, vec![(7, F(10.0)), (8, F(10.0))]),
         (1, vec![(7, F(100.0)), (8, F(100.0))]),
         (2, vec![(parent, U(0)), (name, S("a"))]),
         (653, vec![(parent, U(1))]),
@@ -5321,7 +5353,7 @@ fn a_rive_file_comes_in_with_its_focus() {
     drop_where(&mut doc, &|l| l["type"] == "Listener" && l["event"].as_str().is_some_and(|e| e.starts_with("key")) && l.get("key").is_none());
     let source = doc.to_string();
     let file = File::load(&zuri_import::build(&source, &assets()).unwrap()).unwrap();
-    let mut inst = Instance::new(&file, 0).unwrap();
+    let mut inst = Instance::new(&file, 1).unwrap();
     inst.autoplay();
     assert!(inst.focus_next(false) && inst.focused() == Some("s") && inst.focus_next(false) && inst.focused() == Some("a"));
     // Enter is heard on a, and only where the focus is; x anywhere.
