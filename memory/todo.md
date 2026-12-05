@@ -22,7 +22,8 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
 - View-model depth: a list Property that holds its items; nested view models as properties
   (a nested artboard sharing its host's view model came in 2026-12-04: a Bind `into` both ways;
   one of none reading by name takes its hosts', the same day; a view model as a property, one
-  level down, and a host's properties read by name, the same day). Left: two levels down.
+  level down, and a host's properties read by name, the same day; two levels down on 2026-12-06).
+  Left: three levels down (said).
 - Keyboard: focus through nested artboards; Rive's capture and bubbling; gamepad and text
   input (an outside press blurs in Rive only a text input's focus, `FocusData::blursOnOutsidePress`
   and `FocusManager::pressEnded`, read 2026-12-05: with no text input, Zuri's keeping it is Rive's).

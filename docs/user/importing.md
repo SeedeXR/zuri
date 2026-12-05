@@ -603,8 +603,8 @@ What is not imported: the command says which of these a file has ("not imported:
   their own size (one that holds none stands where it is in Rive's too, since 2026-12-05).
 - Scripts: a `.riv` holds its scripts as Luau bytecode that Rive signs, which Zuri does not
   run: it runs scripts written for it, as source ([scripting](../dev/scripting.md)).
-- Of view models: properties that are artboards and pictures, a view model in a view model
-  that is itself a property of one (two levels down), view models no artboard is of, instances other
+- Of view models: properties that are artboards and pictures, a view model three levels
+  down (two come in since 2026-12-06: `rows-rows-x`), view models no artboard is of, instances other
   than the first (but as a list's items), enums of no values; component lists of a
   list that is not the artboard's own view model's or through a converter, of items of
   several view models, or of a view model no artboard is of, or of an artboard that

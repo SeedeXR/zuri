@@ -4981,6 +4981,10 @@ fn a_rive_file_comes_in_with_its_view_model() {
         bind(15, &[0, 0], vec![]),
         bind(14, &[0, 1], vec![]),
         bind(14, &[1, 0], vec![]),
+        bind(18, &[0, 6, 6, 0], vec![]),
+        // (Paths past what there is: through `x`, a number, and to a place past 65,534.)
+        bind(18, &[0, 0, 0, 0], vec![]),
+        bind(18, &[0, 6, 0x80, 0x80, 0x04], vec![]),
         (7, vec![(parent, U(1)), (20, F(40.0)), (21, F(40.0))]),
         bind(20, &[0, 3], vec![]),
         bind(21, &[0, 0], vec![(660, U(5))]),
@@ -5030,6 +5034,16 @@ fn a_rive_file_comes_in_with_its_view_model() {
             json!({ "type": "Property", "name": "rows-go", "valueType": "trigger" }),
             json!({ "type": "Property", "name": "rows-mode", "valueType": "enum", "value": 1,
                 "children": [{ "type": "Option", "name": "idle" }, { "type": "Option", "name": "busy" }] }),
+            // (And `rows` of that, two levels down, with the values of the instance that holds:
+            // its view model's first again. No deeper: a third `rows` is said.)
+            json!({ "type": "Property", "name": "rows-rows-x", "valueType": "number", "value": 30.0 }),
+            json!({ "type": "Property", "name": "rows-rows-tint", "valueType": "color", "value": "#00ff00" }),
+            json!({ "type": "Property", "name": "rows-rows-label", "valueType": "string", "value": "hi" }),
+            json!({ "type": "Property", "name": "rows-rows-on", "valueType": "bool", "value": true }),
+            json!({ "type": "Property", "name": "rows-rows-go", "valueType": "trigger" }),
+            json!({ "type": "Property", "name": "rows-rows-mode", "valueType": "enum", "value": 1,
+                "children": [{ "type": "Option", "name": "idle" }, { "type": "Option", "name": "busy" }] }),
+            json!({ "type": "Property", "name": "rows-rows-a-b", "valueType": "bool", "value": false }),
             json!({ "type": "Property", "name": "rows-a-b", "valueType": "bool", "value": false }),
             json!({ "type": "Property", "name": "a-b", "valueType": "bool", "value": false }),
         ],
@@ -5046,6 +5060,8 @@ fn a_rive_file_comes_in_with_its_view_model() {
             // (Of a place an animation keys: written when `x` changes, as Rive's.)
             json!({ "type": "Bind", "source": "x", "property": "x", "whenChanged": true }),
             json!({ "type": "Bind", "source": "x", "property": "rotation", "mul": 180.0 / std::f64::consts::PI }),
+            // (By a path of four, two levels down: `rows`' `rows`' `x`.)
+            json!({ "type": "Bind", "source": "rows-rows-x", "property": "opacity" }),
         ],
         "{source}"
     );
@@ -5056,16 +5072,17 @@ fn a_rive_file_comes_in_with_its_view_model() {
             "binds by a name that is not one of the artboard's view model (no manifest gives it, or it is of a nested or a host's view model)",
             "binds of a view-model property that is a list, a view model, an artboard or a picture",
             "binds of a view-model property to what is of another kind (3)",
-            "binds of what is not a property of the artboard's own view model (a nested view model's)",
+            // (And the two paths past what there is.)
+            "binds of what is not a property of the artboard's own view model (a nested view model's) (3)",
             "binds of what is not in the document",
             "binds through a converter that Zuri has no Bind for (a formula, a range, an interpolator and the like)",
             "objects that nothing of their artboard holds",
             "view models that no artboard is of",
-            // (Two of `rows` too.)
-            "view-model enums with no values (4)",
+            // (Two of `rows` too, and two of the `rows` in that.)
+            "view-model enums with no values (6)",
             "view-model properties that are view models, artboards, pictures and the like",
-            // (And `rows`' `a/b`.)
-            "view-model properties with a / in their name (it is a -) (2)",
+            // (And `rows`' `a/b`, and its `rows`'.)
+            "view-model properties with a / in their name (it is a -) (3)",
         ]
     );
     zuri_import::build(&source, &assets()).unwrap();
@@ -5099,9 +5116,9 @@ fn a_rive_file_comes_in_with_its_view_model() {
             "binds that write once (Zuri's writes every frame)",
             "fonts that no text that is drawn is in",
             "view models that no artboard is of",
-            "view-model enums with no values (4)",
+            "view-model enums with no values (6)",
             "view-model properties that are view models, artboards, pictures and the like",
-            "view-model properties with a / in their name (it is a -) (2)",
+            "view-model properties with a / in their name (it is a -) (3)",
         ]
     );
     // Through converters: a run's text from the number by the group (plus 1, times 2,
@@ -5612,12 +5629,20 @@ fn a_rive_file_comes_in_with_its_view_model() {
     let rows_on = json!({ "type": "Bind", "source": "rows-on", "into": "on", "direction": "twoWay" });
     let nest = |name: &str| all(&source, "NestedArtboard").into_iter().find(|nest| nest["name"] == name).unwrap();
     assert!(nest("mid")["children"].as_array().unwrap().contains(&rows_on) && nest("deep")["children"].as_array().unwrap().contains(&on), "{said:?}");
+    // (And `Mid`'s own `rows`, from the host's two levels down: `rows`' `rows`.)
+    // (Its own `rows`' `rows` would be three levels down in the host's: said, the third time.)
+    assert!(said.contains(&"view-model properties that are view models, artboards, pictures and the like (3)".to_string()), "{said:?}");
+    let deeper = json!({ "type": "Bind", "source": "rows-rows-on", "into": "rows-on", "direction": "twoWay" });
+    assert!(nest("mid")["children"].as_array().unwrap().contains(&deeper), "{}", nest("mid"));
     assert!(bound("kid").iter().all(|bind| bind["direction"] == "twoWay") && bound("apart").contains(&rows_on), "{nests:?}");
     // (By a path of two names (the manifest's 8: `rows`, `x`), one of the host's view model reads
     // `x` of `rows`; and one of the other view model reads the host's `x` by its place (0, 0): a
     // Property of its own, bound from the host's.)
-    let paths = [vec![0, 18, 4, 0, 2], b"zz".to_vec(), vec![1, 2], b"on".to_vec(), vec![2, 4], b"rows".to_vec(), vec![3, 1], b"x".to_vec()].concat();
-    let paths = [paths, vec![1, 8, 2, 7, 1, 1, 8, 2, 2, 3]].concat();
+    let paths = [vec![0, 24, 6, 0, 2], b"zz".to_vec(), vec![1, 2], b"on".to_vec(), vec![2, 4], b"rows".to_vec(), vec![3, 1], b"x".to_vec()].concat();
+    let paths = [paths, vec![4, 1], b"a".to_vec(), vec![5, 1], b"b".to_vec()].concat();
+    // (And the manifest's 9: `rows`, `rows`, `x`, two levels down; and 10: `rows`, `a`, `b`, which
+    // is not `rows`' `a/b`: a name's `/` is no step of a path.)
+    let paths = [paths, vec![1, 18, 4, 7, 1, 1, 8, 2, 2, 3, 9, 3, 2, 2, 3, 10, 3, 2, 4, 5]].concat();
     let mut further = shared.clone();
     further[model.len() + 1] = (106, vec![(212, D(paths))]);
     // (In the host, after its others.)
@@ -5627,6 +5652,8 @@ fn a_rive_file_comes_in_with_its_view_model() {
         (1, vec![(4, S("Deep2")), (7, F(10.0)), (8, F(10.0)), (583, U(0))]),
         (2, vec![(parent, U(0))]),
         bind(18, &[8], vec![(587, U(16))]),
+        bind(13, &[9], vec![(587, U(16))]),
+        bind(14, &[10], vec![(587, U(16))]),
         (1, vec![(4, S("Spare")), (7, F(10.0)), (8, F(10.0)), (583, U(1))]),
         (2, vec![(parent, U(0))]),
         bind(18, &[0, 0], vec![]),
@@ -5656,6 +5683,8 @@ fn a_rive_file_comes_in_with_its_view_model() {
     let (source, said) = import_bytes("further.riv", &riv_bytes(7, &[], &further)).unwrap();
     let binds = all(&source, "Bind");
     assert!(binds.iter().any(|bind| bind["source"] == "rows-x" && bind["property"] == "opacity"), "{said:?}");
+    assert!(binds.iter().any(|bind| bind["source"] == "rows-rows-x" && bind["property"] == "x"), "{said:?}");
+    assert!(!binds.iter().any(|bind| bind["property"] == "y") && said.iter().any(|note| note.starts_with("binds by a name that is not one of")), "{said:?}");
     assert!(binds.iter().any(|bind| bind["source"] == "x" && bind["into"] == "x"), "{said:?}");
     assert!(all(&source, "Bind").iter().any(|bind| bind["source"] == "x" && bind["property"] == "opacity"), "Kid reads its own copy of it: {said:?}");
 }

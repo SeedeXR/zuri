@@ -5,6 +5,40 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-06 00:42:52 - Session 4 (continued): a Rive view model two levels down comes in
+
+**Done (importer only; the lite is unchanged).** A view model that is a property of a view model
+that is itself a property of the artboard's comes in as its properties too: named after all three
+(`rows-rows-x`), with the values of the instance its holder holds (or its view model's first),
+under `flat2(n, k, j)` keys (inside `flat`'s low 32 bits, each part under 65,535). Read by a path
+of four numbers or three names (`at_path`); a nested artboard bound by a path to a view model of
+its host's shares its own one-level properties from the host's two-level ones. A third level, or
+a host's view model property, is still said. A `/` in a second-level name is said, as at the
+first. None of the owner's samples needs it (futuristic's "binds of what is not in the document"
+are of objects not drawn): this is the todo's "two levels down".
+
+**Verified.** The view-model test: `rows` (of its own view model) gives `rows-rows-*` with the first
+instance's values; a bind by `[0, 6, 6, 0]` is `rows-rows-x` (to opacity, which leaves the drawn
+box where it is); `Deep2` reads `rows-rows-x` by the manifest's path 9 (`rows`, `rows`, `x`);
+`Mid`, bound to `rows`, shares its `rows-on` from the host's `rows-rows-on`; the enum and `/` counts
+grow by the second `rows`. Mutants (no second level; no path of four; no path of three names; no
+nested share; a third level unsaid) each fail it.
+
+**Reviews.** Ponytail: the paths of one, two and three names are one join, and the instance a
+property holds one closure (taken); a closure for the rest of each level declined (it would hold
+`known` and `seen` while the first level writes them). Code review, taken: the names of a path are
+joined by a 0 (the manifest's path `rows`, `a`, `b` found `rows`' own `a/b` when joined by a `/`:
+now none, tested); a path of three numbers past 65,534 named a two-level property (guarded,
+tested); a path of four to what is not there gave the wrong reason (now "not a property of the
+artboard's own view model", tested); a nested artboard's own two levels, three in its host, are
+said (deep.riv's count, tested); a second-level view model that is missing, or of more than 65,535
+properties, is said, and the bound for "said" is the same as the one for "expanded" (65,535): both
+guards untested (a test would take a view model of 65,536 properties, or a new property in every
+expectation of the test). Declined: a straight segment beside a flat one steps by under a level
+at the stop (inside a gradient, where the dither belongs).
+
+---
+
 ## 2026-12-06 00:18:18 - Session 4 (continued): SVG's and Lottie's gradients `straight` too; a flat one not dithered
 
 **Done.** Measured in headless Chrome (scratch, `target/scratch/svgg`): a 200 px gradient from a

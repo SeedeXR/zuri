@@ -3597,14 +3597,18 @@ impl<'a> Riv<'a> {
     fn at_path(&self, path: &[u64], named: bool) -> Option<u64> {
         match *path {
             // (By name: its own, a host's, or a path of two through a view model of its own.)
-            [id] if named => match self.manifest.1.get(&id)?.as_slice() {
-                [name] => self.model.2.get(self.manifest.0.get(name)?).copied(),
-                [a, b] => self.model.2.get(&format!("{}/{}", self.manifest.0.get(a)?, self.manifest.0.get(b)?)).copied(),
-                _ => None,
-            },
+            // (Joined by a 0, which no name has: a name with a `/` in it is no path.)
+            [id] if named => {
+                let names = self.manifest.1.get(&id)?.iter().map(|name| self.manifest.0.get(name).map(String::as_str));
+                self.model.2.get(&names.collect::<Option<Vec<_>>>()?.join("\0")).copied()
+            }
             [of, at] if !named && Some(of) == self.model.0 => Some(at),
             [of, at] if !named && self.model.1.contains_key(&above(of, at)) => Some(above(of, at)),
-            [of, n, k] if !named && Some(of) == self.model.0 => Some(flat(n, k)),
+            [of, n, k] if !named && Some(of) == self.model.0 && k < 0xffff => Some(flat(n, k)),
+            // (One there is: of none, the reason is that it is not the artboard's own.)
+            [of, n, k, j] if !named && Some(of) == self.model.0 && k < 0xffff && j < 0xffff => {
+                Some(flat2(n, k, j)).filter(|key| self.model.2.values().any(|known| known == key))
+            }
             _ => None,
         }
     }
@@ -4140,6 +4144,12 @@ fn valued(kind: &str, value: Option<&Obj>, options: usize) -> Option<(&'static s
 /// (above any property's own number).
 fn flat(n: u64, k: u64) -> u64 {
     (n + 1) << 32 | k
+}
+
+/// The key of the property `j` of the view model that is the property `k` of the one that is
+/// the artboard's view model's property `n`: two levels down (in `flat`'s, above its own).
+fn flat2(n: u64, k: u64, j: u64) -> u64 {
+    flat(n, (k + 1) << 16 | j)
 }
 
 /// The key of the property `at` of a host's view model `model` (above `flat`'s).
@@ -4809,6 +4819,10 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         // finds them there.
         let first = |model: u64| r.vms.0.get(&model).and_then(|instances| instances.first().copied());
         let value = |instance: Option<usize>, n: u64| instance.and_then(|instance| r.vms.1.get(&instance)?.get(&n).copied());
+        // (The instance of the view model `of` that the property `n` of `instance` holds, or its first.)
+        let held = |instance: Option<usize>, n: u64, of: u64| {
+            value(instance, n).and_then(|held| r.vms.0.get(&of)?.get(objects[held].u("propertyValue", 0) as usize).copied()).or_else(|| first(of))
+        };
         let mut seen: Vec<(u64, usize, Option<usize>, String)> = Vec::new();
         let mut noted: Vec<&str> = Vec::new();
         for (n, &at) in model.map_or(&[][..], |model| &models[model as usize]).iter().enumerate() {
@@ -4827,16 +4841,31 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 if models.get(of as usize).is_none() {
                     noted.push("view-model properties that are view models, artboards, pictures and the like");
                 }
-                let instance = value(model.and_then(first), n as u64)
-                    .and_then(|held| r.vms.0.get(&of)?.get(objects[held].u("propertyValue", 0) as usize).copied())
-                    .or_else(|| first(of));
+                let instance = held(model.and_then(first), n as u64, of);
                 for (k, &sub) in models.get(of as usize).into_iter().flatten().enumerate() {
                     let named = r.called(sub).unwrap_or_else(|| "property".into());
                     if named.contains('/') {
                         noted.push("view-model properties with a / in their name (it is a -)");
                     }
-                    known.entry(format!("{said}/{named}")).or_insert(flat(n as u64, k as u64));
+                    known.entry(format!("{said}\0{named}")).or_insert(flat(n as u64, k as u64));
                     seen.push((flat(n as u64, k as u64), sub, value(instance, k as u64), format!("{said}/{named}")));
+                    // (And a view model's of that: its instance's values, two levels down.)
+                    if objects[sub].name() != "ViewModelPropertyViewModel" || k >= 0xffff {
+                        continue;
+                    }
+                    let of = objects[sub].u("viewModelReferenceId", 0);
+                    if models.get(of as usize).is_none_or(|deep| deep.len() > 0xffff) {
+                        noted.push("view-model properties that are view models, artboards, pictures and the like");
+                    }
+                    let inner = held(instance, k as u64, of);
+                    for (j, &deep) in models.get(of as usize).into_iter().flatten().enumerate().take(0xffff) {
+                        let last = r.called(deep).unwrap_or_else(|| "property".into());
+                        if last.contains('/') {
+                            noted.push("view-model properties with a / in their name (it is a -)");
+                        }
+                        known.entry(format!("{said}\0{named}\0{last}")).or_insert(flat2(n as u64, k as u64, j as u64));
+                        seen.push((flat2(n as u64, k as u64, j as u64), deep, value(inner, j as u64), format!("{said}/{named}/{last}")));
+                    }
                 }
             }
         }
@@ -4854,8 +4883,15 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         for (key, at, value, said) in seen {
             let Some(&(_, _, kind)) = KINDS.iter().find(|kind| kind.0 == objects[at].name()) else {
                 // (A list is the items of the component lists bound to it, and what else
-                // reads it is said where it is read; a view model is its properties.)
-                if !matches!(objects[at].name(), "ViewModelPropertyList" | "ViewModelPropertyViewModel") || key > u64::from(u32::MAX) {
+                // reads it is said where it is read; a view model is its properties, to two
+                // levels down: one deeper, or a host's, is said.)
+                let deep = key >> 48 != 0 || key & 0xffff_ffff >= 0xffff;
+                let told = match objects[at].name() {
+                    "ViewModelPropertyList" => key > u64::from(u32::MAX),
+                    "ViewModelPropertyViewModel" => deep,
+                    _ => true,
+                };
+                if told {
                     say(&mut r, "view-model properties that are view models, artboards, pictures and the like");
                 }
                 continue;
@@ -5780,6 +5816,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
     // both ways, from the host's of that place; one bound by a path to a view model of the
     // host's, its properties (`flat`); and what it reads of the host's own (`above`). (Not a
     // list's: each copy has its own.)
+    let mut deeper = 0;
     for (host, nests) in held.iter().enumerate() {
         for &(nest, of) in nests.iter().filter(|nest| !r.lists.contains_key(&nest.0)) {
             let (Some(of), Some(mine), Some(name)) = (of, r.properties.get(&host), r.names.get(&nest)) else { continue };
@@ -5794,6 +5831,8 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 match (key >> 48, through) {
                     (0, _) if !pathed && model_of[of] == model_of[host] => Some(key),
                     (0, Some(n)) if key <= u64::from(u32::MAX) => Some(flat(n, key)),
+                    // (Its own one level down, the host's two.)
+                    (0, Some(n)) if key >> 32 <= 0xffff && key & 0xffff_ffff < 0xffff => Some(flat2(n, (key >> 32) - 1, key & 0xffff_ffff)),
                     (0, ..) => None,
                     (model, ..) if Some(model - 1) == model_of[host] => Some(key & 0xffff_ffff),
                     _ => mine.iter().find(|(key, (name, _))| **key <= u64::from(u32::MAX) && name == into).map(|(key, _)| *key),
@@ -5804,6 +5843,8 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 Some(json!({ "type": "Bind", "source": source, "into": into, "direction": "twoWay" }))
             });
             let binds: Vec<J> = shared.collect();
+            // (Its own two levels down are three in the host's: said.)
+            deeper += usize::from(through.is_some() && theirs.keys().any(|key| key >> 48 == 0 && key & 0xffff_ffff > 0xffff));
             if binds.is_empty() {
                 continue;
             }
@@ -5812,6 +5853,9 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 attach(artboard, &mut binds);
             }
         }
+    }
+    for _ in 0..deeper {
+        r.leave("view-model properties that are view models, artboards, pictures and the like");
     }
     for _ in 0..copied {
         r.leave(COPIED);
