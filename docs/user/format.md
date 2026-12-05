@@ -99,7 +99,10 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   and a second line runs beside the first at the same places along the path (so on a
   tight curve its letters crowd or spread). Mirrored, the text stays on its side of the
   line. See [`examples/badge.json`](../../examples/badge.json).
-- **A Text's box.** With a `width` its lines wrap and `align` works within it; with
+- **A Text's box.** With a `width` its lines wrap and `align` works within it
+  (`justify`: each line a paragraph goes on after is as wide as the box, by its spaces
+  before its last letter, with that letter's spacing left at the end, as Rive's; the
+  paragraph's last, and one an ellipsis ends, are set from the left); with
   `"noWrap": true` they are not broken. With a `height` as well it has a box:
   `verticalAlign` (`top`, `middle`, `bottom`) says where the lines are in it, and
   `overflow` what becomes of what does not fit: `visible` (it runs out of the box),

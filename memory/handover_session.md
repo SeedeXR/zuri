@@ -5,6 +5,35 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 10:59:29 - Session 4 (continued): justified text
+
+**Found at the start of this unit.** 535f2ad (listeners) went to `main` (CI success, engines exit
+0); 2a1bb91 (sounds) on `ci`, its waiter running. Sample notes looked at and left: studiorun's
+nested animation's speed and play keys are of a nested artboard that plays two things (Zuri plays
+one); its Node x/y and Rectangle scale keys are one each (a group in a Shape under a scale, a
+Rectangle placed by its corner); futuristic's 15 binds of what is not in the document follow
+from texts in fonts it has not; its two ListenerViewModelChange read `pressBoolean` by name,
+which Rive's relative lookup does not find in a top-level artboard either (no loss, the note's
+wording only); a transition firing three events (studiorun) would need `emit` on an Action.
+
+**Done.** Core (text build only): `align` `justify` (3), as Rive's `OrderedLine::justify`: each
+line a paragraph goes on after (not its last, not one an ellipsis ends, the last kept where
+`hidden` leaves the rest out) is as wide as the box by its spaces before its last letter, with
+that letter's spacing left at the end (Rive's advance holds the spacing, `font_hb.cpp`).
+Importer: Rive's alignValue 3 is `justify`; one past it is said. From the code review: a line a
+wrap ends in a space stretches to its last letter, and the spacing, both taken; the sound docs
+name which hosts decode MP3 and FLAC (Unity WAV only). schema, format.md, importing.md,
+parity.md, todo.
+
+**Verified.** `runtime.rs: text_keeps_to_its_box` (justified reaches 147..150 of 150, left 120;
+one line, a newline's, an ellipsis's: as left; `hidden`'s last kept stretches; a trailing space;
+letter spacing 4: 143..146), `import.rs: ..._text` (`justify`; 4 said). Mutations: 5 of 5, then 7
+of 7 killed. Lite 97,600 (unchanged: the text build only). Reviews: ponytail "Lean already";
+code review (1 important, 4 nits): taken, and the `at < last` guard it led to dropped (a gap on
+a trailing space moves no letter).
+
+---
+
 ## 2026-12-05 10:39:42 - Session 4 (continued): Rive's sounds come in
 
 **Found at the start of this unit.** 535f2ad (listeners) on `ci`, its waiter on CI (engines exit

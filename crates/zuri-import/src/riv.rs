@@ -1965,9 +1965,9 @@ impl<'a> Riv<'a> {
         let mut o = Map::from_iter([("asset".to_string(), json!(fonts[&first].1)), ("size".to_string(), num(size)), ("lineHeight".to_string(), num(pitch))]);
         put(&mut o, "paragraphSpacing", num(from.f("paragraphSpacing", 0.0)), 0.0);
         let align = from.u("alignValue", 0);
-        Self::name_of(&mut o, "align", align, &["", "right", "center"]);
-        if align > 2 {
-            self.leave("justified text (it is set from the left)");
+        Self::name_of(&mut o, "align", align, &["", "right", "center", "justify"]);
+        if align > 3 {
+            self.leave("text alignments Zuri has not (set from the left)");
         }
         // A Run for each run, in its style: size, weight, spacing, font, and the paints
         // of the style. Where every run is in one style, its paints are the Text's.

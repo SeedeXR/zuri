@@ -290,6 +290,26 @@ fn text_keeps_to_its_box() {
     // Every line too wide for the box ends in an ellipsis, not the last alone.
     let both = ink(r#""width": 100, "noWrap": true, "overflow": "ellipsis","#, "one two three four five\\nsix");
     assert!((80..=100).contains(&both.0[2]) && both.0[3] > 30, "{both:?}");
+    // Justified, a line that its paragraph goes on after is as wide as the box, by its
+    // spaces, as Rive's; the last is set from the left (one alone, and one an ellipsis ends, too).
+    let (left, justified) = (ink(r#""width": 150,"#, words), ink(r#""width": 150, "align": "justify","#, words));
+    assert!(
+        left.0[2] < 140 && (147..=150).contains(&justified.0[2]) && left.1.abs_diff(justified.1) < 20 && left.0[3] == justified.0[3],
+        "{left:?} {justified:?}"
+    );
+    assert_eq!(ink(r#""width": 150, "align": "justify","#, "one two"), ink(r#""width": 150,"#, "one two"));
+    let cut = r#""width": 150, "height": 24, "overflow": "ellipsis","#;
+    assert_eq!(ink(&format!(r#"{cut} "align": "justify","#), words), ink(cut, words));
+    // (A line a newline ends is a paragraph's last; the last line kept where the rest is
+    // left out is not, and stretches.)
+    assert_eq!(ink(r#""width": 150, "align": "justify","#, "one two\\nthree four"), ink(r#""width": 150,"#, "one two\\nthree four"));
+    // (A line that a wrap ends in a space (two after "three") stretches to its last letter;
+    // with letters spaced 4 apart, as Rive's, that letter's spacing is left at its end.)
+    let spaced = ink(r#""width": 150, "align": "justify","#, "one two three  four");
+    let apart = ink(r#""width": 150, "align": "justify", "letterSpacing": 4,"#, words);
+    assert!((147..=150).contains(&spaced.0[2]) && (143..=146).contains(&apart.0[2]), "{spaced:?} {apart:?}");
+    let kept = ink(r#""width": 150, "height": 24, "overflow": "hidden", "align": "justify","#, words);
+    assert!((147..=150).contains(&kept.0[2]), "{kept:?}");
     // The room after the last letter of a line is not the line's: set to the right, it ends where it did.
     let right = |how: &str| ink(&format!(r#""width": 100, "align": "right", {how}"#), "one").0;
     assert_eq!((right(r#""letterSpacing": 5,"#)[2], right("")[0] - right(r#""letterSpacing": 5,"#)[0]), (right("")[2], 10));

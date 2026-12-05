@@ -106,7 +106,9 @@ pub struct Span<'a> {
 }
 
 /// The box a text is set in, and how. `width` > 0 is the box that `align` (0 left, 1
-/// center, 2 right) works within, and where lines wrap unless `nowrap`; with `width` 0
+/// center, 2 right, 3 justified: each line that a paragraph goes on after, unless an
+/// ellipsis ends it, as wide as the box by its spaces) works within, and where lines
+/// wrap unless `nowrap`; with `width` 0
 /// lines align on x = 0. `height` > 0 is the box that `vertical` (0 top, 1 middle, 2
 /// bottom) works within, and that `overflow` keeps the text to: 0 not at all; 1 by
 /// leaving out the lines that do not fit; 2 is the host's (it clips to the box); 3 as
@@ -354,24 +356,33 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
     // Where each glyph starts on its line (glyph, x, line), and how far up each line's
     // baseline is from its top.
     let (mut reach, mut placed, mut ascents) = ((f32::MAX, f32::MIN), Vec::new(), Vec::new());
-    for (n, (line, _)) in lines.iter().enumerate() {
+    for (n, (line, ended)) in lines.iter().enumerate() {
         ascents.push(
             line.iter().map(|g| glyphs[*g].0).filter_map(|i| faces[i].as_ref()).map(|(face, scale, _)| face.ascender() as f32 * scale).fold(0.0, f32::max),
         );
-        let wide = measure(&glyphs, line);
+        let mut wide = measure(&glyphs, line);
         let free = width.max(0.0) - wide;
         let mut x = match align {
             1 => free * 0.5,
             2 => free,
             _ => 0.0,
         };
+        // (Justified, as Rive's: the room left shared among its spaces before its last letter
+        // (one after it moves no letter), and none after that letter's own spacing, which
+        // Rive's line keeps.)
+        let stretch = align == 3 && wraps && !ended && (n + 1 < lines.len() || cut) && !line.iter().any(|g| *g >= typed);
+        let last = line.iter().rposition(|g| glyphs[*g].1 != ' ').filter(|_| stretch).unwrap_or(0);
+        let spaces = line[..last].iter().filter(|g| glyphs[**g].1 == ' ').count();
+        let room = if spaces > 0 { width - measure(&glyphs, &line[..=last]) - spans[glyphs[line[last]].0].spacing } else { 0.0 };
+        let gap = room.max(0.0) / spaces.max(1) as f32;
+        wide += gap * spaces as f32;
         reach = (reach.0.min(x), reach.1.max(x + wide));
         for (at, &g) in line.iter().enumerate() {
             if at > 0 {
                 x += glyphs[g].4;
             }
             placed.push((g, x, n));
-            x += glyphs[g].3;
+            x += glyphs[g].3 + if glyphs[g].1 == ' ' { gap } else { 0.0 };
         }
     }
     // Per Modifier: the unit each glyph is in (None for one it does not count), and from

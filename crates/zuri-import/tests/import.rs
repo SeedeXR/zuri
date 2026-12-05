@@ -3616,10 +3616,14 @@ fn a_rive_file_comes_in_with_its_text() {
     odd.push((144, vec![(parent, U(2)), (289, U(0x736c_6e74)), (288, F(-5.0))]));
     odd.push((144, vec![(parent, U(2)), (289, U(0xffff_ffff)), (288, F(1.0))]));
     odd.push((144, vec![(parent, U(2)), (289, U(0x2020_2020)), (288, F(1.0))]));
-    let said = ["font axes that are no four letters (2)", "justified text (it is set from the left)", "the blend mode of a text"];
+    // (Justified (281: 3), as Rive's: `justify`.)
+    let said = ["font axes that are no four letters (2)", "the blend mode of a text"];
     let (_, notes, source) = scene(1, vec![(281, U(3)), (23, U(24))], odd);
     assert_eq!(notes, said);
-    assert!(source.contains(r#""axes": "slnt -5.0""#), "{source}");
+    assert!(source.contains(r#""axes": "slnt -5.0""#) && source.contains(r#""align": "justify""#), "{source}");
+    // (One Zuri has not, past it: set from the left, said.)
+    let (_, notes, source) = scene(1, vec![(281, U(4))], plain(vec![]));
+    assert!(notes.contains(&"text alignments Zuri has not (set from the left)".to_string()) && !source.contains(r#""align""#), "{notes:?}");
 }
 
 #[test]

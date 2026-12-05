@@ -276,7 +276,8 @@ What is imported:
   they are in several, each Run has its style's (a style that several Runs are in
   has its paints on each, named on the first: a key of one is of the first's). Its
   lines are as far apart as the font says, or as its style says; it is set from the
-  left, the right or the middle, with the room after each paragraph. A Text as wide
+  left, the right or the middle, or justified (since 2026-12-05), with the room after
+  each paragraph. A Text as wide
   as its lines has no box that breaks them; one with a width breaks its lines there
   unless it says not to; one with a height as well has a box, with where its lines
   are in it and what becomes of what does not fit (fitting from the baseline is
@@ -417,8 +418,8 @@ What is imported:
   the focus never is, `ne` holds (no Condition) and `eq` never does.
 - Events, by their names; one that opens a link has its address; one that plays a sound
   (an AudioEvent, since 2026-12-05) names it, the sound in the document with its bytes as
-  the file has them (MP3, FLAC, WAV: the host decodes and plays it as the event is
-  reported); one of no sound plays none, and a sound the file has no bytes of (hosted
+  the file has them (MP3, FLAC, WAV: the web player and Unreal decode and play it as the
+  event is reported; Unity plays uncompressed WAV only, see `docs/parity.md`, Audio); one of no sound plays none, and a sound the file has no bytes of (hosted
   elsewhere), or one no event plays, is said. An event keyed in
   an animation is a Cue of it; a transition and a listener report the one they fire.
 - The machine an artboard says is played is the first, which is the one Zuri plays.
@@ -679,7 +680,7 @@ What is not imported: the command says which of these a file has ("not imported:
   by the nested artboard's name); a time that is remapped; a blend mode; nested artboards
   in layouts; an animation at a remapped time with nothing playing (Rive shows that
   frame): it stands as its artboard has it, which is said. One that is hidden is a group of what it holds.
-- Of text: justified lines (set from the left); keys of a font's axes other than its
+- Of text: keys of a font's axes other than its
   weight, an axis whose tag is no four letters, and what a style has besides its
   paints and its axes (OpenType features
   and the like); a run whose style is not in the file; of text modifiers, all but a

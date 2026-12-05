@@ -119,7 +119,7 @@ props! {
     ASSET = 32, "asset", Ref, 0.0, "The ImageAsset, FontAsset, MeshAsset or ShaderAsset this object uses, or the AudioAsset an Event plays.";
     TEXT = 33, "text", Str, 0.0, "The text to display. Newlines start new lines.";
     SIZE = 34, "size", Float, 16.0, "Font size in artboard units.";
-    ALIGN = 35, "align", Enum(names(&["left", "center", "right"])), 0.0, "Horizontal text alignment.";
+    ALIGN = 35, "align", Enum(names(&["left", "center", "right", "justify"])), 0.0, "Horizontal text alignment. `justify`: each line of a paragraph but its last (and one an ellipsis ends) as wide as the box, the room shared among its spaces before its last letter (whose letter spacing is left at the end, as Rive's).";
     LINE_HEIGHT = 36, "lineHeight", Float, 1.2, "Line height as a multiple of the font size.";
     FPS = 37, "fps", Float, 60.0, "Frames per second the animation's key frames are expressed in.";
     DURATION = 38, "duration", Float, 60.0, "Animation length in frames.";

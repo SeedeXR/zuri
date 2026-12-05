@@ -286,7 +286,7 @@ Text set in a FontAsset, painted by its Fill/Stroke children. `width` > 0 wraps 
 | `size` | number | `16.0` | Font size in artboard units. |
 | `width` | number | `0.0` | Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds. |
 | `height` | number | `0.0` | Height in artboard units. |
-| `align` | `left` `center` `right` | `left` | Horizontal text alignment. |
+| `align` | `left` `center` `right` `justify` | `left` | Horizontal text alignment. `justify`: each line of a paragraph but its last (and one an ellipsis ends) as wide as the box, the room shared among its spaces before its last letter (whose letter spacing is left at the end, as Rive's). |
 | `verticalAlign` | `top` `middle` `bottom` | `top` | Text with a `height`: where its lines are in the box. |
 | `overflow` | `visible` `hidden` `clipped` `ellipsis` `fit` | `visible` | Text with a `height`: what becomes of what does not fit its box. `hidden` leaves out the lines that do not fit; `clipped` cuts the text off at the box; `ellipsis` leaves the lines out and ends the last one in an ellipsis (as it does a line too wide for the box); `fit` sets the text smaller until it fits. |
 | `noWrap` | boolean | `false` | Text with a `width`: its lines are not broken to fit (the width is still what `align` and `overflow` work within). |
