@@ -201,7 +201,7 @@ namespace Zuri
             }
             else
             {
-                Debug.LogWarning("Zuri: sound " + id + " of '" + name + "' is none Unity decodes at run time here (uncompressed WAV, and but on WebGL MP3 and Ogg Vorbis), and will not be played.", this);
+                Debug.LogWarning("Zuri: sound " + id + " of '" + name + "' is none Unity decodes at run time here (uncompressed WAV; MP3 and Ogg Vorbis but on WebGL), and will not be played.", this);
             }
             _sounds[id] = clip;
             return clip;
@@ -235,7 +235,8 @@ namespace Zuri
             UnityWebRequest request;
             try
             {
-                string path = System.IO.Path.Combine(Application.temporaryCachePath, "zuri-" + Hash128.Compute(encoded) + "." + kind);
+                string path = ZuriWav.CacheFile(Application.temporaryCachePath, "zuri-" + Hash128.Compute(encoded) + "." + kind)
+                    ?? throw new System.IO.IOException("the cache folder is not a full path");
                 if (!System.IO.File.Exists(path) || new System.IO.FileInfo(path).Length != encoded.Length)
                 {
                     System.IO.File.WriteAllBytes(path, encoded);

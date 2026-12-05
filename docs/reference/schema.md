@@ -563,7 +563,7 @@ Each time playback passes `frame`: reports the `emit` Event to the host, and fir
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `frame` | number | `0.0` | Frame this Key or Cue sits on. |
-| `emit` | reference |  | An Event to report to the host when this Transition or Listener fires, or this Cue is passed. |
+| `emit` | reference |  | An Event to report to the host when this Transition or Listener fires (its own, then each of its Emits', in order), or this Cue is passed. |
 | `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by, or a Cue fires. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
 
 ## Key
@@ -632,7 +632,7 @@ Leaves the parent State for `to` when all its Condition children hold. Action ch
 | `to` | reference |  | The State a Transition leads to. |
 | `blend` | number | `0.0` | Seconds over which a Transition cross-fades from the old state to the new one. |
 | `exitTime` | number | `0.0` | Fraction of the source animation (0..1) that must have played before the Transition may fire. 0 disables the wait. |
-| `emit` | reference |  | An Event to report to the host when this Transition or Listener fires, or this Cue is passed. |
+| `emit` | reference |  | An Event to report to the host when this Transition or Listener fires (its own, then each of its Emits', in order), or this Cue is passed. |
 | `interp` | `linear` `hold` `cubic` `elastic` `elasticIn` `elasticInOut` | `linear` | How the value moves from this key to the next: at a constant rate, not at all until the next key (`hold`), along a `cubic` curve, or swinging past the next key's value like a spring, on arriving (`elastic`), on leaving (`elasticIn`) or both (`elasticInOut`). On a Transition: how the cross-fade progresses (`linear`, `hold`, which switches at the end, or `cubic`). On a Modifier: how its change comes and goes over the falloff (`linear` or `cubic`). |
 | `easeX1` | number | `0.41999998688697815` | Cubic easing control point 1 x (as in CSS cubic-bezier). |
 | `easeY1` | number | `0.0` | Cubic easing control point 1 y. |
@@ -665,6 +665,14 @@ Changes a view-model Property when the Transition or Listener it is in fires. Li
 | `action` | `set` `toggle` `fire` `add` | `set` | What a Listener or Action does to its input: set it to `value`, toggle a bool, fire a trigger, or add `value`. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
 
+## Emit
+
+Reports its `emit` Event when the Transition or Listener it is in fires: after that one's own, in order. (A runtime from before it skips it, and so the Event, and loads the file all the same.) Lives inside Transition, Listener.
+
+| Property | Kind | Default | Description |
+|---|---|---|---|
+| `emit` | reference |  | An Event to report to the host when this Transition or Listener fires (its own, then each of its Emits', in order), or this Cue is passed. |
+
 ## Listener
 
 Turns a pointer event on `target`, a key, an Event reported, or a change of a view-model Property, into changes of view-model Properties and an Event for the host. Lives inside StateMachine.
@@ -677,7 +685,7 @@ Turns a pointer event on `target`, a key, an Event reported, or a change of a vi
 | `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by, or a Cue fires. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
 | `action` | `set` `toggle` `fire` `add` | `set` | What a Listener or Action does to its input: set it to `value`, toggle a bool, fire a trigger, or add `value`. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
-| `emit` | reference |  | An Event to report to the host when this Transition or Listener fires, or this Cue is passed. |
+| `emit` | reference |  | An Event to report to the host when this Transition or Listener fires (its own, then each of its Emits', in order), or this Cue is passed. |
 | `with` | reference |  | Condition: compare `input` against this view-model Property instead of against `value`. Listener with event `change`: the Property to watch. |
 | `key` | string |  | Listener with event `keyDown` or `keyUp`: the key to react to, named as the web's KeyboardEvent.key names it ("Enter", "ArrowLeft", " ", "a"). Omit to react to any key. |
 | `alignTarget` | reference |  | Listener for a pointer event: an object that is moved to where the pointer is each time the Listener fires (its `x` and `y` are set, within its parent): a cursor of your own with `move`, something to drag about with `drag`. Not where the pointer leaves: it is nowhere then. |

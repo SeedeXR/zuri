@@ -259,9 +259,20 @@ namespace Zuri.Harness
                 Check(!ZuriWav.TryDecode(new byte[] { 1, 2, 3 }, out samples, out channels, out sampleRate) && !ZuriWav.TryDecode(file.GetEncodedSound(file.SoundId(0)).Slice(0, 40), out samples, out channels, out sampleRate), "wav: junk and a cut-off file are refused");
                 // (An ID3 tag of 2 bytes, with a frame after it, or a FLAC; a frame of the reserved version.)
                 Check(ZuriWav.Compressed(new byte[] { 0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 2, 0, 0, 0xFF, 0xFB, 0x90 }) == "mp3" && ZuriWav.Compressed(new byte[] { 0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0, 0x66, 0x4C, 0x61, 0x43 }) == null && ZuriWav.Compressed(new byte[] { 0xFF, 0xEB, 0x90 }) == null, "sounds: an ID3 tag's MP3, not its FLAC, and no reserved version");
+                // (Nor a tagged AAC whose data looks like an MPEG frame further on.)
+                Check(ZuriWav.Compressed(new byte[] { 0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0, 0xFF, 0xF1, 0x50, 0x80, 0xFF, 0xFB, 0x90 }) == null, "sounds: a tagged AAC is not an MP3");
+                // (Padding after a tag, and a second tag, before the frame; a frame not at the start
+                // of an untagged file is none.)
+                Check(ZuriWav.Compressed(new byte[] { 0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFB, 0x90 }) == "mp3" && ZuriWav.Compressed(new byte[] { 0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0, 0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 1, 0, 0xFF, 0xFB, 0x90 }) == "mp3" && ZuriWav.Compressed(new byte[] { 0, 0xFF, 0xFB, 0x90 }) == null, "sounds: padding and a second tag before an MP3's frame");
+                // (A second tag past 4 KB of the first, as one with a picture: skipped whole.)
+                var pictured = new byte[10 + 10 + 5000 + 3];
+                new byte[] { 0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0, 0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 39, 8 }.CopyTo(pictured, 0);
+                new byte[] { 0xFF, 0xFB, 0x90 }.CopyTo(pictured, 5020);
+                Check(ZuriWav.Compressed(pictured) == "mp3", "sounds: a second tag of 5,000 bytes before an MP3's frame");
                 // (A tag with a footer (flag 0x10) has 10 bytes more before the frame.)
                 Check(ZuriWav.Compressed(new byte[] { 0x49, 0x44, 0x33, 4, 0, 0x10, 0, 0, 0, 0, 0x33, 0x44, 0x49, 4, 0, 0x10, 0, 0, 0, 0, 0xFF, 0xFB, 0x90 }) == "mp3", "sounds: an ID3 tag with a footer");
                 Check(ZuriWav.FileUrl("/Users/a/Library/Caches/Studio/C# Demo/zuri-1.mp3") == "file:///Users/a/Library/Caches/Studio/C%23%20Demo/zuri-1.mp3" && ZuriWav.FileUrl(@"C:\Users\a\100% Fun\zuri-1.ogg") == "file:///C:/Users/a/100%25%20Fun/zuri-1.ogg", "sounds: a cache file's address, escaped");
+                Check(ZuriWav.CacheFile("", "zuri-1.mp3") == null && ZuriWav.CacheFile("Caches", "zuri-1.mp3") == null && ZuriWav.CacheFile("/tmp/c", "zuri-1.mp3") == System.IO.Path.Combine("/tmp/c", "zuri-1.mp3"), "sounds: no cache file where the cache folder is no full path");
                 Check(ZuriWav.Compressed(new byte[] { 0xFF, 0xF3, 0x40 }) == "mp3" && ZuriWav.Compressed(Ogg("\u0001vorbis")) == "ogg", "sounds: an MP3 frame and Ogg Vorbis told");
                 Check(ZuriWav.Compressed(Ogg("OpusHead")) == null && ZuriWav.Compressed(new byte[] { 0x4F, 0x67, 0x67, 0x53 }) == null && ZuriWav.Compressed(new byte[] { 0xFF, 0xF1, 0x50 }) == null, "sounds: an Ogg Opus, a cut-off Ogg and an AAC are not");
                 Check(ZuriWav.Compressed(file.GetEncodedSound(file.SoundId(0))) == null && ZuriWav.Compressed(new byte[] { 0x66, 0x4C, 0x61, 0x43 }) == null && ZuriWav.Compressed(new byte[] { 0xFF }) == null && ZuriWav.Compressed(new byte[] { 0xFF, 0x1F }) == null, "sounds: a WAV, a FLAC and junk are not");

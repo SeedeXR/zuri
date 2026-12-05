@@ -250,7 +250,8 @@ What is imported:
 - Nested artboards: an artboard of the file nested in another, where the file has it,
   turned, sized, faded and keyed as a group is, playing the state machine or the
   animation of its own that the file says (by name), or nothing where it says none
-  (`"play": ""`), as Rive's plays nothing then. Rive puts the nested artboard's
+  (`"play": ""`), as Rive's plays nothing then. One that names no artboard draws
+  nothing in Rive either: it is an empty group, unsaid (since 2026-12-05). Rive puts the nested artboard's
   origin where the NestedArtboard is and Zuri its corner: one whose origin is not its
   corner is a group there with the artboard moved in it (the group is called what
   the nested artboard is, with ` place` after it: a key of its place is of the
@@ -494,10 +495,11 @@ What is imported:
   is the same where the transition takes no time; where it takes time it is done as it
   starts, and said. futuristic's launch now brings up its dashboard (`dashboardReady`).
   (2026-12-05) An event a state fires as it is come to is fired by each way into it, and
-  one as it is left by each way out of it: a Transition's one `emit`. More than a way fires,
-  a state's as it is left by the any state's ways (which leave every state), and one as it
-  is come to that no way comes to (as the entry), are said; so are a transition's events
-  past its first. One that names no event fires nothing, in Rive's too: unsaid.
+  one as it is left by each way out of it: a Transition's `emit`, and past its first, each
+  an Emit's after it (as a transition's or a listener's events past its first,
+  since the same day). A state's as it is left by the any state's ways (which leave every
+  state), and one as it is come to that no way comes to (as the entry), are said. One that
+  names no event fires nothing, in Rive's too: unsaid.
 - A custom property (CustomPropertyNumber or CustomPropertyBoolean, 2026-12-04; a color's
   and a string's, 2026-12-05) bound only back, as it is, to a property of its kind of the
   view model is that Property: what keys it keys the Property. futuristic's speedometer

@@ -433,6 +433,9 @@ A state machine decides which animations play, in response to data.
 - **Action** children of a Transition (or a Listener) change view-model properties when
   it fires: `{ "type": "Action", "input": "score", "action": "add", "value": 1 }`. A
   trigger fired by a Transition's Action fires on the next frame, for every layer.
+  **Emit** children report more Events: a Transition or Listener reports its own `emit`,
+  then each Emit's, in order (`{ "type": "Emit", "emit": "chime" }`). A runtime from before
+  Emit skips it, and so its Event, and plays the file all the same.
 - A **Condition** compares its `input` with `value`, or with another Property:
   `{ "type": "Condition", "input": "health", "op": "lt", "with": "threshold" }`. A string
   or a color is `eq` or `ne` a string or a `#color` value, or a Property of its kind
@@ -669,9 +672,10 @@ decodes: WAV, MP3, OGG, AAC; a browser plays nothing until the person has touche
 page or pressed a key). In Unity the player plays it through an `AudioSource`: an
 uncompressed WAV, or an MP3 or Ogg Vorbis that Unity decodes in the background as the player
 starts (not FLAC; not on WebGL). In Unreal, importing the file makes a Sound Wave of each
-sound and the instance plays it in a game world (WAV, MP3 and Ogg Vorbis are tested; the
-importer's converter takes others too). Each host can be muted. WAV, MP3 and Ogg Vorbis are
-the formats all three play (Unity on WebGL WAV only).
+sound and the instance plays it in a game world (WAV, MP3 and Ogg Vorbis are tested, in
+the macOS editor; the importer's converter takes others too). Each host can be muted. WAV, MP3 and Ogg Vorbis are
+the formats all three play (Unity on WebGL WAV only; the web player as far as the browser
+decodes them, which for Ogg Vorbis an older Safari does not).
 An AudioAsset is embedded whole, so keep sounds short. See
 [`examples/sound.json`](../../examples/sound.json).
 

@@ -423,8 +423,7 @@ fn only_moves(m: &Mat) -> bool {
 }
 
 /// Said of a state's events that its ways in and out cannot all fire.
-const STATE_EVENTS: &str =
-    "events a state fires as it is come to or left, more than a way into or out of it fires, as it is left by the any state's ways, or as it is come to by none (one a way)";
+const STATE_EVENTS: &str = "events a state fires as it is left by the any state's ways, or as it is come to by none";
 
 /// Said of keys or binds of a Text's size that Zuri's Text cannot take as Rive's does.
 const TEXT_SIZE: &str =
@@ -1177,8 +1176,8 @@ impl<'a> Riv<'a> {
                 made.push(J::Object(o));
             }
             // A state's events fire on the ways into it (as it is come to) and out of it (as it is
-            // left): each Transition's one `emit`. (More than one on a way, and a state's own as it
-            // is left by the any state's ways, which leave every state, are said.)
+            // left): a Transition's `emit`, then its Emits', before the way's own. (A state's own as it is left by the
+            // any state's ways, which leave every state, are said.)
             let any = made
                 .iter()
                 .any(|state| state["kind"] == "any" && state["children"].as_array().is_some_and(|ways| ways.iter().any(|way| way["type"] == "Transition")));
@@ -1191,14 +1190,17 @@ impl<'a> Riv<'a> {
                 for way in state["children"].as_array_mut().into_iter().flatten().filter(|way| way["type"] == "Transition") {
                     reached.extend(way["to"].as_str().map(String::from));
                     let come = way["to"].as_str().and_then(|to| fired.get(to)).map_or(&[][..], |events| &events[0][..]);
-                    let mut all = left.iter().chain(come);
-                    if way.get("emit").is_none() {
-                        if let Some(event) = all.next() {
-                            way["emit"] = json!(event);
-                        }
+                    // (In Rive's order (`state_machine_instance.cpp`: `changeState`, then the
+                    // transition's): the state's as it is left, the next's as it is come to, then
+                    // the way's own, which come after them as Emits.)
+                    let mut all: Vec<J> = left.iter().chain(come).map(|event| json!(event)).collect();
+                    if all.is_empty() {
+                        continue;
                     }
-                    if all.next().is_some() {
-                        self.leave(STATE_EVENTS);
+                    all.extend(way.as_object_mut().and_then(|way| way.remove("emit")));
+                    way["emit"] = all.remove(0);
+                    if let Some(children) = way["children"].as_array_mut() {
+                        children.splice(0..0, all.into_iter().map(|event| json!({ "type": "Emit", "emit": event })));
                     }
                 }
             }
@@ -1383,7 +1385,12 @@ impl<'a> Riv<'a> {
                         continue
                     }
                     "ListenerBoolChange" | "ListenerNumberChange" | "ListenerTriggerChange" => changed(does, self.known(does, input(does), places)),
-                    "ListenerFireEvent" => match place(does, "eventId").and_then(|event| events.get(&event)).filter(|_| !o.contains_key("emit")) {
+                    // (Past its first, each an Emit's, after it.)
+                    "ListenerFireEvent" => match place(does, "eventId").and_then(|event| events.get(&event)) {
+                        Some(event) if o.contains_key("emit") => {
+                            more.push(json!({ "type": "Emit", "emit": event }));
+                            continue;
+                        }
                         Some(event) => vec![("emit", json!(event))],
                         None => vec![],
                     },
@@ -1543,10 +1550,14 @@ impl<'a> Riv<'a> {
                 ("TransitionNumberCondition" | "TransitionBoolCondition" | "TransitionTriggerCondition", None) => {}
                 // (What a transition fires is no condition of it: a trigger of a view model is left out.)
                 (fires, _) if fires.starts_with("StateMachineFire") => {
+                    // (One Rive fires as it ends (`occursValue` 1) fires as it starts: the same where it takes no time.)
+                    if with.u("occursValue", 0) == 1 && o.contains_key("blend") && with.get("eventId").is_some() {
+                        said.push(AT_END.into());
+                    }
                     match place_of(with, "eventId", places).and_then(|event| events.get(&event)) {
                         Some(event) if !o.contains_key("emit") => drop(o.insert("emit".into(), json!(event))),
-                        // (Zuri's Transition fires one event.)
-                        Some(_) => said.push("transitions that fire more than one event (the first is fired)".into()),
+                        // (Past its first, each an Emit's, after it.)
+                        Some(event) => tests.push(json!({ "type": "Emit", "emit": event })),
                         // (One of no event fires nothing, in Rive's as in Zuri's.)
                         None if fires == "StateMachineFireEvent" && with.get("eventId").is_none() => {}
                         None => passed.push(test.at),
@@ -1557,12 +1568,15 @@ impl<'a> Riv<'a> {
                 // (A property it holds, and its binds, for the change of the view model after them.)
                 (name, _) if name.starts_with("Bindable") => held = (Some(with), test.parts.iter().map(|bind| &objects[bind.at]).collect()),
                 // (And an event it fires, as Rive's fires as it starts or as it ends.)
-                ("ListenerFireEvent", _) => match place_of(with, "eventId", places).and_then(|event| events.get(&event)).filter(|_| !o.contains_key("emit")) {
+                ("ListenerFireEvent", _) => match place_of(with, "eventId", places).and_then(|event| events.get(&event)) {
                     Some(event) => {
                         if with.u("flags", 0) & 1 != 0 && o.contains_key("blend") {
                             said.push(AT_END.into());
                         }
-                        o.insert("emit".into(), json!(event));
+                        match o.contains_key("emit") {
+                            true => tests.push(json!({ "type": "Emit", "emit": event })),
+                            false => drop(o.insert("emit".into(), json!(event))),
+                        }
                     }
                     None => passed.push(test.at),
                 },
@@ -4457,8 +4471,12 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             open.pop();
             let mut sum = 0;
             for &(nest, of) in &held[board] {
+                // (One of none draws nothing, in Rive's as in Zuri's: unsaid. One that a view model's
+                // artboard is bound to has that bind said.)
                 let Some(of) = of else {
-                    r.leave("nested artboards of no artboard of the file");
+                    if objects[nest].get("artboardId").is_some() {
+                        r.leave("nested artboards of no artboard of the file");
+                    }
                     continue;
                 };
                 let Some(more) = size[of].map(|size| size + 1) else {

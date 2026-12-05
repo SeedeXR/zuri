@@ -1122,7 +1122,6 @@ impl Instance {
                     }
                 }
                 spent.extend(tr.conds.iter().filter(|c| c.kind != 5).map(|c| c.slot).filter(|s| ab.vm[*s].ty == 2));
-                self.events.extend(tr.emit);
                 self.act(&tr.acts, true);
                 // What a fade starts from. Normally the state being left keeps playing
                 // underneath. A fade that interrupts one already on screen starts from the
@@ -1321,7 +1320,6 @@ impl Instance {
                 // A trigger fired from here fires for the whole next frame, so that every
                 // Listener and layer hears it whatever the order they are written in.
                 self.act(&l.acts, true);
-                self.events.extend(l.emit);
             }
         }
     }
@@ -1331,6 +1329,10 @@ impl Instance {
     /// runs between frames), the next one if a Transition did (`next_frame`).
     fn act(&mut self, acts: &[Act], next_frame: bool) {
         for a in acts {
+            if a.action == 4 {
+                self.events.push(a.slot as u32);
+                continue;
+            }
             let v = &mut self.vm[a.slot];
             v.touched = true;
             match a.action {
@@ -3215,7 +3217,6 @@ impl Instance {
     /// A Listener heard its pointer event or its key: do what it says.
     fn react(&mut self, l: &Listener) {
         self.act(&l.acts, false);
-        self.events.extend(l.emit);
         self.dirty = true;
         // Where its `focus` puts the focus (where it is, if nowhere else).
         let to = match l.focus {

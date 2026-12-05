@@ -7341,3 +7341,44 @@ fn a_cue_fires_a_trigger() {
     let error = File::load(&format::write(&objects, 0).unwrap()).map(|_| ()).expect_err("refused").to_string();
     assert!(error.contains("a Cue's `input` is a trigger Property"), "{error}");
 }
+
+#[test]
+fn a_transition_or_a_listener_reports_its_emits_events_too() {
+    // Firing `go` takes the Transition, which reports `a`, then its Emits' `b` and `c`, and
+    // changes `n`; that change is heard by a Listener that reports `d`, then its Emit's `e`.
+    let source = r##"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "go", "valueType": "trigger" }, { "type": "Property", "name": "n", "valueType": "number" } ] },
+          { "type": "Event", "name": "a" }, { "type": "Event", "name": "b" }, { "type": "Event", "name": "c" }, { "type": "Event", "name": "d" }, { "type": "Event", "name": "e" },
+          { "type": "StateMachine", "children": [
+            { "type": "Layer", "children": [ { "type": "State", "kind": "entry", "children": [ { "type": "Transition", "to": "rest" } ] },
+              { "type": "State", "name": "rest", "children": [ { "type": "Transition", "to": "done", "emit": "a", "children": [
+                { "type": "Condition", "input": "go" }, { "type": "Emit", "emit": "b" }, { "type": "Emit", "emit": "c" }, { "type": "Action", "input": "n", "value": 1 } ] } ] },
+              { "type": "State", "name": "done" } ] },
+            { "type": "Listener", "event": "change", "with": "n", "emit": "d", "children": [ { "type": "Emit", "emit": "e" } ] } ] } ] }"##;
+    let objects = json::compile(&format!(r#"{{ "zuri": 1, "children": [ {source} ] }}"#), &|_| unreachable!()).unwrap();
+    let mut inst = Instance::new(&File::from_objects(objects.clone()).unwrap(), 0).unwrap();
+    inst.autoplay();
+    inst.advance(0.0);
+    inst.take_events();
+    assert!(inst.fire("go"));
+    inst.advance(0.0);
+    inst.advance(0.0);
+    assert_eq!(inst.take_events(), ["a", "b", "c", "d", "e"]);
+    // (A runtime from before Emit, which knows no such object, skips it: with the Emits taken
+    // out, as it sees the file, it loads and reports the rest.)
+    let mut old = objects.clone();
+    old.iter_mut().filter(|o| o.type_key == zuri_core::schema::t::EMIT_NODE).for_each(|o| o.type_key = 999);
+    let mut old = Instance::new(&File::from_objects(old).unwrap(), 0).unwrap();
+    old.autoplay();
+    old.advance(0.0);
+    old.take_events();
+    assert!(old.fire("go"));
+    old.advance(0.0);
+    old.advance(0.0);
+    assert_eq!(old.take_events(), ["a", "d"]);
+    // (Nor is a stored action past `add` (4, as a file could hold) taken for an Event's.)
+    let mut objects = objects;
+    let action = objects.iter().position(|o| o.type_key == zuri_core::schema::t::ACTION_NODE && o.props.iter().any(|(key, _)| *key == p::INPUT)).unwrap();
+    objects[action].props.push((p::ACTION, zuri_core::format::Value::Uint(4)));
+    assert!(File::from_objects(objects).err().is_some_and(|e| e.0.contains("'action' cannot be applied")));
+}

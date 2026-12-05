@@ -84,13 +84,28 @@ namespace Zuri
                 return sound.Length >= packet + 7 && sound[packet] == 1 && Tag(sound, packet + 1, "vorb") && sound[packet + 5] == 'i' && sound[packet + 6] == 's' ? "ogg" : null;
             }
             // (An MPEG audio frame of a known version and a layer (AAC's ADTS frames say layer 0),
-            // after the ID3 tag in front where it has one: a FLAC may carry one too.)
+            // after the ID3 tags in front where it has them, and the zeros a tagger left after
+            // them; not a FLAC or an AAC, which may carry a tag too.)
             int at = 0;
-            if (sound.Length >= 10 && sound[0] == 'I' && sound[1] == 'D' && sound[2] == '3')
+            while (at <= sound.Length - 10 && sound[at] == 'I' && sound[at + 1] == 'D' && sound[at + 2] == '3')
             {
-                at = 10 + (sound[6] << 21 | sound[7] << 14 | sound[8] << 7 | sound[9]) + ((sound[5] & 0x10) != 0 ? 10 : 0);
+                at += 10 + (sound[at + 6] << 21 | sound[at + 7] << 14 | sound[at + 8] << 7 | sound[at + 9]) + ((sound[at + 5] & 0x10) != 0 ? 10 : 0);
+            }
+            while (at > 0 && at < sound.Length && sound[at] == 0)
+            {
+                at++;
             }
             return at <= sound.Length - 2 && sound[at] == 0xFF && (sound[at + 1] & 0xE0) == 0xE0 && (sound[at + 1] & 0x18) != 0x08 && (sound[at + 1] & 0x06) != 0 ? "mp3" : null;
+        }
+
+        /// <summary>
+        /// The file `name` in the cache folder `folder`; null where that folder is no full path
+        /// (none, on a platform that has no cache): a file there would land wherever the process
+        /// runs, and no file:// address reaches it.
+        /// </summary>
+        internal static string CacheFile(string folder, string name)
+        {
+            return string.IsNullOrEmpty(folder) || !System.IO.Path.IsPathRooted(folder) ? null : System.IO.Path.Combine(folder, name);
         }
 
         /// <summary>

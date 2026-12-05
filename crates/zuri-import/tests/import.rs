@@ -1692,9 +1692,11 @@ fn a_rive_file_comes_in_with_its_state_machines() {
         (65, vec![(151, U(2)), (158, U(500))]),
         (117, vec![(980, U(2)), (227, U(0))]),
         (118, vec![(980, U(3)), (227, U(1)), (229, F(7.0))]),
-        // (Its focus cleared, said; "ping" said as it ends: its `emit`, as it starts.)
+        // (Its focus cleared, said; "ping" said as it ends: its `emit`, as it starts; and once
+        // more by a fire event of its own as it ends (169, 393: 1): an Emit's, said as well.)
         (1037, vec![(980, U(2))]),
         (168, vec![(980, U(3)), (389, U(9))]),
+        (169, vec![(392, U(9)), (393, U(1))]),
         (61, vec![(149, U(1))]),
         // (A way back with an action as it ends, an ease along what is no curve (the event)
         // and a condition not imported: left out, and its action and ease not said.)
@@ -1708,10 +1710,10 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     assert_eq!(
         notes,
         [
-            "events a state fires as it is come to or left, more than a way into or out of it fires, as it is left by the any state's ways, or as it is come to by none (one a way)",
+            "events a state fires as it is left by the any state's ways, or as it is come to by none",
             "transitions with a condition that is not imported",
             "what a state does as it is come to or left",
-            "what a transition does as it ends, where it takes time (it is done as it starts) (2)",
+            "what a transition does as it ends, where it takes time (it is done as it starts) (3)",
             "what a transition does that is not to an input of its machine, nor a plain change of its view model"
         ]
     );
@@ -1719,7 +1721,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     let mut inst = Instance::new(&file, 0).unwrap();
     inst.autoplay();
     inst.advance(0.1);
-    assert_eq!((inst.number("On"), inst.number("level"), inst.take_events()), (Some(1.0), Some(7.0), vec!["ping".to_string()]), "{source}");
+    assert_eq!((inst.number("On"), inst.number("level"), inst.take_events()), (Some(1.0), Some(7.0), vec!["ping".to_string(); 2]), "{source}");
     inst.advance(1.0);
     assert_eq!(lamp(&mut inst), [0, 0, 255, 255], "{source}");
 
@@ -1890,7 +1892,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     ];
     assert_eq!(all(&source, "Transition"), ways, "{source}");
     // (A state's event as it is left (393: 1) and the next's as it is come to: the way between
-    // fires the first, and the second is said; one of no event fires nothing, unsaid.)
+    // fires both; one of no event fires nothing, unsaid.)
     let fired = vec![
         (53, vec![(138, S("E"))]),
         (57, vec![]),
@@ -1907,11 +1909,49 @@ fn a_rive_file_comes_in_with_its_state_machines() {
         (169, vec![(392, U(9))]),
     ];
     let (fired_source, fired_notes) = scene(None, fired);
-    let all_ways = all(&fired_source, "Transition");
-    assert_eq!((&all_ways[0]["emit"], &all_ways[1]["emit"]), (&json!("ping"), &json!("ping")), "{fired_source}");
-    let one = "events a state fires as it is come to or left, more than a way into or out of it fires, as it is left by the any state's ways, or as it is come to by none (one a way)";
-    // (And the entry's way, firing two of its own: the first, the other said.)
-    assert_eq!(fired_notes, [one, "transitions that fire more than one event (the first is fired)"]);
+    // (And the entry's way, firing two of its own: the first its `emit`, the other an
+    // Emit's, as the way between fires the state's and the next's.)
+    let twice = |to: &str| json!({ "type": "Transition", "to": to, "emit": "ping", "children": [ { "type": "Emit", "emit": "ping" } ] });
+    assert_eq!((all(&fired_source, "Transition"), fired_notes.len()), (vec![twice("out"), twice("lit")], 0), "{fired_notes:?}");
+    // (A transition's two events by its actions (168, a transition's: 980 2), and a press's
+    // two by a listener's: the first its `emit`, the other an Emit's.)
+    let both = vec![
+        (53, vec![(138, S("E"))]),
+        (57, vec![]),
+        (63, vec![]),
+        (65, vec![(151, U(1))]),
+        (168, vec![(980, U(2)), (389, U(9))]),
+        (168, vec![(980, U(2)), (389, U(9))]),
+        (61, vec![(149, U(0))]),
+        (114, vec![(224, U(1)), (225, U(2))]),
+        (168, vec![(389, U(9))]),
+        (168, vec![(389, U(9))]),
+    ];
+    let (both_source, both_notes) = scene(None, both);
+    let again = json!([{ "type": "Emit", "emit": "ping" }]);
+    let (way, press) = (all(&both_source, "Transition").remove(0), all(&both_source, "Listener").remove(0));
+    assert_eq!((&way["emit"], &way["children"], &press["emit"], &press["children"]), (&json!("ping"), &again, &json!("ping"), &again), "{both_notes:?}");
+    // (In Rive's order: the state's as it is come to (`ping`, its place 1), then the way's own
+    // (`pong`, 2): the first its `emit`, the way's own an Emit's.)
+    let ordered = vec![
+        (1, vec![(7, F(10.0)), (8, F(10.0))]),
+        (128, vec![(parent, U(0)), (name, S("ping"))]),
+        (128, vec![(parent, U(0)), (name, S("pong"))]),
+        (31, vec![(55, S("a")), (56, U(10)), (57, U(10))]),
+        (53, vec![(138, S("M"))]),
+        (56, vec![(138, S("n"))]),
+        (57, vec![]),
+        (63, vec![]),
+        (65, vec![(151, U(1))]),
+        (169, vec![(392, U(2))]),
+        (118, vec![(980, U(2)), (227, U(0)), (229, F(3.0))]),
+        (61, vec![(149, U(0))]),
+        (169, vec![(392, U(1))]),
+    ];
+    let (ordered_source, ordered_notes) = import_bytes("ordered.riv", &riv_bytes(7, &[], &ordered)).unwrap();
+    let way = all(&ordered_source, "Transition").remove(0);
+    let actions = json!([{ "type": "Emit", "emit": "pong" }, { "type": "Action", "input": "n", "action": "set", "value": 3.0 }]);
+    assert_eq!((&way["emit"], &way["children"]), (&json!("ping"), &actions), "{ordered_notes:?} {ordered_source}");
     let heard = ["down", "enter"].map(|event| json!({ "type": "Listener", "target": "pad", "event": event, "input": "pad", "action": "fire" }));
     assert_eq!(all(&source, "Listener"), heard, "{source}");
 
@@ -3041,19 +3081,30 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
     // An artboard that holds itself, through another or not, would never end: such a
     // nested artboard is left out (the one that closes the ring: Main holds Other, and
     // Other does not hold Main back; Main does not hold itself), and so is one of no
-    // artboard of the file. Each is said, and the document builds.
-    let (drawn, notes, source) =
-        import(vec![host("Main", vec![nest(1, vec![]), nest(0, vec![]), nest(7, vec![]), (92, vec![(parent, U(0))])]), host("Other", vec![nest(0, vec![])])]);
+    // artboard of the file. Each is said, and the document builds. (One of none (92 with
+    // no artboardId) draws nothing in Rive either: unsaid; one whose artboard is bound (197),
+    // which a view model's artboard may fill, has its bind said.)
+    let bound = (447, vec![(586, U(197)), (588, D(vec![0, 0]))]);
+    let (drawn, notes, source) = import(vec![
+        host("Main", vec![nest(1, vec![]), nest(0, vec![]), nest(7, vec![]), (92, vec![(parent, U(0))]), (92, vec![(parent, U(0))]), bound]),
+        host("Other", vec![nest(0, vec![])]),
+    ]);
     assert_eq!(
         drawn,
         Value::Array(vec![
+            json!({ "type": "Node", "children": [] }),
             json!({ "type": "Node", "children": [] }),
             json!({ "type": "Node", "x": 50.0, "y": 30.0, "children": [] }),
             json!({ "type": "Node", "x": 50.0, "y": 30.0, "children": [] }),
             json!({ "type": "NestedArtboard", "name": "nested", "artboard": "Other", "play": "", "x": 50.0, "y": 30.0 })
         ])
     );
-    assert_eq!(notes, ["nested artboards of an artboard that holds them (it would never end) (2)", "nested artboards of no artboard of the file (2)"]);
+    let said = [
+        "binds of NestedArtboard's artboardId",
+        "nested artboards of an artboard that holds them (it would never end) (2)",
+        "nested artboards of no artboard of the file",
+    ];
+    assert_eq!(notes, said);
     assert_eq!(source.matches(r#""type": "NestedArtboard""#).count(), 1, "Other does not hold Main: {source}");
 
     // What holds an artboard of a ring keeps it, and so does each artboard of the ring

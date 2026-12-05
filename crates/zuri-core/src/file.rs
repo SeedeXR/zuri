@@ -113,6 +113,7 @@ pub struct Cond {
 }
 /// A change to a view-model Property: `action` indexes the schema's enum (set, toggle, fire, add).
 pub struct Act {
+    /// The Property it changes; the Event it reports, for an `action` of 4.
     pub slot: usize,
     pub action: u32,
     pub value: f32,
@@ -122,7 +123,6 @@ pub struct Transition {
     pub blend: f32,
     pub exit_time: f32,
     pub conds: Vec<Cond>,
-    pub emit: Option<u32>,
     /// How the cross-fade progresses: `interp` (linear, hold, cubic) and the cubic's control points.
     pub interp: u32,
     pub ease: [f32; 4],
@@ -176,7 +176,6 @@ pub struct Listener {
     pub key: Option<Arc<str>>,
     pub event: u32,
     pub acts: Vec<Act>,
-    pub emit: Option<u32>,
     /// The object it moves to the pointer, and whether that keeps its distance from it.
     pub align: Option<(u32, bool)>,
     /// What it does to the keyboard's focus (`FOCUS_*`; 0 nothing).
@@ -910,7 +909,15 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
     // The changes an object makes when it fires: its own `input` / `action` (a Listener's), then its Action children.
     let acts = |owner: u32| -> Result<Vec<Act>> {
         let mut list = Vec::new();
-        for a in std::iter::once(owner).chain(kids(owner, t::ACTION_NODE)) {
+        for a in std::iter::once(owner).chain(children[owner as usize].iter().copied()) {
+            // (Its Event, reported as an act of its own (4): the owner's, then its Emits', in order.)
+            let ty = objects[a as usize].type_key;
+            if a == owner || ty == t::EMIT_NODE {
+                list.extend(o(a).uint(p::EMIT).map(|e| Act { slot: e as usize, action: 4, value: 0.0 }));
+            }
+            if a != owner && ty != t::ACTION_NODE {
+                continue;
+            }
             let Some(slot) = slot(a, p::INPUT)? else {
                 if a == owner {
                     continue; // the Listener or Transition itself: its own `input` is optional
@@ -920,7 +927,8 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             let action = u(o(a), p::ACTION);
             // `fire` is for triggers; set, toggle and add are for numbers, bools and enums.
             let ty = out.vm[slot].ty;
-            if (action == 2) != (ty == 2) || matches!(ty, 3 | 4) {
+            // (And no action past `add`: 4 is an Event's, above.)
+            if (action == 2) != (ty == 2) || matches!(ty, 3 | 4) || action > 3 {
                 bail!("{}: 'action' cannot be applied to a Property of that type", describe(objects, a as usize));
             }
             list.push(Act { slot, action, value: f(o(a), p::VALUE) });
@@ -990,7 +998,6 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                         blend: f(o(tr), p::BLEND).max(0.0),
                         exit_time: f(o(tr), p::EXIT_TIME),
                         conds,
-                        emit: o(tr).uint(p::EMIT).map(|e| e as u32),
                         interp: u(o(tr), p::INTERP),
                         ease: [f(o(tr), p::EASE_X1), f(o(tr), p::EASE_Y1), f(o(tr), p::EASE_X2), f(o(tr), p::EASE_Y2)],
                         pause: u(o(tr), p::PAUSE) != 0,
@@ -1089,17 +1096,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                     None => bail!("{}: 'alignTarget' must be an object of this artboard", describe(objects, l as usize)),
                 },
             };
-            listeners.push(Listener {
-                target,
-                watch,
-                hears,
-                key: key.map(Arc::from),
-                event,
-                acts: acts(l)?,
-                emit: o(l).uint(p::EMIT).map(|e| e as u32),
-                align,
-                focus,
-            });
+            listeners.push(Listener { target, watch, hears, key: key.map(Arc::from), event, acts: acts(l)?, align, focus });
         }
         out.machines.push(Machine { name: o(m).str(p::NAME).unwrap_or("").to_string(), layers, listeners });
     }

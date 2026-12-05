@@ -5,6 +5,64 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 11:53:54 - Session 4 (continued): a transition's or a listener's events past its first; nested artboards of none
+
+**Found at the start of this unit.** 89b9b6f and 2c51662 went to `main` (CI success, engines
+exit 0); ec7874b (Unreal's MP3 and Ogg) on `ci`, its waiter running. studiorun: "transitions that
+fire more than one event (the first is fired) (3)": Zuri's Transition and Listener had one `emit`;
+and "nested artboards of no artboard of the file (8)": eight with no `artboardId` and nothing
+bound, which Rive draws nothing of either.
+
+**Done.** Core: a new object, **Emit** (type 60, `emit`, in a Transition or a Listener): every
+Event of a Transition or Listener, its own first and then its Emits' in order, is an `Act` of its
+own (action 4, its slot the Event), reported by `act`, in the one walk over its children that
+reads its Actions; the two `emit` fields and their three `extend`s are gone. A stored action past
+`add` is refused (a file's 4 would be read as an Event's). A Listener now reports its Event before
+its changes, as a Transition does. Lite 97,600 to 97,625. Why a new object and not an Action of an
+`emit` (the first form, in the commit this one replaces before it was pushed): a runtime of 0.1.1
+(on npm) refuses an Action with no `input`, so such a file would not load there; an object it does
+not know it skips (`kids` filters by type), losing only the Event (the code review's important
+finding). Importer: a transition's events past its first (StateMachineFireEvent, ListenerFireEvent
+of a transition) and a listener's (ListenerFireEvent) are Emits. A state's events on a way come in
+Rive's order (`state_machine_instance.cpp`, `changeState` then the transition's: the state left,
+the state come to, then the way's own): the first is the way's `emit`, the rest Emits before its
+own. STATE_EVENTS now says only what is left out. A NestedArtboard of no `artboardId` is an empty
+group, unsaid (one bound to a view model's artboard has its bind said: "binds of NestedArtboard's
+artboardId", in the test). Unity, from the same review: an MP3 behind ID3 tags is found past each
+of them and within 4 KB of padding after (a tagger's); one whose tag is followed by `fLaC` is not;
+an untagged file must start on a frame. The WebGL warning reworded. format.md (Emit; Ogg in the
+web player as the browser decodes), importing.md, schema, todo, studiorun's notes.
+
+**Verified.** `features.rs: a_transition_or_a_listener_reports_its_emits_events_too` (a, b, c by
+the Transition, then d, e by the change Listener; with the Emits made unknown, as a runtime from
+before them sees the file, it loads and reports a and d; a stored action of 4 refused),
+`import.rs: ..._state_machines` (two ways firing twice; a transition's two by its actions and a
+press's two; `ping` then `pong` in Rive's order), `..._nested_artboards` (one of none, unsaid; one
+bound, its bind said). The dotnet harness (padding, a second tag, one of 5,000 bytes, a frame not
+at the start). Mutations: core 5 of 5, importer 5 of 5, harness 4 of 4 (the second tag's after its
+5,000-byte case). Reviews: ponytail (the owner's `emit` as an Act: taken; the nested comment's
+second sentence kept, as it says why the silence loses nothing); code review (3 important, 3
+nits): forward compatibility (Emit), the MP3 scan, the bound nest (shown said already) taken; the
+order (now cited), the warning, Safari's Ogg taken. A second code review of the whole (it read ec7874b's
+ZuriWav, before the scan): an empty or relative cache folder is refused before anything is
+written (`ZuriWav.CacheFile`, a harness check; its mutation killed), and Unreal's MP3 and Ogg are
+said to be tested in the macOS editor only (its libsndfile, not tried on Windows or Linux), both
+taken. Declined: UNC cache paths (the claim that Unity reads a file:// address with a host
+unescaped is from the reviewer's memory, and no Windows UNC profile is here to try it); a test of
+the WebGL gate and the catch-all (a WebGL build, and a Unity whose cache path is none, are not
+here: the path's refusal is the harness's). A second ponytail review: four cuts taken (one
+compile in the core test, its dead parameter, the Emits spliced first, one bound in the scan).
+A third code review (with the constraint split in the tree): the harness's cache-file check
+expected `/`, which Windows' `Path.Combine` does not give (CI runs the harness there: fixed, its
+waiter stopped before CI ended, the commit amended); the 4 KB scan could take a tagged AAC for an
+MP3, so only zeros are skipped after the tags and a frame must start there (a tagged AAC check
+added; the FLAC check went, as no frame starts with `fLaC`); a transition's StateMachineFireEvent
+that Rive fires as it ends is said where it takes time, as its ListenerFireEvent was
+(pre-existing: `..._state_machines`, now three said, and the event fires twice). Mutations: both
+killed (the zero skip's first mutant did not build: run again as one that does).
+
+---
+
 ## 2026-12-05 11:35:50 - Session 4 (continued): MP3 and Ogg Vorbis in Unreal; Unity's, hardened
 
 **Found at the start of this unit.** 89b9b6f and 2c51662 (justify, Unity's MP3 and Ogg) on `ci`
