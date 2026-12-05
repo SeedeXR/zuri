@@ -597,7 +597,8 @@ What is not imported: the command says which of these a file has ("not imported:
   across beside others that do not, an artboard of layouts placed by another point than
   its corner, shapes and texts that take part in a layout (a LayoutParticipant),
   nested artboards laid out (NestedArtboardLayout); a picture in a layout (Rive fits it
-  to the box) and a text (Rive sets its box by it) keep their own size.
+  to the box) and a text (Rive sets its box by it) that hold a LayoutParticipant keep
+  their own size (one that holds none stands where it is in Rive's too, since 2026-12-05).
 - Scripts: a `.riv` holds its scripts as Luau bytecode that Rive signs, which Zuri does not
   run: it runs scripts written for it, as source ([scripting](../dev/scripting.md)).
 - Of view models: properties that are artboards and pictures, a view model in a view model

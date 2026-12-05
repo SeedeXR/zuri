@@ -5,6 +5,38 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 18:23:23 - Session 4 (continued): texts in a layout, compared with Rive's player; where this session stops
+
+**Done.** The Rive reference page is rebuilt (scratch, never committed): `target/scratch/ref/cmp.html`
+draws a `.riv` with Rive's `@rive-app/canvas` 2.57.1 (downloaded by `npm pack` into its own folder)
+beside a `zuri render` PNG and counts the pixels more than 24 off in a channel (`python3 -I -m
+http.server 8766` in that folder; `cmp.html?riv=cs.riv&sm=State%20Machine%201&w=960&h=540&t=1&zur=cs.png`).
+character-selection at rest: 1.25 % off; its title stands where Zuri's does, under the panels (the
+old "top left in Zuri" is gone). In rive-runtime a node takes part in a layout only where it holds
+a LayoutParticipant (`layout_participant.hpp`), and the samples' texts hold none: so the importer
+says a Text or an Image in a layout only where it holds one (`flowed`; `import.rs: ..._text`, both
+cases; character-selection's and futuristic's "texts in a layout" notes gone). Reviews: ponytail
+"Lean already"; code review: the test's comment (taken), this entry; pre-existing, not done: a Text
+in a participating Solo (Rive's "the active child of a participating Solo") is not said either.
+Also seen in the comparison, not looked into: the middle card's red eye (Rive draws it, Zuri not),
+a stroke along the left card's edge in Zuri.
+
+**Where this session stops (the owner asked for a break).** `main` is 04e6a49. Local, not on
+`main`: 802850a (`whenChanged`, and two `dashRound` fixes) and this commit on top. 802850a's waiter
+was stopped before it landed, because its code review found three important faults to fix first:
+(1) Rive updates its binds before its layers apply keys (`StateMachineInstance::advance`,
+`updateDataBinds` before the layers: smi.cpp ~5819), so a keyed value wins in Rive; Zuri's
+`whenChanged` Bind writes after the keys and shows for a frame on each change. Write
+`whenChanged` binds before the player applies keys, or not at all where an animation keys the
+property. (2) `seek`, `play_animation` and `play_state_machine` do not clear `synced` for
+`whenChanged` binds, so a scrubbed frame depends on what was shown before. (3) The joystick's second
+`apply_binds` in `steer` skips them. And a nit: a change of the Property that rounds to the same
+value writes nothing. Fix these, review again, then push both commits to `ci` and run the waiter.
+The `dashRound` fixes in 802850a (an offset that wraps to the whole length; the restart once; the
+hostile bound tested both ways) were reviewed and stand.
+
+---
+
 ## 2026-12-05 18:02:27 - Session 4 (continued): a Bind that writes when it changes, `whenChanged`
 
 **Found at the start of this unit.** 3bfca3c went to `main`; 04e6a49 (`dashRound`) on `ci`, its

@@ -2823,10 +2823,13 @@ impl<'a> Riv<'a> {
                 }
                 None => {
                     child["absolute"] = json!(true);
-                    // (Rive fits a picture in a layout to its box, and sets a text's box by it.)
+                    // (Rive fits a picture in a layout to its box, and sets a text's box by it, where
+                    // it holds a LayoutParticipant, `layout_participant.hpp`: without one it stands
+                    // where it is, as here.)
+                    let takes_part = self.inside[at].iter().any(|of| self.objects[*of].name() == "LayoutParticipant");
                     match self.objects[at].name() {
-                        "Image" => self.leave("pictures in a layout (Rive fits them to its box: they are their own size)"),
-                        "Text" => self.leave("texts in a layout (Rive sets their box by it: they keep their own)"),
+                        "Image" if takes_part => self.leave("pictures in a layout (Rive fits them to its box: they are their own size)"),
+                        "Text" if takes_part => self.leave("texts in a layout (Rive sets their box by it: they keep their own)"),
                         _ => {}
                     }
                 }
