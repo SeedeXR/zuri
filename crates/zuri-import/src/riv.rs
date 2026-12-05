@@ -198,6 +198,11 @@ struct Riv<'a> {
     /// The values the custom properties bound back give their Properties as they start (the
     /// key, `value` or `textValue`), and the artboards whose Properties so start.
     starts: Vec<(String, (&'static str, J))>,
+    /// The paths in groups that a Shape holds: where those groups put them in it, and where
+    /// each path stands there.
+    carried: BTreeMap<usize, (Mat, Mat)>,
+    /// What the file binds: a group inside a Shape that is bound moves none of its paths.
+    driven: BTreeSet<usize>,
     started: BTreeSet<usize>,
     /// For each object, the objects inside it, in the order of the file.
     inside: Vec<Vec<usize>>,
@@ -410,6 +415,14 @@ fn places_it(key: u64) -> bool {
     matches!(key, 13..=17 | 89..=91)
 }
 
+/// Whether `m` only moves what it places: no turn, size nor mirror (to a float's rounding).
+fn only_moves(m: &Mat) -> bool {
+    [m.a - 1.0, m.b, m.c, m.d - 1.0].iter().all(|v| v.abs() < 1e-5)
+}
+
+/// Said of paths in a group inside a Shape that the group's keys would move as they cannot.
+const GROUP_MOVES: &str = "paths in a group inside a Shape that moves (they stand where it is in the design)";
+
 /// Said of a blend stacked as Rive's of an animation that keys a custom color.
 const TINTED: &str = "blends stacked as Rive's, or direct, of animations that key a custom color (it is laid over what it is each frame, not faded from where it began nor put back first)";
 
@@ -607,6 +620,7 @@ impl<'a> Riv<'a> {
     /// thing in the document to key.
     fn keyed(&self, i: usize, property: &'static str) -> Option<(usize, &'static str, Turn)> {
         let from = &self.objects[i];
+
         let above = |i: usize| self.up[i].map(|up| (up, &self.objects[up]));
         let path = self.rounded(i).is_some();
         let sized = matches!(from.name(), "Rectangle" | "Ellipse" | "Polygon" | "Star") && !path;
@@ -614,6 +628,18 @@ impl<'a> Riv<'a> {
         // its size and its turn: a key of any of those would move it another way.)
         if sized && (from.f("originX", 0.5), from.f("originY", 0.5)) != (0.5, 0.5) {
             return None;
+        }
+        // (A path in groups that a Shape holds is placed by them: its place keyed is moved by
+        // where they put it, where they only move it; under groups that turn or size it, its
+        // place, turn and size keyed are none.)
+        if let Some(m) = self.chain(i) {
+            let moved = only_moves(&m);
+            match property {
+                "x" if moved => return Some((i, "x", Turn::Moved(f64::from(m.tx)))),
+                "y" if moved => return Some((i, "y", Turn::Moved(f64::from(m.ty)))),
+                "x" | "y" | "rotation" | "scaleX" | "scaleY" if !moved => return None,
+                _ => {}
+            }
         }
         let group = matches!(from.name(), "Node" | "Shape" | "Image" | "Text" | "NestedArtboard" | "RootBone" | "Solo" | "Bone");
         let turned = group || sized || path || matches!(from.name(), "PointsPath" | "Triangle");
@@ -2231,7 +2257,14 @@ impl<'a> Riv<'a> {
                     },
                 }
                 let inside = self.inside[i].clone();
-                let mut children: Vec<J> = inside.iter().filter_map(|child| self.geometry(*child)).collect();
+                // (And the paths of the groups it holds, in the file's order: Rive's are the Shape's too.)
+                let mut children = Vec::new();
+                for child in &inside {
+                    match self.objects[*child].name() {
+                        "Node" => children.extend(self.grouped(*child, Mat::IDENTITY)),
+                        _ => children.extend(self.geometry(*child)),
+                    }
+                }
                 children.extend(inside.iter().filter(|_| !hidden).filter_map(|child| self.paint(*child, (0.0, 0.0))));
                 o.insert("children".into(), J::Array(children));
                 Some(self.hold(i, Some(("Shape", o)), false, !hidden))
@@ -2303,7 +2336,8 @@ impl<'a> Riv<'a> {
             "NestedStateMachine" | "NestedSimpleAnimation" => None,
             // What a Shape is made of is taken by it, where the Shape holds it itself.
             name if is_path(name) => {
-                if self.objects[under].name() != "Shape" {
+                // (One in groups that a Shape holds is that Shape's: `grouped`.)
+                if self.chain(i).is_none() && self.objects[under].name() != "Shape" {
                     self.leave("paths in a group inside a Shape");
                 }
                 None
@@ -2664,11 +2698,12 @@ impl<'a> Riv<'a> {
             let (of, trimmed) = (&self.objects[*paint], |kinds: &[&str]| self.inside[*paint].iter().any(|of| kinds.contains(&self.objects[*of].name())));
             (of.name() == "Stroke" && trimmed(&["TrimPath", "DashPath"])) || (of.name() == "Fill" && of.u("fillRule", 0) != 2 && trimmed(&["TrimPath"]))
         };
-        if self.backwards(i) && self.up[i].is_some_and(|shape| self.inside[shape].iter().any(marked)) {
+        if self.backwards(i) && self.shape_of(i).is_some_and(|shape| self.inside[shape].iter().any(marked)) {
             self.leave("paths a clockwise fill draws backwards, beside a trimmed or dashed stroke or another trimmed fill (it runs from the other end)");
         }
         // (And what a constraint follows along the Shape's outline: Rive's goes as drawn.)
-        let followed = self.up[i]
+        let followed = self
+            .shape_of(i)
             .is_some_and(|shape| self.aims.iter().any(|(constraint, target)| *target == shape && self.objects[*constraint].name() == "FollowPathConstraint"));
         if self.backwards(i) && followed {
             self.leave("paths a clockwise fill draws backwards, that a constraint follows (it goes the other way)");
@@ -2676,8 +2711,9 @@ impl<'a> Riv<'a> {
         // (Rive's other fills, and clips to the Shape, have it as drawn: Zuri's the one way.
         // That matters to the nonzero rule where the Shape has several paths, and to a clip
         // by the clockwise rule.)
-        let shape = self.up[i].unwrap_or(i);
-        let several = self.inside[shape].iter().filter(|path| self.shows(**path)).count() > 1;
+        let shape = self.shape_of(i).unwrap_or(i);
+        // (Its paths, in the groups it holds too.)
+        let several = self.shows_in(shape) > 1;
         let nonzero = |paint: &usize| self.objects[*paint].name() == "Fill" && self.objects[*paint].u("fillRule", 0) == 0 && self.showing(*paint);
         // (Of clips to it, or to what holds it.)
         let holding: Vec<usize> = std::iter::successors(Some(shape), |at| self.up[*at]).collect();
@@ -2791,7 +2827,7 @@ impl<'a> Riv<'a> {
         let radii = ["cornerRadiusTL", "cornerRadiusTR", "cornerRadiusBR", "cornerRadiusBL"]
             .map(|corner| from.f(if from.u("linkCornerRadius", 1) != 0 { "cornerRadiusTL" } else { corner }, 0.0));
         let trims = |paint: &usize| self.inside[*paint].iter().any(|trim| self.objects[*trim].name() == "TrimPath");
-        if from.name() != "Rectangle" || radii == [0.0; 4] || !self.inside[self.up[i]?].iter().any(trims) {
+        if from.name() != "Rectangle" || radii == [0.0; 4] || !self.inside[self.shape_of(i)?].iter().any(trims) {
             return None;
         }
         let (w, h) = (from.f("width", 0.0), from.f("height", 0.0));
@@ -2846,19 +2882,118 @@ impl<'a> Riv<'a> {
         (d, inverted, which.into_iter().map(|(vertex, part)| (of[vertex], if back { [0, 2, 1][part] } else { part })).collect())
     }
 
+    /// The Shape that the path `i` is of: what holds it, or what holds the groups it is in.
+    fn shape_of(&self, i: usize) -> Option<usize> {
+        let mut up = std::iter::successors(self.up[i], |at| self.up[*at]).take(2 * DEEPEST + 1);
+        up.find(|at| self.objects[*at].name() != "Node").filter(|at| self.objects[*at].name() == "Shape")
+    }
+
+    /// The groups between the object `i` and what holds them (its Shape, for a path), nearest first.
+    fn groups(&self, i: usize) -> impl Iterator<Item = usize> + '_ {
+        std::iter::successors(self.up[i], |at| self.up[*at]).take(2 * DEEPEST + 1).take_while(|at| self.objects[*at].name() == "Node")
+    }
+
+    /// Where the groups that the path `i` is in, inside its Shape, put it there: none where
+    /// the Shape holds it itself (or none does).
+    fn chain(&self, i: usize) -> Option<Mat> {
+        // (A path's only: a group or a Shape in a Shape is placed by its own.)
+        if !is_path(self.objects[i].name()) {
+            return None;
+        }
+        self.shape_of(i)?;
+        let groups: Vec<usize> = self.groups(i).collect();
+        let place = |of: &Obj| {
+            Mat::trs(
+                of.f("x", 0.0) as f32,
+                of.f("y", 0.0) as f32,
+                of.f("rotation", 0.0).to_degrees() as f32,
+                of.f("scaleX", 1.0) as f32,
+                of.f("scaleY", 1.0) as f32,
+            )
+        };
+        (!groups.is_empty()).then(|| groups.iter().rev().fold(Mat::IDENTITY, |m, group| m.mul(&place(&self.objects[*group]))))
+    }
+
+    /// The paths of the group `node` that a Shape holds, and of the groups in it, each placed
+    /// where those groups put it in the Shape (`above` is where the groups above it put
+    /// it): Rive's path is its Shape's, wherever it is under it. One that the groups turn and
+    /// size unevenly (a skew) is left out, said; a group that moves is said (its paths stand
+    /// where it is in the design).
+    fn grouped(&mut self, node: usize, above: Mat) -> Vec<J> {
+        let of = &self.objects[node];
+        let place = Mat::trs(
+            of.f("x", 0.0) as f32,
+            of.f("y", 0.0) as f32,
+            of.f("rotation", 0.0).to_degrees() as f32,
+            of.f("scaleX", 1.0) as f32,
+            of.f("scaleY", 1.0) as f32,
+        );
+        let m = above.mul(&place);
+        // (Its place keyed is a key of each path's: in the tracks. Its turn or size keyed, a
+        // bind of it or a constraint on it, none.)
+        let constrained = self.inside[node].iter().any(|c| CONSTRAINTS.contains(&self.objects[*c].name()));
+        if (15..=17).any(|key| self.moving.contains(&(node, key))) || self.driven.contains(&node) || constrained {
+            self.leave(GROUP_MOVES);
+        }
+        let mut out = Vec::new();
+        for child in self.inside[node].clone() {
+            match self.objects[child].name() {
+                "Node" => out.extend(self.grouped(child, m)),
+                name if is_path(name) => {
+                    let Some(mut o) = self.geometry(child) else { continue };
+                    let own = |key: &str, or: f64| o.get(key).and_then(J::as_f64).unwrap_or(or) as f32;
+                    let at = m.mul(&Mat::trs(own("x", 0.0), own("y", 0.0), own("rotation", 0.0), own("scaleX", 1.0), own("scaleY", 1.0)));
+                    if (at.a * at.c + at.b * at.d).abs() > 1e-4 * (at.a.hypot(at.b) * at.c.hypot(at.d)).max(1e-12) {
+                        self.leave("paths in a group inside a Shape that turns and sizes them unevenly (left out)");
+                        continue;
+                    }
+                    let (turn, sx, sy) = at.parts();
+                    if let Some(o) = o.as_object_mut() {
+                        for (key, value, or) in [("x", at.tx, 0.0), ("y", at.ty, 0.0), ("rotation", turn, 0.0), ("scaleX", sx, 1.0), ("scaleY", sy, 1.0)] {
+                            o.remove(key);
+                            put(o, key, num(f64::from(value)), or);
+                        }
+                    }
+                    self.carried.insert(child, (m, at));
+                    out.push(o);
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
     /// Whether Rive draws the path `i` backwards for a clockwise fill of its Shape: see `outline`.
     // ponytail: by the editor's mark, as Rive's own for a path on no bones; one on bones
     // Rive measures where it was bound, which the mark is the same as unless it was moved.
     fn backwards(&self, i: usize) -> bool {
         let from = &self.objects[i];
-        // (Rive's way round is its mark's, turned over where the path itself is mirrored in its Shape.)
-        let mirrored = from.f("scaleX", 1.0) * from.f("scaleY", 1.0) < 0.0;
+        // (Rive's way round is its mark's, turned over where the path is mirrored in its Shape:
+        // by itself, or by the groups it is in there.)
+        let groups = self.chain(i).is_some_and(|m| m.a * m.d - m.b * m.c < 0.0);
+        let mirrored = (from.f("scaleX", 1.0) * from.f("scaleY", 1.0) < 0.0) != groups;
         from.name() == "PointsPath" && self.clockwise(i) && ((from.u("pathFlags", 0) & 2 != 0) != mirrored) != (from.u("isHole", 0) != 0)
+    }
+
+    /// How many paths that show the Shape `shape` has, in the groups it holds too.
+    fn shows_in(&self, shape: usize) -> usize {
+        let mut count = 0;
+        let mut todo = vec![shape];
+        while let Some(at) = todo.pop() {
+            for child in &self.inside[at] {
+                match self.objects[*child].name() {
+                    "Node" => todo.push(*child),
+                    _ if self.shows(*child) => count += 1,
+                    _ => {}
+                }
+            }
+        }
+        count
     }
 
     /// Whether the Shape of the path `i` has a fill that shows by the clockwise rule.
     fn clockwise(&self, i: usize) -> bool {
-        self.up[i].is_some_and(|shape| {
+        self.shape_of(i).is_some_and(|shape| {
             self.inside[shape].iter().any(|paint| self.objects[*paint].name() == "Fill" && self.objects[*paint].u("fillRule", 0) == 2 && self.showing(*paint))
         })
     }
@@ -4081,6 +4216,8 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         rive_blend,
         tinting: BTreeSet::new(),
         starts: Vec::new(),
+        carried: BTreeMap::new(),
+        driven: BTreeSet::new(),
         started: BTreeSet::new(),
         inside,
         left: BTreeMap::new(),
@@ -4651,6 +4788,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 r.started.insert(board);
             }
         }
+        r.driven = binds.iter().map(|bind| bind.0).collect();
         // (Only what a Track will be of: keys of a kind that is not imported name nothing.)
         let keyed = anims.iter().flat_map(|anim| &anim.tracks).filter_map(|(object, key, frames)| {
             let of = u16::try_from(*key).ok().and_then(property).map(|of| of.0);
@@ -4681,10 +4819,18 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             .filter(|at| objects[**at].name() == "Joystick")
             .flat_map(|stick| [place_of(&objects[*stick], "handleSourceId", places), r.up[*stick].filter(|up| objects[*up].name() != "Artboard")])
             .flatten();
+        // (And the paths of a group inside a Shape whose place is keyed, which those keys key.)
+        let moved_paths: Vec<usize> = places
+            .iter()
+            .copied()
+            .filter(|path| is_path(objects[*path].name()) && r.chain(*path).is_some())
+            .filter(|path| r.groups(*path).any(|node| r.moving.contains(&(node, 13)) || r.moving.contains(&(node, 14))))
+            .collect();
         // (A ClippingShape whose `isVisible` is keyed is found by its Clip's name.)
         let switched = places.iter().copied().filter(|at| r.sources.get(at).is_some_and(|source| source.is_ok()) && keyed_on(*at));
         let found: Vec<usize> = keyed
             .chain(switched)
+            .chain(moved_paths)
             .chain(steering)
             .chain(faded.flatten())
             .chain(ruling)
@@ -5089,6 +5235,30 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                         .collect();
                     tracks.push(json!({ "type": "Track", "target": target, "property": property, "children": keys }));
                     continue;
+                }
+                // (A key of the place of a group inside a Shape is a key of each of its paths' there,
+                // moved by where they stand: where the groups only move them, and a path's own
+                // place is not keyed.)
+                if let (Some(node), Some(axis @ ("x" | "y"))) = (object.filter(|at| objects[*at].name() == "Node"), of) {
+                    // (Of the groups between a path and its Shape only.)
+                    let under = |path: &usize| r.groups(*path).any(|at| at == node);
+                    let held: Vec<(usize, (Mat, Mat))> = r.carried.iter().filter(|(path, _)| under(path)).map(|(path, at)| (*path, *at)).collect();
+                    if !held.is_empty() {
+                        let own = if axis == "x" { 13 } else { 14 };
+                        for (path, (m, at)) in held {
+                            // (Not where another group of it keys the same in this animation: both would.)
+                            let shared =
+                                r.groups(path).filter(|other| *other != node).any(|other| anim.tracks.iter().any(|t| t.0 == Some(other) && t.1 == own));
+                            let mover = only_moves(&m) && !r.moving.contains(&(path, own)) && !shared;
+                            let offset = f64::from(if axis == "x" { at.tx } else { at.ty }) - objects[node].f(axis, 0.0);
+                            let target = r.target(path).cloned().filter(|_| mover && r.made.contains(&path));
+                            match target.zip(r.keys(frames, &Turn::Moved(offset), start, places, &mut room)) {
+                                Some((target, keys)) => tracks.push(json!({ "type": "Track", "target": target, "property": axis, "children": keys })),
+                                None => r.leave(GROUP_MOVES),
+                            }
+                        }
+                        continue;
+                    }
                 }
                 let to = object.zip(of).and_then(|(object, of)| r.keyed(object, of)).filter(|to| r.made.contains(&to.0) && r.kinds(frames, &to.2));
                 if let (Some((path, _, Turn::Outline)), Some(point), Some(of)) = (&to, object, of) {

@@ -5,6 +5,52 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 08:41:56 - Session 4 (continued): paths in groups inside a Shape come in
+
+**Found at the start of this unit.** e72853a (color and string keys) on `main` (CI success,
+engines exit 0); b283d0c (custom start values) on `ci`, CI success. `target/` was wiped from
+outside again while its waiter ran (the disk at 99 %, 5.2 GB free; later 46 GB): the waiter
+script, the mutation scripts, the Rive reference pages (`target/scratch/ref`, its rive-wasm)
+and the downloaded Rive sources went with it. `waiter.sh` written again from the handovers
+(engines in a fresh worktree of HEAD, CI by commit and branch, then main; its worktree removed
+after, the engines log kept). studiorun: 31 paths in groups inside a Shape (in Control), left out
+and said; Rive's path is its Shape's, wherever under it.
+
+**Done.** Importer only: a path in groups (Nodes) inside a Shape is the Shape's (in the file's
+order), placed where the groups put it (`chain`, composed from the groups'; `parts`); one they
+skew is left out, said. A group's place keyed is a key of each of its paths' (moved by where
+each stands), where the groups only move it (to a float's rounding, `only_moves`), its own place
+is not keyed and no other group of it keys the same in that animation; a path's own place keyed
+is moved by the groups' (after the corner guard of a sized one); its turn and size keyed kept
+where they only move it. Said: a group whose turn or size is keyed, that is bound, or that has a
+constraint (`GROUP_MOVES`). The Shape's own fixes reach such a path (`shape_of`): drawn backwards
+for a clockwise fill (a group's mirror counted), the rounded-rectangle outline, and their notes;
+a Shape's paths counted in its groups too (`shows_in`). importing.md, todo, the samples' notes
+(studiorun: the 31 gone, 4 said of groups whose turn is keyed; character-selection: 1 said).
+
+**Verified.** `a_rive_file_comes_in_with_its_grouped_paths` (where a group puts it; the group's x
+keyed; its own x keyed; its own turn kept; a whole turn; a quarter turn; a skew said; a turn keyed
+said; bound or constrained said; a hidden one not said; marked counter-clockwise in a clockwise
+fill, and in a mirroring group; two groups keying x; a rectangle by its corner; the file's order;
+a Shape in the group keeps its own keys, its value as written), `..._shapes` (the old note gone).
+Mutations: 9 of 9, then 7 of 7, then 1 of 1 killed (`mutate_grouped.py` before the wipe,
+`mutate_grouped2.py`). studiorun at rest 0.14 % off Rive's player by its machine, now 0.12 (the
+moving ones not compared in motion). Lite unchanged (importer only). Reviews: ponytail (one walk
+for the groups: taken as `groups`; `carried` storing only the groups' place: declined, as a sized
+shape's place is moved by its origin in `geometry`). Code review: the Shape's fixes for a grouped
+path (fixed); binds of a grouped path's place (fixed: `chain` needs no drawing, so binds are moved
+as keys are); a group bound or constrained (said); the corner guard (first); turn and size keys
+(kept where they only move it); nested groups keying alike (said); the file's order (one pass); a
+hidden or skewed path not said again (`carried` of what is made); exact floats (`only_moves`); the
+handover (this entry). Found on the way: `chain` first applied to a Shape or group in a Shape too
+(its keys dropped: "keys of Node rotation", "keys of Shape x"): paths only now, tested. Gates:
+verify.sh green here; CI and the engines by the waiter.
+
+**Open.** The disk: free space ran to 5 GB (the owner's to clear; the repo's own target was under
+1 GB). The rest of Milestone 1 as in todo.md.
+
+---
+
 ## 2026-12-05 00:57:46 - Session 4 (continued): a custom property's own value starts its Property
 
 **Found at the start of this unit.** fec3d4e (clips to nothing) on `main` (CI success, engines

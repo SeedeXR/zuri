@@ -688,8 +688,10 @@ What is not imported: the command says which of these a file has ("not imported:
   all, a Solo's that it does not show among them, since 2026-12-05: a Clip to a group
   with nothing in it, named `nothing`, so all is clipped away, as Rive draws nothing of it.)
 - Rounded corners on
-  polygons and stars, corners rounded inwards, the additive
-  blend mode, and a path inside a group that is inside a Shape.
+  polygons and stars, corners rounded inwards, and the additive blend mode. A path inside
+  a group that is inside a Shape comes in (since 2026-12-05) as the Shape's, where the
+  groups put it, the group's place keyed as its own (moved by where it stands); groups
+  that turn or size it unevenly (a skew), or whose turn or size is keyed, are said.
 - A stacking that goes across groups. Rive stacks every Shape of an artboard by where
   it is in the file, whichever group it is in; Zuri draws a group at a time. A file
   written group by group, as Rive's editor writes them, comes out the same; one that

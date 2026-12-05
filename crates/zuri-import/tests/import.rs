@@ -1089,9 +1089,9 @@ fn a_rive_file_comes_in_with_its_shapes() {
     across[6].1[0] = (parent, U(1));
     let notes = scene(across).2;
     assert!(notes.len() == 1 && notes[0].starts_with("a stacking of shapes"), "{notes:?}");
-    // A path in a group in a Shape is not drawn, and that is said.
+    // A path in a group in a Shape is the Shape's, as Rive's (`..._grouped_paths`): nothing said.
     let grouped = vec![artboard("Main"), (SHAPE, vec![(parent, U(0))]), (NODE, vec![(parent, U(1))]), (RECTANGLE, vec![(parent, U(2)), (path_w, F(40.0))])];
-    assert_eq!(scene(grouped).2, ["paths in a group inside a Shape"]);
+    assert!(scene(grouped).2.is_empty());
     // What a paint holds that has no name is said by its number.
     let odd = vec![artboard("Main"), (FILL, vec![(parent, U(0))]), (9999, vec![(parent, U(1))])];
     assert_eq!(scene(odd).2, ["objects of a kind this importer has no name for (9999)"]);
@@ -6159,4 +6159,145 @@ fn a_rive_layout_comes_in_with_its_margins_and_where_it_stands() {
     ];
     let (source, notes) = scene(points(510, 615, 0.0).to_vec(), keys);
     assert!(source.contains(r#""property": "marginTop""#) && notes.is_empty(), "{notes:?} {source}");
+}
+
+#[test]
+fn a_rive_file_comes_in_with_its_grouped_paths() {
+    use Rv::*;
+    let parent = 5;
+    // An artboard of 200 by 100; a Shape (1) that holds a group (2) at (50, 25) holding a square
+    // of 20 (3, its corners 4 to 7), filled red (8, 9) by the Shape. `group` is the group's
+    // own, `more` what follows.
+    let scene = |group: Vec<(u64, Rv)>, more: Vec<(u64, Vec<(u64, Rv)>)>, seconds: f32| {
+        let mut objects = vec![(23, vec![]), (1, vec![(7, F(200.0)), (8, F(100.0))]), (3, vec![(parent, U(0))])];
+        objects.push((2, [vec![(parent, U(1)), (13, F(50.0)), (14, F(25.0))], group].concat()));
+        objects.push((16, vec![(parent, U(2)), (32, B(true))]));
+        objects.extend([(0.0, 0.0), (20.0, 0.0), (20.0, 20.0), (0.0, 20.0)].map(|(x, y)| (5, vec![(parent, U(3)), (24, F(x)), (25, F(y))])));
+        objects.extend([(20, vec![(parent, U(1))]), (18, vec![(parent, U(8)), (37, C(0xffff_0000))])]);
+        objects.extend(more);
+        let (source, notes) = import_bytes("grouped.riv", &riv_bytes(7, &[], &objects)).unwrap();
+        (render(&source, 200, 100, seconds), source, notes)
+    };
+    let at = |px: &[u8], x: u32, y: u32| pixel(px, 200, x, y);
+    let (red, none) = ([255, 0, 0, 255], [0, 0, 0, 0]);
+    // Where the group puts it, as Rive's (its path is the Shape's): 50 to 70 across.
+    let (px, source, notes) = scene(vec![], vec![], 0.0);
+    assert_eq!((at(&px, 60, 35), at(&px, 10, 35), notes.len()), (red, none, 0), "{notes:?} {source}");
+    // The group's x keyed from 50 to 150 over a second: the path's, half way at half a second.
+    let keyed = vec![
+        (31, vec![(55, S("go")), (56, U(10)), (57, U(10))]),
+        (25, vec![(51, U(2))]),
+        (26, vec![(53, U(13))]),
+        (30, vec![(67, U(0)), (68, U(1)), (70, F(50.0))]),
+        (30, vec![(67, U(10)), (68, U(1)), (70, F(150.0))]),
+    ];
+    let (px, source, notes) = scene(vec![], keyed, 0.5);
+    assert_eq!((at(&px, 110, 35), at(&px, 60, 35), notes.len()), (red, none, 0), "{notes:?} {source}");
+    // (The path's own x keyed, 0 to 100: moved by where the group puts it, 50 on.)
+    let own = vec![
+        (31, vec![(55, S("go")), (56, U(10)), (57, U(10))]),
+        (25, vec![(51, U(3))]),
+        (26, vec![(53, U(13))]),
+        (30, vec![(67, U(0)), (68, U(1)), (70, F(0.0))]),
+        (30, vec![(67, U(10)), (68, U(1)), (70, F(100.0))]),
+    ];
+    let (px, source, notes) = scene(vec![], own, 0.5);
+    assert_eq!((at(&px, 110, 35), at(&px, 60, 35), notes.len()), (red, none, 0), "{notes:?} {source}");
+    // (The group's turn keyed: its paths stand where it is in the design, said.)
+    let turned =
+        vec![(31, vec![(55, S("go")), (56, U(10)), (57, U(10))]), (25, vec![(51, U(2))]), (26, vec![(53, U(15))]), (30, vec![(67, U(0)), (70, F(1.0))])];
+    let (_, _, notes) = scene(vec![], turned, 0.0);
+    assert!(notes.contains(&"paths in a group inside a Shape that moves (they stand where it is in the design)".to_string()), "{notes:?}");
+    // (A Shape in the group keeps its own keys: it is placed by itself, no path of the outer one.)
+    let inner = vec![
+        (3, vec![(parent, U(2))]),
+        (7, vec![(parent, U(10)), (20, F(10.0)), (21, F(10.0))]),
+        (31, vec![(55, S("go")), (56, U(10)), (57, U(10))]),
+        (25, vec![(51, U(10))]),
+        (26, vec![(53, U(13))]),
+        (30, vec![(67, U(0)), (70, F(5.0))]),
+    ];
+    let (_, source, notes) = scene(vec![], inner, 0.0);
+    let track = all(&source, "Track").into_iter().find(|t| t["property"] == "x").expect(&source);
+    assert_eq!((&track["children"][0]["value"], notes.iter().any(|n| n.starts_with("keys of Shape"))), (&serde_json::json!(5.0), false), "{notes:?}");
+    // (Its own turn keyed, under a group that only moves it, is kept.)
+    let spun = vec![(31, vec![(55, S("go")), (56, U(10)), (57, U(10))]), (25, vec![(51, U(3))]), (26, vec![(53, U(15))]), (30, vec![(67, U(0)), (70, F(1.0))])];
+    let (_, source, _) = scene(vec![], spun, 0.0);
+    assert!(all(&source, "Track").iter().any(|t| t["property"] == "rotation"), "{source}");
+    // (A group turned a whole turn only moves it, to a float's rounding: its keys are kept.)
+    let keyed_x = vec![
+        (31, vec![(55, S("go")), (56, U(10)), (57, U(10))]),
+        (25, vec![(51, U(2))]),
+        (26, vec![(53, U(13))]),
+        (30, vec![(67, U(0)), (68, U(1)), (70, F(50.0))]),
+        (30, vec![(67, U(10)), (68, U(1)), (70, F(150.0))]),
+    ];
+    let (_, _, notes) = scene(vec![(15, F(std::f32::consts::TAU))], keyed_x.clone(), 0.0);
+    assert!(notes.is_empty(), "{notes:?}");
+    // (A group that is bound, or that has a constraint, moves none of its paths: said.)
+    let moves = "paths in a group inside a Shape that moves (they stand where it is in the design)".to_string();
+    let (_, _, notes) = scene(vec![], vec![(87, vec![(parent, U(2)), (172, F(1.0))])], 0.0);
+    assert!(notes.contains(&moves), "{notes:?}");
+    // (A hidden path in a keyed group is nothing to say: Rive draws nothing of it.)
+    let mut hidden = keyed_x.clone();
+    hidden.insert(0, (16, vec![(parent, U(2)), (32, B(true)), (128, U(1))]));
+    let (_, _, notes) = scene(vec![], hidden, 0.0);
+    assert!(!notes.contains(&moves), "{notes:?}");
+    // (Marked counter-clockwise in a Shape filled clockwise, it is drawn backwards as a path
+    // the Shape holds itself: wound the other way, down then right, it fills.)
+    let mut wound = vec![(23, vec![]), (1, vec![(7, F(200.0)), (8, F(100.0))]), (3, vec![(parent, U(0))])];
+    wound.push((2, vec![(parent, U(1)), (13, F(50.0)), (14, F(25.0))]));
+    wound.push((16, vec![(parent, U(2)), (32, B(true)), (128, U(2))]));
+    wound.extend([(0.0, 0.0), (0.0, 20.0), (20.0, 20.0), (20.0, 0.0)].map(|(x, y)| (5, vec![(parent, U(3)), (24, F(x)), (25, F(y))])));
+    wound.extend([(20, vec![(parent, U(1)), (40, U(2))]), (18, vec![(parent, U(8)), (37, C(0xffff_0000))])]);
+    let (source, _) = import_bytes("wound.riv", &riv_bytes(7, &[], &wound)).unwrap();
+    assert_eq!(at(&render(&source, 200, 100, 0.0), 60, 35), red, "{source}");
+    // (In a group that mirrors it (scaleX -1, at 70), Rive's goes by the mirror too: drawn as
+    // it is, and it fills.)
+    let mut mirrored = wound.clone();
+    mirrored[3].1 = vec![(parent, U(1)), (13, F(70.0)), (14, F(25.0)), (16, F(-1.0))];
+    let (source, _) = import_bytes("mirrored.riv", &riv_bytes(7, &[], &mirrored)).unwrap();
+    assert_eq!(at(&render(&source, 200, 100, 0.0), 60, 35), red, "{source}");
+    // (Two groups of it keying x in one animation: said, neither kept for the other.)
+    let mut nested = vec![(23, vec![]), (1, vec![(7, F(200.0)), (8, F(100.0))]), (3, vec![(parent, U(0))])];
+    nested.extend([(2, vec![(parent, U(1)), (13, F(50.0)), (14, F(25.0))]), (2, vec![(parent, U(2))]), (16, vec![(parent, U(3)), (32, B(true))])]);
+    nested.extend([(0.0, 0.0), (20.0, 0.0), (20.0, 20.0), (0.0, 20.0)].map(|(x, y)| (5, vec![(parent, U(4)), (24, F(x)), (25, F(y))])));
+    nested.extend([(20, vec![(parent, U(1))]), (18, vec![(parent, U(9)), (37, C(0xffff_0000))]), (31, vec![(55, S("go")), (56, U(10)), (57, U(10))])]);
+    for group in [2, 3] {
+        nested.extend([(25, vec![(51, U(group))]), (26, vec![(53, U(13))]), (30, vec![(67, U(0)), (70, F(1.0))])]);
+    }
+    let (source, notes) = import_bytes("nested.riv", &riv_bytes(7, &[], &nested)).unwrap();
+    // (Each group's key, for the one path.)
+    assert!(notes.iter().any(|note| note.starts_with(&moves)) && all(&source, "Track").is_empty(), "{notes:?}");
+    // (A rectangle in it placed by its corner, its x keyed: not kept, as of one the Shape holds.)
+    let mut cornered = vec![(23, vec![]), (1, vec![(7, F(200.0)), (8, F(100.0))]), (3, vec![(parent, U(0))])];
+    cornered.extend([(2, vec![(parent, U(1)), (13, F(50.0))]), (7, vec![(parent, U(2)), (20, F(20.0)), (21, F(20.0)), (123, F(0.0))])]);
+    cornered.extend([(20, vec![(parent, U(1))]), (18, vec![(parent, U(4))]), (31, vec![(55, S("go")), (56, U(10)), (57, U(10))])]);
+    cornered.extend([(25, vec![(51, U(3))]), (26, vec![(53, U(13))]), (30, vec![(67, U(0)), (70, F(1.0))])]);
+    let (source, notes) = import_bytes("cornered.riv", &riv_bytes(7, &[], &cornered)).unwrap();
+    assert!(all(&source, "Track").is_empty() && notes.iter().any(|n| n.starts_with("keys of Rectangle x")), "{notes:?}");
+    // (In the file's order: a group's rectangle, then an ellipse the Shape holds itself.)
+    let mut ordered = vec![(23, vec![]), (1, vec![(7, F(200.0)), (8, F(100.0))]), (3, vec![(parent, U(0))])];
+    ordered.extend([
+        (2, vec![(parent, U(1))]),
+        (7, vec![(parent, U(2)), (20, F(20.0)), (21, F(20.0))]),
+        (4, vec![(parent, U(1)), (20, F(10.0)), (21, F(10.0))]),
+    ]);
+    ordered.extend([(20, vec![(parent, U(1))]), (18, vec![(parent, U(5))])]);
+    let (source, _) = import_bytes("ordered.riv", &riv_bytes(7, &[], &ordered)).unwrap();
+    let kinds: Vec<_> = all(&source, "Shape").remove(0)["children"].as_array().unwrap().iter().map(|c| c["type"].clone()).collect();
+    assert_eq!(kinds[..2], [serde_json::json!("Rectangle"), serde_json::json!("Ellipse")], "{source}");
+    // Turned a quarter, the group turns it: from 30 to 50 across.
+    let (px, _, notes) = scene(vec![(15, F(std::f32::consts::FRAC_PI_2))], vec![], 0.0);
+    assert_eq!((at(&px, 40, 35), at(&px, 60, 35), notes.len()), (red, none, 0), "{notes:?}");
+    // Sized twice across, holding a group turned an eighth that holds the square: a skew,
+    // left out and said.
+    let mut skewed = vec![(23, vec![]), (1, vec![(7, F(200.0)), (8, F(100.0))]), (3, vec![(parent, U(0))])];
+    skewed.push((2, vec![(parent, U(1)), (13, F(50.0)), (14, F(25.0)), (16, F(2.0))]));
+    skewed.push((2, vec![(parent, U(2)), (15, F(std::f32::consts::FRAC_PI_4))]));
+    skewed.push((16, vec![(parent, U(3)), (32, B(true))]));
+    skewed.extend([(0.0, 0.0), (20.0, 0.0), (20.0, 20.0), (0.0, 20.0)].map(|(x, y)| (5, vec![(parent, U(4)), (24, F(x)), (25, F(y))])));
+    skewed.extend([(20, vec![(parent, U(1))]), (18, vec![(parent, U(9)), (37, C(0xffff_0000))])]);
+    let (_, notes) = import_bytes("skewed.riv", &riv_bytes(7, &[], &skewed)).unwrap();
+    assert_eq!(notes, ["paths in a group inside a Shape that turns and sizes them unevenly (left out)"]);
 }
