@@ -380,11 +380,13 @@ impl Instance {
             }
             let feather = self.f(c, p::FEATHER).max(0.0) * scale;
             let inner = ty == t::FILL && self.u(c, p::FEATHER_INNER) != 0;
-            // The feather's offset in pixels: it turns and scales with the shape. An outward
-            // feather moves by it, paint and all (a drop shadow). An inner one stays where
-            // the shape is, and the offset moves what is taken away from it.
+            // The feather's offset in pixels: it turns and scales with the shape (or, in the
+            // artboard's space, with the artboard alone). An outward feather moves by it,
+            // paint and all (a drop shadow). An inner one stays where the shape is, and the
+            // offset moves what is taken away from it.
             let (fx, fy) = (self.f(c, p::FEATHER_X), self.f(c, p::FEATHER_Y));
-            let by = pt(m.a * fx + m.c * fy, m.b * fx + m.d * fy);
+            let o = if self.u(c, p::FEATHER_WORLD) != 0 { self.view } else { *m };
+            let by = pt(o.a * fx + o.c * fy, o.b * fx + o.d * fy);
             let moves = !inner && (fx != 0.0 || fy != 0.0);
             let pm = if moves { Mat { tx: m.tx + by.x, ty: m.ty + by.y, ..*m } } else { *m };
             let Some(source) = self.source(ab, c, &pm, lb) else { continue };

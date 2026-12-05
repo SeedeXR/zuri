@@ -3444,6 +3444,14 @@ fn a_rive_file_comes_in_with_its_text() {
     assert!(face.glyph_index('\u{2013}').is_some() && said(vec![(366, F(0.5))], 1, worded("I\u{2013}I")).is_empty());
     // (A modifier letter, as Latin's apostrophe (`ʼ`), is set as a letter of Latin is.)
     assert!(face.glyph_index('\u{02bc}').is_some() && said(vec![(366, F(0.5))], 1, worded("I\u{02bc}I")).is_empty());
+    // (A dingbat (`✓`), which may join with what follows (a variation's selector), is not.)
+    assert!(face.glyph_index('\u{2713}').is_some());
+    assert_eq!(said(vec![(366, F(0.5))], 1, worded("I\u{2713}I")), [near]);
+    // (In a second font (its runs measured near), "AV" is not kerned by the first's table.)
+    let mut second = plain(vec![]);
+    second.extend([(137, vec![(parent, U(1)), (274, F(40.0)), (279, U(1))]), (135, vec![(parent, U(1)), (272, U(6)), (268, S("AV"))])]);
+    let (group, _, _) = scene(2, vec![(366, F(0.5))], second);
+    assert_eq!(group["children"][0]["width"].as_f64().map(round), Some(round(3.0 * letter * 40.0 + av - kern / em * 40.0)));
     // (At another weight than its font's (a style's axis, 144: `wght` 700), it is measured
     // near: said.)
     let heavier: Objects = plain(vec![]).into_iter().chain([(144, vec![(parent, U(2)), (289, U(0x7767_6874)), (288, F(700.0))])]).collect();
@@ -6170,18 +6178,20 @@ fn a_rive_file_comes_in_with_its_feathers() {
     // (Rive softens by a strength below nothing as by the same above it.)
     assert_eq!(fill(&scene(objects(20, vec![(749, F(-5.0))])).0)["feather"].as_f64(), Some(5.0));
     // Rive's offset is in the artboard's space (as Rive's runtime draws it), unless it says
-    // the shape's (1); Zuri's is the shape's: on a box turned a quarter, 30 to the right is
-    // 30 up of the box's.
+    // the shape's (1): Zuri's `featherWorld`, the offset as the file has it. On a box turned a
+    // quarter, 30 to the right stays to the right: the softened paint, moved by it, is at 120
+    // to 140 across (the box, turned, spans 90 to 110), not 30 up.
     let turned_by = |turn: (u64, f32), soft: Vec<(u64, Rv)>| {
         let mut turned = objects(20, [vec![(750, F(30.0))], soft].concat());
         turned[2].1.push((turn.0, F(turn.1)));
         turned
     };
     let turned = |soft: Vec<(u64, Rv)>| turned_by((15, std::f32::consts::FRAC_PI_2), soft);
-    assert_eq!(offset(&scene(turned(vec![])).0), [None, Some(-30.0)]);
-    assert_eq!(offset(&scene(turned(vec![(748, U(1))])).0), [Some(30.0), None]);
-    // (A box of no size draws nothing: its offset is as the file has it.)
-    assert_eq!(offset(&scene(turned_by((16, 0.0), vec![])).0), [Some(30.0), None]);
+    let (source, _) = scene(turned(vec![]));
+    assert_eq!((offset(&source), fill(&source)["featherWorld"].as_bool()), ([Some(30.0), None], Some(true)));
+    assert!(alpha(&source, 130) > 200 && alpha(&source, 100) < 20, "{} {}", alpha(&source, 130), alpha(&source, 100));
+    let (source, _) = scene(turned(vec![(748, U(1))]));
+    assert_eq!((offset(&source), fill(&source).get("featherWorld")), ([Some(30.0), None], None));
     // A softened fill that is not clockwise Rive draws nothing of: none, and said.
     // (One of no softness Rive draws.)
     let unwound = |soft: Vec<(u64, Rv)>| {
@@ -6208,21 +6218,23 @@ fn a_rive_file_comes_in_with_its_feathers() {
         let (source, notes) = scene([objects(20, vec![]), keys(key)].concat());
         let track = all(&source, "Track").remove(0);
         assert_eq!((&track["target"], track["property"].as_str(), notes.len()), (&fill(&source)["name"], Some(to), 0), "{source}");
+        // (An offset of none at rest that keys move is in the artboard's space all the same.)
+        assert_eq!(fill(&source)["featherWorld"].as_bool(), (key != 749).then_some(true), "{source}");
     }
-    // (Keys of an offset in the artboard's space of a turned box are not Zuri's: left out.)
+    // (So one a bind sets (447, of `offsetX`, 750).)
+    {
+        let (source, _) = scene([objects(20, vec![]), vec![(447, vec![(586, U(750)), (588, D(vec![0, 0]))])]].concat());
+        assert_eq!(fill(&source)["featherWorld"].as_bool(), Some(true), "{source}");
+    }
+    // (Keys of an offset in the artboard's space, of a box turned or turned by keys, are
+    // Zuri's: the offset stays in the artboard's space as the box turns.)
     let (source, notes) = scene([turned(vec![]), keys(750)].concat());
-    assert_eq!((all(&source, "Track").len(), notes), (0, vec!["keys of Feather offsetX".to_string()]), "{source}");
-    // (A box turned all the way round is upright, and one of no size not turned: they are.)
-    assert_eq!(scene([turned_by((15, std::f32::consts::TAU), vec![]), keys(750)].concat()).1.len(), 0);
-    assert_eq!(scene([turned_by((16, 0.0), vec![]), keys(750)].concat()).1.len(), 0);
-    // Nor is it of a box turned by keys: Zuri's offset would turn with it. Said, and keys of
-    // the offset left out.
+    assert_eq!((all(&source, "Track").len(), notes.len()), (1, 0), "{notes:?}");
     let mut spun = objects(20, vec![(750, F(30.0))]);
     spun.extend(keys_of(1, 15));
     spun.extend(keys(751)[1..].to_vec());
     let (source, notes) = scene(spun);
-    let said = "feather offsets in the artboard's space on a shape turned or sized by keys (they turn and size with it)";
-    assert_eq!((all(&source, "Track").len(), notes), (1, vec![said.to_string(), "keys of Feather offsetY".to_string()]), "{source}");
+    assert_eq!((all(&source, "Track").len(), notes.len(), fill(&source)["featherWorld"].as_bool()), (2, 0, Some(true)), "{notes:?}");
     // A fill not clockwise whose softness is keyed from nothing is left out too.
     let mut keyed_soft = objects(20, vec![(749, F(0.0))]);
     keyed_soft[4].1.remove(1);

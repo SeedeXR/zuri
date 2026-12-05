@@ -9,7 +9,6 @@ binds of what is not in the document (15)
 blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix: `zuri import --rive-blend` has Rive's, and the editor asks) (2)
 constraints that follow what is not in the document
 dash offsets (before the offset, a path that is not a whole number of dashes and gaps long is dashed otherwise)
-feather offsets in the artboard's space on a shape turned or sized by keys (they turn and size with it)
 fonts that no text that is drawn is in (2)
 images whose picture is not in the file (2)
 keys of CustomPropertyNumber propertyValue (2)

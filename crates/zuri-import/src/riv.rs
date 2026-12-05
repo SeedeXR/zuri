@@ -783,9 +783,6 @@ impl<'a> Riv<'a> {
             ("Text", "width") if from.u("sizingValue", 0) >= 1 => ("width", Turn::Same),
             ("Text", "height") if from.u("sizingValue", 0) >= 2 => ("height", Turn::Same),
             ("Feather", "strength") => return Some((above(i)?.0, "feather", Turn::Same)),
-            // (An offset in the artboard's space of a shape turned or sized is not Zuri's: its
-            // keys are left out.)
-            ("Feather", "offsetX" | "offsetY") if self.feather_space(i).is_some() || self.feather_turns(i) => return None,
             ("Feather", "offsetX") => return Some((above(i)?.0, "featherX", Turn::Same)),
             ("Feather", "offsetY") => return Some((above(i)?.0, "featherY", Turn::Same)),
             // A point of a path is not an object of Zuri's: the path's outline is keyed.
@@ -2014,7 +2011,8 @@ impl<'a> Riv<'a> {
         // A Run for each run, in its style: size, weight, spacing, font, and the paints
         // of the style. Where every run is in one style, its paints are the Text's.
         let (one, mut made, mut children, mut set) = (runs.iter().all(|run| run.1 == first), BTreeMap::new(), Vec::new(), Vec::new());
-        let mut measurable = true;
+        // (And the runs in another font than the first's, which the measure reads.)
+        let (mut measurable, mut foreign) = (true, BTreeSet::new());
         let mut at = BTreeMap::new();
         for &(run, style) in &runs {
             let (of, again) = (&objects[style], made.contains_key(&style));
@@ -2075,6 +2073,9 @@ impl<'a> Riv<'a> {
             // (In the first's font, at its own weight and axes: what is measured, below.)
             let weight = ro.get("weight").and_then(J::as_f64).unwrap_or(400.0);
             measurable &= !ro.contains_key("asset") && !ro.contains_key("axes") && heavy.is_none_or(|heavy| f64::from(heavy) == weight);
+            if ro.contains_key("asset") {
+                foreign.insert(run);
+            }
             at.insert(run, children.len());
             children.push(J::Object(ro));
         }
@@ -2122,7 +2123,7 @@ impl<'a> Riv<'a> {
             face.as_ref().and_then(|face| face.glyph_hor_advance(glyph(letter.0)?)).map_or(0.5, |wide| f64::from(wide) / em) * letter.1 + letter.2
         };
         let kerned = |pair: &[(char, f64, f64, usize)]| match (&kern, glyph(pair[0].0), glyph(pair[1].0)) {
-            (Some(kern), Some(left), Some(right)) if pair[0].3 == pair[1].3 => f64::from(kern(left, right)) / em * pair[0].1,
+            (Some(kern), Some(left), Some(right)) if pair[0].3 == pair[1].3 && !foreign.contains(&pair[0].3) => f64::from(kern(left, right)) / em * pair[0].1,
             _ => 0.0,
         };
         let wide = lines.clone().map(|line| line.iter().map(advance).sum::<f64>() + line.windows(2).map(kerned).sum::<f64>()).fold(0.0, f64::max);
@@ -2142,8 +2143,11 @@ impl<'a> Riv<'a> {
         // where they may be set as Latin; upgrade: kerning by the text's script.
         let alone = |letter: char| {
             let latin = ['\0'..='\u{02ff}', '\u{1e00}'..='\u{1eff}', '\u{2c60}'..='\u{2c7f}', '\u{a720}'..='\u{a7ff}', '\u{fb00}'..='\u{fb06}'];
+            // (Nor what joins into one: a joiner, a variation's selector, emoji and dingbats.)
             let marks = ['\u{0300}'..='\u{036f}', '\u{1ab0}'..='\u{1aff}', '\u{1dc0}'..='\u{1dff}', '\u{20d0}'..='\u{20ff}', '\u{fe20}'..='\u{fe2f}'];
-            (!letter.is_alphabetic() || latin.iter().any(|block| block.contains(&letter))) && !marks.iter().any(|block| block.contains(&letter))
+            let joined = ['\u{200d}'..='\u{200d}', '\u{fe00}'..='\u{fe0f}', '\u{2600}'..='\u{27bf}', '\u{1f000}'..='\u{1faff}'];
+            let marks = marks.iter().chain(&joined);
+            (!letter.is_alphabetic() || latin.iter().any(|block| block.contains(&letter))) && !marks.clone().any(|block| block.contains(&letter))
         };
         let lettered = set.iter().all(|letter| letter.0 == '\n' || (alone(letter.0) && glyph(letter.0).is_some()));
         let measured = measurable && face.is_some() && lettered && !(joins && ["fi", "fl", "ff"].iter().any(|pair| text.contains(pair)));
@@ -2575,8 +2579,9 @@ impl<'a> Riv<'a> {
             // (And what else it holds, which is no custom property: passed over, and said.)
             "CustomPropertyGroup" => {
                 for of in self.inside[i].clone() {
-                    if self.drawable(of, i).is_some() {
-                        self.pass(of);
+                    match self.objects[of].name().starts_with("CustomProperty") {
+                        true => drop(self.drawable(of, i)),
+                        false => self.pass(of),
                     }
                 }
                 None
@@ -3205,27 +3210,6 @@ impl<'a> Riv<'a> {
         world
     }
 
-    /// How a Feather's offset in the artboard's space (Rive's, unless its `spaceValue` says
-    /// the shape's) is turned into its shape's (Zuri's): back by the shape's turn and size
-    /// where it stands in the design. None where the two are one (or the shape is of no
-    /// size, and draws nothing).
-    fn feather_space(&self, feather: usize) -> Option<Mat> {
-        let shape = self.up[feather].and_then(|paint| self.up[paint]).filter(|_| self.objects[feather].u("spaceValue", 0) == 0)?;
-        let turned = Mat { tx: 0.0, ty: 0.0, ..self.world(shape) };
-        let upright = [turned.a - 1.0, turned.b, turned.c, turned.d - 1.0].iter().all(|off| off.abs() < 1e-5);
-        turned.invert().filter(|_| !upright)
-    }
-
-    /// Whether a Feather's offset is in the artboard's space and its shape, or what the shape
-    /// is in, is turned or sized by keys: Zuri's offset turns and sizes with it, Rive's not.
-    // ponytail: by keys only; a constraint or a bone that turns the shape turns the offset
-    // in Zuri too, unsaid: `aims` and the bound paths would say it, if a file has such.
-    fn feather_turns(&self, feather: usize) -> bool {
-        let shape = self.up[feather].and_then(|paint| self.up[paint]).filter(|_| self.objects[feather].u("spaceValue", 0) == 0);
-        let mut chain = std::iter::successors(shape, |at| self.up[*at]).take(2 * DEEPEST + 1);
-        chain.any(|at| [15, 16, 17].iter().any(|key| self.moving.contains(&(at, *key))))
-    }
-
     /// Reads how the Skin `skin` binds the path `path` to bones (`bent`, `tendons`), an
     /// id being a place among `places`. Whether a point of it is held by no bone, in part.
     fn bind(&mut self, path: usize, skin: usize, places: &[usize]) -> bool {
@@ -3492,20 +3476,21 @@ impl<'a> Riv<'a> {
                 }
                 "DashPath" if ty == "Stroke" => self.dashes(child, &mut o),
                 // Soft edges (Rive's Feather): the paint's `feather`, by its strength (Rive gives
-                // that to its renderer as the feather), its offset in the shape's space, and
-                // inward on a fill (Rive's stroke always feathers outward).
+                // that to its renderer as the feather), its offset (in the artboard's space,
+                // `featherWorld`, unless its `spaceValue` says the shape's), and inward on a fill
+                // (Rive's stroke always feathers outward).
                 // (Rive softens by a strength below nothing as by the same above it.)
                 // ponytail: keys below nothing are none in Zuri; made their size, if a file
                 // has such.
                 "Feather" => {
                     o.insert("feather".into(), num(with.f("strength", 12.0).abs()));
-                    if self.feather_turns(child) && (with.f("offsetX", 0.0), with.f("offsetY", 0.0)) != (0.0, 0.0) {
-                        self.leave("feather offsets in the artboard's space on a shape turned or sized by keys (they turn and size with it)");
+                    let (x, y) = (with.f("offsetX", 0.0), with.f("offsetY", 0.0));
+                    let keyed = self.moving.contains(&(child, 750)) || self.moving.contains(&(child, 751)) || objects_bound(self.objects, child);
+                    if with.u("spaceValue", 0) == 0 && ((x, y) != (0.0, 0.0) || keyed) {
+                        o.insert("featherWorld".into(), json!(true));
                     }
-                    let offset = pt(with.f("offsetX", 0.0) as f32, with.f("offsetY", 0.0) as f32);
-                    let offset = self.feather_space(child).map_or(offset, |back| back.apply(offset));
-                    put(&mut o, "featherX", num(f64::from(offset.x)), 0.0);
-                    put(&mut o, "featherY", num(f64::from(offset.y)), 0.0);
+                    put(&mut o, "featherX", num(x), 0.0);
+                    put(&mut o, "featherY", num(y), 0.0);
                     if ty == "Fill" && with.u("inner", 0) != 0 {
                         o.insert("featherInner".into(), json!(true));
                     }

@@ -43,8 +43,10 @@ mkdirSync(dist, { recursive: true });
 // over in CI's build. Forms measured: helpers that read and write a Property of any kind,
 // 97,853; the pose filtered for stacked states, 97,752; the pose's color guarded by the
 // state's kind, 97,600 (in); the color left out of the pose, 97,472, a fade of a color then
-// chasing itself, unlike Rive's.)
-const LITE_LIMIT = 97_800; // bytes, brotli: a tripwire, not the budget (100 KB)
+// chasing itself, unlike Rive's.) Raised from 97,800 on 2026-12-05 for a feather's offset in
+// the artboard's space (`featherWorld`, Rive's world-space feathers: hard-choice's 4): 97,729
+// here against 97,625 before (one Bool, and the view the player keeps), over in CI's build.
+const LITE_LIMIT = 97_900; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

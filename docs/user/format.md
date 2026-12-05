@@ -40,7 +40,9 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
 - A **Path** takes SVG path data: `{ "type": "Path", "d": "M-18 0 L-6 12 L18 -12" }`.
 - A paint is a `color`, or has a `LinearGradient`, `RadialGradient` or `ShaderPaint` child.
 - `feather` on a paint blurs its edge: use it for glows and soft shadows. `featherX` /
-  `featherY` move the feathered paint (a drop shadow's offset). On a Fill,
+  `featherY` move the feathered paint (a drop shadow's offset), in the shape's units, or
+  with `"featherWorld": true` in the artboard's, so that the shadow keeps its direction
+  as the shape turns. On a Fill,
   `"featherInner": true` feathers inward instead: the paint hugs the inside of the
   outline and fades toward the middle (an inner shadow; the offset says which edge it
   leans on).

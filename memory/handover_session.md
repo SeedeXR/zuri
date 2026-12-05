@@ -5,6 +5,40 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 13:32:29 - Session 4 (continued): a feather's offset in the artboard's space
+
+**Found at the start of this unit.** dec5d75 went to `main`; ef9fb4d and 753de82 on `ci`
+together, their waiter on CI. hard-choice 4, futuristic 1: "feather offsets in the artboard's
+space on a shape turned or sized by keys (they turn and size with it)". Lite headroom looked at
+first (the owner's savings-first rule): `twiggy` on the stripped lite names nothing; its 8 KB of
+strings are mostly std's panic messages, which only a nightly `build-std` with
+`panic_immediate_abort` would take out (not measured, as the todo already says); no saving found.
+
+**Done.** Core: `featherWorld` (key 208, Bool) on Fill and Stroke: the feather's offset is turned
+by the artboard's view (`self.view`, each nested artboard's own as it draws) and not the node's,
+so a shadow keeps its direction however the shape turns or is sized. Lite 97,625 to 97,729 (the
+first form, the node's world inverted, 97,739): `LITE_LIMIT` 97,800 to 97,900, the reason in
+build.mjs. Importer: a Feather in the artboard's space (Rive's `spaceValue` 0) with an offset, or
+one keyed or bound, is `featherWorld` with its offset as the file has it; `feather_space` and
+`feather_turns` are gone (they turned it back at rest and said the keyed case), and keys of the
+offset are kept. From the code review: a bound offset of none at rest is `featherWorld` too; the
+kerned measure kerns only runs in the first's font (the face it reads); a dingbat, a joiner, a
+variation's selector and emoji measure near; a CustomPropertyGroup builds only its custom
+properties (others are passed over unbuilt: `drawable` has side effects). Declined: the
+DataBindPath of a StateMachineFireTrigger after it (Rive's `importDataBindPath` takes the path
+read before, from the import stack; futuristic's is 3104 before 3105). hard-choice's notes are now
+none. format.md, importing.md, schema, todo.
+
+**Verified.** `import.rs: ..._feathers` (on a box turned a quarter the softened paint at 120..140,
+not up; the shape's space: no flag; keyed and bound offsets of none at rest: the flag; keys of the
+offset of a box turned or turned by keys: kept), `..._text` (`✓` near; "AV" in a second font
+unkerned), `..._view_model` (as before). Mutations: 7 of 8 (the group's by kind survives: its
+difference is `drawable`'s side effects on kinds this test has not). Reviews: ponytail (`self.view`
+in place of the inverse, the build.mjs note cut: taken); code review (2 important, 4 nits): taken
+but the path one, declined above.
+
+---
+
 ## 2026-12-05 13:15:30 - Session 4 (continued): a transition's trigger of the view model; a CustomPropertyGroup; ways back to their own state
 
 **Found at the start of this unit.** dec5d75 (constraint split) on `ci`, its waiter on CI;

@@ -147,6 +147,7 @@ Fills the parent's geometry with a color, or with a gradient / shader child; tri
 | `featherInner` | boolean | `false` | Feather inward from the edge instead of outward: the paint hugs the inside of the outline and fades toward the middle, like an inner shadow or a vignette. |
 | `featherX` | number | `0.0` | Shifts the feathered paint horizontally, in the shape's units: a drop shadow's offset, or which edge an inner shadow leans on. |
 | `featherY` | number | `0.0` | Shifts the feathered paint vertically. |
+| `featherWorld` | boolean | `false` | Fill or Stroke: its `featherX` / `featherY` are in the artboard's space, not the shape's: the offset stays as it is while the shape turns or is sized (Rive's feather in world space). |
 | `trimStart` | number | `0.0` | Where the visible stroke (or fill) starts along the path, 0..1. |
 | `trimEnd` | number | `1.0` | Where the visible stroke (or fill) ends along the path, 0..1. |
 | `trimOffset` | number | `0.0` | Shifts the trimmed range along the path; wraps around. |
@@ -173,6 +174,7 @@ Outlines the parent's geometry. Lives inside Shape, Artboard, Text, Run, Layout.
 | `feather` | number | `0.0` | Soft-edge blur radius in artboard units. Use it for glows and shadows. |
 | `featherX` | number | `0.0` | Shifts the feathered paint horizontally, in the shape's units: a drop shadow's offset, or which edge an inner shadow leans on. |
 | `featherY` | number | `0.0` | Shifts the feathered paint vertically. |
+| `featherWorld` | boolean | `false` | Fill or Stroke: its `featherX` / `featherY` are in the artboard's space, not the shape's: the offset stays as it is while the shape turns or is sized (Rive's feather in world space). |
 
 ## LinearGradient
 
