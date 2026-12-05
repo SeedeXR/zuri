@@ -1,6 +1,6 @@
-CustomPropertyGroup
+CustomPropertyBoolean
+CustomPropertyNumber
 ListenerViewModelChange (2)
-StateMachineFireTrigger
 binds of CustomPropertyBoolean's propertyValue
 binds of CustomPropertyNumber's propertyValue
 binds of a color to a stop of a gradient that is faded (2)

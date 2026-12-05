@@ -5,6 +5,42 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 13:15:30 - Session 4 (continued): a transition's trigger of the view model; a CustomPropertyGroup; ways back to their own state
+
+**Found at the start of this unit.** dec5d75 (constraint split) on `ci`, its waiter on CI;
+ef9fb4d (kerned measure) committed behind it. futuristic: "StateMachineFireTrigger" (Start
+Button's transition fires `confirmed`) and "CustomPropertyGroup".
+
+**Done.** Importer only. A transition's StateMachineFireTrigger is an Action that fires the
+trigger the DataBindPath before it names (Rive's `importDataBindPath` takes the last one; relative:
+by names, through the manifest, `at_path`, which `read` now shares); one whose path names no
+trigger is passed over, as before. A CustomPropertyGroup draws nothing: each it holds is looked at
+as one in a group (a custom property bound back is its Property; one that is not, said as
+`CustomPropertyNumber` and the like, as anywhere: futuristic's two now say so in place of the
+group); anything else it holds is passed over and said. From the code review of this and of
+ef9fb4d's code: a way back to its own state is none (Rive's `canChangeState` refuses a change to
+the state it is in, for a state's own ways and the any state's; Zuri's runtime refuses the any
+state's already, and would start the state again for its own) — so ef9fb4d's "fires none of the
+state's" is replaced by leaving the way out, and two tests that put their conditions on such ways
+(nested artboards: the entry back to itself; view model: state 1's ten) now go to another state;
+a transition's own Emits come before its Actions (Rive fires its events, then does what it does);
+the measure takes letters of the Latin script only (its blocks, modifier letters and the Latin
+ligatures in), as the kerning read is Latin's; the `ponytail:` notes name their ceilings and
+upgrades (rustybuzz). importing.md, todo, futuristic's notes.
+
+**Verified.** `import.rs: ..._view_model` (the trigger by numbers fired; one naming the number `x`:
+said; a group: its bound one the Property, the other said, a Node in it said),
+`..._state_machines` (a way back to its own state: none; own Emits before the Action),
+`..._text` (`ʼ` measured). Mutations: 9 of 10; the Latin-only rule's has no font to test it
+with (Outfit has no letter of another script but modifier letters and ﬁ ﬂ, now Latin's): the
+rule only ever adds a note. Reviews: ponytail (the stale comment, the plain loop, a rewrap:
+taken); code review (2 important, 8 nits): the self-way (now none), the Emit order, the group's
+other children, the trigger resolved once, Latin only, the ponytail notes, this entry taken; the
+any state's way into the current state is already refused by Zuri's runtime (`tr.to != rt.cur`),
+and the "reached before the skip" one went with the skip.
+
+---
+
 ## 2026-12-05 12:57:09 - Session 4 (continued): a Text placed by a point, measured with its kerning; a way's events in Rive's order
 
 **Found at the start of this unit.** a6259cf (Emit) went to `main` (CI success, engines exit 0);

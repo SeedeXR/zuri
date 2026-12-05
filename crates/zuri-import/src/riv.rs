@@ -1160,7 +1160,7 @@ impl<'a> Riv<'a> {
                             }
                             inside.push(blend);
                         }
-                        ("StateTransition" | "BlendStateTransition", _) => inside.extend(self.transition(of, (from, long), &states, &input, told)),
+                        ("StateTransition" | "BlendStateTransition", _) => inside.extend(self.transition(of, (from, long, called), &states, &input, told)),
                         ("StateMachineFireEvent", _) => match place(with, "eventId").and_then(|event| events.get(&event)) {
                             Some(event) => fired.entry(called.clone()).or_default()[usize::from(with.u("occursValue", 0) == 1)].push(event.clone()),
                             None if with.get("eventId").is_none() => {}
@@ -1187,13 +1187,8 @@ impl<'a> Riv<'a> {
             let mut reached = BTreeSet::new();
             for state in made.iter_mut() {
                 let left = state["name"].as_str().and_then(|name| fired.get(name)).map_or(&[][..], |events| &events[1][..]);
-                let own = state["name"].as_str().map(String::from);
                 for way in state["children"].as_array_mut().into_iter().flatten().filter(|way| way["type"] == "Transition") {
                     reached.extend(way["to"].as_str().map(String::from));
-                    // (A way back to itself changes no state: Rive's fires neither, `changeState`.)
-                    if way["to"].as_str() == own.as_deref() {
-                        continue;
-                    }
                     let come = way["to"].as_str().and_then(|to| fired.get(to)).map_or(&[][..], |events| &events[0][..]);
                     // (In Rive's order (`state_machine_instance.cpp`: `changeState`, then the
                     // transition's): the state's as it is left, the next's as it is come to, then
@@ -1476,23 +1471,26 @@ impl<'a> Riv<'a> {
         json!({ "type": "StateMachine", "name": name, "children": children })
     }
 
-    /// The transition `part` out of the state `from` (the object, and how many seconds
-    /// its animation is, if it has one), as a Transition: none where it is off, goes
-    /// nowhere, is never drawn, or has a condition that is not imported (it would hold always).
+    /// The transition `part` out of the state `from` (the object, how many seconds its
+    /// animation is, if it has one, and its name), as a Transition: none where it is off, goes
+    /// nowhere or back to its own state (Rive's never takes one to the state it is in:
+    /// `canChangeState`; Zuri's would start it again), is never drawn, or has a condition that
+    /// is not imported (it would hold always).
     fn transition(
         &mut self,
         part: &Part,
-        from: (&Obj, Option<f64>),
+        from: (&Obj, Option<f64>, &str),
         states: &[String],
         input: &dyn Fn(&Obj) -> Option<(String, &'static str)>,
         told: Told,
     ) -> Option<J> {
         let (objects, (places, _, events)) = (self.objects, told);
-        let (of, (state, long)) = (&objects[part.at], from);
+        let (of, (state, long, own)) = (&objects[part.at], from);
         let flags = of.u("flags", 0);
         // (A state that draws which way to go, in proportion: a way with no lot is never drawn.)
         let lots = (state.u("flags", 0) & 1 != 0).then(|| of.u("randomWeight", 1));
-        let to = of.get("stateToId").and_then(|_| states.get(of.u("stateToId", 0) as usize)).filter(|_| flags & 1 == 0 && lots != Some(0))?;
+        let to =
+            of.get("stateToId").and_then(|_| states.get(of.u("stateToId", 0) as usize)).filter(|to| flags & 1 == 0 && lots != Some(0) && to.as_str() != own)?;
         let mut o = Map::from_iter([("type".to_string(), json!("Transition")), ("to".to_string(), json!(to))]);
         // (What it leaves out is said only where it is kept: notes, and objects passed over.)
         let (mut said, mut passed): (Vec<String>, Vec<usize>) = (Vec::new(), Vec::new());
@@ -1554,7 +1552,17 @@ impl<'a> Riv<'a> {
                 },
                 // (A condition on an input the machine has not holds, in Rive.)
                 ("TransitionNumberCondition" | "TransitionBoolCondition" | "TransitionTriggerCondition", None) => {}
-                // (What a transition fires is no condition of it: a trigger of a view model is left out.)
+                // (What a transition fires is no condition of it. A trigger of the view model it fires:
+                // an Action that fires it.)
+                ("StateMachineFireTrigger", _) => match self.fired_trigger(test.at) {
+                    Some(trigger) => {
+                        if with.u("occursValue", 0) == 1 && o.contains_key("blend") {
+                            said.push(AT_END.into());
+                        }
+                        tests.push(json!({ "type": "Action", "input": trigger, "action": "fire" }));
+                    }
+                    None => passed.push(test.at),
+                },
                 (fires, _) if fires.starts_with("StateMachineFire") => {
                     match place_of(with, "eventId", places).and_then(|event| events.get(&event)) {
                         Some(event) => fired.push((with.u("occursValue", 0) == 1, event.clone())),
@@ -1600,9 +1608,10 @@ impl<'a> Riv<'a> {
         if o.contains_key("blend") {
             said.extend(fired.iter().filter(|event| event.0).map(|_| AT_END.to_string()));
         }
+        // (Before its Actions, as Rive fires its events and then does what it does.)
         let mut fired = fired.into_iter().map(|event| json!(event.1));
         o.extend(fired.next().map(|event| ("emit".to_string(), event)));
-        tests.extend(fired.map(|event| json!({ "type": "Emit", "emit": event })));
+        tests.splice(0..0, fired.map(|event| json!({ "type": "Emit", "emit": event })));
         o.insert("children".into(), J::Array(tests));
         said.iter().for_each(|note| self.leave(note));
         passed.into_iter().for_each(|at| self.pass(at));
@@ -2120,18 +2129,23 @@ impl<'a> Riv<'a> {
         // (And of letters it has (Rive's would be another font's), in scripts that are set
         // letter by letter (none shaped from Hebrew on, no marks that join), and none the
         // font joins (its `liga`).)
-        // ponytail: what the font joins is looked for as fi, fl and ff, not read from its lookups.
+        // ponytail: what the font joins is looked for as fi, fl and ff, not read from its lookups,
+        // and no other substitution (calt, clig, rlig, ccmp) is; ceiling: those come in as if
+        // set letter by letter; upgrade: shape with rustybuzz, as Rive's HarfBuzz does.
         let joins = face.as_ref().and_then(|face| face.tables().gsub).is_some_and(|gsub| {
             (0..gsub.features.len()).filter_map(|i| gsub.features.get(i)).any(|feature| feature.tag == ttf_parser::Tag::from_bytes(b"liga"))
         });
         let text: String = set.iter().map(|letter| letter.0).collect();
-        // ponytail: the scripts HarfBuzz shapes, and the marks that join, by their blocks.
-        let shaped = |letter: char| {
-            let blocks = ['\u{0300}'..='\u{036f}', '\u{0590}'..='\u{0fff}', '\u{1000}'..='\u{109f}', '\u{1780}'..='\u{18af}', '\u{1ab0}'..='\u{1aff}'];
-            let more = ['\u{1dc0}'..='\u{1dff}', '\u{20d0}'..='\u{20ff}', '\u{fb1d}'..='\u{fdff}', '\u{fe20}'..='\u{fe2f}', '\u{fe70}'..='\u{feff}'];
-            blocks.iter().chain(&more).any(|block| block.contains(&letter))
+        // (Letters of the Latin script only: the kerning read is that script's (or the font's
+        // default), and others are shaped; and no marks that join.)
+        // ponytail: told by their blocks; ceiling: Greek, Cyrillic and the rest are said as near
+        // where they may be set as Latin; upgrade: kerning by the text's script.
+        let alone = |letter: char| {
+            let latin = ['\0'..='\u{02ff}', '\u{1e00}'..='\u{1eff}', '\u{2c60}'..='\u{2c7f}', '\u{a720}'..='\u{a7ff}', '\u{fb00}'..='\u{fb06}'];
+            let marks = ['\u{0300}'..='\u{036f}', '\u{1ab0}'..='\u{1aff}', '\u{1dc0}'..='\u{1dff}', '\u{20d0}'..='\u{20ff}', '\u{fe20}'..='\u{fe2f}'];
+            (!letter.is_alphabetic() || latin.iter().any(|block| block.contains(&letter))) && !marks.iter().any(|block| block.contains(&letter))
         };
-        let lettered = set.iter().all(|letter| letter.0 == '\n' || (!shaped(letter.0) && glyph(letter.0).is_some()));
+        let lettered = set.iter().all(|letter| letter.0 == '\n' || (alone(letter.0) && glyph(letter.0).is_some()));
         let measured = measurable && face.is_some() && lettered && !(joins && ["fi", "fl", "ff"].iter().any(|pair| text.contains(pair)));
         let count = lines.count() as f64;
         let tall = count * pitch * size + from.f("paragraphSpacing", 0.0) * (count - 1.0);
@@ -2557,6 +2571,16 @@ impl<'a> Riv<'a> {
             "" if from.ty == 9 => None,
             // (A custom property that is a Property of the view model is that, not passed over.)
             _ if self.fed.contains_key(&i) => None,
+            // (A group of custom properties draws nothing: each is looked at as one in a group is.)
+            // (And what else it holds, which is no custom property: passed over, and said.)
+            "CustomPropertyGroup" => {
+                for of in self.inside[i].clone() {
+                    if self.drawable(of, i).is_some() {
+                        self.pass(of);
+                    }
+                }
+                None
+            }
             _ => {
                 self.pass(i);
                 None
@@ -3568,18 +3592,33 @@ impl<'a> Riv<'a> {
     /// is another view model's.
     fn read(&self, bind: &Obj) -> Option<u64> {
         let path = if let Some(Val::Bytes(bytes)) = bind.get("sourcePathIds") { ids(bytes) } else { Vec::new() };
-        match path[..] {
+        self.at_path(&path, bind.u("flags", 0) & 16 != 0)
+    }
+
+    /// The number in the artboard's view model of the property a path names: by names (the
+    /// manifest's), or by numbers.
+    fn at_path(&self, path: &[u64], named: bool) -> Option<u64> {
+        match *path {
             // (By name: its own, a host's, or a path of two through a view model of its own.)
-            [id] if bind.u("flags", 0) & 16 != 0 => match self.manifest.1.get(&id)?.as_slice() {
+            [id] if named => match self.manifest.1.get(&id)?.as_slice() {
                 [name] => self.model.2.get(self.manifest.0.get(name)?).copied(),
                 [a, b] => self.model.2.get(&format!("{}/{}", self.manifest.0.get(a)?, self.manifest.0.get(b)?)).copied(),
                 _ => None,
             },
-            [of, at] if bind.u("flags", 0) & 16 == 0 && Some(of) == self.model.0 => Some(at),
-            [of, at] if bind.u("flags", 0) & 16 == 0 && self.model.1.contains_key(&above(of, at)) => Some(above(of, at)),
-            [of, n, k] if bind.u("flags", 0) & 16 == 0 && Some(of) == self.model.0 => Some(flat(n, k)),
+            [of, at] if !named && Some(of) == self.model.0 => Some(at),
+            [of, at] if !named && self.model.1.contains_key(&above(of, at)) => Some(above(of, at)),
+            [of, n, k] if !named && Some(of) == self.model.0 => Some(flat(n, k)),
             _ => None,
         }
+    }
+
+    /// The trigger of the artboard's view model that the StateMachineFireTrigger at `at` fires:
+    /// the one the DataBindPath before it names (relative: by names), as Rive's takes it.
+    fn fired_trigger(&self, at: usize) -> Option<String> {
+        let path = self.objects.get(at.checked_sub(1)?).filter(|path| path.name() == "DataBindPath")?;
+        let Some(Val::Bytes(bytes)) = path.get("path") else { return None };
+        let property = self.model.1.get(&self.at_path(&ids(bytes), path.u("isRelative", 0) != 0)?)?;
+        (property.1 == "trigger").then(|| property.0.clone())
     }
 
     /// The items of the list of the artboard's view model that `bind` reads (as its first

@@ -1953,9 +1953,9 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     let actions = json!([{ "type": "Emit", "emit": "pong" }, { "type": "Action", "input": "n", "action": "set", "value": 3.0 }]);
     assert_eq!((&way["emit"], &way["children"]), (&json!("ping"), &actions), "{ordered_notes:?} {ordered_source}");
     // (A way's own as Rive fires them: those as it starts (`ping`), then those as it ends
-    // (`pong`, 393: 1), whatever the file's order. A way back to its own state fires none of
-    // the state's (its `ping` as it is left: Rive's `changeState` changes nothing); and its
-    // own as it ends that names no event (99) is passed over, not said as done as it starts.)
+    // (`pong`, 393: 1), whatever the file's order; over half a second, `pong` is said as done
+    // as it starts, and one as it ends that names no event (99) is passed over, not said so.
+    // A way back to its own state is none: Rive's never takes one (`canChangeState`).)
     let looped = vec![
         (1, vec![(7, F(10.0)), (8, F(10.0))]),
         (128, vec![(parent, U(0)), (name, S("ping"))]),
@@ -1964,22 +1964,29 @@ fn a_rive_file_comes_in_with_its_state_machines() {
         (53, vec![(138, S("M"))]),
         (57, vec![]),
         (63, vec![]),
-        (65, vec![(151, U(1))]),
+        (65, vec![(151, U(1)), (158, U(500))]),
         (169, vec![(392, U(2)), (393, U(1))]),
         (169, vec![(392, U(1))]),
-        (61, vec![(149, U(0))]),
-        (169, vec![(392, U(1)), (393, U(1))]),
-        (65, vec![(151, U(1)), (158, U(500))]),
         (169, vec![(392, U(99)), (393, U(1))]),
+        (61, vec![(149, U(0))]),
+        (65, vec![(151, U(1))]),
+        (169, vec![(392, U(1))]),
     ];
     let (looped_source, looped_notes) = import_bytes("looped.riv", &riv_bytes(7, &[], &looped)).unwrap();
     let ways = all(&looped_source, "Transition");
-    assert_eq!((&ways[0]["emit"], &ways[0]["children"]), (&json!("ping"), &json!([{ "type": "Emit", "emit": "pong" }])), "{looped_source}");
-    assert_eq!((ways[1].get("emit"), &ways[1]["children"]), (None, &json!([])), "{looped_source}");
-    assert!(
-        looped_notes.contains(&"StateMachineFireEvent".to_string()) && !looped_notes.iter().any(|note| note.starts_with("what a transition does as it ends")),
-        "{looped_notes:?}"
-    );
+    assert_eq!((ways.len(), &ways[0]["emit"], &ways[0]["children"]), (1, &json!("ping"), &json!([{ "type": "Emit", "emit": "pong" }])), "{looped_source}");
+    let at_end = "what a transition does as it ends, where it takes time (it is done as it starts)";
+    assert!(looped_notes.contains(&"StateMachineFireEvent".to_string()) && looped_notes.contains(&at_end.to_string()), "{looped_notes:?}");
+    // (A way's own two, `pong` then `ping`, and its change of `n`: its Emits before its
+    // Actions, as Rive fires its events and then does what it does.)
+    let mut own = ordered.clone();
+    own.truncate(own.len() - 2);
+    own.insert(own.len() - 1, (169, vec![(392, U(1))]));
+    own.push((61, vec![(149, U(0))]));
+    let (own_source, own_notes) = import_bytes("own.riv", &riv_bytes(7, &[], &own)).unwrap();
+    let way = all(&own_source, "Transition").remove(0);
+    let actions = json!([{ "type": "Emit", "emit": "ping" }, { "type": "Action", "input": "n", "action": "set", "value": 3.0 }]);
+    assert_eq!((&way["emit"], &way["children"]), (&json!("pong"), &actions), "{own_notes:?} {own_source}");
     let heard = ["down", "enter"].map(|event| json!({ "type": "Listener", "target": "pad", "event": event, "input": "pad", "action": "fire" }));
     assert_eq!(all(&source, "Listener"), heard, "{source}");
 
@@ -3023,9 +3030,9 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
     // into it both ways: what the Leaf does to it comes up, as Rive's shares it.
     let mut pressed = given.clone();
     // (One naming a nested input that is none, 99, is none of the host's own `on` either.)
-    // (And a transition of its layer, as it starts, sets it off.)
+    // (And a transition of its layer, as it starts, to its exit (62), sets it off.)
     pressed.extend([(2, vec![(parent, U(0)), (4, S("box"))]), (53, vec![(138, S("m"))]), (59, vec![(138, S("on"))]), (57, vec![]), (63, vec![])]);
-    pressed.extend([(65, vec![(151, U(0))]), (117, vec![(980, U(2)), (227, U(0)), (400, U(3)), (228, U(0))])]);
+    pressed.extend([(65, vec![(151, U(1))]), (117, vec![(980, U(2)), (227, U(0)), (400, U(3)), (228, U(0))]), (62, vec![])]);
     // (The listener's change names the nested input only, as Rive's needs: no `inputId`.)
     pressed.extend([(114, vec![(224, U(4)), (225, U(2))]), (117, vec![(400, U(3))]), (117, vec![(227, U(0)), (400, U(99))])]);
 
@@ -3435,6 +3442,8 @@ fn a_rive_file_comes_in_with_its_text() {
         assert_eq!(said(vec![(366, F(0.5))], 1, worded(words)), [near], "{words}");
     }
     assert!(face.glyph_index('\u{2013}').is_some() && said(vec![(366, F(0.5))], 1, worded("I\u{2013}I")).is_empty());
+    // (A modifier letter, as Latin's apostrophe (`ʼ`), is set as a letter of Latin is.)
+    assert!(face.glyph_index('\u{02bc}').is_some() && said(vec![(366, F(0.5))], 1, worded("I\u{02bc}I")).is_empty());
     // (At another weight than its font's (a style's axis, 144: `wght` 700), it is measured
     // near: said.)
     let heavier: Objects = plain(vec![]).into_iter().chain([(144, vec![(parent, U(2)), (289, U(0x7767_6874)), (288, F(700.0))])]).collect();
@@ -5150,7 +5159,7 @@ fn a_rive_file_comes_in_with_its_view_model() {
         (2, vec![(parent, U(0)), (4, S("pad"))]),
     ];
     machine.extend([(31, vec![(55, S("idle"))]), (53, vec![(138, S("machine"))]), (57, vec![]), (63, vec![]), (65, vec![(151, U(1))])]);
-    machine.extend([(61, vec![(149, U(0))]), (65, vec![(151, U(1))]), (482, vec![(650, U(5))])]);
+    machine.extend([(61, vec![(149, U(0))]), (65, vec![(151, U(5))]), (482, vec![(650, U(5))])]);
     machine.extend(side(473, 636, &[0, 0], 0));
     machine.extend([(484, vec![(652, F(5.0))]), (482, vec![(650, U(1))])]);
     machine.extend(side(472, 634, &[7], 16));
@@ -5173,31 +5182,31 @@ fn a_rive_file_comes_in_with_its_view_model() {
     machine.extend(through(473, 636, 0, 6));
     machine.extend([(484, vec![(652, F(3.0))]), (482, vec![(650, U(5))])]);
     machine.extend(through(473, 636, 0, 14));
-    machine.extend([(484, vec![(652, F(1.0))]), (65, vec![(151, U(1))]), (482, vec![])]);
+    machine.extend([(484, vec![(652, F(1.0))]), (65, vec![(151, U(5))]), (482, vec![])]);
     machine.extend(side(471, 635, &[0, 2], 0));
     machine.push((486, vec![(654, S("#hi"))]));
-    machine.extend([(65, vec![(151, U(1))]), (482, vec![])]);
+    machine.extend([(65, vec![(151, U(5))]), (482, vec![])]);
     machine.extend(side(475, 638, &[0, 1], 0));
     machine.push((483, vec![(651, C(0xffff_0000))]));
-    machine.extend([(65, vec![(151, U(1))]), (482, vec![])]);
+    machine.extend([(65, vec![(151, U(5))]), (482, vec![])]);
     machine.extend(side(471, 635, &[0, 2], 0));
     machine.extend(side(471, 635, &[0, 2], 0));
-    machine.extend([(65, vec![(151, U(1))]), (482, vec![])]);
+    machine.extend([(65, vec![(151, U(5))]), (482, vec![])]);
     machine.extend(side(473, 636, &[0, 0], 0));
     machine.extend(side(472, 634, &[0, 3], 0));
-    machine.extend([(65, vec![(151, U(1))]), (482, vec![(650, U(4))])]);
+    machine.extend([(65, vec![(151, U(5))]), (482, vec![(650, U(4))])]);
     machine.extend(side(472, 634, &[0, 3], 0));
     machine.push((481, vec![(647, B(true))]));
-    machine.extend([(65, vec![(151, U(1))]), (482, vec![]), (473, vec![]), bind(636, &[0, 0], vec![]), (484, vec![]), (484, vec![])]);
-    machine.extend([(65, vec![(151, U(1))]), (482, vec![])]);
+    machine.extend([(65, vec![(151, U(5))]), (482, vec![]), (473, vec![]), bind(636, &[0, 0], vec![]), (484, vec![]), (484, vec![])]);
+    machine.extend([(65, vec![(151, U(5))]), (482, vec![])]);
     machine.extend(through(473, 636, 0, 14));
     machine.push((484, vec![(652, F(1.0))]));
-    machine.extend([(65, vec![(151, U(1))]), (482, vec![])]);
+    machine.extend([(65, vec![(151, U(5))]), (482, vec![])]);
     machine.extend(side(472, 634, &[7], 0));
     machine.push((481, vec![(647, B(true))]));
     // (And one that, as it starts (980: 2), sets the number to 4 and the bool on, each the
     // property it holds bound back; after a condition, on an input the machine has not.)
-    machine.extend([(65, vec![(151, U(1))]), (68, vec![(155, U(0))])]);
+    machine.extend([(65, vec![(151, U(5))]), (68, vec![(155, U(0))])]);
     machine.extend([(473, vec![(636, F(4.0))]), bind(636, &[0, 0], vec![(587, U(1))]), (487, vec![(980, U(2))])]);
     machine.extend([(472, vec![(634, B(true))]), bind(634, &[0, 3], vec![(587, U(1))]), (487, vec![(980, U(2))])]);
     // (And states that blend by a number of the view model (Rive's BlendState1DViewModel): the
@@ -5243,6 +5252,20 @@ fn a_rive_file_comes_in_with_its_view_model() {
     machine.extend([(503, vec![]), bind(686, &[0, 4], vec![(587, U(1)), (660, U(18))]), bind(686, &[0, 4], vec![]), (487, vec![])]);
     // (And one that listens for nothing: said.)
     machine.push((654, vec![]));
+    // (A transition that fires the trigger `go` (614), which the path before it names (643,
+    // 920: the view model's fifth, by numbers): an Action that fires it.)
+    let mut fires = model.clone();
+    fires.extend([(1, vec![(7, F(100.0)), (8, F(100.0)), (583, U(0))]), (31, vec![(55, S("idle"))]), (53, vec![(138, S("m"))]), (57, vec![]), (63, vec![])]);
+    fires.extend([(65, vec![(151, U(1))]), (643, vec![(920, D(vec![0, 4]))]), (614, vec![]), (61, vec![(149, U(0))])]);
+    let (fired, said) = import_bytes("fires.riv", &riv_bytes(7, &[], &fires)).unwrap();
+    let way = all(&fired, "Transition").remove(0);
+    assert_eq!(way["children"], json!([{ "type": "Action", "input": "go", "action": "fire" }]), "{said:?}");
+    assert!(!said.iter().any(|note| note.starts_with("StateMachineFireTrigger")), "{said:?}");
+    // (One whose path names the number `x`, no trigger: left, and said.)
+    let at = fires.iter().position(|o| o.0 == 643).unwrap();
+    fires[at].1 = vec![(920, D(vec![0, 0]))];
+    let (fired, said) = import_bytes("fires.riv", &riv_bytes(7, &[], &fires)).unwrap();
+    assert!(all(&fired, "Transition")[0]["children"] == json!([]) && said.contains(&"StateMachineFireTrigger".to_string()), "{said:?}");
     let mut objects = model.clone();
     objects.extend(machine);
     let (machined, said) = import_bytes("machine.riv", &riv_bytes(7, &[], &objects)).unwrap();
@@ -5345,6 +5368,21 @@ fn a_rive_file_comes_in_with_its_view_model() {
     // `on`, held. One bound from the number, one back through a converter (times 2), and one
     // back to the bool: said, and the keys of the first two too.
     let custom = |kind: u64, key: u64, ids: &[u8], more: Vec<(u64, Rv)>| [(kind, vec![(parent, U(1))]), bind(key, ids, more)];
+    // (In a group of custom properties (548, place 2), which draws nothing, unsaid: the one
+    // bound back is the Property; one that is not, said as it would be anywhere; and what is
+    // no custom property (a Node), passed over and said.)
+    let grouped = vec![
+        (2, vec![(parent, U(0))]),
+        (548, vec![(parent, U(1))]),
+        (127, vec![(parent, U(2))]),
+        bind(243, &[0, 0], vec![(587, U(1))]),
+        (127, vec![(parent, U(2))]),
+        (2, vec![(parent, U(2))]),
+    ];
+    let (source, notes) = scene(grouped);
+    assert!(all(&source, "Property").iter().any(|property| property["name"] == "x") && notes.contains(&"CustomPropertyNumber".to_string()), "{notes:?}");
+    assert!(notes.contains(&"Node".to_string()) && all(&source, "Node").len() == 1, "{notes:?}");
+    assert!(!notes.iter().any(|note| note.starts_with("CustomPropertyGroup")), "{notes:?}");
     let mut objects = vec![(2, vec![(parent, U(0))])];
     // (Its own value, 3, Rive writes to the number as it starts: the Property starts with it.)
     objects.push((127, vec![(parent, U(1)), (243, F(3.0))]));

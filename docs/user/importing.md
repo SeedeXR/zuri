@@ -502,12 +502,13 @@ What is imported:
   since the same day), in Rive's order: the state's as it is left, the next's as it is
   come to, then the way's own, those it fires as it starts before those as it ends (a
   player from before Emit reports the first alone, which may be the state's and not the
-  way's). A way back to its own state fires none of the state's, as Rive's changes no
-  state then. A state's as it is left by the any state's ways (which leave every
+  way's). A way back to its own state is none: Rive's never takes one
+  (`canChangeState`), where Zuri's would start the state again. A state's as it is left by the any state's ways (which leave every
   state), and one as it is come to that no way comes to (as the entry), are said. One that
   names no event fires nothing, in Rive's too: unsaid.
 - A custom property (CustomPropertyNumber or CustomPropertyBoolean, 2026-12-04; a color's
-  and a string's, 2026-12-05) bound only back, as it is, to a property of its kind of the
+  and a string's, 2026-12-05; in a CustomPropertyGroup too, which draws nothing) bound
+  only back, as it is, to a property of its kind of the
   view model is that Property: what keys it keys the Property. futuristic's speedometer
   then rises as Rive's does: its `speedControl` 9.6 a second (Rive's player, measured),
   `speedValue` with it; its `Primary Color` and `Gear` are keyed as Rive's. One with a
@@ -564,9 +565,10 @@ What is not imported: the command says which of these a file has ("not imported:
   state stacked as Rive's (a State's `stack`: over the frame before, or over the design
   values where Rive's 1D blend resets; its direct state never does), and nothing is said. A direct blend by an input goes by a number up to 1, where
   Rive's goes to 100 (it comes in, and is said: give it a hundredth); events a state
-  fires as it is come to or left, and what a state does then; a second event
-  of one transition or listener;
-  a trigger of a view model that a transition fires; the wait before a blend is left
+  fires as it is left by the any state's ways, or as it is come to by none, and what a
+  state does as it is come to or left (a trigger it fires too); a trigger of a view model
+  that a transition fires where its path names none (one it names is an Action that fires
+  it, since 2026-12-05); the wait before a blend is left
   (Rive waits on one of the blend's animations, Zuri on a state's own: it is left at
   once); transitions with a condition on a view model's property through a converter
   of another kind,
@@ -703,7 +705,8 @@ What is not imported: the command says which of these a file has ("not imported:
   fonts, at another weight or axes than its font's own, with letters the font has not,
   joins (its ligatures) or shapes (Hebrew, Arabic, the Indic scripts, marks that join),
   broken into lines (or, down, with runs of other sizes on one line), a Text placed by a
-  point that depends on that is
+  point that depends on that (or of letters of another script than Latin: the kerning
+  read is Latin's) is
   near where Rive has it, and the command says so (one placed by its corner, or set
   from its middle and placed by its middle, or from its end and by its end, is where
   Rive has it whatever it is in). A font that no text drawn is in is not brought in, and that is said.
