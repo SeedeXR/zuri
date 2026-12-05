@@ -165,7 +165,7 @@ props! {
     WEIGHT = 78, "weight", Float, 400.0, "Font weight (100..900) for variable fonts; ignored by static fonts. Animatable.";
     DASH = 79, "dash", Float, 0.0, "Length of each dash along a stroke. 0 draws a solid line.";
     GAP = 80, "gap", Float, 0.0, "Stroke: length of the gap between dashes (0 uses the dash length). Layout: the space between one child and the next. NestedArtboard with a `count`: the space between one copy and the next.";
-    DASH_OFFSET = 81, "dashOffset", Float, 0.0, "Shifts the dash pattern along the path. Animate it for marching ants.";
+    DASH_OFFSET = 81, "dashOffset", Float, 0.0, "Shifts the dash pattern along the path (see `dashRound` for where it starts). Animate it for marching ants.";
     PLAY = 82, "play", Str, 0.0, "Name of the StateMachine or Animation of the nested artboard to play. Omit to play its first state machine, or failing that its first animation; `\"\"` plays nothing (it stands as its artboard has it).";
     INTO = 83, "into", Str, 0.0, "Bind inside a NestedArtboard: name of the nested artboard's view-model Property (of the same type) to write the source into, every frame (or to take back from it: `direction`). Triggers fire through. Start: the Property it starts.";
     ORDER = 84, "order", Float, 0.0, "Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable.";
@@ -287,6 +287,7 @@ props! {
     RADIUS_BR = 206, "radiusBR", Float, 0.0, "Rectangle: the radius of its bottom right corner, where it is not `radius`.";
     RADIUS_BL = 207, "radiusBL", Float, 0.0, "Rectangle: the radius of its bottom left corner, where it is not `radius`.";
     FEATHER_WORLD = 208, "featherWorld", Bool, 0.0, "Fill or Stroke: its `featherX` / `featherY` are in the artboard's space, not the shape's: the offset stays as it is while the shape turns or is sized (Rive's feather in world space).";
+    DASH_ROUND = 209, "dashRound", Bool, 0.0, "Stroke with dashes: the pattern starts `dashOffset` back along each path and goes round it once from there, the end of the pattern before that point, and a dash across a closed path's start is one (Rive's). Otherwise it runs from the path's start, shifted by `dashOffset` (SVG's stroke-dashoffset).";
     HEARS = 204, "hears", Str, 0.0, "Listener with event `event`: the name of the Event it hears, reported by its `target` (a NestedArtboard: an Event of what it plays, as Rive's event listener on a nested artboard) or, with no `target`, by this artboard (a Cue, a Transition or a Listener of its).";
     SHRINK = 203, "shrink", Float, 0.0, "A Layout inside a Layout: its share of what its parent's line is too long by, as its size weighs (0 keeps its own size). Children of `shrink` 1 that do not fit take it back each by its size, as a flexbox shrinks them, line by line (not in a Layout that scrolls).";
     PLACE_Y = 202, "placeY", Enum(names(&["start", "end", "flow"])), 0.0, "A Layout that is `absolute` in a Layout: where it stands down: from its parent's top edge, against its bottom edge, or where its parent puts what it holds (`flow`), as `placeX` across.";
@@ -316,7 +317,7 @@ types! {
     STAR = 7, "Star", [NAMED, XF, SIZED, &[POINTS, INNER_RADIUS]], [SHAPE], "Star inscribed in width x height.";
     PATH = 8, "Path", [NAMED, XF, &[D]], [SHAPE], "Free-form path from SVG path data.";
     FILL = 9, "Fill", [NAMED, &[COLOR, FILL_RULE, FEATHER, FEATHER_INNER, FEATHER_X, FEATHER_Y, FEATHER_WORLD, TRIM_START, TRIM_END, TRIM_OFFSET, TRIM_MODE]], [SHAPE, ARTBOARD, TEXT_NODE, RUN, LAYOUT], "Fills the parent's geometry with a color, or with a gradient / shader child; trimmed, what is left of each path is filled as if closed (Rive's).";
-    STROKE = 10, "Stroke", [NAMED, &[COLOR, THICKNESS, CAP, JOIN, TRIM_START, TRIM_END, TRIM_OFFSET, TRIM_MODE, DASH, GAP, DASH_OFFSET, FEATHER, FEATHER_X, FEATHER_Y, FEATHER_WORLD]], [SHAPE, ARTBOARD, TEXT_NODE, RUN, LAYOUT], "Outlines the parent's geometry.";
+    STROKE = 10, "Stroke", [NAMED, &[COLOR, THICKNESS, CAP, JOIN, TRIM_START, TRIM_END, TRIM_OFFSET, TRIM_MODE, DASH, GAP, DASH_OFFSET, DASH_ROUND, FEATHER, FEATHER_X, FEATHER_Y, FEATHER_WORLD]], [SHAPE, ARTBOARD, TEXT_NODE, RUN, LAYOUT], "Outlines the parent's geometry.";
     LINEAR_GRADIENT = 11, "LinearGradient", [NAMED, &[X0, Y0, X1, Y1]], [FILL, STROKE], "Gradient along a line. Needs GradientStop children.";
     RADIAL_GRADIENT = 12, "RadialGradient", [NAMED, &[X0, Y0, RADIUS]], [FILL, STROKE], "Gradient outward from a center. Needs GradientStop children.";
     GRADIENT_STOP = 13, "GradientStop", [NAMED, &[COLOR, POSITION]], [LINEAR_GRADIENT, RADIAL_GRADIENT], "One color along a gradient.";

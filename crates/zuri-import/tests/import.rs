@@ -1437,6 +1437,13 @@ fn a_rive_file_comes_in_with_its_animations() {
         "{source}"
     );
     assert!((at(&source, 0.0, 10, 20)[3] < 140) && (at(&source, 1.0, 10, 20)[3] == 255), "faded in");
+    // (A stop's color bound (447, of 38) where keys fade its gradient: the Bind, every frame,
+    // would undo the keys: left out, and said.)
+    let mut bound = faded.clone();
+    bound.insert(4, (447, vec![(586, U(38)), (588, D(vec![0, 0]))]));
+    let (source, notes) = import_bytes("bound.riv", &riv_bytes(7, &[], &bound)).unwrap();
+    let said = "binds of a stop's color where keys fade its gradient (they would undo the keys)".to_string();
+    assert!(all(&source, "Bind").is_empty() && notes.contains(&said), "{notes:?}");
     // (Along an elastic swing, said once for all the stops: a color does not swing past its key.)
     let mut swung = [&gradient[..5], &[(174, vec![(405, U(1))]), gradient[5].clone()]].concat();
     swung.extend(keyed(2, 46));
@@ -3789,12 +3796,16 @@ fn a_rive_file_comes_in_with_its_dashes() {
     assert_eq!((&dashed["dash"], &dashed["gap"], notes.len()), (&json!(20.0), &json!(20.0), 0));
     assert_eq!(drawn(&source), every(&[0, 1, 2, 3]));
     // Moved on 10 (690): Rive's first dash begins 10 along, and so does Zuri's, its own
-    // offset the other way round (the line is a whole number of dashes and gaps long,
-    // so what is before it is the same as well). Said, for lines that are not.
+    // offset the other way round.
     let (source, notes) = line(vec![(690, F(10.0))], &[(20.0, false), (20.0, false)], vec![]);
     assert_eq!(stroke(&source)["dashOffset"], json!(-10.0));
-    assert_eq!(drawn(&source), every(&[2, 3, 4, 5]));
-    assert_eq!(notes, ["dash offsets (before the offset, a path that is not a whole number of dashes and gaps long is dashed otherwise)"]);
+    assert_eq!((drawn(&source), notes.len()), (every(&[2, 3, 4, 5]), 0));
+    // (Dashes of 30 and gaps of 20 on the line of 160, no whole number of them, moved on 10:
+    // from 10 round once, as Rive's, so the dash that goes past the end goes on at the start:
+    // 0 to 40, 60 to 90, 110 to 140.)
+    let (source, _) = line(vec![(690, F(10.0))], &[(30.0, false), (20.0, false)], vec![]);
+    let wanted: Vec<bool> = (0..32).map(|n: u32| [(0, 40), (60, 90), (110, 140)].iter().any(|&(a, b)| (a..=b).contains(&(2 + 5 * n)))).collect();
+    assert_eq!(drawn(&source), wanted);
     // One length is the dash and the gap alike.
     let (source, _) = line(vec![], &[(20.0, false)], vec![]);
     let once = stroke(&source);
@@ -3803,8 +3814,7 @@ fn a_rive_file_comes_in_with_its_dashes() {
     let mut keyed = vec![(31, vec![]), (25, vec![(51, U(7))]), (26, vec![(53, U(690))]), (30, vec![(70, F(15.0))])];
     keyed.extend([(25, vec![(51, U(9))]), (26, vec![(53, U(692))]), (30, vec![(70, F(5.0))])]);
     let (source, notes) = line(vec![], &[(20.0, false), (20.0, false)], keyed);
-    // (A keyed offset is an offset all the same: said.)
-    assert_eq!(notes, ["dash offsets (before the offset, a path that is not a whole number of dashes and gaps long is dashed otherwise)"]);
+    assert!(notes.is_empty(), "{notes:?}");
     for wanted in [r#""property": "dashOffset""#, r#""value": -15.0"#, r#""property": "gap""#, r#""value": 5.0"#] {
         assert!(source.contains(wanted), "{wanted} in {source}");
     }

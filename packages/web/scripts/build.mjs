@@ -46,7 +46,13 @@ mkdirSync(dist, { recursive: true });
 // chasing itself, unlike Rive's.) Raised from 97,800 on 2026-12-05 for a feather's offset in
 // the artboard's space (`featherWorld`, Rive's world-space feathers: hard-choice's 4): 97,729
 // here against 97,625 before (one Bool, and the view the player keeps), over in CI's build.
-const LITE_LIMIT = 97_900; // bytes, brotli: a tripwire, not the budget (100 KB)
+// Raised from 97,900 on 2026-12-05 for Rive's dashes, `dashRound` (the pattern from its offset
+// round once, a dash across a closed path's start one: futuristic's dashed rings): 98,037 here
+// against 97,629 before. Forms measured: Rive's way for every stroke, 97,821 (with a length of
+// its own, 97,897), which changed SVG's and Lottie's dashes; so a flag, and the join. The
+// owner's call that day: Milestone 1's gaps go on, each raising this with its reason, until the
+// 100 KB budget is spent.
+const LITE_LIMIT = 98_200; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

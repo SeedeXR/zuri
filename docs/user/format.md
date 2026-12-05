@@ -48,7 +48,8 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   leans on).
 - A stroke can be trimmed (`trimStart`, `trimEnd`, `trimOffset`) to draw part of the path
   (a fill too: what is left of each path is filled as if closed, as Rive's is),
-  and dashed (`dash`, `gap`, `dashOffset`). With several paths in one shape, `trimMode`
+  and dashed (`dash`, `gap`, `dashOffset`; `dashRound` lays the pattern from the offset
+  round the path once, as Rive's, where it otherwise runs from the start as SVG's). With several paths in one shape, `trimMode`
   `sequential` (the default) trims them as one long path and `synced` trims each by the
   same fraction.
 - A **Node** groups: it transforms and fades everything inside it. With `solo` it draws

@@ -656,9 +656,11 @@ pub fn trim(cs: &[Contour], start: f32, end: f32, offset: f32) -> Vec<(usize, Co
     out
 }
 
-/// Cut polylines into dashes of length `on` separated by `off`, starting `offset` into the
-/// pattern. The pattern restarts on every contour, as in SVG.
-pub fn dash(cs: &[Contour], on: f32, off: f32, offset: f32) -> Vec<Contour> {
+/// Cut polylines into dashes of length `on` separated by `off`. The pattern restarts on every
+/// contour. Unless `round`, it starts `offset` into the pattern, as in SVG; `round`, it starts
+/// `offset` back along the contour (Rive's offset the other way) and goes round once from
+/// there, a dash across a closed contour's start one (Rive's).
+pub fn dash(cs: &[Contour], on: f32, off: f32, offset: f32, round: bool) -> Vec<Contour> {
     let period = on + off;
     if on <= 0.0 || off <= 0.0 || !period.is_finite() {
         return cs.to_vec();
@@ -668,7 +670,17 @@ pub fn dash(cs: &[Contour], on: f32, off: f32, offset: f32) -> Vec<Contour> {
     let mut out = Vec::new();
     for c in cs {
         let pts = open(c);
-        let mut phase = wrap(offset, period);
+        // (Round, it begins again at `at`; before it, it is where going on from the end has it.)
+        let length = if round { self::length(std::slice::from_ref(c)) } else { 0.0 };
+        let (mut walked, at) = (0.0, if length > 0.0 { wrap(-offset, length) } else { 0.0 });
+        let mut phase = if !round {
+            wrap(offset, period)
+        } else if at > 0.0 {
+            wrap(length - at, period)
+        } else {
+            0.0
+        };
+        let (first, starts) = (out.len(), phase < on);
         let mut piece: Vec<P> = if phase < on { vec![pts[0]] } else { Vec::new() };
         for w in pts.windows(2) {
             let len = ((w[1].x - w[0].x).powi(2) + (w[1].y - w[0].y).powi(2)).sqrt();
@@ -677,14 +689,22 @@ pub fn dash(cs: &[Contour], on: f32, off: f32, offset: f32) -> Vec<Contour> {
                 let drawing = phase < on;
                 let to_toggle = if drawing { on - phase } else { period - phase };
                 let remaining = len - pos;
-                let step = to_toggle.min(remaining).max(1e-6);
+                let ahead = if walked < at { at - walked } else { f32::INFINITY };
+                let step = to_toggle.min(remaining).min(ahead).max(1e-6);
                 pos += step;
                 phase += step;
+                walked += step;
                 let p = w[0].lerp(w[1], (pos / len).min(1.0));
                 if drawing {
                     piece.push(p);
                 }
-                if to_toggle <= remaining {
+                if step >= ahead {
+                    // (Where it begins again: a dash ends, and the next starts, here.)
+                    if drawing {
+                        out.push(Contour { pts: std::mem::take(&mut piece), closed: false });
+                    }
+                    (piece, phase) = (vec![p], 0.0);
+                } else if to_toggle <= remaining {
                     if drawing {
                         out.push(Contour { pts: std::mem::take(&mut piece), closed: false });
                     } else {
@@ -695,6 +715,11 @@ pub fn dash(cs: &[Contour], on: f32, off: f32, offset: f32) -> Vec<Contour> {
             }
         }
         if piece.len() > 1 {
+            // (Round, a dash across a closed contour's start is one: the last goes on into the first.)
+            if round && c.closed && starts && out.len() > first {
+                let head = out.remove(first);
+                piece.extend(head.pts.into_iter().skip(1));
+            }
             out.push(Contour { pts: piece, closed: false });
         }
     }
@@ -972,17 +997,17 @@ mod tests {
     #[test]
     fn dash_cuts_by_arc_length() {
         let line = vec![Contour { pts: vec![pt(0.0, 0.0), pt(50.0, 0.0), pt(50.0, 50.0)], closed: false }];
-        let d = dash(&line, 10.0, 10.0, 0.0);
+        let d = dash(&line, 10.0, 10.0, 0.0, false);
         assert_eq!(d.len(), 5);
         assert!((d[0].pts[0].x, d[0].pts.last().unwrap().x) == (0.0, 10.0));
         // The third dash covers 40..50 and ends exactly at the corner.
         assert!((d[2].pts[0].x - 40.0).abs() < 1e-3 && (d[2].pts.last().unwrap().x - 50.0).abs() < 1e-3);
         assert!((d[3].pts[0].y - 10.0).abs() < 1e-3, "the pattern continues around the corner");
         // Offset shifts the pattern; a dash already under way at the start is kept.
-        let shifted = dash(&line, 10.0, 10.0, 5.0);
+        let shifted = dash(&line, 10.0, 10.0, 5.0, false);
         assert!((shifted[0].pts.last().unwrap().x - 5.0).abs() < 1e-3 && (shifted[1].pts[0].x - 15.0).abs() < 1e-3);
-        assert_eq!(dash(&line, 0.0, 5.0, 0.0).len(), 1, "no dash length means a solid line");
-        assert!(dash(&line, 1e-9, 1e-9, 0.0).len() <= 65_536);
+        assert_eq!(dash(&line, 0.0, 5.0, 0.0, false).len(), 1, "no dash length means a solid line");
+        assert!(dash(&line, 1e-9, 1e-9, 0.0, true).len() <= 65_536);
     }
 
     #[test]

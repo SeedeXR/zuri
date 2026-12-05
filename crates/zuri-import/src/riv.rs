@@ -3545,6 +3545,8 @@ impl<'a> Riv<'a> {
         // Rive's dashes go dash, gap, dash, gap, ... over the lengths in turn; Zuri has a
         // dash and a gap (as long as the dash where it has none).
         o.insert("dash".into(), num(lengths[0].0));
+        // (Laid as Rive's: from the offset, round once, a dash across a closed path's start one.)
+        o.insert("dashRound".into(), json!(true));
         if let Some(gap) = lengths.get(1) {
             o.insert("gap".into(), num(gap.0));
         }
@@ -3556,17 +3558,14 @@ impl<'a> Riv<'a> {
             self.leave("dashes over a Shape of several paths (each starts the pattern again)");
         }
         // Rive's first dash begins where its offset is along the path, and Zuri's dash
-        // pattern is moved back by its own: the one is the other turned round. Rive lays
-        // its pattern on round the path from there, so that what is before the offset is
-        // the pattern's end: where the path is not a whole number of dashes and gaps long,
-        // that differs (at rest, or as the offset is keyed).
+        // pattern is moved back by its own: the one is the other turned round. Both lay the
+        // pattern on round the path from there, once.
         let offset = from.f("offset", 0.0);
         if offset != 0.0 || self.moving.contains(&(i, 690)) {
             if from.u("offsetIsPercentage", 0) != 0 {
                 self.leave("dash offsets that are a share of the path's length (left)");
             } else {
                 put(o, "dashOffset", num(-offset), 0.0);
-                self.leave("dash offsets (before the offset, a path that is not a whole number of dashes and gaps long is dashed otherwise)");
             }
         }
     }
@@ -3925,8 +3924,13 @@ impl<'a> Riv<'a> {
                 return None;
             }
         }
-        // (A round gradient's start bound would move its center and leave its radius.)
+        // (A round gradient's start bound would move its center and leave its radius. A stop's
+        // color bound where keys fade its gradient: the Bind's every frame would undo them.)
         let round = class == "RadialGradient" && property.starts_with("start");
+        if class == "GradientStop" && self.up[to].is_some_and(|gradient| self.moving.contains(&(gradient, 46))) {
+            self.leave("binds of a stop's color where keys fade its gradient (they would undo the keys)");
+            return None;
+        }
         let Some((target, zuri, turn)) = self.keyed(to, property).filter(|_| !round) else {
             self.leave(&format!("binds of {class}'s {property}"));
             return None;

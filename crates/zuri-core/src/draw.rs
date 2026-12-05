@@ -424,7 +424,7 @@ impl Instance {
                     let dashed;
                     let (on, off) = (self.f(c, p::DASH), self.f(c, p::GAP));
                     let path = if on > 0.0 {
-                        dashed = geom::dash(path, on, if off > 0.0 { off } else { on }, self.f(c, p::DASH_OFFSET));
+                        dashed = geom::dash(path, on, if off > 0.0 { off } else { on }, self.f(c, p::DASH_OFFSET), self.u(c, p::DASH_ROUND) != 0);
                         &dashed[..]
                     } else {
                         path

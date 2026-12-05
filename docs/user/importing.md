@@ -316,10 +316,10 @@ What is imported:
   second its `gap` (one length is both), and its offset is the stroke's `dashOffset`
   the other way round (Rive's first dash begins that far along, and Zuri's pattern is
   moved back by its own). Keys of the offset and of the two lengths are keys of the
-  stroke. As Rive's renderer draws them, from the path's start: Rive lays the pattern
-  on round the path from the offset, so before it, on a path that is not a whole
-  number of dashes and gaps long, Rive has the end of the pattern there and Zuri the
-  start of it, which is said wherever there is an offset, at rest or keyed. More
+  stroke. As Rive's renderer draws them: `dashRound` (since 2026-12-05) lays the pattern on
+  round the path from the offset, once, so before it, on a path that is not a whole number
+  of dashes and gaps long, is the end of the pattern, and a dash across a closed path's
+  start is one. More
   lengths than two (the first two are kept), lengths that are shares of the path's
   length (the stroke is solid), a dash or gap of no length (the stroke is solid: Rive's
   is whole where its gap is nothing, and dotted where its dash is), and a Shape of

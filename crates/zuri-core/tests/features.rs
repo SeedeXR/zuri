@@ -464,6 +464,32 @@ fn a_color_bind_scales_the_colors_alpha() {
 }
 
 #[test]
+fn a_dash_pattern_starts_at_its_offset_and_goes_round_once() {
+    // A line 10 long, dashes and gaps of 3, Rive's offset 4 (Zuri's -4): the pattern starts at
+    // 4 (a dash 4 to 7), and before it, where going on from the end has it (a dash 0 to 3, as
+    // 10 is no whole number of dashes and gaps). With no offset it starts at 0 (0 to 3, 6 to 9).
+    use zuri_core::geom::{dash, pt, Contour};
+    let line = [Contour { pts: vec![pt(0.0, 0.0), pt(10.0, 0.0)], closed: false }];
+    let spans = |offset: f32| {
+        let mut spans: Vec<_> = dash(&line, 3.0, 3.0, offset, true).iter().map(|c| (c.pts[0].x.round(), c.pts.last().unwrap().x.round())).collect();
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        spans
+    };
+    assert_eq!(spans(-4.0), [(0.0, 3.0), (4.0, 7.0)]);
+    assert_eq!(spans(0.0), [(0.0, 3.0), (6.0, 9.0)]);
+    // Not round, as SVG's: 1 into the pattern from the start (0 to 2, 5 to 8).
+    let svg: Vec<_> = dash(&line, 3.0, 3.0, 1.0, false).iter().map(|c| (c.pts[0].x.round(), c.pts.last().unwrap().x.round())).collect();
+    assert_eq!(svg, [(0.0, 2.0), (5.0, 8.0)]);
+    // Round, on a closed square of 10 (40 round), dashes of 12 and gaps of 4: the last, from 32
+    // ((0, 8)), runs on across the start into the first, to 12 ((10, 2)): one dash.
+    let square = [Contour { pts: vec![pt(0.0, 0.0), pt(10.0, 0.0), pt(10.0, 10.0), pt(0.0, 10.0)], closed: true }];
+    let dashes = dash(&square, 12.0, 4.0, 0.0, true);
+    let joined = dashes.iter().find(|c| c.pts.len() > 3).expect("a dash across the start");
+    let ends = |p: zuri_core::geom::P| (p.x.round(), p.y.round());
+    assert_eq!((dashes.len(), ends(joined.pts[0]), ends(*joined.pts.last().unwrap())), (2, (0.0, 8.0), (10.0, 2.0)));
+}
+
+#[test]
 fn a_bind_or_a_track_names_a_property_its_object_has() {
     // A Stroke has no `opacity` (a Shape has): binding it, or keying it, would do nothing.
     let scene = |stroke: &str, track: &str| {

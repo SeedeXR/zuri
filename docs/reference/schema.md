@@ -170,7 +170,8 @@ Outlines the parent's geometry. Lives inside Shape, Artboard, Text, Run, Layout.
 | `trimMode` | `sequential` `synced` | `sequential` | With several paths in a shape: `sequential` trims them as one long path, one after another; `synced` trims each by the same fraction. |
 | `dash` | number | `0.0` | Length of each dash along a stroke. 0 draws a solid line. |
 | `gap` | number | `0.0` | Stroke: length of the gap between dashes (0 uses the dash length). Layout: the space between one child and the next. NestedArtboard with a `count`: the space between one copy and the next. |
-| `dashOffset` | number | `0.0` | Shifts the dash pattern along the path. Animate it for marching ants. |
+| `dashOffset` | number | `0.0` | Shifts the dash pattern along the path (see `dashRound` for where it starts). Animate it for marching ants. |
+| `dashRound` | boolean | `false` | Stroke with dashes: the pattern starts `dashOffset` back along each path and goes round it once from there, the end of the pattern before that point, and a dash across a closed path's start is one (Rive's). Otherwise it runs from the path's start, shifted by `dashOffset` (SVG's stroke-dashoffset). |
 | `feather` | number | `0.0` | Soft-edge blur radius in artboard units. Use it for glows and shadows. |
 | `featherX` | number | `0.0` | Shifts the feathered paint horizontally, in the shape's units (the artboard's, with `featherWorld`): a drop shadow's offset, or which edge an inner shadow leans on. |
 | `featherY` | number | `0.0` | Shifts the feathered paint vertically (in the artboard's units, with `featherWorld`). |

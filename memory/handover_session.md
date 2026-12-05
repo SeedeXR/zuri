@@ -5,6 +5,37 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 17:44:09 - Session 4 (continued): Rive's dashes, `dashRound`
+
+**Found at the start of this unit.** 3bfca3c (a color Bind's `mul`) on `ci`, its waiter running.
+futuristic: "dash offsets (before the offset, a path that is not a whole number of dashes and
+gaps long is dashed otherwise)". Rive's `PathDasher::applyDash` (`dash_path.cpp`, read): the
+pattern starts at the offset (wrapped into the contour's length) and goes round once, a dash past
+the end going on at the start, joined there where the contour is closed (`getSegment(..,
+!isClosed())`).
+
+**Done.** Core: a Stroke's `dashRound` (key 209): `geom::dash` lays the pattern from `dashOffset`
+back along each contour (Rive's offset the other way), round once, the end of the pattern before
+that point, and a dash across a closed contour's start one (the last piece goes on into the
+first). Without it, SVG's rule as before (the code review's important finding: the first form
+changed every stroke, Lottie's and SVG's too). Lite 97,629 to 98,037: `LITE_LIMIT` 98,200, the
+forms in build.mjs. Importer: a .riv's dashes are `dashRound`; the note is gone. From the same
+review, in 3bfca3c's code: a stop's color bound where keys fade its gradient (46) is left out and
+said, as the Bind would undo the keys every frame (futuristic's two bound stops are such: said
+now). schema, format.md, importing.md, todo, futuristic's notes.
+
+**Verified.** `features.rs: a_dash_pattern_starts_at_its_offset_and_goes_round_once` (round: 0..3
+and 4..7 on a line of 10 at Rive's offset 4, 0..3 and 6..9 at none; SVG's 0..2, 5..8 at 1; a closed
+square's last dash from (0, 8) on across the start to (10, 2), one), `import.rs: ..._dashes`
+(30 and 20 on 160 at 10: 0..40, 60..90, 110..140), `..._gradients` (the bound stop under a keyed
+fade: none, said). Mutations: 6 of 6. Reviews: ponytail (two comments cut: taken; the import's
+30/20 render kept, as the one check of the offset's sign on a path of no whole number of
+periods, which caught a mutant the core test did not; the forms in build.mjs kept, as the
+owner's rule has them written); code review (3 important: SVG's rule, the closed join, the keyed
+fade; 2 nits): taken; color Binds with `mul` in older documents: none in the examples.
+
+---
+
 ## 2026-12-05 17:25:03 - Session 4 (continued): a color bound to a faded gradient's stop
 
 **Found at the start of this unit.** Everything through a0df508 on `main`. The owner answered
