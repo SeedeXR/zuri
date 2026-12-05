@@ -203,6 +203,8 @@ struct Riv<'a> {
     carried: BTreeMap<usize, (Mat, Mat)>,
     /// What the file binds: a group inside a Shape that is bound moves none of its paths.
     driven: BTreeSet<usize>,
+    /// The Texts set in a group (placed by another point, or holding what is drawn).
+    grouped_texts: BTreeSet<usize>,
     started: BTreeSet<usize>,
     /// For each object, the objects inside it, in the order of the file.
     inside: Vec<Vec<usize>>,
@@ -419,6 +421,10 @@ fn places_it(key: u64) -> bool {
 fn only_moves(m: &Mat) -> bool {
     [m.a - 1.0, m.b, m.c, m.d - 1.0].iter().all(|v| v.abs() < 1e-5)
 }
+
+/// Said of keys or binds of a Text's size that Zuri's Text cannot take as Rive's does.
+const TEXT_SIZE: &str =
+    "keys or binds of a Text's size where it is set in a group, set from its middle or end, or where it comes to nothing (Zuri's box is then none)";
 
 /// Said of paths in a group inside a Shape that the group's keys would move as they cannot.
 const GROUP_MOVES: &str = "paths in a group inside a Shape that moves (they stand where it is in the design)";
@@ -767,6 +773,12 @@ impl<'a> Riv<'a> {
             }
             // (A run's text is its own.)
             ("TextValueRun", "text") => return Some((i, "text", Turn::Text)),
+            // (A Text's box, where it is as wide (or tall) as it says and placed by its left
+            // (or top) edge: then its size moves nothing else of it.)
+            // (Placed by its corner, not its baseline, and not in a layout, which sets its box.)
+            ("Text", "width" | "height") if !self.boxed_text(i) => return None,
+            ("Text", "width") if from.u("sizingValue", 0) >= 1 => ("width", Turn::Same),
+            ("Text", "height") if from.u("sizingValue", 0) >= 2 => ("height", Turn::Same),
             ("Feather", "strength") => return Some((above(i)?.0, "feather", Turn::Same)),
             // (An offset in the artboard's space of a shape turned or sized is not Zuri's: its
             // keys are left out.)
@@ -2313,7 +2325,12 @@ impl<'a> Riv<'a> {
                     put(&mut o, "y", num(off.1), 0.0);
                     ("Text", o)
                 });
-                Some(self.hold(i, own, apart, seen))
+                let held = self.hold(i, own, apart, seen);
+                // (Set in a group, it is the group that has its name: see the keys of its size.)
+                if held["type"] != "Text" {
+                    self.grouped_texts.insert(i);
+                }
+                Some(held)
             }
             // (A text's styles and runs are said by it.)
             "TextStylePaint" | "TextValueRun" | "TextModifierGroup" => None,
@@ -2880,6 +2897,14 @@ impl<'a> Riv<'a> {
         let (d, which) = Self::built(&points, self.objects[i].u("isClosed", 0) != 0);
         // (Backwards, a point's handles swap: each keeps its own shares of the bones.)
         (d, inverted, which.into_iter().map(|(vertex, part)| (of[vertex], if back { [0, 2, 1][part] } else { part })).collect())
+    }
+
+    /// Whether the Text `i` is placed by its corner (not its baseline) outside a layout: its
+    /// box's size keyed moves nothing else of it (one set in a group is said by the keys).
+    fn boxed_text(&self, i: usize) -> bool {
+        let from = &self.objects[i];
+        let laid = self.up[i].is_some_and(|up| self.objects[up].name() == "LayoutComponent");
+        (from.f("originX", 0.0), from.f("originY", 0.0)) == (0.0, 0.0) && from.u("originValue", 0) != 1 && !laid
     }
 
     /// The Shape that the path `i` is of: what holds it, or what holds the groups it is in.
@@ -3738,6 +3763,13 @@ impl<'a> Riv<'a> {
             self.leave(&format!("binds of {class}'s {property}"));
             return None;
         };
+        // (A Text's size bound, only where it is set from its left: one set from its middle or
+        // end may be set in a group, which would have the bind.)
+        let text_size = class == "Text" && matches!(zuri, "width" | "height");
+        if text_size && self.objects[to].u("alignValue", 0) != 0 {
+            self.leave(TEXT_SIZE);
+            return None;
+        }
         let (flags, source, converted) = (o.u("flags", 0), self.source(o), self.converted(o));
         let why = match &source {
             _ if matches!(turn, Turn::Color(fade) if fade != 1.0) => "binds of a color to a stop of a gradient that is faded",
@@ -3761,6 +3793,10 @@ impl<'a> Riv<'a> {
             return None;
         };
         let mut bind = Map::from_iter([("type".to_string(), json!("Bind")), ("source".to_string(), json!(name)), ("property".to_string(), json!(zuri))]);
+        // (Never nothing: Zuri's Text of no width or height has no box, Rive's an empty one.)
+        if text_size {
+            bind.insert("min".into(), json!(0.001));
+        }
         // (Zuri's turn is in degrees, its dash offset the other way, a gradient's ends from
         // the artboard's corner, a range's end a hair on: a value is turned on its way in.)
         let (mul, add) = match turn {
@@ -4218,6 +4254,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         starts: Vec::new(),
         carried: BTreeMap::new(),
         driven: BTreeSet::new(),
+        grouped_texts: BTreeSet::new(),
         started: BTreeSet::new(),
         inside,
         left: BTreeMap::new(),
@@ -5295,6 +5332,15 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 }
                 let keys: Option<Vec<J>> = to.as_ref().and_then(|(_, _, turn)| r.keys(frames, turn, start, places, &mut room));
                 match (to.and_then(|(to, property, _)| Some((r.target(to)?.clone(), property))), keys) {
+                    // (A Text's size, where it is set in a group (which has its name), or where it
+                    // comes to nothing (Zuri's box is then none, Rive's empty): said.)
+                    (Some((_, "width" | "height")), Some(keys))
+                        if object.is_some_and(|at| objects[at].name() == "Text")
+                            && (object.is_some_and(|at| r.grouped_texts.contains(&at))
+                                || keys.iter().any(|key| key["value"].as_f64().is_some_and(|v| v <= 0.0))) =>
+                    {
+                        r.leave(TEXT_SIZE)
+                    }
                     (Some((target, property)), Some(keys)) => tracks.push(json!({ "type": "Track", "target": target, "property": property, "children": keys })),
                     // (Keys of a paint of a Shape that is hidden, and not keyed to show, are of
                     // what Rive draws nothing of either: no loss.)

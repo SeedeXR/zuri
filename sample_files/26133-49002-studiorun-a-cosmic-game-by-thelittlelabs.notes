@@ -10,7 +10,6 @@ keys of Node x
 keys of Node y
 keys of Rectangle scaleX
 keys of Rectangle scaleY
-keys of Text width (6)
 listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported (19)
 nested artboards of no artboard of the file (8)
 nested artboards that play more than one thing (the first is played)

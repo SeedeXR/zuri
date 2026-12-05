@@ -3119,7 +3119,13 @@ fn a_rive_file_comes_in_with_its_text() {
         let mut objects = vec![(23, vec![])];
         objects.extend(["Outfit", "Other"][..fonts].iter().flat_map(|name| [(141, vec![(203, S(name))]), (106, vec![(212, D(font.clone()))])]));
         objects.push((1, vec![(7, F(200.0)), (8, F(100.0))]));
-        objects.push((134, [vec![(parent, U(0)), (13, F(20.0)), (14, F(10.0))], more].concat()));
+        // (What `more` says of the Text in place of its own.)
+        let mut text = vec![(parent, U(0)), (13, F(20.0)), (14, F(10.0))];
+        for (key, value) in more {
+            text.retain(|prop| prop.0 != key);
+            text.push((key, value));
+        }
+        objects.push((134, text));
         objects.extend(inside);
         let (source, notes) = import_bytes("words.riv", &riv_bytes(7, &[], &objects)).unwrap();
         zuri_import::build(&source, &assets()).unwrap();
@@ -3150,6 +3156,62 @@ fn a_rive_file_comes_in_with_its_text() {
     ]);
     let (_, notes, source) = scene(1, vec![], keyed_text);
     assert!(notes.is_empty() && source.contains(r#""property": "text""#) && source.contains(r#""textValue": "IV""#), "{notes:?} {source}");
+    // The Text's width keyed (285), where it is as wide and as tall as it says (sizing 2) and
+    // placed by its corner: its `width`. Placed by its middle (originX 0.5), a key of its width
+    // would move it too: said.
+    let widened = |more: Vec<(u64, Rv)>, key: u64| {
+        let mut inside = plain(vec![]);
+        inside.extend([
+            (31, vec![(55, S("wide")), (56, U(10)), (57, U(10))]),
+            (25, vec![(51, U(1))]),
+            (26, vec![(53, U(key))]),
+            (30, vec![(67, U(0)), (70, F(50.0))]),
+            (30, vec![(67, U(10)), (70, F(150.0))]),
+        ]);
+        scene(1, [vec![(284, U(2)), (285, F(100.0)), (286, F(50.0))], more].concat(), inside)
+    };
+    let (_, notes, source) = widened(vec![], 285);
+    assert!(source.contains(r#""property": "width""#) && !notes.iter().any(|n| n.starts_with("keys of Text")), "{notes:?} {source}");
+    let (_, notes, source) = widened(vec![(366, F(0.5))], 285);
+    assert!(!source.contains(r#""property": "width""#) && notes.iter().any(|n| n.starts_with("keys of Text width")), "{notes:?}");
+    // (Keyed down to nothing: Zuri's box of no width is none, Rive's empty: said.)
+    let mut nothing = plain(vec![]);
+    nothing.extend([
+        (31, vec![(55, S("shut")), (56, U(10)), (57, U(10))]),
+        (25, vec![(51, U(1))]),
+        (26, vec![(53, U(285))]),
+        (30, vec![(67, U(0)), (70, F(0.0))]),
+        (30, vec![(67, U(10)), (70, F(100.0))]),
+    ]);
+    let (_, notes, source) = scene(1, vec![(284, U(2)), (285, F(100.0)), (286, F(50.0))], nothing);
+    assert!(!source.contains(r#""property": "width""#) && notes.iter().any(|n| n.starts_with("keys or binds of a Text's size")), "{notes:?}");
+    // (Set from its middle (281: 2) with room after its letters (390), it is set in a group,
+    // which has its name: said.)
+    let mut spaced = plain(vec![(390, F(4.0))]);
+    spaced.extend([
+        (31, vec![(55, S("wide")), (56, U(10)), (57, U(10))]),
+        (25, vec![(51, U(1))]),
+        (26, vec![(53, U(285))]),
+        (30, vec![(67, U(0)), (70, F(50.0))]),
+        (30, vec![(67, U(10)), (70, F(150.0))]),
+    ]);
+    let (_, notes, source) = scene(1, vec![(284, U(2)), (285, F(100.0)), (286, F(50.0)), (281, U(2))], spaced);
+    assert!(!source.contains(r#""property": "width""#) && notes.iter().any(|n| n.starts_with("keys or binds of a Text's size")), "{notes:?}");
+    // (In a layout (409, place 6), which sets its box in Rive: said.)
+    let mut laid = plain(vec![]);
+    laid.push((409, vec![(parent, U(0)), (7, F(200.0)), (8, F(100.0))]));
+    laid.extend([
+        (31, vec![(55, S("wide")), (56, U(10)), (57, U(10))]),
+        (25, vec![(51, U(1))]),
+        (26, vec![(53, U(285))]),
+        (30, vec![(67, U(0)), (70, F(50.0))]),
+        (30, vec![(67, U(10)), (70, F(150.0))]),
+    ]);
+    let (_, notes, source) = scene(1, vec![(284, U(2)), (285, F(100.0)), (286, F(50.0)), (parent, U(6))], laid);
+    assert!(!source.contains(r#""property": "width""#), "{notes:?} {source}");
+    // (So its height (286), placed by its top.)
+    let (_, notes, source) = widened(vec![], 286);
+    assert!(source.contains(r#""property": "height""#) && !notes.iter().any(|n| n.starts_with("keys of Text")), "{notes:?} {source}");
 
     // The font comes into the document with its bytes; the Text is where the file has
     // it, its lines as far apart as the font says, its one style's paint its own, and

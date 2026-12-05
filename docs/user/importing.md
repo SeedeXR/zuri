@@ -282,7 +282,12 @@ What is imported:
   are in it and what becomes of what does not fit (fitting from the baseline is
   fitting). Rive places a Text by a point of its box (its corner unless the file says
   another, or its first baseline) and Zuri by its corner: one placed by another
-  point is a group there with the Text moved in it.
+  point is a group there with the Text moved in it. Its width keyed (or bound) is its
+  `width` where it is as wide as it says, and its height its `height` where it is as tall
+  as it says, placed by its corner (not its baseline) and not in a layout (2026-12-05); a
+  bind only of one set from its left, and never to nothing (`min`). Otherwise, where it is
+  set in a group, or a key comes to nothing (Zuri's Text of no width has no box, Rive's an
+  empty one), it is said.
 - Constraints, as Constraints of what they are on, in the order of the file: of a
   place, a turn or a size (which axes, at what rate, between what limits, with the
   thing's own value on top, read and put on the artboard or within the parent); of

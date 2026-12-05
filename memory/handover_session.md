@@ -5,6 +5,35 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 09:26:54 - Session 4 (continued): a Text's width and height keyed
+
+**Found at the start of this unit.** cedd463 (grouped paths) on `main` (CI success, engines exit
+0, the rewritten waiter). studiorun keys one Text's width (6 tracks): a box of fixed size (sizing
+2), placed by its corner, set from its middle; Zuri's `keyed` had no arm for a Text's size.
+
+**Done.** Importer only: a Text's width keyed (or bound) is its `width` where it is as wide as it
+says (sizing 1 or 2), its height its `height` where as tall (sizing 2), where it is placed by its
+corner, not its baseline, and not in a layout (`boxed_text`); a Text that the drawing sets in a
+group (`grouped_texts`: placed by another point, room after its last letter set from its middle
+or end, or holding what is drawn), and keys that come to nothing (Zuri's box of no width is none,
+Rive's empty), are said (`TEXT_SIZE`); a bind of it only where it is set from its left (it is made
+before the drawing knows), with `min` 0.001. importing.md, todo, the sample's notes (studiorun:
+the 6 gone).
+
+**Verified.** `a_rive_file_comes_in_with_its_text` (the width keyed; placed by its middle: said;
+keyed to nothing: said; set from its middle with spacing, in a group: said; in a layout: none; the
+height keyed). Mutations: 2 of 2, then 5 of 5 killed. studiorun's 6 width Tracks kept. Lite
+unchanged (importer only). Reviews: ponytail (lean already). Code review: a Text set in a group
+has the group's name (fixed: `grouped_texts`, tested); keys to nothing (said, tested); a Text of
+sizing 1 placed by its bottom (the guard now asks the corner, which covers it); binds (left-set
+only, `min`; not tested: a bind of a Text needs its font and runs in the view-model test, so this
+is said here); a Text in a layout (none, tested); the handover (this entry). Gates: verify.sh green
+here; CI and the engines by the waiter.
+
+**Open.** A test of a bound Text size. The rest of Milestone 1 as in todo.md.
+
+---
+
 ## 2026-12-05 08:41:56 - Session 4 (continued): paths in groups inside a Shape come in
 
 **Found at the start of this unit.** e72853a (color and string keys) on `main` (CI success,
