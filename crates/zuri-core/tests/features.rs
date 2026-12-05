@@ -446,6 +446,24 @@ fn binds_scale_numbers_and_drive_any_property() {
 }
 
 #[test]
+fn a_color_bind_scales_the_colors_alpha() {
+    // A Fill bound to `tint` (opaque red) with `mul` 0.5 is half as opaque: a stop of a
+    // faded gradient, as the importer writes it. Bound back (`toSource`), the color goes as it is.
+    let file = load(
+        r##"{ "type": "Artboard", "width": 20, "height": 20, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "tint", "valueType": "color", "value": "#ff0000" },
+            { "type": "Property", "name": "back", "valueType": "color" } ] },
+          { "type": "Shape", "x": 10, "y": 10, "children": [ { "type": "Rectangle", "width": 20, "height": 20 },
+            { "type": "Fill", "color": "#00ff00", "children": [ { "type": "Bind", "source": "tint", "property": "color", "mul": 0.5 } ] },
+            { "type": "Stroke", "color": "#0000ff", "thickness": 0, "children": [ { "type": "Bind", "source": "back", "property": "color", "direction": "toSource", "mul": 0.5 } ] } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    let [r, g, _, a] = pixels(&mut inst)(10, 10);
+    assert!(a == 128 && r > g, "{r} {g} {a}");
+    assert_eq!(inst.color("back"), Some(0xff00_00ff));
+}
+
+#[test]
 fn a_bind_or_a_track_names_a_property_its_object_has() {
     // A Stroke has no `opacity` (a Shape has): binding it, or keying it, would do nothing.
     let scene = |stroke: &str, track: &str| {

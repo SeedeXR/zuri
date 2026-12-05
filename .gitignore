@@ -29,6 +29,8 @@ integrations/unity/Plugins/*
 # Source reports (PDFs). Never committed: the owner's decision (2026-11-17).
 research/
 
+# The browser tool's snapshots and logs.
+.playwright-mcp/
 .env.*
 .env
 

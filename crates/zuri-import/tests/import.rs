@@ -4939,9 +4939,9 @@ fn a_rive_file_comes_in_with_its_view_model() {
     // a converter, one by names (of a path the file has no manifest of), one of a nested view model's (a path of three), a turn
     // bound back, and one of what nothing in the artboard holds; the number bound to a
     // place keyed by an animation; a color bound to a place and a number to a color; a
-    // path from another view model (the spare one, which no artboard is of); a color
-    // bound to a stop of a gradient that is half faded (a stop of no color, which
-    // shows nothing); and a state machine's own (left to it).
+    // path from another view model (the spare one, which no artboard is of); and a state
+    // machine's own (left to it). A color bound to a stop of a gradient that is half faded
+    // (a stop of no color, which shows nothing) is the Bind's, its alpha halved (`mul`).
     let scene = |inside: Vec<(u64, Vec<(u64, Rv)>)>| {
         let mut objects = model.clone();
         objects.push((1, vec![(7, F(100.0)), (8, F(100.0)), (583, U(0))]));
@@ -5014,6 +5014,8 @@ fn a_rive_file_comes_in_with_its_view_model() {
         [
             json!({ "type": "Bind", "source": "label", "property": "text" }),
             json!({ "type": "Bind", "source": "tint", "property": "color" }),
+            // (The stop of a gradient half faded: the color's alpha times a half.)
+            json!({ "type": "Bind", "source": "tint", "property": "color", "mul": 0.5 }),
             json!({ "type": "Bind", "source": "x", "property": "x" }),
             json!({ "type": "Bind", "source": "x", "property": "rotation", "mul": 180.0 / std::f64::consts::PI }),
         ],
@@ -5022,9 +5024,8 @@ fn a_rive_file_comes_in_with_its_view_model() {
     assert_eq!(
         notes,
         [
-            "binds back from what Zuri has turned (a turn in degrees, a dash's offset, a gradient's end, a range's end)",
+            "binds back from what Zuri has turned (a turn in degrees, a dash's offset, a gradient's end, a range's end, a faded gradient's stop)",
             "binds by a name that is not one of the artboard's view model (no manifest gives it, or it is of a nested or a host's view model)",
-            "binds of a color to a stop of a gradient that is faded",
             "binds of a view-model property that is a list, a view model, an artboard or a picture",
             "binds of a view-model property to what is of another kind (3)",
             "binds of what an animation keys (Rive's animation has it until the value changes; Zuri's bind, every frame)",

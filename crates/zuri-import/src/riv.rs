@@ -3936,7 +3936,6 @@ impl<'a> Riv<'a> {
         let text_size = class == "Text" && matches!(zuri, "width" | "height");
         let (flags, source, converted) = (o.u("flags", 0), self.source(o), self.converted(o));
         let why = match &source {
-            _ if matches!(turn, Turn::Color(fade) if fade != 1.0) => "binds of a color to a stop of a gradient that is faded",
             Err(why) => why,
             _ if converted.is_none() => "binds through a converter that Zuri has no Bind for (a formula, a range, an interpolator and the like)",
             _ if o.get("converterId").is_some() && flags & 3 != 0 => "binds back through a converter",
@@ -3948,7 +3947,7 @@ impl<'a> Riv<'a> {
             // (A number made a string, onto a text.)
             "number" if text.is_some() => zuri == "text",
             "number" => !matches!(turn, Turn::Color(_) | Turn::Outline) && zuri != "text",
-            "color" => matches!(turn, Turn::Color(1.0)) && (by, plus) == (1.0, 0.0) && text.is_none(),
+            "color" => matches!(turn, Turn::Color(_)) && (by, plus) == (1.0, 0.0) && text.is_none(),
             "string" => zuri == "text" && (by, plus) == (1.0, 0.0) && text.as_ref().is_none_or(|text| !text.contains_key("trimZeros")),
             _ => false,
         };
@@ -3962,9 +3961,11 @@ impl<'a> Riv<'a> {
             bind.insert("min".into(), json!(0.001));
         }
         // (Zuri's turn is in degrees, its dash offset the other way, a gradient's ends from
-        // the artboard's corner, a range's end a hair on: a value is turned on its way in.)
+        // the artboard's corner, a range's end a hair on, a faded gradient's stop's color
+        // its alpha times the fade: a value is turned on its way in.)
         let (mul, add) = match turn {
             Turn::Degrees => (180.0 / std::f64::consts::PI, 0.0),
+            Turn::Color(fade) => (fade.clamp(0.0, 1.0), 0.0),
             Turn::Negated => (-1.0, 0.0),
             Turn::Moved(by) => (1.0, by),
             Turn::Nudged => (1.0, NUDGE),
@@ -3985,7 +3986,9 @@ impl<'a> Riv<'a> {
         };
         if (mul, add) != (1.0, 0.0) {
             if direction.is_some() {
-                self.leave("binds back from what Zuri has turned (a turn in degrees, a dash's offset, a gradient's end, a range's end)");
+                self.leave(
+                    "binds back from what Zuri has turned (a turn in degrees, a dash's offset, a gradient's end, a range's end, a faded gradient's stop)",
+                );
                 return None;
             }
             put(&mut bind, "mul", json!(mul), 1.0);

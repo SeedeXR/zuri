@@ -147,7 +147,7 @@ props! {
     ACTION = 60, "action", Enum(names(&["set", "toggle", "fire", "add"])), 0.0, "What a Listener or Action does to its input: set it to `value`, toggle a bool, fire a trigger, or add `value`.";
     EMIT = 61, "emit", Ref, 0.0, "An Event to report to the host when this Transition or Listener fires (its own, then each of its Emits', in order), or this Cue is passed.";
     VALUE_TYPE = 62, "valueType", Enum(names(&["number", "bool", "trigger", "color", "string", "enum"])), 0.0, "Type of a view-model Property. An `enum` holds one of its Option children: `value` is the Option's position, counting from 0.";
-    MUL = 63, "mul", Float, 1.0, "Bind: multiply the source number by this before writing it.";
+    MUL = 63, "mul", Float, 1.0, "Bind: multiply the source number by this before writing it; of a color, its alpha, where the Bind writes only to the object (a stop of a faded gradient).";
     ADD = 64, "add", Float, 0.0, "Bind: add this after multiplying.";
     BYTES = 65, "bytes", Bytes, 0.0, "Asset payload. In JSON: base64, or \"@relative/path\" to embed a file at build time.";
     WGSL = 66, "wgsl", Str, 0.0, "Shader source in WGSL. `zuri build` validates it and fills in `glsl` and `hlsl`.";

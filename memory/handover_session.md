@@ -5,6 +5,31 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 17:25:03 - Session 4 (continued): a color bound to a faded gradient's stop
+
+**Found at the start of this unit.** Everything through a0df508 on `main`. The owner answered
+how to go on (2026-12-05): keep on Milestone 1, raising the lite tripwire per feature with a
+written reason until the 100 KB budget is spent (auto-memory `lite-budget-keep-on-m1`).
+futuristic: "binds of a color to a stop of a gradient that is faded (2)". Also corrected in the
+todo: Rive blurs on an outside press only a text input's focus (`FocusData::blursOnOutsidePress`,
+`FocusManager::pressEnded`), so Zuri's keeping it is Rive's; that lack is gone.
+
+**Done.** Core: a color Bind that writes only to the object scales the color's alpha by its `mul`
+(rounded, as the importer's colors are). Lite 97,629 (within the noise of the last build: no
+raise). Importer: a color bound to a stop of a faded gradient is the Bind's, `mul` the fade
+(clamped to 0..1, as `hex` clamps it); bound back, it is said as anything Zuri turns is. Schema
+(`mul`), format.md, importing.md, todo (and the gauge's note), futuristic's notes; `.gitignore`'s
+`.playwright-mcp/` line given its own comment and the blank line back.
+
+**Verified.** `features.rs: a_color_bind_scales_the_colors_alpha` (opaque red at `mul` 0.5: alpha
+128; bound back, as it is), `import.rs: ..._view_model` (the half-faded stop's Bind, `mul` 0.5).
+Mutations: core 1 of 1 (and the rounding by the exact 128), importer 1 of 1; the clamp has no test
+(the test's gradient is half faded). Reviews: ponytail (a stale todo clause: taken); code review
+(1 important: the clamp; 6 nits: the rounding, one-way only said, format.md, this entry,
+`.gitignore`: taken; existing color Binds with `mul`: none in the examples or fixtures).
+
+---
+
 ## 2026-12-05 14:12:18 - Session 4 (continued): the bones on the editor's stage
 
 **Found at the start of this unit.** 1f7f857 went to `main`; 2497df4 (the joystick handle) on

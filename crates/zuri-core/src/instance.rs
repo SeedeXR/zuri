@@ -1619,6 +1619,8 @@ impl Instance {
             let number = shaped(b, src.num);
             let mut v = match def.kind {
                 Kind::Float => PVal::F(number),
+                // (A color's alpha times `mul`, on its way to the object: a stop of a faded gradient.)
+                Kind::Color if b.dir == 0 => PVal::C((src.color & 0x00ff_ffff) | (((src.color >> 24) as f32 * b.mul).round().clamp(0.0, 255.0) as u32) << 24),
                 Kind::Color => PVal::C(src.color),
                 Kind::Str if b.prop == p::D => PVal::P(Arc::new(parse_svg_path(&src.text).unwrap_or_default())),
                 // The text is built when the Property changes, not every frame.

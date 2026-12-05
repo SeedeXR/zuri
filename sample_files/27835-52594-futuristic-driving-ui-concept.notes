@@ -3,7 +3,6 @@ CustomPropertyNumber
 ListenerViewModelChange (2)
 binds of CustomPropertyBoolean's propertyValue
 binds of CustomPropertyNumber's propertyValue
-binds of a color to a stop of a gradient that is faded (2)
 binds of what an animation keys (Rive's animation has it until the value changes; Zuri's bind, every frame) (3)
 binds of what is not in the document (15)
 blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix: `zuri import --rive-blend` has Rive's, and the editor asks) (2)

@@ -743,7 +743,7 @@ Writes a view-model Property into `property` of the parent object every frame (o
 |---|---|---|---|
 | `source` | reference |  | Clip: the Shape (or Text, Image, Model) whose outline clips, or a group whose Shapes do. Bind: the view-model Property to read. ScriptInput: the view-model Property whose value it is. |
 | `property` | property-name |  | Name of the property to animate or bind. |
-| `mul` | number | `1.0` | Bind: multiply the source number by this before writing it. |
+| `mul` | number | `1.0` | Bind: multiply the source number by this before writing it; of a color, its alpha, where the Bind writes only to the object (a stop of a faded gradient). |
 | `add` | number | `0.0` | Bind: add this after multiplying. |
 | `min` | number | `-1000000000.0` | `translation`, `rotation` and `scale` Constraints: the least that what is copied may be, after `factor` and `offset`: a position, a rotation in degrees, or a size (a mirrored target stays mirrored), measured on the artboard or, with `minMaxSpace`, within the object's parent. Bind of a number: the least it writes, after `mul` and `add`. The default is far below anything in a scene, which is no limit. |
 | `max` | number | `1000000000.0` | `translation`, `rotation` and `scale` Constraints: the most that what is copied may be, after `factor` and `offset`. Bind of a number: the most it writes. The default is no limit (for a Bind, so is anything a billion or more from 0); if `min` is above `max`, `max` wins. |
