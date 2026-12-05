@@ -223,6 +223,43 @@ try {
   mode().dispatchEvent(new Event('change', { bubbles: true }));
   await frames(2);
   out.enumStart = { shown: listed, written: find(store.get().doc, start.id)?.props.value };
+
+  // A selected Joystick shows its box (80 by 40 about (100, 100): 60 to 140 across, 80 to
+  // 120 down) and its handle, in the middle; dragged to the box's top right corner the
+  // handle is (1, -1), and three quarters across its middle (0.5, 0).
+  const stick = node('Joystick', { name: 'stick', x: 100, y: 100, width: 80, height: 40 });
+  store.open([node('Artboard', { name: 'Main', width: 200, height: 200 }, [stick])], 'stick.json', null);
+  store.set({ selection: [stick.id], mode: 'design', tool: 'select' });
+  await frames(3);
+  const knob = document.querySelector('[data-handle="joystick"]');
+  if (!knob) throw new Error('no joystick handle on the stage');
+  const box = stage().getBoundingClientRect();
+  const at = { x: Number(knob.getAttribute('cx')) + box.left, y: Number(knob.getAttribute('cy')) + box.top };
+  const middle = onPage(100, 100);
+  const drag = (type: string, where: { clientX: number; clientY: number }) => (type === 'pointerdown' ? knob : stage()).dispatchEvent(new PointerEvent(type, { ...where, pointerId: 1, bubbles: true }));
+  const handle = () => ['handleX', 'handleY'].map((p) => find(store.get().doc, stick.id)?.props[p]);
+  drag('pointerdown', { clientX: at.x, clientY: at.y });
+  drag('pointermove', onPage(140, 80));
+  await frames(2);
+  const corner = handle();
+  drag('pointermove', onPage(120, 100));
+  drag('pointerup', onPage(120, 100));
+  await frames(2);
+  const across = handle();
+  // (One of no size has a box of 100 about its place, its handle at it; one whose handle a
+  // source sets shows it, not to be dragged.)
+  const free = node('Joystick', { name: 'free', x: 50, y: 60 });
+  const steered = node('Joystick', { name: 'led', x: 150, y: 150, handleSource: 'dot' });
+  store.open([node('Artboard', { name: 'Main', width: 200, height: 200 }, [free, steered, node('Node', { name: 'dot', x: 150, y: 150 })])], 'sticks.json', null);
+  store.set({ selection: [free.id] });
+  await frames(3);
+  const freeKnob = document.querySelector('[data-handle="joystick"]');
+  const place = onPage(50, 60);
+  const freeAt = freeKnob ? [Math.round(Number(freeKnob.getAttribute('cx')) + box.left - place.clientX), Math.round(Number(freeKnob.getAttribute('cy')) + box.top - place.clientY)] : null;
+  store.set({ selection: [steered.id] });
+  await frames(3);
+  const steeredDraggable = document.querySelector('[data-handle="joystick"]') !== null;
+  out.joystick = { start: [Math.round(at.x - middle.clientX), Math.round(at.y - middle.clientY)], corner, middle: across, free: freeAt, steeredDraggable };
 } catch (e) {
   out.failed = e instanceof Error ? `${e.message}\n${e.stack}` : String(e);
 }

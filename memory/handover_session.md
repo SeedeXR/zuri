@@ -5,6 +5,37 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 13:52:54 - Session 4 (continued): a Joystick's handle on the editor's stage
+
+**Found at the start of this unit.** 1f7f857 (`featherWorld`) on `ci`, its waiter on CI. The
+samples' remaining notes are core features (several plays of a nested artboard, texts in a
+layout, dash offsets, a faded gradient's bound stops) or infos; texts in a layout looked into and
+put in the todo (a LayoutParticipant decides it in rive-runtime, the samples have none, Rive's
+player lays them out all the same: to be compared with Rive's player first). The todo's Joysticks
+lack, the handle on the editor's stage, costs the player nothing: taken.
+
+**Done.** Editor only. A selected Joystick shows its box (dashed, in its parent's space: a
+Joystick has no transform, `originX` / `originY` its point at `x` / `y`; 100 by 100 about its
+place where it has no size, as `handleX` / `handleY` mean the same in any box) and its handle
+where the runtime has it (`preview.value`); dragged, the handle sets `handleX` / `handleY`
+(-1..1, to the thousandth, one undo step; keyed in Animate mode as any edit), as the runtime
+reads a handle source's place (`steer`). Where a `handleSource` or a Bind sets the handle it is
+shown faded and not dragged. `handles.ts: joystickFrame`, `joystickBox`; `gestures.ts:
+joystickGesture`; `Stage.tsx`. From the same code review, in 1f7f857's code: only a bind of the
+offset (750, 751) makes a feather `featherWorld`, not one of its softness; `featherX` /
+`featherY` say the artboard's units with it; a lone dingbat (`✓`) is measured again (only a
+joiner or a variation's selector joins). parity.md (Joysticks), the editor's README, todo.
+
+**Verified.** The editor's browser test (`test/browser.mjs`): the handle where the Joystick's
+middle is; dragged to the box's corner (1, -1) and three quarters across (0.5, 0); one of no size
+at its place; one with a source not draggable. `import.rs: ..._feathers` (the softness's bind:
+no flag), `..._text` (`✓` measured; `✓` and a selector: near). Mutations: editor 2 of 2,
+importer 1 of 2 (the selectors' rule has no glyph in Outfit to test it: it only adds a note).
+Reviews: ponytail (one shared `joystickFrame`, the box's left edge, `round`, one branch in Stage:
+taken); code review (2 important: a steered handle, a box of no size; 5 nits): all taken.
+
+---
+
 ## 2026-12-05 13:32:29 - Session 4 (continued): a feather's offset in the artboard's space
 
 **Found at the start of this unit.** dec5d75 went to `main`; ef9fb4d and 753de82 on `ci`

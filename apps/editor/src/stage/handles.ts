@@ -113,3 +113,38 @@ export function rotateHandle(corners: SelectionBox['corners'], distance: number)
   const length = Math.hypot(dx, dy) || 1;
   return [top[0] + (dx / length) * distance, top[1] + (dy / length) * distance];
 }
+
+/** The box a Joystick without a size of its own is shown and dragged in, about its place. */
+const STICK_BOX = 100;
+
+/**
+ * A Joystick's box in its parent's space (a Joystick has no transform of its own):
+ * `originX` / `originY` the point of it at its `x` / `y`, 100 by 100 where it has no size
+ * (its `handleX` / `handleY` mean the same in any box). `steered`: the runtime sets the
+ * handle (a `handleSource`, or a Bind of it), so dragging it would change nothing.
+ */
+export function joystickFrame(s: State, id: string) {
+  const node = find(s.doc, id);
+  const world = node?.type === 'Joystick' ? preview.world(id) : null;
+  if (!node || !world) return null;
+  const n = (prop: string) => shownNumber(s, node, prop);
+  const [w, h] = [n('width') > 0 ? n('width') : STICK_BOX, n('height') > 0 ? n('height') : STICK_BOX];
+  const steered = node.props.handleSource !== undefined || node.children.some((c) => c.type === 'Bind' && (c.props.property === 'handleX' || c.props.property === 'handleY'));
+  return { node, world, w, h, left: n('x') - n('originX') * w, top: n('y') - n('originY') * h, steered };
+}
+
+/**
+ * A selected Joystick's box (stage-space corners) and where its handle is in it, as the
+ * runtime has it: `handleX` / `handleY` run from -1 (left, top) to 1.
+ */
+export function joystickBox(s: State, id: string): { corners: SelectionBox['corners']; handle: Point; steered: boolean } | null {
+  const frame = joystickFrame(s, id);
+  if (!frame) return null;
+  const { node, world, w, h, left, top, steered } = frame;
+  const at = (u: number, v: number) => apply(viewMatrix(s.view), ...apply(world, left + u * w, top + v * h));
+  const live = (prop: string) => {
+    const def = propDef(schema, 'Joystick', prop);
+    return Number((def && preview.value(id, def)) ?? shownNumber(s, node, prop));
+  };
+  return { corners: [at(0, 0), at(1, 0), at(1, 1), at(0, 1)], handle: at((live('handleX') + 1) / 2, (live('handleY') + 1) / 2), steered };
+}

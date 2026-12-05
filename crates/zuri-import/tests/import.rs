@@ -3444,9 +3444,9 @@ fn a_rive_file_comes_in_with_its_text() {
     assert!(face.glyph_index('\u{2013}').is_some() && said(vec![(366, F(0.5))], 1, worded("I\u{2013}I")).is_empty());
     // (A modifier letter, as Latin's apostrophe (`ʼ`), is set as a letter of Latin is.)
     assert!(face.glyph_index('\u{02bc}').is_some() && said(vec![(366, F(0.5))], 1, worded("I\u{02bc}I")).is_empty());
-    // (A dingbat (`✓`), which may join with what follows (a variation's selector), is not.)
-    assert!(face.glyph_index('\u{2713}').is_some());
-    assert_eq!(said(vec![(366, F(0.5))], 1, worded("I\u{2713}I")), [near]);
+    // (A dingbat (`✓`) is set as a letter is; a variation's selector after it joins it: near.)
+    assert!(face.glyph_index('\u{2713}').is_some() && said(vec![(366, F(0.5))], 1, worded("I\u{2713}I")).is_empty());
+    assert_eq!(said(vec![(366, F(0.5))], 1, worded("I\u{2713}\u{fe0f}")), [near]);
     // (In a second font (its runs measured near), "AV" is not kerned by the first's table.)
     let mut second = plain(vec![]);
     second.extend([(137, vec![(parent, U(1)), (274, F(40.0)), (279, U(1))]), (135, vec![(parent, U(1)), (272, U(6)), (268, S("AV"))])]);
@@ -6221,10 +6221,10 @@ fn a_rive_file_comes_in_with_its_feathers() {
         // (An offset of none at rest that keys move is in the artboard's space all the same.)
         assert_eq!(fill(&source)["featherWorld"].as_bool(), (key != 749).then_some(true), "{source}");
     }
-    // (So one a bind sets (447, of `offsetX`, 750).)
+    // (So one a bind sets (447, of `offsetX`, 750); not one of the softness alone (749).)
     {
-        let (source, _) = scene([objects(20, vec![]), vec![(447, vec![(586, U(750)), (588, D(vec![0, 0]))])]].concat());
-        assert_eq!(fill(&source)["featherWorld"].as_bool(), Some(true), "{source}");
+        let bound = |key: u64| scene([objects(20, vec![]), vec![(447, vec![(586, U(key)), (588, D(vec![0, 0]))])]].concat()).0;
+        assert_eq!((fill(&bound(750))["featherWorld"].as_bool(), fill(&bound(749)).get("featherWorld")), (Some(true), None));
     }
     // (Keys of an offset in the artboard's space, of a box turned or turned by keys, are
     // Zuri's: the offset stays in the artboard's space as the box turns.)

@@ -173,8 +173,8 @@ props! {
     CHANCE = 87, "chance", Float, 0.0, "Random choice: when the first Transition that could fire has a `chance`, one of those that could fire and have a `chance` is picked at random, in proportion. 0 = no randomness.";
     WITH = 88, "with", Ref, 0.0, "Condition: compare `input` against this view-model Property instead of against `value`. Listener with event `change`: the Property to watch.";
     FEATHER_INNER = 89, "featherInner", Bool, 0.0, "Feather inward from the edge instead of outward: the paint hugs the inside of the outline and fades toward the middle, like an inner shadow or a vignette.";
-    FEATHER_X = 90, "featherX", Float, 0.0, "Shifts the feathered paint horizontally, in the shape's units: a drop shadow's offset, or which edge an inner shadow leans on.";
-    FEATHER_Y = 91, "featherY", Float, 0.0, "Shifts the feathered paint vertically.";
+    FEATHER_X = 90, "featherX", Float, 0.0, "Shifts the feathered paint horizontally, in the shape's units (the artboard's, with `featherWorld`): a drop shadow's offset, or which edge an inner shadow leans on.";
+    FEATHER_Y = 91, "featherY", Float, 0.0, "Shifts the feathered paint vertically (in the artboard's units, with `featherWorld`).";
     TRIM_MODE = 92, "trimMode", Enum(names(&["sequential", "synced"])), 0.0, "With several paths in a shape: `sequential` trims them as one long path, one after another; `synced` trims each by the same fraction.";
     CONSTRAIN = 93, "constrain", Enum(names(&["translation", "rotation", "scale", "transform", "distance", "followPath", "ik"])), 0.0, "What a Constraint takes from its target: its position, rotation, scale or all three; a `distance` to keep from it; a place along its outline (`followPath`); or, on a Bone, `ik`: turn this bone and its parents so that its far end reaches the target.";
     STRENGTH = 94, "strength", Float, 1.0, "How much of the constraint applies, 0..1. Animate it to blend a constraint in and out. Modifier: how much of its change applies.";

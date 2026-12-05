@@ -2143,9 +2143,9 @@ impl<'a> Riv<'a> {
         // where they may be set as Latin; upgrade: kerning by the text's script.
         let alone = |letter: char| {
             let latin = ['\0'..='\u{02ff}', '\u{1e00}'..='\u{1eff}', '\u{2c60}'..='\u{2c7f}', '\u{a720}'..='\u{a7ff}', '\u{fb00}'..='\u{fb06}'];
-            // (Nor what joins into one: a joiner, a variation's selector, emoji and dingbats.)
+            // (Nor what joins into one: a joiner, a variation's selector.)
             let marks = ['\u{0300}'..='\u{036f}', '\u{1ab0}'..='\u{1aff}', '\u{1dc0}'..='\u{1dff}', '\u{20d0}'..='\u{20ff}', '\u{fe20}'..='\u{fe2f}'];
-            let joined = ['\u{200d}'..='\u{200d}', '\u{fe00}'..='\u{fe0f}', '\u{2600}'..='\u{27bf}', '\u{1f000}'..='\u{1faff}'];
+            let joined = ['\u{200d}'..='\u{200d}', '\u{fe00}'..='\u{fe0f}'];
             let marks = marks.iter().chain(&joined);
             (!letter.is_alphabetic() || latin.iter().any(|block| block.contains(&letter))) && !marks.clone().any(|block| block.contains(&letter))
         };
@@ -3485,7 +3485,11 @@ impl<'a> Riv<'a> {
                 "Feather" => {
                     o.insert("feather".into(), num(with.f("strength", 12.0).abs()));
                     let (x, y) = (with.f("offsetX", 0.0), with.f("offsetY", 0.0));
-                    let keyed = self.moving.contains(&(child, 750)) || self.moving.contains(&(child, 751)) || objects_bound(self.objects, child);
+                    // (Keyed, or bound: a bind of the offset after it, as a bind binds the object before it.)
+                    let mut binds = self.objects[child + 1..].iter().take_while(|of| of.name().starts_with("DataBind"));
+                    let keyed = self.moving.contains(&(child, 750))
+                        || self.moving.contains(&(child, 751))
+                        || binds.any(|of| matches!(of.u("propertyKey", 0), 750 | 751));
                     if with.u("spaceValue", 0) == 0 && ((x, y) != (0.0, 0.0) || keyed) {
                         o.insert("featherWorld".into(), json!(true));
                     }

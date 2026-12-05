@@ -31,5 +31,9 @@ check(r.workArea.cleared && r.workArea.after.playing && r.workArea.after.frame <
 check(JSON.stringify(r.wholeNumber) === JSON.stringify({ keys: [[0, 0], [9, 10]], shown: ['0', '10'] }), `a whole-number property is keyed by its diamond and by changing it, and the runtime steps between its keys (${JSON.stringify(r.wholeNumber)})`);
 check(JSON.stringify(r.play) === JSON.stringify({ offered: ['The first', 'Nothing', 'logic', 'pop'], chosen: '', shown: 'Nothing' }), `a nested artboard plays the first, nothing, or one of its artboard's by name, chosen in the inspector (${JSON.stringify(r.play)})`);
 check(JSON.stringify(r.enumStart) === JSON.stringify({ shown: ['idle', 'busy', 'busy'], written: 0 }), `a Start of an enum is one of its Options, shown by name and written by position (${JSON.stringify(r.enumStart)})`);
+check(
+  JSON.stringify(r.joystick) === JSON.stringify({ start: [0, 0], corner: [1, -1], middle: [0.5, 0], free: [0, 0], steeredDraggable: false }),
+  `a Joystick's handle is on the stage where it is (one of no size too), and dragged sets handleX and handleY, but not where a source sets it (${JSON.stringify(r.joystick)})`,
+);
 check(same(r.problems, []), 'the page reported no error or warning');
 console.log('editor browser checks passed');

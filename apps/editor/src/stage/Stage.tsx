@@ -10,8 +10,8 @@ import { num } from '../doc/model.ts';
 import { labelOf, penPath } from '../doc/ops.ts';
 import { cx } from '../panels/ui.tsx';
 import { type View, store, useStore } from '../store.ts';
-import { type Draft, type Gesture, createGesture, marqueeGesture, moveGesture, panGesture, resizeGesture, rotateGesture } from './gestures.ts';
-import { HANDLES, boxPoint, pickDeeper, pickTarget, rotateHandle, selectionBox, toArtboard } from './handles.ts';
+import { type Draft, type Gesture, createGesture, joystickGesture, marqueeGesture, moveGesture, panGesture, resizeGesture, rotateGesture } from './gestures.ts';
+import { HANDLES, boxPoint, joystickBox, pickDeeper, pickTarget, rotateHandle, selectionBox, toArtboard } from './handles.ts';
 import type { Point } from './matrix.ts';
 import { preview } from './preview.ts';
 
@@ -119,7 +119,8 @@ export function Stage() {
     } else if (s.tool === 'pen') next = penGesture(stage, art);
     else if (s.tool === 'text') addText(art[0], art[1]);
     else if (s.tool !== 'select') next = createGesture(s.tool, stage, art, setDraft);
-    else if (handle && s.selection.length === 1) next = handle === 'rotate' ? rotateGesture(art, s.selection[0]) : resizeGesture(handle, s.selection[0]);
+    else if (handle && s.selection.length === 1)
+      next = handle === 'rotate' ? rotateGesture(art, s.selection[0]) : handle === 'joystick' ? joystickGesture(s.selection[0]) : resizeGesture(handle, s.selection[0]);
     else {
       const additive = e.shiftKey;
       const hit = preview.hit(stage[0], stage[1]);
@@ -170,6 +171,8 @@ export function Stage() {
 
   const boxes = previewing ? [] : selection.flatMap((id) => selectionBox(state, id) ?? []);
   const single = boxes.length === 1 && selection.length === 1 && tool === 'select' ? boxes[0] : null;
+  // (A selected Joystick: its box, and its handle to drag.)
+  const stick = !previewing && selection.length === 1 && tool === 'select' ? joystickBox(state, selection[0]) : null;
   const toStage = (x: number, y: number): Point => [x * view.zoom + view.x, y * view.zoom + view.y];
   const penStage = pen.map((p) => ({ x: p.x * view.zoom + view.x, y: p.y * view.zoom + view.y, hx: p.hx * view.zoom, hy: p.hy * view.zoom }));
   const [boardW, boardH] = [num(artboard?.props.width) * view.zoom, num(artboard?.props.height) * view.zoom];
@@ -225,6 +228,19 @@ export function Stage() {
               <rect key={name} className={handleClass} data-handle={name} style={{ cursor: CURSORS[name] }} x={x - HANDLE_SIZE / 2} y={y - HANDLE_SIZE / 2} width={HANDLE_SIZE} height={HANDLE_SIZE} />
             );
           })}
+        {stick && (
+          <>
+            <polygon className={cx(outline, '[stroke-dasharray:3_3]')} points={points(stick.corners)} />
+            {/* (Where the runtime sets it, from a source or a Bind, it is shown and not dragged.) */}
+            <circle
+              className={cx(handleClass, stick.steered ? 'opacity-50' : 'cursor-move')}
+              data-handle={stick.steered ? undefined : 'joystick'}
+              r={HANDLE_SIZE / 2 + 1.5}
+              cx={stick.handle[0]}
+              cy={stick.handle[1]}
+            />
+          </>
+        )}
         {draft && (
           <rect className={cx('fill-accent/20 stroke-accent stroke-1', draft.kind === 'marquee' && '[stroke-dasharray:3_3]')} x={draft.x} y={draft.y} width={draft.width} height={draft.height} />
         )}

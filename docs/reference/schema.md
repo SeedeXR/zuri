@@ -145,8 +145,8 @@ Fills the parent's geometry with a color, or with a gradient / shader child; tri
 | `fillRule` | `nonzero` `evenodd` `clockwise` | `nonzero` | Which regions of a self-overlapping path are inside: where the outline winds round them at all (`nonzero`), an odd number of times (`evenodd`), or clockwise more than the other way (`clockwise`, as Rive's: an outline wound the other way is a hole, or nothing; the way round is the path's own, so a mirror does not change it). |
 | `feather` | number | `0.0` | Soft-edge blur radius in artboard units. Use it for glows and shadows. |
 | `featherInner` | boolean | `false` | Feather inward from the edge instead of outward: the paint hugs the inside of the outline and fades toward the middle, like an inner shadow or a vignette. |
-| `featherX` | number | `0.0` | Shifts the feathered paint horizontally, in the shape's units: a drop shadow's offset, or which edge an inner shadow leans on. |
-| `featherY` | number | `0.0` | Shifts the feathered paint vertically. |
+| `featherX` | number | `0.0` | Shifts the feathered paint horizontally, in the shape's units (the artboard's, with `featherWorld`): a drop shadow's offset, or which edge an inner shadow leans on. |
+| `featherY` | number | `0.0` | Shifts the feathered paint vertically (in the artboard's units, with `featherWorld`). |
 | `featherWorld` | boolean | `false` | Fill or Stroke: its `featherX` / `featherY` are in the artboard's space, not the shape's: the offset stays as it is while the shape turns or is sized (Rive's feather in world space). |
 | `trimStart` | number | `0.0` | Where the visible stroke (or fill) starts along the path, 0..1. |
 | `trimEnd` | number | `1.0` | Where the visible stroke (or fill) ends along the path, 0..1. |
@@ -172,8 +172,8 @@ Outlines the parent's geometry. Lives inside Shape, Artboard, Text, Run, Layout.
 | `gap` | number | `0.0` | Stroke: length of the gap between dashes (0 uses the dash length). Layout: the space between one child and the next. NestedArtboard with a `count`: the space between one copy and the next. |
 | `dashOffset` | number | `0.0` | Shifts the dash pattern along the path. Animate it for marching ants. |
 | `feather` | number | `0.0` | Soft-edge blur radius in artboard units. Use it for glows and shadows. |
-| `featherX` | number | `0.0` | Shifts the feathered paint horizontally, in the shape's units: a drop shadow's offset, or which edge an inner shadow leans on. |
-| `featherY` | number | `0.0` | Shifts the feathered paint vertically. |
+| `featherX` | number | `0.0` | Shifts the feathered paint horizontally, in the shape's units (the artboard's, with `featherWorld`): a drop shadow's offset, or which edge an inner shadow leans on. |
+| `featherY` | number | `0.0` | Shifts the feathered paint vertically (in the artboard's units, with `featherWorld`). |
 | `featherWorld` | boolean | `false` | Fill or Stroke: its `featherX` / `featherY` are in the artboard's space, not the shape's: the offset stays as it is while the shape turns or is sized (Rive's feather in world space). |
 
 ## LinearGradient

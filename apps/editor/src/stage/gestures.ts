@@ -8,7 +8,7 @@ import type { Geometry } from '../doc/ops.ts';
 import { propDef } from '../doc/schema.ts';
 import { schema } from '../runtime.ts';
 import { store } from '../store.ts';
-import { HANDLES, isMovable, resizeTarget } from './handles.ts';
+import { HANDLES, isMovable, joystickFrame, resizeTarget } from './handles.ts';
 import { type Point, IDENTITY, apply, applyLinear, invert } from './matrix.ts';
 import { preview } from './preview.ts';
 
@@ -189,5 +189,22 @@ export function createGesture(tool: Geometry | 'artboard', start: Point, startAr
       else if (dragged) addShape(tool, r.x + w / 2, r.y + h / 2, w, h);
       else addShape(tool, r.x, r.y, 100, 100);
     },
+  };
+}
+
+/** Drag a Joystick's handle: its `handleX` / `handleY` follow the pointer within its box. */
+export function joystickGesture(nodeId: string): Gesture | null {
+  const frame = joystickFrame(store.get(), nodeId);
+  const toLocal = frame && !frame.steered ? invert(frame.world) : null;
+  if (!frame || !toLocal) return null;
+  // (The inverse of how the runtime reads a handle source's place: `instance.rs`, `steer`.)
+  const handle = (at: number, from: number, size: number) => round(Math.max(-1, Math.min(1, ((at - from) / size) * 2 - 1)), 0.001);
+  store.beginGesture(); // armed: the undo step is taken by the first edit
+  return {
+    move(_e, art) {
+      const [x, y] = apply(toLocal, art[0], art[1]);
+      setPropsMany([[nodeId, { handleX: handle(x, frame.left, frame.w), handleY: handle(y, frame.top, frame.h) }]]);
+    },
+    up: store.endGesture,
   };
 }

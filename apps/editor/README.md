@@ -98,7 +98,7 @@ as a choice of those, the first (no `play`) or nothing (`""`).
 |---|---|
 | `src/doc/` | Framework-free document logic, unit-tested: `model` (tree, JSON, ids), `schema` (typed schema, references), `refs` (naming, rename, delete with dependents), `autokey` (keys, live values from the instance), `ops` (new objects, group, duplicate, import merge, pen paths), `color`, `jsonpath` (error path to source line) |
 | `src/store.ts`, `src/actions.ts`, `src/shortcuts.ts`, `src/runtime.ts` | State, commands, keyboard, runtime + schema loading |
-| `src/stage/` | `preview` (compile + render loop), `Stage` (canvas, overlay, input), `gestures` (move, resize, rotate, marquee, create), `handles` (selection geometry), `matrix` |
+| `src/stage/` | `preview` (compile + render loop), `Stage` (canvas, overlay, input), `gestures` (move, resize, rotate, a Joystick's handle, marquee, create), `handles` (selection geometry, a Joystick's box), `matrix` |
 | `src/panels/` | `Toolbar`, `Hierarchy`, `Assets`, `FontPicker`, `Inspector`, `PropControl` (one control per schema kind), `Source`, `fields`, `ui`, `icons` |
 | `src/timeline/` | Timeline: animation settings, ruler, playhead, tracks, keys |
 | `src/machine/` | State machine tab: `graph` (auto-layout), `Machine` (graph, view model, listeners, events) |
@@ -191,7 +191,7 @@ otherwise.
 
 **Verified**
 - Shell: toolbar, left / bottom / inspector panels, panel resizers, mode switch, zoom to fit (also refits when the stage resizes while the view is untouched).
-- Stage: renders `examples/hello.json` and `examples/button.json`; click-select, drag-move, resize and rotate handles (one undo step each, undo restores); Rectangle tool; Pen tool (open path with a curve, closed path); Artboard tool; Text tool (and its "import a font first" message).
+- Stage: renders `examples/hello.json` and `examples/button.json`; click-select, drag-move, resize and rotate handles (one undo step each, undo restores); a selected Joystick's box and its handle, dragged to set `handleX` / `handleY` (`test/browser.mjs`); Rectangle tool; Pen tool (open path with a curve, closed path); Artboard tool; Text tool (and its "import a font first" message).
 - Hierarchy: select, rename by double-click (track targets follow), expand, group, duplicate (unique names), delete, drag to reorder and reparent; a drop the schema forbids (a Fill into a Node) is not made a child.
 - Inspector: number, text, select and color-hex controls; inline child cards; adding a Condition to a Transition; key indicators in Animate mode.
 - Animate mode: ruler scrub by click and by drag; auto-key from a stage drag and from the inspector (new tracks and keys appear, base values are kept); play / pause.
