@@ -3837,12 +3837,35 @@ fn a_rive_file_comes_in_with_its_constraints() {
     let wanted = json!({ "type": "Constraint", "constrain": "translation", "target": "leader", "axis": "x", "factor": 2.0, "min": 10.0, "max": 300.0,
         "offset": true, "strength": 0.5, "sourceSpace": "local", "minMaxSpace": "local" });
     assert_eq!(one(87, said), (wanted, vec![]));
-    // (Each axis at a rate of its own, or with limits of its own; limits that cross; one
-    // axis put within the parent: said. Copying nothing, or following nothing, it holds
-    // what it is on within limits, which Zuri has no way to: left, and said.)
+    // Each axis at a rate of its own (y at 3, 185), or with limits of its own (a least y of
+    // 0, 193): a Constraint of each axis, as they copy apart. The square is drawn at the
+    // leader's x and three times its y (150, 90).
+    let (source, notes) = scene(vec![(87, vec![(parent, U(2)), (173, U(1)), (185, F(3.0))])]);
+    let x = json!({ "type": "Constraint", "constrain": "translation", "target": "leader", "axis": "x" });
+    let y = json!({ "type": "Constraint", "constrain": "translation", "target": "leader", "axis": "y", "factor": 3.0 });
+    assert_eq!((constraints(&source), notes.len()), (vec![x.clone(), y], 0), "{notes:?}");
+    let px = render(&source, 200, 100, 0.0);
+    assert_eq!((pixel(&px, 200, 150, 90), pixel(&px, 200, 150, 30)), (red, none));
+    let (source, notes) = scene(vec![(87, vec![(parent, U(2)), (173, U(1)), (193, B(true))])]);
+    let y = json!({ "type": "Constraint", "constrain": "translation", "target": "leader", "axis": "y", "min": 0.0 });
+    assert_eq!((constraints(&source), notes.len()), (vec![x, y], 0), "{notes:?}");
+    // (So on a layout (409, place 9), whose constraints are put by the layout.)
+    let (source, _) = scene(vec![(409, vec![(parent, U(0)), (7, F(50.0)), (8, F(50.0))]), (87, vec![(parent, U(9)), (173, U(1)), (185, F(3.0))])]);
+    let axes: Vec<_> = constraints(&source).iter().map(|c| (c["axis"].clone(), c["factor"].clone())).collect();
+    assert_eq!(axes, [(json!("x"), Value::Null), (json!("y"), json!(3.0))], "{source}");
+    // (One that a bind changes (its strength, 172) stays one, which the bind would change
+    // alone: said.)
+    let (_, notes) = scene(vec![(87, vec![(parent, U(2)), (173, U(1)), (185, F(3.0))]), (447, vec![(586, U(172)), (588, D(vec![0, 0]))])]);
+    assert!(notes.contains(&"constraints that copy each axis at a rate of its own, keyed or bound (both are at the first's)".to_string()), "{notes:?}");
+    // (Limits of the axis it does not copy; limits that cross; one axis put within the
+    // parent: said. Copying nothing, or following nothing, it holds what it is on within
+    // limits, which Zuri has no way to: left, and said.)
     for (says, why) in [
-        (vec![(173, U(1)), (185, F(3.0))], "constraints that copy each axis at a rate of its own (both are at the first's)"),
-        (vec![(173, U(1)), (193, B(true))], "constraints with limits of their own on each axis, or on one they do not copy (the copied one's are kept)"),
+        // (Its second axis's own limits that cross, split.)
+        (
+            vec![(173, U(1)), (193, B(true)), (186, F(5.0)), (194, B(true)), (187, F(1.0))],
+            "constraints whose limits cross (Rive keeps to the least, Zuri to the most)",
+        ),
         (
             vec![(173, U(1)), (192, B(false)), (193, B(true))],
             "constraints with limits of their own on each axis, or on one they do not copy (the copied one's are kept)",

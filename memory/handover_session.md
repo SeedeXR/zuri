@@ -5,6 +5,33 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 12:36:17 - Session 4 (continued): a constraint's axes at rates or limits of their own
+
+**Found at the start of this unit.** a6259cf (Emit) on `ci`, its waiter running (an earlier form,
+5f462f3, was stopped and amended: its harness check failed on Windows). character-selection:
+"constraints that copy each axis at a rate of its own (both are at the first's)".
+
+**Done.** Importer only: a translation or scale Constraint that copies both axes, each at a rate
+or between limits of its own, is a Constraint of each axis (`axis` `x`, then `y` with its own
+`factor`, `min`, `max`): each keeps the axis it does not copy and its strength mixes axis by axis,
+so the two are the one. The second rides in the first as `then` until `drawn` or the layout's
+children take it out. One that keys or binds change stays one (they would change the first alone:
+"..., keyed or bound", said); a name is only on one that they reach, so the second needs none. The
+second axis's limits that cross are said. importing.md, todo (and its "events of states", now what
+is left of them), character-selection's notes.
+
+**Verified.** `import.rs: a_rive_file_comes_in_with_its_constraints` (rate: two Constraints and
+the square drawn at (150, 90), the leader's x and three times its y; limits: y's `min`; on a
+layout: x then y; bound: said; y's limits crossed: said). Mutations: 7 of 7 (the unpack in both
+places, y's rate and limits, the bind, the crossing), one dead branch found by its mutant and taken
+out (the second's name). Once, the whole import suite failed in
+`..._grouped_paths` at its `import_bytes(...).unwrap()` right after a `cargo fmt`, and passed alone
+and three times after: not explained. Reviews: ponytail (one rebind gone, `crossed`, one `rated`
+for both: taken); code review (of the whole tree: the Emit commit's findings went into it, see
+its entry; for this: the keyed lookup a range (taken), this entry, the todo's stale words).
+
+---
+
 ## 2026-12-05 11:53:54 - Session 4 (continued): a transition's or a listener's events past its first; nested artboards of none
 
 **Found at the start of this unit.** 89b9b6f and 2c51662 went to `main` (CI success, engines

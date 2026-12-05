@@ -1631,8 +1631,12 @@ impl<'a> Riv<'a> {
         let (mut drawn, mut constraints, mut index) = (Vec::new(), Vec::new(), BTreeMap::new());
         for child in self.inside[i].clone().into_iter().rev() {
             match self.drawable(child, i) {
-                // (And a Focus, which is no more drawn than a Constraint.)
-                Some(o) if o["type"] == "Constraint" || o["type"] == "Focus" => constraints.push(o),
+                // (And a Focus, which is no more drawn than a Constraint. One split by axis has
+                // its second `then`: it goes after it, as they are put back in order below.)
+                Some(mut o) if o["type"] == "Constraint" || o["type"] == "Focus" => {
+                    constraints.extend(o.as_object_mut().and_then(|o| o.remove("then")));
+                    constraints.push(o);
+                }
                 Some(mut o) => {
                     self.ruled(child, &mut o);
                     drawn.push(o);
@@ -1783,29 +1787,42 @@ impl<'a> Riv<'a> {
                     (true, false) => (x, 1),
                     _ => (y, 2),
                 };
-                Self::name_of(&mut o, "axis", axis, &["both", "x", "y"]);
-                if axis == 0 && x.1 != y.1 {
-                    self.leave("constraints that copy each axis at a rate of its own (both are at the first's)");
+                // (Each axis at a rate or between limits of its own: a Constraint of each, as they
+                // copy apart, the second `then`. Not one that keys or binds change, which would
+                // change the first alone: said.)
+                let apart = axis == 0 && (x.1 != y.1 || x.2 != y.2);
+                let split = apart && self.moving.range((i, 0)..(i + 1, 0)).next().is_none() && !objects_bound(self.objects, i);
+                Self::name_of(&mut o, "axis", if split { 1 } else { axis }, &["both", "x", "y"]);
+                if apart && !split && x.1 != y.1 {
+                    self.leave("constraints that copy each axis at a rate of its own, keyed or bound (both are at the first's)");
                 }
                 // (Zuri's limits are on what is copied, the same for both axes.)
                 let other = if axis == 2 { x } else { y };
-                if (axis == 0 && x.2 != y.2) || (axis != 0 && other.2.iter().any(Option::is_some)) {
+                if (apart && !split && x.2 != y.2) || (axis != 0 && other.2.iter().any(Option::is_some)) {
                     self.leave("constraints with limits of their own on each axis, or on one they do not copy (the copied one's are kept)");
                 }
                 if axis != 0 && from.u("destSpaceValue", 0) == 1 {
                     self.leave("constraints that put one axis within the parent and leave the other (Rive puts that one at 0, Zuri leaves it)");
                 }
-                let degrees = if kind == 1 { 180.0 / std::f64::consts::PI } else { 1.0 };
-                put(&mut o, "factor", num(copied.1), 1.0);
-                for (key, limit) in ["min", "max"].into_iter().zip(copied.2) {
-                    o.extend(limit.map(|limit| (key.to_string(), num(limit * degrees))));
-                }
-                if let [Some(min), Some(max)] = copied.2 {
-                    if min > max {
-                        self.leave("constraints whose limits cross (Rive keeps to the least, Zuri to the most)");
-                    }
+                let crossed = |limits: [Option<f64>; 2]| matches!(limits, [Some(min), Some(max)] if min > max);
+                if crossed(copied.2) || (split && crossed(y.2)) {
+                    self.leave("constraints whose limits cross (Rive keeps to the least, Zuri to the most)");
                 }
                 Self::name_of(&mut o, "minMaxSpace", from.u("minMaxSpaceValue", 0), &space);
+                // What is copied of an axis, at what rate, between what limits.
+                let degrees = if kind == 1 { 180.0 / std::f64::consts::PI } else { 1.0 };
+                let rated = |o: &mut Map<String, J>, (_, factor, limits): (bool, f64, [Option<f64>; 2])| {
+                    put(o, "factor", num(factor), 1.0);
+                    o.extend(["min", "max"].into_iter().zip(limits).filter_map(|(key, limit)| Some((key.to_string(), num(limit? * degrees)))));
+                };
+                if split {
+                    // (Of no name: one has a name only where keys or binds reach it.)
+                    let mut then = o.clone();
+                    then.insert("axis".into(), json!("y"));
+                    rated(&mut then, y);
+                    o.insert("then".into(), J::Object(then));
+                }
+                rated(&mut o, copied);
             }
             3 => {
                 // Put by a point of a Text's box, always given (Rive's is its corner unless
@@ -2729,6 +2746,8 @@ impl<'a> Riv<'a> {
             let Some(mut child) = made_child else { continue };
             self.ruled(at, &mut child);
             if child["type"] == "Constraint" || child["type"] == "Focus" {
+                // (One split by axis: its second after it, as they are put back in order.)
+                constraints.extend(child.as_object_mut().and_then(|o| o.remove("then")));
                 constraints.push(child);
                 continue;
             }

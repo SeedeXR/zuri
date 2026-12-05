@@ -292,7 +292,9 @@ What is imported:
   empty one), it is said.
 - Constraints, as Constraints of what they are on, in the order of the file: of a
   place, a turn or a size (which axes, at what rate, between what limits, with the
-  thing's own value on top, read and put on the artboard or within the parent); of
+  thing's own value on top, read and put on the artboard or within the parent; one
+  whose axes are at rates or between limits of their own is a Constraint of each axis,
+  as they copy apart, since 2026-12-05); of
   the whole (Transform: a Text is followed by a point of the box of its lines, and
   anything else by its place); of a distance (100 unless said); along the path of a
   Shape; and IK, reaching up as many bones as the file says. Rive bends an IK chain
@@ -648,7 +650,8 @@ What is not imported: the command says which of these a file has ("not imported:
   artboard's input or of a nested animation's speed: there it goes straight, said.
 - Of constraints: one with no target, or that copies no axis (Rive's holds what it is
   on within its limits; Zuri's always follows something); each axis at a rate or
-  between limits of its own (the copied one's, or the first's, are kept), limits on
+  between limits of its own where keys or binds change the constraint (they would
+  change the first axis's alone: the first's are kept), limits on
   an axis that is not copied, limits that cross (Rive keeps to the least, Zuri to
   the most), one axis put within the parent and the other left (Rive puts the other
   at 0); following the path of what is not a Shape, or along one within a parent
