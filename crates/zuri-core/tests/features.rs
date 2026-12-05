@@ -584,6 +584,24 @@ fn a_bind_when_changed_writes_what_a_listener_set_before_the_scene_settles() {
 }
 
 #[test]
+fn a_straight_gradient_mixes_its_stops_as_they_are() {
+    // From a transparent white to black: halfway a half-clear gray where the stops are mixed as
+    // they are (Rive's, a browser's), a half-clear black where premultiplied.
+    let middle = |straight: &str| {
+        let file = load(&format!(
+            r##"{{ "type": "Artboard", "width": 100, "height": 10, "children": [ {{ "type": "Shape", "x": 50, "y": 5, "children": [
+              {{ "type": "Rectangle", "width": 100, "height": 10 }},
+              {{ "type": "Fill", "children": [ {{ "type": "LinearGradient", "x0": -50, "x1": 50 {straight}, "children": [
+                {{ "type": "GradientStop", "position": 0, "color": "#ffffff00" }}, {{ "type": "GradientStop", "position": 1, "color": "#000000" }} ] }} ] }} ] }} ] }}"##
+        ));
+        pixels(&mut play(&file))(50, 5)
+    };
+    let (mixed, premultiplied) = (middle(r#", "straight": true"#), middle(""));
+    assert!(mixed[0].abs_diff(127) <= 3 && mixed[3].abs_diff(128) <= 3, "{mixed:?}");
+    assert!(premultiplied[0] == 0 && premultiplied[3].abs_diff(128) <= 3, "{premultiplied:?}");
+}
+
+#[test]
 fn a_bind_or_a_track_names_a_property_its_object_has() {
     // A Stroke has no `opacity` (a Shape has): binding it, or keying it, would do nothing.
     let scene = |stroke: &str, track: &str| {

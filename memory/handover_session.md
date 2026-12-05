@@ -5,6 +5,26 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-06 00:18:18 - Session 4 (continued): SVG's and Lottie's gradients `straight` too; a flat one not dithered
+
+**Done.** Measured in headless Chrome (scratch, `target/scratch/svgg`): a 200 px gradient from a
+transparent white to black over red, its middle pixel: Chrome's SVG (an `<img>` drawn into a
+canvas) 190,63,63; lottie-web 5.13.0's SVG renderer (by `npm pack`, its own folder) 190,63,63:
+both mix the stops as they are. Zuri had 127,0,0 for the SVG. The SVG and Lottie importers now
+set `straight` (the Lottie importer already merges colors and opacities at the places of both,
+which mixed as they are is lottie-web's two gradients): Zuri 191,64,64 for both. Docs: importing.md
+(SVG and Lottie), parity.md, the schema's text ("and SVG", now observed). The todo item gone.
+
+**Reviews.** Ponytail: a Lottie assert the exact JSON check already makes (taken). Code review
+(of 244c6a6 on `ci` too): taken, a flat `straight` gradient, or one at an opacity under 1, came
+out speckled (the fractions kept for the dither): two stops alike take the premultiplied path,
+and the alpha is mixed between the two's whole values (`raster.rs`'s flat-color test, mixed and
+at half the opacity; the mutant without the guard fails it); taken, a render test reads
+`straight` (`features.rs: a_straight_gradient_mixes_its_stops_as_they_are`, which fails with the
+read gone); taken, this trail with the measurements. Lite 98,849: LITE_LIMIT 99,000, in build.mjs.
+
+---
+
 ## 2026-12-05 23:54:18 - Session 4 (continued): a gradient's stops mixed as Rive's, `straight`; the samples against Rive
 
 **Done.** The reference page now takes `bind=1` (Rive's `autoBind`), and `target/scratch/cmp.sh`

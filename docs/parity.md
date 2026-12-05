@@ -18,7 +18,7 @@ Last updated 2026-12-03.
 | Rectangle (with corner radius, each corner's its own if it has one), ellipse, polygon, star | Done | `features.rs: geometry_kinds_and_stroke_options`, `a_rectangles_corners_may_each_have_a_radius` |
 | Pen paths (lines, cubics, quadratics, arcs) | Done | SVG path data; `geom.rs: svg_path_commands` |
 | Solid fills and strokes | Done | goldens |
-| Linear and radial gradients (animatable stops) | Done | `raster.rs`, goldens; stops mixed premultiplied, or as they are with `straight` (Rive's, as a browser's canvas: `raster.rs: a_straight_gradient...`) |
+| Linear and radial gradients (animatable stops) | Done | `raster.rs`, goldens; stops mixed premultiplied, or as they are with `straight` (Rive's, as a browser's canvas and SVG, and lottie-web; set by the three importers: `raster.rs: a_straight_gradient...`) |
 | Fill rules (non-zero, even-odd, clockwise) | Done | `features.rs`, `raster.rs`; a Rive path marked counter-clockwise or as a hole comes in drawn backwards for a clockwise fill, as Rive draws it (`import.rs: a_rive_file_comes_in_with_its_shapes`) |
 | Stroke caps (butt, round, square) and joins (miter, round, bevel) | Done | `geom.rs: trim_and_stroke`; miter limit fixed at 4 |
 | Trim path | Done | Sequential and synced modes, offset with wrap-around (`features.rs: synced_trim...`); of a fill too, what is left filled as if closed (`a_trimmed_fill_fills_what_is_left_of_its_path`; one that wraps past a closed path's start is filled in two pieces, Rive's joined). |

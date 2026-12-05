@@ -727,6 +727,9 @@ impl Lottie<'_> {
         let stops: Vec<J> = all.into_iter().map(|(t, color)| json!({ "type": "GradientStop", "position": num(t), "color": color })).collect();
         let radial = style["t"] == 2;
         let mut g = obj(if radial { "RadialGradient" } else { "LinearGradient" });
+        // (lottie-web mixes the colors and the opacities each on its own, as they are: so do
+        // these stops, at the places of both.)
+        g.insert("straight".into(), json!(true));
         self.set(&mut g, hint, "x0", &style["s"], 0, 0.0, time, 1.0);
         self.set(&mut g, hint, "y0", &style["s"], 1, 0.0, time, 1.0);
         if radial {

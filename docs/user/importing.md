@@ -65,7 +65,8 @@ element with a transform of its own, and what a `use` places, is one Shape that 
 
 What is imported: all basic shapes and paths (SVG's own rectangles, circles and so on
 arrive as paths), transforms, fills and strokes with opacity, fill rules, caps and joins,
-linear and radial gradients, group opacity, paint order.
+linear and radial gradients (their stops mixed as a browser mixes them, as they are:
+`straight`), group opacity, paint order.
 
 What is not imported yet: clip paths, masks, filters, patterns (drawn grey), embedded
 images, dashes, and text that has not been converted to outlines. A Node cannot skew: a
@@ -120,7 +121,8 @@ What is imported:
   clockwise rule as Rive's own renderer draws it, measured on 2026-12-01 against its
   WebGL2 renderer: a path wound the other way is a hole, or alone nothing; Rive's
   Canvas2D renderer draws it as nonzero), width, caps,
-  joins, a dash and a gap, linear and round gradients with their opacity stops. A style
+  joins, a dash and a gap, linear and round gradients with their opacity stops (mixed as
+  lottie-web mixes them, each as it is: `straight`). A style
   paints the shapes before it in its group, and the first style is on top. A trim path
   cuts the shapes before it (those of the groups before it too): the strokes that
   paint them are trimmed.

@@ -455,13 +455,16 @@ fn build_lut(lut: &mut Vec<[u16; 4]>, stops: &[(f32, u32)], opacity: f32, straig
                 // `straight`: the stops mixed as they are, then premultiplied (Rive's, as a
                 // browser's canvas), in f32, so that the fraction `fill` dithers with is kept.
                 // Interpolating premultiplied colors avoids dark fringes toward transparent stops.
-                let (pa, pb) = if straight {
+                // (Its alpha between the two's, whole at each, as premultiplied; and two alike
+                // are one flat color, which has nothing to dither.)
+                let (pa, pb) = (premul(a.1, opacity).map(f32::from), premul(b.1, opacity).map(f32::from));
+                let (pa, pb) = if straight && a.1 != b.1 {
                     let mix = |sh: u32| (a.1 >> sh & 255) as f32 * (1.0 - f) + (b.1 >> sh & 255) as f32 * f;
-                    let alpha = mix(24) * opacity.clamp(0.0, 1.0);
+                    let alpha = pa[3] + (pb[3] - pa[3]) * f;
                     let m = [mix(16) * alpha / 255.0, mix(8) * alpha / 255.0, mix(0) * alpha / 255.0, alpha];
                     (m, m)
                 } else {
-                    (premul(a.1, opacity).map(f32::from), premul(b.1, opacity).map(f32::from))
+                    (pa, pb)
                 };
                 std::array::from_fn(|ch| ((pa[ch] + (pb[ch] - pa[ch]) * f) * 256.0 + 0.5) as u16)
             }
@@ -842,18 +845,15 @@ mod tests {
                 assert!((got - ideal).abs() < 0.1, "vertical {vertical}, patch {i}: {got} vs {ideal}");
             }
         }
-        // A flat color has nothing to dither.
-        let flat = Paint::Gradient {
-            stops: &[(0.0, 0x80336699), (1.0, 0x80336699)],
-            inv: Mat::IDENTITY,
-            p0: pt(0.0, 0.0),
-            p1: pt(8.0, 0.0),
-            radius: None,
-            straight: false,
-        };
-        let (mut r, mut px) = surface(8, 8);
-        r.fill(&mut px, &square(0.0, 0.0, 8.0, 8.0), 0, &flat, 1.0, 0, 0.0, None);
-        assert!(px.chunks(4).all(|p| p == &px[..4]));
+        // A flat color has nothing to dither: premultiplied, mixed as it is, and two opaque
+        // stops at half the opacity.
+        let grad = |stops, straight| Paint::Gradient { stops, inv: Mat::IDENTITY, p0: pt(0.0, 0.0), p1: pt(8.0, 0.0), radius: None, straight };
+        let (half, whole) = ([(0.0, 0x80336699), (1.0, 0x80336699)], [(0.0, 0xff336699), (1.0, 0xff336699)]);
+        for (paint, opacity) in [(grad(&half, false), 1.0), (grad(&half, true), 1.0), (grad(&whole, true), 0.5)] {
+            let (mut r, mut px) = surface(8, 8);
+            r.fill(&mut px, &square(0.0, 0.0, 8.0, 8.0), 0, &paint, opacity, 0, 0.0, None);
+            assert!(px.chunks(4).all(|p| p == &px[..4]));
+        }
     }
 
     #[test]

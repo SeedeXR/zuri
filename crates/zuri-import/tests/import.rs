@@ -91,6 +91,8 @@ fn svg_shapes_fills_strokes_and_gradients() {
     std::fs::write(dir.join("art.svg"), svg).unwrap();
     let source = zuri_import::import_file(&dir.join("art.svg")).unwrap();
     assert!(source.contains("\"name\": \"dot\""), "ids become names");
+    // (A browser mixes an SVG's stops as they are: toward a transparent white, white.)
+    assert!(source.contains("\"straight\": true"), "{source}");
     let px = render(&source, 200, 100, 0.0);
     assert_eq!(pixel(&px, 200, 50, 50), [0x00, 0xcc, 0x66, 0xff]);
     assert_eq!(pixel(&px, 200, 150, 50), [0, 0, 0, 128], "group transform and opacity are applied");
@@ -390,7 +392,7 @@ fn a_lottie_animation_comes_in_with_its_layers_and_keys() {
     // (A round gradient is as wide as from its start to its end.)
     assert_eq!(
         under[1],
-        json!({ "type": "Fill", "children": [{ "type": "RadialGradient", "radius": 5.0, "children": [
+        json!({ "type": "Fill", "children": [{ "type": "RadialGradient", "radius": 5.0, "straight": true, "children": [
             { "type": "GradientStop", "position": 0.0, "color": "#ffffff" }, { "type": "GradientStop", "position": 1.0, "color": "#000000" }] }] })
     );
     let shape = &source["children"][0]["children"][1]["children"];

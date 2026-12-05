@@ -69,7 +69,9 @@ mkdirSync(dist, { recursive: true });
 // 98,582 here against 98,432, and 98,731 once rustfmt had moved its lines (CI measures about
 // 125 more); mixed to whole 8-bit values, 98,438, but that lost the fraction `fill` dithers
 // with (banding); each channel worked out alone in f32, 98,684.
-const LITE_LIMIT = 98_900; // bytes, brotli: a tripwire, not the budget (100 KB)
+// Raised to 99,000 on 2026-12-06: a `straight` gradient of two stops alike is one flat color
+// again (not speckled by the dither), its alpha between the two's whole values: 98,849 here.
+const LITE_LIMIT = 99_000; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

@@ -69,14 +69,17 @@ fn paint(p: &usvg::Paint, opacity: f32, t: &Transform, zoom: f32, out: &mut Map<
         usvg::Paint::LinearGradient(g) => {
             let t = t.pre_concat(g.transform());
             let ((x0, y0), (x1, y1)) = (map(&t, g.x1(), g.y1()), map(&t, g.x2(), g.y2()));
-            out.insert("children".into(), json!([{ "type": "LinearGradient", "x0": n(x0), "y0": n(y0), "x1": n(x1), "y1": n(y1), "children": stops(g) }]));
+            out.insert(
+                "children".into(),
+                json!([{ "type": "LinearGradient", "x0": n(x0), "y0": n(y0), "x1": n(x1), "y1": n(y1), "straight": true, "children": stops(g) }]),
+            );
         }
         usvg::Paint::RadialGradient(g) => {
             let t = t.pre_concat(g.transform());
             let (cx, cy) = map(&t, g.cx(), g.cy());
             out.insert(
                 "children".into(),
-                json!([{ "type": "RadialGradient", "x0": n(cx), "y0": n(cy), "radius": n(g.r().get() * mean_scale(&t)), "children": stops(g) }]),
+                json!([{ "type": "RadialGradient", "x0": n(cx), "y0": n(cy), "radius": n(g.r().get() * mean_scale(&t)), "straight": true, "children": stops(g) }]),
             );
         }
         // Not representable yet: fall back to mid grey so the shape stays visible.
