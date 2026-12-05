@@ -279,9 +279,12 @@ An event can carry a sound (an `AudioAsset` in the file, see the
 [format guide](../../docs/user/format.md)). In play mode the player plays it, before it invokes
 `OnEvent`, with `PlayOneShot` on its `AudioSource` at the event's volume. Assign an
 `AudioSource` of your own to send the sounds to a mixer group or to place them in the world;
-set `Muted` to play none. The sound must be an uncompressed WAV file (PCM of 8, 16, 24 or 32
-bits, or 32-bit float): that is what can be decoded from bytes at run time, and any other
-format is skipped, with a warning when the file is imported and when the sound is first due. With the wrappers, `ZuriInstance.TryGetEventSound(index, out
+set `Muted` to play none. An uncompressed WAV file (PCM of 8, 16, 24 or 32 bits, or 32-bit
+float) is decoded from its bytes at once; an MP3 or an Ogg Vorbis is decoded by Unity in the
+background, from a file in `Application.temporaryCachePath`, which the player starts as it
+begins (`ZuriAsset.PrepareSounds`; until it is ready the sound is skipped). Any other format
+(FLAC, a compressed WAV) is skipped, with a warning when the file is imported and when the
+sound is first due. On WebGL only WAV plays. With the wrappers, `ZuriInstance.TryGetEventSound(index, out
 sound, out volume)` gives the id of the sound of an event from the last `PollEvents`,
 `ZuriFile.SoundId(index)` lists the ids, `ZuriFile.GetEncodedSound(id)` gives a sound's bytes
 and `ZuriAsset.GetSound(id)` the decoded `AudioClip`.
@@ -362,7 +365,7 @@ an error instead of playing.
 - **Pointer release outside the artboard**: listeners without a target only fire inside the
   artboard, so an artboard that clears its "pressed" state on `up` can stay pressed when the
   pointer is released outside it. This is runtime behavior, not specific to Unity.
-- **Sounds** must be uncompressed WAV; MP3, OGG and the rest are not played (see [Events](#events)).
+- **Sounds** are uncompressed WAV, MP3 or Ogg Vorbis (WAV only on WebGL); FLAC and the rest are not played (see [Events](#events)).
   A sound cannot be stopped, looped or pitched.
 - **One pointer.** There is no multi-touch: the scene follows the pointer that pressed, and a second finger is not the scene's (see [Pointer input](#pointer-input)).
 - **No keyboard focus.** Keys are not forwarded automatically; see [Key input](#key-input).

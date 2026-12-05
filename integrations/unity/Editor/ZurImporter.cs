@@ -25,9 +25,10 @@ namespace Zuri.Editor
                 ctx.SetMainObject(asset);
                 for (int i = 0; i < asset.File.SoundCount; i++)
                 {
-                    if (!ZuriWav.TryDecode(asset.File.GetEncodedSound(asset.File.SoundId(i)), out _, out _, out _))
+                    ReadOnlySpan<byte> sound = asset.File.GetEncodedSound(asset.File.SoundId(i));
+                    if (!ZuriWav.TryDecode(sound, out _, out _, out _) && ZuriWav.Compressed(sound) == null)
                     {
-                        ctx.LogImportWarning("Zuri: sound " + i + " of '" + ctx.assetPath + "' is not an uncompressed WAV file, the one format Unity can decode at run time, and will not be played.");
+                        ctx.LogImportWarning("Zuri: sound " + i + " of '" + ctx.assetPath + "' is none Unity decodes at run time (uncompressed WAV, MP3, Ogg Vorbis), and will not be played.");
                     }
                 }
             }

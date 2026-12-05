@@ -5433,10 +5433,10 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                                 // ponytail: the curve's handles bound it (its hull), so a swing that
                                 // nears nothing without reaching it is said as well; solve the cubic if that bites.
                                 || keys.windows(2).any(|pair| {
-                                    let (Some(from), Some(to)) = (pair[0]["value"].as_f64(), pair[1]["value"].as_f64()) else { return false };
                                     let ys = ["easeY1", "easeY2"].map(|y| pair[0][y].as_f64());
+                                    let swings = |(from, to): (f64, f64)| ys.iter().flatten().any(|y| from + (to - from) * y <= 0.0);
                                     pair[0]["interp"].as_str().is_some_and(|interp| interp.starts_with("elastic"))
-                                        || ys.iter().flatten().any(|y| from + (to - from) * y <= 0.0)
+                                        || pair[0]["value"].as_f64().zip(pair[1]["value"].as_f64()).is_some_and(swings)
                                 })) =>
                     {
                         r.leave(TEXT_SIZE)

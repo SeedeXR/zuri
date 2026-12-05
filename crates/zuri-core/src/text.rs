@@ -375,7 +375,10 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
         let spaces = line[..last].iter().filter(|g| glyphs[**g].1 == ' ').count();
         let room = if spaces > 0 { width - measure(&glyphs, &line[..=last]) - spans[glyphs[line[last]].0].spacing } else { 0.0 };
         let gap = room.max(0.0) / spaces.max(1) as f32;
-        wide += gap * spaces as f32;
+        // (Stretched, it reaches as far as its last letter: not its spaces after it.)
+        if gap > 0.0 {
+            wide = measure(&glyphs, &line[..=last]) + gap * spaces as f32;
+        }
         reach = (reach.0.min(x), reach.1.max(x + wide));
         for (at, &g) in line.iter().enumerate() {
             if at > 0 {

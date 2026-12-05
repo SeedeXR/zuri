@@ -210,6 +210,28 @@ namespace Zuri.Tests
             }
         }
 
+        // Tests~/Fixtures/sounds.json: the same click as an MP3 (mono) and an Ogg Vorbis
+        // (stereo), at 22,050 Hz: Unity decodes each in the background, once.
+        [UnityTest]
+        public IEnumerator Asset_DecodesMp3AndOggInTheBackground()
+        {
+            ZuriAsset asset = Load("sounds.zur");
+            uint mp3 = asset.File.SoundId(0), ogg = asset.File.SoundId(1);
+            asset.PrepareSounds();
+            float until = Time.realtimeSinceStartup + 10f;
+            while ((asset.GetSound(mp3) == null || asset.GetSound(ogg) == null) && Time.realtimeSinceStartup < until)
+            {
+                yield return null;
+            }
+            AudioClip a = asset.GetSound(mp3), b = asset.GetSound(ogg);
+            Assert.IsNotNull(a, "the MP3 was decoded");
+            Assert.IsNotNull(b, "the Ogg Vorbis was decoded");
+            Assert.AreEqual((1, 22050), (a.channels, a.frequency));
+            Assert.AreEqual((2, 22050), (b.channels, b.frequency));
+            Assert.That(a.length > 0.04f && a.length < 0.2f && b.length > 0.04f && b.length < 0.2f, a.length + " s, " + b.length + " s");
+            Assert.AreSame(a, asset.GetSound(mp3), "decoded once");
+        }
+
         // examples/sound.json: firing "tap" reports an event that plays the file's one sound, a
         // 60 ms click (1,323 samples of 16-bit mono at 22,050 Hz), and pulses for 0.3 s.
         [UnityTest]

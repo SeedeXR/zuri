@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using UnityEngine;
+using UnityEngine.Networking;
 
 namespace Zuri
 {
@@ -62,6 +63,7 @@ namespace Zuri
         byte[] _fileBytes;
         // The file's sounds as clips, by audio asset id: null for one that cannot be decoded.
         readonly Dictionary<uint, AudioClip> _sounds = new Dictionary<uint, AudioClip>();
+        readonly Dictionary<uint, UnityWebRequest> _loading = new Dictionary<uint, UnityWebRequest>();
 
         /// <summary>The file's artboards, in file order.</summary>
         public IReadOnlyList<ZuriArtboardInfo> Artboards => artboards;
@@ -170,28 +172,109 @@ namespace Zuri
 
         /// <summary>
         /// The clip for the audio asset with this id (what <see cref="ZuriInstance.TryGetEventSound"/>
-        /// reports), decoded on first use and shared by every player of this asset. Null for a
-        /// sound Unity cannot decode from bytes at run time: only uncompressed WAV can be.
+        /// reports), decoded on first use and shared by every player of this asset. An
+        /// uncompressed WAV is decoded at once; an MP3 or an Ogg Vorbis in the background, by
+        /// Unity (null until it is ready: <see cref="PrepareSounds"/> starts them early). Null
+        /// for a sound Unity cannot decode at run time (a FLAC, a compressed WAV).
         /// </summary>
         public AudioClip GetSound(uint id)
         {
             ZuriFile file = File;
-            if (_sounds.TryGetValue(id, out AudioClip clip))
+            if (_sounds.TryGetValue(id, out AudioClip clip) || _loading.ContainsKey(id))
             {
                 return clip;
             }
-            if (ZuriWav.TryDecode(file.GetEncodedSound(id), out float[] samples, out int channels, out int sampleRate))
+            ReadOnlySpan<byte> encoded = file.GetEncodedSound(id);
+            string compressed = ZuriWav.Compressed(encoded);
+            if (ZuriWav.TryDecode(encoded, out float[] samples, out int channels, out int sampleRate))
             {
                 clip = AudioClip.Create(name + " sound " + id, samples.Length / channels, channels, sampleRate, false);
                 clip.hideFlags = HideFlags.HideAndDontSave;
                 clip.SetData(samples, 0);
             }
+            else if (compressed != null)
+            {
+                if (Load(id, encoded.ToArray(), compressed))
+                {
+                    return null;
+                }
+            }
             else
             {
-                Debug.LogWarning("Zuri: sound " + id + " of '" + name + "' is not an uncompressed WAV file, the one format that can be decoded at run time, and will not be played.", this);
+                Debug.LogWarning("Zuri: sound " + id + " of '" + name + "' is none Unity decodes at run time (uncompressed WAV, MP3, Ogg Vorbis), and will not be played.", this);
             }
             _sounds[id] = clip;
             return clip;
+        }
+
+        /// <summary>
+        /// Starts decoding each of the file's sounds that Unity decodes in the background (an MP3,
+        /// an Ogg Vorbis), so that it is ready by the time an event plays it. A player does this as
+        /// it starts in play mode.
+        /// </summary>
+        public void PrepareSounds()
+        {
+            ZuriFile file = File;
+            for (int i = 0; i < file.SoundCount; i++)
+            {
+                // (A WAV is decoded at once when it is first played: not here, all of them.)
+                if (ZuriWav.Compressed(file.GetEncodedSound(file.SoundId(i))) != null)
+                {
+                    GetSound(file.SoundId(i));
+                }
+            }
+        }
+
+        // Unity decodes a compressed sound only from a URL: through a file of the cache, named by
+        // what it holds, so that a sound is written once and kept for the next time (none piles
+        // up). False, and said, where that file cannot be written.
+        // ponytail: not on WebGL, which has no file:// to read; the browser's decoder would be the way there.
+        bool Load(uint id, byte[] encoded, string kind)
+        {
+            UnityWebRequest request;
+            try
+            {
+                string path = System.IO.Path.Combine(Application.temporaryCachePath, "zuri-" + Hash128.Compute(encoded) + "." + kind);
+                if (!System.IO.File.Exists(path) || new System.IO.FileInfo(path).Length != encoded.Length)
+                {
+                    System.IO.File.WriteAllBytes(path, encoded);
+                }
+                request = UnityWebRequestMultimedia.GetAudioClip(new Uri(path).AbsoluteUri, kind == "ogg" ? AudioType.OGGVORBIS : AudioType.MPEG);
+            }
+            catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException)
+            {
+                Debug.LogWarning("Zuri: sound " + id + " of '" + name + "' could not be written for Unity to decode (" + e.Message + "), and will not be played.", this);
+                return false;
+            }
+            _loading[id] = request;
+            request.SendWebRequest().completed += _ =>
+            {
+                try
+                {
+                    // (Let go of meanwhile: the file was released, and this is no longer its.)
+                    if (!_loading.TryGetValue(id, out UnityWebRequest current) || current != request)
+                    {
+                        return;
+                    }
+                    _loading.Remove(id);
+                    AudioClip clip = request.result == UnityWebRequest.Result.Success ? DownloadHandlerAudioClip.GetContent(request) : null;
+                    if (clip != null)
+                    {
+                        clip.name = name + " sound " + id;
+                        clip.hideFlags = HideFlags.HideAndDontSave;
+                    }
+                    else
+                    {
+                        Debug.LogWarning("Zuri: sound " + id + " of '" + name + "' could not be decoded (" + request.error + "), and will not be played.", this);
+                    }
+                    _sounds[id] = clip;
+                }
+                finally
+                {
+                    request.Dispose();
+                }
+            };
+            return true;
         }
 
         void OnDisable()
@@ -210,6 +293,9 @@ namespace Zuri
         {
             _file?.Dispose();
             _file = null;
+            var loading = _loading.Values.ToList();
+            _loading.Clear();
+            loading.ForEach(request => request.Abort());
             foreach (AudioClip clip in _sounds.Values)
             {
                 if (clip != null)

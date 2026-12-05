@@ -131,7 +131,7 @@ namespace Zuri
 
         /// <summary>
         /// Keeps the sounds of the artboard's events quiet. An event that names a sound plays it in
-        /// play mode, through <see cref="AudioSource"/>. Sounds must be uncompressed WAV files.
+        /// play mode, through <see cref="AudioSource"/>. Sounds may be uncompressed WAV, MP3 or Ogg Vorbis (see <see cref="ZuriAsset.GetSound"/>).
         /// </summary>
         public bool Muted
         {
@@ -182,6 +182,10 @@ namespace Zuri
             {
                 ZuriFile file = asset.File;
                 _instance = string.IsNullOrEmpty(artboard) ? file.CreateInstance() : file.CreateInstance(artboard);
+                if (Application.isPlaying)
+                {
+                    asset.PrepareSounds();
+                }
             }
             catch (Exception e) when (e is ZuriException || e is DllNotFoundException)
             {

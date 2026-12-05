@@ -21,6 +21,7 @@ scenes=(
   "$unity/Tests~/Fixtures/image.json $unity/Tests/Editor/image.zur"
   "$unity/Tests~/Fixtures/enum.json $unity/Tests/Editor/enum.zur"
   "examples/sound.json $unity/Tests/Editor/sound.zur"
+  "$unity/Tests~/Fixtures/sounds.json $unity/Tests/Editor/sounds.zur"
   "$unreal/fixtures/scroll.json $unity/Tests/Editor/scroll.zur"
   "$unreal/fixtures/script.json $unity/Tests/Editor/script.zur"
   "$unreal/fixtures/focus.json $unity/Tests/Editor/focus.zur"

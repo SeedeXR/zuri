@@ -306,6 +306,18 @@ fn text_keeps_to_its_box() {
     // (A line that a wrap ends in a space (two after "three") stretches to its last letter;
     // with letters spaced 4 apart, as Rive's, that letter's spacing is left at its end.)
     let spaced = ink(r#""width": 150, "align": "justify","#, "one two three  four");
+    // (And its box reaches no further than its last letter for that space: a node held to
+    // the box's right edge stands at the box's 150.)
+    let file = compile(
+        r##"{ "zuri": 1, "children": [ { "type": "FontAsset", "name": "Outfit", "bytes": "@assets/Outfit.ttf" },
+          { "type": "Artboard", "width": 300, "height": 200, "children": [
+            { "type": "Text", "name": "t", "asset": "Outfit", "text": "one two three  four", "size": 20, "x": 20, "y": 20, "width": 150, "align": "justify", "children": [ { "type": "Fill", "color": "#ffffff" } ] },
+            { "type": "Node", "name": "pin", "children": [ { "type": "Constraint", "constrain": "transform", "target": "t", "originX": 1, "originY": 0 } ] } ] } ] }"##,
+    );
+    let mut inst = Instance::new(&file, 0).unwrap();
+    inst.advance(0.0);
+    let pin = inst.file().objects.iter().position(|o| o.str(zuri_core::schema::p::NAME) == Some("pin")).unwrap() as u32;
+    assert!((inst.world_matrix(pin).unwrap().tx - 170.0).abs() < 0.01, "{}", inst.world_matrix(pin).unwrap().tx);
     let apart = ink(r#""width": 150, "align": "justify", "letterSpacing": 4,"#, words);
     assert!((147..=150).contains(&spaced.0[2]) && (143..=146).contains(&apart.0[2]), "{spaced:?} {apart:?}");
     let kept = ink(r#""width": 150, "height": 24, "overflow": "hidden", "align": "justify","#, words);

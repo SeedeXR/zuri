@@ -5,6 +5,39 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 11:15:08 - Session 4 (continued): MP3 and Ogg Vorbis in Unity
+
+**Found at the start of this unit.** Rive files carry their sounds as MP3 (studiorun's 40), and
+Unity played uncompressed WAV only, so they were silent there. 89b9b6f (justify) waits behind
+2a1bb91 (sounds) on `ci`.
+
+**Done.** Unity package: `ZuriAsset.GetSound` decodes an MP3 or an Ogg Vorbis through Unity's own
+decoder (`UnityWebRequestMultimedia` from a file of `Application.temporaryCachePath`, named by a
+hash of the bytes and kept, so none piles up), in the background, once; null until ready.
+`ZuriAsset.PrepareSounds` starts the compressed ones, and a player calls it as it starts in play
+mode. `ZuriWav.Compressed` tells them by their first bytes (an ID3 tag, or an MPEG frame of a
+layer: not AAC; an Ogg whose first packet is Vorbis's: not Opus or FLAC). The importer warns only
+for what is none of the three. A cache file that cannot be written is said and the sound left
+out (the code review's important finding: it threw through `Rebuild`). Not on WebGL (no file://
+there: `ponytail:` note). The package depends on `com.unity.modules.unitywebrequestaudio`.
+Fixture `Tests~/Fixtures/sounds.json` (click.mp3 32 kb/s mono, click.ogg stereo, from
+examples/assets/click.wav by ffmpeg), compiled by build-engine-scenes. verify-engines expects 7
+PlayMode tests. From the same review, in the justify change: a stretched line's box reaches its
+last letter, not a space after it (a Constraint held to the Text's right edge stood 4 past it);
+the elastic check of a Text size key runs before the values are read. Docs: format.md,
+importing.md, parity.md, the Unity README and CHANGELOG, todo.
+
+**Verified.** Engine gate: Unity EditMode 24, PlayMode 7 in Gamma and Linear
+(`Asset_DecodesMp3AndOggInTheBackground`: channels, rate, length 0.04..0.2 s, decoded once), the
+dotnet harness (`sounds:` checks: MP3 tagged or a frame, Ogg Vorbis; not Opus, a cut-off Ogg, AAC,
+WAV, FLAC, junk). Mutations: harness 2 of 2, then 2 of 3 (the third, the Ogg page's segment
+count, was dead: Vorbis's first page is one segment, so it is a constant now); justify 8 of 8
+with the box. Not covered by a test: the player's own call of `PrepareSounds` (the asset test
+calls it). Reviews: ponytail "Lean already"; code review (1 important, 7 nits): all taken; its
+README nit (naming the cache path) kept, as where the files go is worth saying.
+
+---
+
 ## 2026-12-05 10:59:29 - Session 4 (continued): justified text
 
 **Found at the start of this unit.** 535f2ad (listeners) went to `main` (CI success, engines exit

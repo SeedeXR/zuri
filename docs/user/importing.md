@@ -419,7 +419,7 @@ What is imported:
 - Events, by their names; one that opens a link has its address; one that plays a sound
   (an AudioEvent, since 2026-12-05) names it, the sound in the document with its bytes as
   the file has them (MP3, FLAC, WAV: the web player and Unreal decode and play it as the
-  event is reported; Unity plays uncompressed WAV only, see `docs/parity.md`, Audio); one of no sound plays none, and a sound the file has no bytes of (hosted
+  event is reported; Unity WAV, MP3 and Ogg Vorbis, not FLAC: see `docs/parity.md`, Audio); one of no sound plays none, and a sound the file has no bytes of (hosted
   elsewhere), or one no event plays, is said. An event keyed in
   an animation is a Cue of it; a transition and a listener report the one they fire.
 - The machine an artboard says is played is the first, which is the one Zuri plays.

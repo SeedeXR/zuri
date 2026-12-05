@@ -4,6 +4,12 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the package uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Sounds in MP3 and Ogg Vorbis, decoded by Unity in the background (`ZuriAsset.PrepareSounds`, which a player calls as it starts in play mode; `ZuriWav.Compressed`). The package now depends on `com.unity.modules.unitywebrequestaudio`.
+
 ## [0.1.0] - 2026-11-15
 
 ### Added

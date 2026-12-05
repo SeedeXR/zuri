@@ -257,7 +257,21 @@ namespace Zuri.Harness
                 // Not a sound this reads: nothing is thrown.
                 Check(!ZuriWav.TryDecode(Wav(85, 16, new byte[4]), out samples, out channels, out sampleRate), "wav: a compressed format is refused");
                 Check(!ZuriWav.TryDecode(new byte[] { 1, 2, 3 }, out samples, out channels, out sampleRate) && !ZuriWav.TryDecode(file.GetEncodedSound(file.SoundId(0)).Slice(0, 40), out samples, out channels, out sampleRate), "wav: junk and a cut-off file are refused");
+                Check(ZuriWav.Compressed(new byte[] { 0x49, 0x44, 0x33, 4 }) == "mp3" && ZuriWav.Compressed(new byte[] { 0xFF, 0xF3, 0x40 }) == "mp3" && ZuriWav.Compressed(Ogg("\u0001vorbis")) == "ogg", "sounds: MP3 (tagged or a frame) and Ogg Vorbis told");
+                Check(ZuriWav.Compressed(Ogg("OpusHead")) == null && ZuriWav.Compressed(new byte[] { 0x4F, 0x67, 0x67, 0x53 }) == null && ZuriWav.Compressed(new byte[] { 0xFF, 0xF1, 0x50 }) == null, "sounds: an Ogg Opus, a cut-off Ogg and an AAC are not");
+                Check(ZuriWav.Compressed(file.GetEncodedSound(file.SoundId(0))) == null && ZuriWav.Compressed(new byte[] { 0x66, 0x4C, 0x61, 0x43 }) == null && ZuriWav.Compressed(new byte[] { 0xFF }) == null && ZuriWav.Compressed(new byte[] { 0xFF, 0x1F }) == null, "sounds: a WAV, a FLAC and junk are not");
             }
+        }
+
+        // The first page of an Ogg stream (one segment) whose first packet starts with `packet`.
+        static byte[] Ogg(string packet)
+        {
+            var page = new byte[28 + packet.Length];
+            System.Text.Encoding.ASCII.GetBytes("OggS").CopyTo(page, 0);
+            page[26] = 1;
+            page[27] = (byte)packet.Length;
+            System.Text.Encoding.ASCII.GetBytes(packet).CopyTo(page, 28);
+            return page;
         }
 
         // A mono WAV file at 8,000 Hz holding `data`.

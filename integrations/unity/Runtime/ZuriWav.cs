@@ -4,7 +4,8 @@ namespace Zuri
 {
     /// <summary>
     /// Reads uncompressed WAV files: the one sound format that can be decoded from bytes at run
-    /// time without the engine's importers. No <c>UnityEngine</c> here, so plain dotnet tests it.
+    /// time without the engine's importers; and tells the compressed ones Unity decodes from a
+    /// file (MP3, Ogg Vorbis). No <c>UnityEngine</c> here, so plain dotnet tests it.
     /// </summary>
     public static class ZuriWav
     {
@@ -66,6 +67,25 @@ namespace Zuri
                 at = start + length + (length & 1);
             }
             return false;
+        }
+
+        /// <summary>
+        /// The kind of a compressed sound that Unity decodes itself at run time, by its first
+        /// bytes: "mp3" (an ID3 tag or an MPEG audio frame) or "ogg" (an Ogg Vorbis stream); null
+        /// for anything else (a WAV, a FLAC, an AAC, an Ogg Opus).
+        /// </summary>
+        public static string Compressed(ReadOnlySpan<byte> sound)
+        {
+            // (An Ogg stream's first packet says what it holds: Vorbis, not Opus or FLAC. Vorbis
+            // has it alone on the first page, in one segment, after the page's 28 bytes.)
+            const int packet = 28;
+            if (sound.Length >= 4 && Tag(sound, 0, "OggS"))
+            {
+                return sound.Length >= packet + 7 && sound[packet] == 1 && Tag(sound, packet + 1, "vorb") && sound[packet + 5] == 'i' && sound[packet + 6] == 's' ? "ogg" : null;
+            }
+            // (An MPEG audio frame of a layer: AAC's ADTS frames say layer 0.)
+            bool tagged = sound.Length >= 3 && sound[0] == 'I' && sound[1] == 'D' && sound[2] == '3';
+            return tagged || (sound.Length >= 2 && sound[0] == 0xFF && (sound[1] & 0xE0) == 0xE0 && (sound[1] & 0x06) != 0) ? "mp3" : null;
         }
 
         static bool Tag(ReadOnlySpan<byte> data, int at, string tag)

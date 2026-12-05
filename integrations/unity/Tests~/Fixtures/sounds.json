@@ -1,0 +1,14 @@
+{
+  "zuri": 1,
+  "children": [
+    { "type": "AudioAsset", "name": "mp3", "bytes": "@click.mp3" },
+    { "type": "AudioAsset", "name": "ogg", "bytes": "@click.ogg" },
+    {
+      "type": "Artboard", "name": "S", "width": 10, "height": 10,
+      "children": [
+        { "type": "Event", "name": "mp3", "asset": "mp3" },
+        { "type": "Event", "name": "ogg", "asset": "ogg" }
+      ]
+    }
+  ]
+}
