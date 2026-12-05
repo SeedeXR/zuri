@@ -5,6 +5,36 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 18:02:27 - Session 4 (continued): a Bind that writes when it changes, `whenChanged`
+
+**Found at the start of this unit.** 3bfca3c went to `main`; 04e6a49 (`dashRound`) on `ci`, its
+waiter running. futuristic: "binds of what an animation keys (Rive's animation has it until the
+value changes; Zuri's bind, every frame) (3)".
+
+**Done.** Core: a Bind's `whenChanged` (key 210): a Bind to the object writes only when what it
+writes changes (and at first), so what an animation keys in between stays, as Rive's bind writes
+when its Property changes; what it last wrote is kept in the two-way Bind's record (`synced`,
+the ponytail review's cut: a field of its own and a text's pointer went). A `ponytail:` note
+names the ceiling: a change of the Property that rounds or limits to the same value writes
+nothing (Rive's writes it again). Lite 98,037 to 98,211: `LITE_LIMIT` 98,400, the forms in
+build.mjs (the owner's call of 2026-12-05: each Milestone 1 gap raises it with its reason, until
+the 100 KB budget is spent: auto-memory `lite-budget-keep-on-m1`). Importer: a bind of what an
+animation keys is `whenChanged`; the note is gone. From the code review, in 04e6a49's code: an
+offset that wraps to the whole length starts the pattern at the start (a closed path's join was
+lost there); the restart puts `walked` at it, so it fires once; the hostile-dash bound is tested
+both ways. schema (Bind, `whenChanged`), format.md, importing.md, todo, futuristic's notes.
+
+**Verified.** `features.rs: a_bind_when_changed_leaves_what_keys_it_in_between` (every frame: 10,
+10, 20; `whenChanged`: 10, the keys' 50, 20), `..._dash_pattern...` (an offset of 1e-7 on the
+closed square: one joined dash), `import.rs: ..._view_model` (`whenChanged` on the keyed place).
+Mutations: 3 of 3 (the first form's), 2 of 2 (the record's), 1 of 1 (the whole length); the
+double restart has no test (it needs a float that lands a hair short). Reviews: ponytail (the
+two-way record reused: taken, 98,247 to 98,211); code review (3 important: the whole length,
+the restart once, taken; what it writes against the Property, said in the docs and the
+`ponytail:` note; 4 nits: taken, the tripwire's raise cited to the owner's recorded call).
+
+---
+
 ## 2026-12-05 17:44:09 - Session 4 (continued): Rive's dashes, `dashRound`
 
 **Found at the start of this unit.** 3bfca3c (a color Bind's `mul`) on `ci`, its waiter running.

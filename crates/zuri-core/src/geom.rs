@@ -672,7 +672,9 @@ pub fn dash(cs: &[Contour], on: f32, off: f32, offset: f32, round: bool) -> Vec<
         let pts = open(c);
         // (Round, it begins again at `at`; before it, it is where going on from the end has it.)
         let length = if round { self::length(std::slice::from_ref(c)) } else { 0.0 };
+        // (An offset that wraps to the whole length is none: the pattern starts at the start.)
         let (mut walked, at) = (0.0, if length > 0.0 { wrap(-offset, length) } else { 0.0 });
+        let at = if at >= length { 0.0 } else { at };
         let mut phase = if !round {
             wrap(offset, period)
         } else if at > 0.0 {
@@ -703,7 +705,8 @@ pub fn dash(cs: &[Contour], on: f32, off: f32, offset: f32, round: bool) -> Vec<
                     if drawing {
                         out.push(Contour { pts: std::mem::take(&mut piece), closed: false });
                     }
-                    (piece, phase) = (vec![p], 0.0);
+                    // (Once: `walked` is put at it, so no hair short of it starts it again.)
+                    (piece, phase, walked) = (vec![p], 0.0, at);
                 } else if to_toggle <= remaining {
                     if drawing {
                         out.push(Contour { pts: std::mem::take(&mut piece), closed: false });
@@ -1007,7 +1010,7 @@ mod tests {
         let shifted = dash(&line, 10.0, 10.0, 5.0, false);
         assert!((shifted[0].pts.last().unwrap().x - 5.0).abs() < 1e-3 && (shifted[1].pts[0].x - 15.0).abs() < 1e-3);
         assert_eq!(dash(&line, 0.0, 5.0, 0.0, false).len(), 1, "no dash length means a solid line");
-        assert!(dash(&line, 1e-9, 1e-9, 0.0, true).len() <= 65_536);
+        assert!(dash(&line, 1e-9, 1e-9, 0.0, false).len() <= 65_536 && dash(&line, 1e-9, 1e-9, 0.0, true).len() <= 65_536);
     }
 
     #[test]

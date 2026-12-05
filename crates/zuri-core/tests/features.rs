@@ -487,6 +487,35 @@ fn a_dash_pattern_starts_at_its_offset_and_goes_round_once() {
     let joined = dashes.iter().find(|c| c.pts.len() > 3).expect("a dash across the start");
     let ends = |p: zuri_core::geom::P| (p.x.round(), p.y.round());
     assert_eq!((dashes.len(), ends(joined.pts[0]), ends(*joined.pts.last().unwrap())), (2, (0.0, 8.0), (10.0, 2.0)));
+    // (So with an offset that wraps to the whole length, a hair from nothing.)
+    assert_eq!(dash(&square, 12.0, 4.0, 1e-7, true).len(), 2);
+}
+
+#[test]
+fn a_bind_when_changed_leaves_what_keys_it_in_between() {
+    // `x` keyed from 0 to 100 over a second, and bound to the Property `at` (10). Written every
+    // frame, the Bind holds it at 10; `whenChanged`, it writes 10 at first, then the keys move
+    // it, until `at` changes (to 20), which it writes, as Rive's bind does.
+    let scene = |when: &str| {
+        load(&format!(
+            r##"{{ "type": "Artboard", "width": 200, "height": 20, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "at", "valueType": "number", "value": 10 }} ] }},
+              {{ "type": "Shape", "name": "dot", "children": [ {{ "type": "Bind", "source": "at", "property": "x" {when} }}, {{ "type": "Rectangle", "width": 4, "height": 4 }}, {{ "type": "Fill" }} ] }},
+              {{ "type": "Animation", "name": "go", "fps": 10, "duration": 10, "children": [ {{ "type": "Track", "target": "dot", "property": "x", "children": [
+                {{ "type": "Key", "frame": 0, "value": 0 }}, {{ "type": "Key", "frame": 10, "value": 100 }} ] }} ] }} ] }}"##
+        ))
+    };
+    let run = |file: Arc<File>| {
+        let mut inst = play(&file);
+        let first = x_of(&inst, "dot");
+        inst.advance(0.5);
+        let later = x_of(&inst, "dot");
+        assert!(inst.set_number("at", 20.0));
+        inst.advance(0.0);
+        (first, later, x_of(&inst, "dot"))
+    };
+    assert_eq!(run(scene("")), (10.0, 10.0, 20.0));
+    assert_eq!(run(scene(r#", "whenChanged": true"#)), (10.0, 50.0, 20.0));
 }
 
 #[test]

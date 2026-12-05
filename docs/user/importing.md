@@ -619,10 +619,9 @@ What is not imported: the command says which of these a file has ("not imported:
   a dash's offset, a gradient's end, a faded gradient's stop), and of a property Zuri has
   no bind for (a Solo's shown group, a nested artboard's artboard, an image's picture). A
   color bound to a stop of a gradient that is faded is the Bind's, its alpha times the fade
-  (`mul`, since 2026-12-05). A bind of what an
-  animation keys: Rive's bind writes when the value changes, and the animation has it
-  until then; Zuri's writes every frame (said). A bind that Rive writes once comes in
-  as one that writes every frame (said).
+  (`mul`, since 2026-12-05). A bind of what an animation keys is `whenChanged` (since
+  2026-12-05): it writes when what it writes changes, as Rive's writes when the Property
+  changes, and the keys hold in between. A bind that Rive writes once comes in as one that writes every frame (said).
   A state machine's other binds (a blend or a listener by a view model's property).
 - Keys of a gradient's opacity: Zuri's gradient has none of its own (one at rest is in its
   stops' colors), so each stop's color is keyed, its alpha so much, at the same frames;

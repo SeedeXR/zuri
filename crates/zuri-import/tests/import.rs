@@ -5026,7 +5026,8 @@ fn a_rive_file_comes_in_with_its_view_model() {
             json!({ "type": "Bind", "source": "tint", "property": "color" }),
             // (The stop of a gradient half faded: the color's alpha times a half.)
             json!({ "type": "Bind", "source": "tint", "property": "color", "mul": 0.5 }),
-            json!({ "type": "Bind", "source": "x", "property": "x" }),
+            // (Of a place an animation keys: written when `x` changes, as Rive's.)
+            json!({ "type": "Bind", "source": "x", "property": "x", "whenChanged": true }),
             json!({ "type": "Bind", "source": "x", "property": "rotation", "mul": 180.0 / std::f64::consts::PI }),
         ],
         "{source}"
@@ -5038,7 +5039,6 @@ fn a_rive_file_comes_in_with_its_view_model() {
             "binds by a name that is not one of the artboard's view model (no manifest gives it, or it is of a nested or a host's view model)",
             "binds of a view-model property that is a list, a view model, an artboard or a picture",
             "binds of a view-model property to what is of another kind (3)",
-            "binds of what an animation keys (Rive's animation has it until the value changes; Zuri's bind, every frame)",
             "binds of what is not a property of the artboard's own view model (a nested view model's)",
             "binds of what is not in the document",
             "binds through a converter that Zuri has no Bind for (a formula, a range, an interpolator and the like)",

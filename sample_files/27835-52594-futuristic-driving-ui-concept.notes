@@ -4,7 +4,6 @@ ListenerViewModelChange (2)
 binds of CustomPropertyBoolean's propertyValue
 binds of CustomPropertyNumber's propertyValue
 binds of a stop's color where keys fade its gradient (they would undo the keys)
-binds of what an animation keys (Rive's animation has it until the value changes; Zuri's bind, every frame) (3)
 binds of what is not in the document (15)
 blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix: `zuri import --rive-blend` has Rive's, and the editor asks) (2)
 constraints that follow what is not in the document

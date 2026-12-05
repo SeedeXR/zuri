@@ -51,8 +51,11 @@ mkdirSync(dist, { recursive: true });
 // against 97,629 before. Forms measured: Rive's way for every stroke, 97,821 (with a length of
 // its own, 97,897), which changed SVG's and Lottie's dashes; so a flag, and the join. The
 // owner's call that day: Milestone 1's gaps go on, each raising this with its reason, until the
-// 100 KB budget is spent.
-const LITE_LIMIT = 98_200; // bytes, brotli: a tripwire, not the budget (100 KB)
+// 100 KB budget is spent. Raised from 98,200 the same day for a Bind's `whenChanged` (Rive's
+// bind writes when its Property changes, and what an animation keys stays until then:
+// futuristic's 3): 98,211 here against 98,037, what it writes compared with what it last wrote
+// (the two-way Bind's record); other forms, 98,247 and 98,312.
+const LITE_LIMIT = 98_400; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

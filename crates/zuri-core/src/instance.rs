@@ -307,7 +307,8 @@ pub struct Instance {
     held: Vec<Option<(f32, f32)>>,
     /// What each `change` Listener last saw in the Property it watches (one per listener).
     seen: Vec<Option<Held>>,
-    /// What each two-way Bind last wrote, to tell which side changed (one per bind).
+    /// What each two-way Bind last wrote, to tell which side changed, and each `whenChanged`
+    /// one, to write only when that changes (one per bind).
     synced: Vec<Option<PVal>>,
     /// Per Bind that is `smooth`: where its value set off from, where it is going, and
     /// for how many seconds it has been.
@@ -1690,7 +1691,15 @@ impl Instance {
                 slot.touched |= was != (slot.num, slot.color, slot.text.as_ptr());
             };
             match b.dir {
+                // (`whenChanged`: only when what it writes changes, so that what keys it in between
+                // stays, as Rive's bind writes when its Property changes.)
+                // ponytail: what it writes, not its Property: a change that rounds or limits to the
+                // same value writes nothing (Rive's writes it again); keep the Property's value too if that bites.
+                0 if b.when_changed && self.synced[i].as_ref() == Some(&v) => {}
                 0 => {
+                    if b.when_changed {
+                        self.synced[i] = Some(v.clone());
+                    }
                     let v = self.in_range(b.node, b.prop, v);
                     self.set(b.node, b.prop, v);
                 }

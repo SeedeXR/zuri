@@ -738,7 +738,7 @@ One of the values an `enum` Property can take, by name. Lives inside Property.
 
 ## Bind
 
-Writes a view-model Property into `property` of the parent object every frame (or `into` a nested artboard's Property). Lives inside Node, Shape, Rectangle, Ellipse, Polygon, Star, Path, Fill, Stroke, LinearGradient, RadialGradient, GradientStop, Image, Text, NestedArtboard, Model, ShaderPaint, Constraint, Bone, Run, Layout, Joystick, Modifier.
+Writes a view-model Property into `property` of the parent object every frame, or only when that changes with `whenChanged` (or `into` a nested artboard's Property). Lives inside Node, Shape, Rectangle, Ellipse, Polygon, Star, Path, Fill, Stroke, LinearGradient, RadialGradient, GradientStop, Image, Text, NestedArtboard, Model, ShaderPaint, Constraint, Bone, Run, Layout, Joystick, Modifier.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
@@ -762,6 +762,7 @@ Writes a view-model Property into `property` of the parent object every frame (o
 | `commas` | boolean | `false` | Bind of a number onto a string property: a comma before every three digits of the whole part (1,234,567). |
 | `trimZeros` | boolean | `false` | Bind of a number onto a string property: without the zeros that end its decimals, and the point where none is left (2.50 is 2.5, and 3.00 is 3). |
 | `script` | reference |  | Bind: the ScriptAsset (a converter) its value goes through: the script's `convert` is called with the Property's value when that changes, and what it gives back is written to the object; on a Bind that writes back, its `reverseConvert` with what the object holds, and what that gives back goes into the Property. |
+| `whenChanged` | boolean | `false` | Bind to the object: writes only when what it writes changes (and at first), as Rive's bind writes when its Property changes, so that what an animation keys in between stays until the next change. Otherwise it writes every frame. |
 
 ## ImageAsset
 

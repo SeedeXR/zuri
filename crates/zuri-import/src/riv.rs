@@ -3999,15 +3999,14 @@ impl<'a> Riv<'a> {
             put(&mut bind, "add", json!(add), 0.0);
         }
         bind.extend(direction.map(|direction| ("direction".to_string(), json!(direction))));
-        // ponytail: Rive's bind writes when the value changes, and what an animation keys
-        // keeps it until then; Zuri's writes every frame. A Bind that writes on a change
-        // would be it.
         // (Nor one that writes once: Rive's leaves the value to what else changes it.)
         if flags & 4 != 0 {
             self.leave("binds that write once (Zuri's writes every frame)");
         }
+        // (Of what an animation keys, as Rive's: written when the Property changes, the keys
+        // holding in between.)
         if direction.is_none() && self.moving.contains(&(to, key)) {
-            self.leave("binds of what an animation keys (Rive's animation has it until the value changes; Zuri's bind, every frame)");
+            bind.insert("whenChanged".into(), json!(true));
         }
         Some((target, J::Object(bind)))
     }

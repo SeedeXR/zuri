@@ -221,6 +221,8 @@ pub struct BindDef {
     pub trim: bool,
     pub commas: bool,
     pub trim_zeros: bool,
+    /// Writes only when its Property changes (Rive's).
+    pub when_changed: bool,
     /// The ScriptAsset (a converter) its value goes through, by file index.
     pub script: Option<u32>,
     /// Its script's inputs (none in a player without scripting).
@@ -1171,6 +1173,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                 trim: u(o(b), p::TRIM) != 0,
                 commas: u(o(b), p::COMMAS) != 0,
                 trim_zeros: u(o(b), p::TRIM_ZEROS) != 0,
+                when_changed: u(o(b), p::WHEN_CHANGED) != 0,
                 script,
                 inputs,
             });
