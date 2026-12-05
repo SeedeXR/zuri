@@ -60,7 +60,11 @@ mkdirSync(dist, { recursive: true });
 // written at the next advance (an Action leaves the scene unsettled): 98,419 here against
 // 98,257 (with the reset inlined in its three callers, 98,578; the same code with its lines
 // moved measured 98,383 and 98,532: brotli moves by ±150 here with the line numbers).
-const LITE_LIMIT = 98_600; // bytes, brotli: a tripwire, not the budget (100 KB)
+// Raised to 98,700 the same day: each Shape of a group that clips is wound the same way round,
+// so that two meeting edge to edge, wound opposite ways, leave no seam (character-selection's
+// left card): 98,590 here against 98,419 (without keeping `clockwise` as it was, 98,470); and
+// 98,432 once a `smooth` Bind set off from what the object holds (one `mixed` the fewer).
+const LITE_LIMIT = 98_700; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

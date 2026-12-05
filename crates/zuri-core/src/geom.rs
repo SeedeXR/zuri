@@ -458,11 +458,16 @@ pub enum Join {
     Bevel,
 }
 
+/// Twice the signed area of a polygon: positive where it winds the way the y axis turns from x.
+pub fn area(pts: &[P]) -> f32 {
+    let n = pts.len();
+    (0..n).map(|i| pts[i].x * pts[(i + 1) % n].y - pts[(i + 1) % n].x * pts[i].y).sum()
+}
+
 /// Push a polygon, oriented so its signed area is positive. Every piece of a stroke must
 /// wind the same way or overlapping pieces would cancel under the non-zero rule.
 fn push_poly(out: &mut Vec<Contour>, mut pts: Vec<P>) {
-    let n = pts.len();
-    let area: f32 = (0..n).map(|i| pts[i].x * pts[(i + 1) % n].y - pts[(i + 1) % n].x * pts[i].y).sum();
+    let area = area(&pts);
     if area < 0.0 {
         pts.reverse();
     }

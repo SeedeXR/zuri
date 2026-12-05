@@ -1676,10 +1676,12 @@ impl Instance {
             // an eased way there is wanted.
             if b.smooth > 0.0 && b.dir == 0 && matches!(v, PVal::F(_) | PVal::C(_)) {
                 // (Mixed from where it set off, by the time gone: a color that went a part
-                // of what is left at each step would be made whole each time, and stand.)
+                // of what is left at each step would be made whole each time, and stand. It
+                // sets off from what the object holds: what it wrote, or what keys wrote over
+                // a `whenChanged` one since.)
                 let (set_off, to, gone) = self.eased[i].take().unwrap_or((v.clone(), v.clone(), b.smooth));
                 let part = |gone: f32| (gone / b.smooth).min(1.0);
-                let (set_off, gone) = if to == v { (set_off, gone + dt) } else { (mixed(Some(&set_off), to, part(gone), b.prop), dt) };
+                let (set_off, gone) = if to == v { (set_off, gone + dt) } else { (self.get(b.node, b.prop).cloned().unwrap_or(set_off), dt) };
                 active |= gone < b.smooth;
                 let at = mixed(Some(&set_off), v.clone(), part(gone), b.prop);
                 self.eased[i] = Some((set_off, v, gone));

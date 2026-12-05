@@ -3071,11 +3071,13 @@ impl<'a> Riv<'a> {
         (d, inverted, which.into_iter().map(|(vertex, part)| (of[vertex], if back { [0, 2, 1][part] } else { part })).collect())
     }
 
-    /// Whether the Text `i` is placed by its corner (not its baseline) outside a layout: its
-    /// box's size keyed moves nothing else of it (one set in a group is said by the keys).
+    /// Whether the Text `i` is placed by its corner (not its baseline), and not by a layout (it
+    /// takes part in one where it holds a LayoutParticipant, as in `flowed`): its box's size
+    /// keyed moves nothing else of it (one set in a group is said by the keys).
     fn boxed_text(&self, i: usize) -> bool {
         let from = &self.objects[i];
-        let laid = self.up[i].is_some_and(|up| self.objects[up].name() == "LayoutComponent");
+        let laid = self.up[i].is_some_and(|up| self.objects[up].name() == "LayoutComponent")
+            && self.inside[i].iter().any(|of| self.objects[*of].name() == "LayoutParticipant");
         (from.f("originX", 0.0), from.f("originY", 0.0)) == (0.0, 0.0) && from.u("originValue", 0) != 1 && !laid
     }
 

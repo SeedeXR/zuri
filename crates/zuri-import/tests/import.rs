@@ -3364,7 +3364,8 @@ fn a_rive_file_comes_in_with_its_text() {
     ]);
     let (_, notes, source) = scene(1, vec![(284, U(2)), (285, F(100.0)), (286, F(50.0)), (281, U(2))], spaced);
     assert!(!source.contains(r#""property": "width""#) && notes.iter().any(|n| n.starts_with("keys or binds of a Text's size")), "{notes:?}");
-    // (In a layout (409, place 6): its width keys left out, as Rive's layout may set its box.)
+    // (In a layout (409, place 6), it stands where it is, as Rive's: its width keys kept; and
+    // left out where it holds a LayoutParticipant (1066), by which Rive's layout sets its box.)
     let mut laid = plain(vec![]);
     laid.push((409, vec![(parent, U(0)), (7, F(200.0)), (8, F(100.0))]));
     laid.extend([
@@ -3375,7 +3376,11 @@ fn a_rive_file_comes_in_with_its_text() {
         (30, vec![(67, U(10)), (70, F(150.0))]),
     ]);
     let (_, notes, source) = scene(1, vec![(284, U(2)), (285, F(100.0)), (286, F(50.0)), (parent, U(6))], laid.clone());
-    assert!(!source.contains(r#""property": "width""#), "{notes:?} {source}");
+    assert!(source.contains(r#""property": "width""#), "{notes:?} {source}");
+    let mut held = laid.clone();
+    held.push((1066, vec![(parent, U(1))]));
+    let (_, said, source) = scene(1, vec![(284, U(2)), (285, F(100.0)), (286, F(50.0)), (parent, U(6))], held);
+    assert!(!source.contains(r#""property": "width""#), "{said:?} {source}");
     // (A Text in a layout stands where it is, in Rive's as here, unless it holds a
     // LayoutParticipant (1066), by which Rive's layout sets its box: said.)
     let texts_in = "texts in a layout (Rive sets their box by it: they keep their own)".to_string();

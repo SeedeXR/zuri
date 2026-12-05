@@ -128,6 +128,20 @@ fn clip_restricts_a_subtree_to_another_shapes_outline() {
     let at = pixels(&mut play(&file));
     assert_eq!((at(50, 50), at(58, 58), at(62, 50)), (RED, RED, CLEAR));
 
+    // Two of a group that meet edge to edge, wound opposite ways (as character-selection's
+    // left card and the corner its fist comes out at), clip as one: no seam where they meet.
+    let halves = r##"{ "type": "Artboard", "width": 100, "height": 100, "children": [
+          { "type": "Node", "name": "halves", "children": [
+            { "type": "Shape", "children": [ { "type": "Path", "d": "M20 20 L80 20 L80 80 Z" } ] },
+            { "type": "Shape", "children": [ { "type": "Path", "d": "M20 20 L20 80 L80 80 Z" } ] } ] },
+          { "type": "Node", "children": [ { "type": "Clip", "source": "halves" },
+            { "type": "Shape", "x": 50, "y": 50, "children": [ { "type": "Rectangle", "width": 100, "height": 100 }, { "type": "Fill", "color": "#ff0000" } ] } ] } ] }"##;
+    let at = pixels(&mut play(&load(halves)));
+    assert_eq!([30, 41, 50, 67].map(|i| at(i, i)), [RED; 4]);
+    // (Under `clockwise` the way round says what is inside: the one wound back is not.)
+    let at = pixels(&mut play(&load(&halves.replace(r#""source": "halves""#, r#""source": "halves", "fillRule": "clockwise""#))));
+    assert_eq!((at(60, 30), at(30, 60)), (RED, CLEAR));
+
     // A group clips to all the outlines drawn in it, each where it stands, as one (as
     // Rive's ClippingShape by what holds several Shapes): a dot at 35 (25 in the group,
     // which is at 10) and a square at 85, and not between them (an Image's box is no
@@ -523,6 +537,13 @@ fn a_bind_when_changed_leaves_what_keys_it_in_between() {
     };
     assert_eq!(run(scene("")), (10.0, 10.0, 20.0, 20.0));
     assert_eq!(run(scene(r#", "whenChanged": true"#)), (0.0, 50.0, 50.0, 20.0));
+    // `smooth`, it sets off from where the keys left it (50), not from what it wrote (10).
+    let mut inst = play(&scene(r#", "whenChanged": true, "smooth": 1"#));
+    inst.advance(0.5);
+    assert!(inst.play_animation(1) && inst.set_number("at", 20.0));
+    inst.advance(0.0);
+    inst.advance(0.5);
+    assert_eq!(x_of(&inst, "dot"), 35.0);
 }
 
 #[test]

@@ -187,15 +187,25 @@ impl Instance {
             if ab.nodes[c as usize].ty == t::CLIP_NODE && self.u(c, p::CLIP) != 0 {
                 if let Some(src) = self.node_ref(c, p::SOURCE) {
                     let mut cs = Vec::new();
+                    let rule = self.rule(c, &view.mul(&self.world[src as usize]));
                     for o in self.outlined(src) {
                         let om = view.mul(&self.world[o as usize]);
                         let mut outline = self.contours(o, TOLERANCE / om.max_scale().max(1e-6));
                         geom::transform_contours(&mut outline, &om);
+                        // Each Shape of a group wound the same way round (its holes still
+                        // holes): two that meet edge to edge, wound opposite ways, would leave
+                        // the edge half covered, a seam (character-selection's left card).
+                        // Not under `clockwise`, where the way round says what is inside.
+                        // ponytail: where two of a group overlap, wound opposite ways, Rive's
+                        // nonzero leaves a hole there and this does not.
+                        if rule < 2 && outline.iter().map(|c| geom::area(&c.pts)).sum::<f32>() < 0.0 {
+                            outline.iter_mut().for_each(|c| c.pts.reverse());
+                        }
                         cs.extend(outline);
                     }
                     // ponytail: the rule's way round is the source's, mirrored or not; each
                     // outline's own, if a group mirrors one of its Shapes and not the rest.
-                    r.push_clip(&cs, self.rule(c, &view.mul(&self.world[src as usize])), self.u(c, p::INVERT) != 0);
+                    r.push_clip(&cs, rule, self.u(c, p::INVERT) != 0);
                     clips += 1;
                 }
             }

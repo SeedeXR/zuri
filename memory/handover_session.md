@@ -5,6 +5,38 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 23:37:30 - Session 4 (continued): a group's Shapes clip without a seam; review fixes
+
+**Done.** The stroke Zuri drew across character-selection's left card was a seam: its fist
+(`brute_fos_color`) is clipped by Node 5, the card (Shape 7) and the corner the fist comes out
+at, which meet edge to edge along the card's left side and wind opposite ways. Zuri's rasterizer
+adds coverage up, so on that edge it came to f - (1 - f) and the cream showed through; Skia's,
+by samples, does not. `clip_to` now winds each Shape of a group the same way round when the
+rule is nonzero or evenodd (a Shape whose contours add up negative is reversed whole, its holes
+still holes); not under `clockwise`, where the way round says what is inside. Where two of a
+group overlap wound opposite ways, Rive's nonzero leaves a hole and this does not (`ponytail:`
+note, parity.md). `geom::area` is lifted out of `push_poly`. The menu against Rive at rest:
+1.12 % off, now 1.10 % (the seam gone in a crop at 1920x1080). Test: `features.rs: clip_restricts...`
+(two triangles on a square's diagonal: the diagonal all red; under `clockwise` the one wound
+back stays out); mutants (no reversal; no `clockwise` guard) each fail it. Lite 98,590,
+then 98,432 with the `smooth` fix below; LITE_LIMIT 98,700 (without the guard 98,470), in build.mjs.
+
+**Reviews.** Ponytail: "Lean already. Ship." Code review (it read the unpushed commits too):
+taken, a `smooth` Bind now sets off from what the object holds when its Property changes (for a
+`whenChanged` one, where the keys left it, not what it last wrote: `a_bind_when_changed_leaves...`,
+35 not 15, the old form fails it); taken, pre-existing, `boxed_text` asks for a LayoutParticipant
+as `flowed` does, so a Text in a layout that holds none keeps its keys of its width
+(`import.rs: a_rive_file_comes_in_with_its_text`, both ways). Declined: a Joystick's pose over a
+`whenChanged` Bind (Rive's order: binds, layers, then joysticks: keys win); `whenChanged` on a
+two-way Bind does nothing (the schema says it is of a Bind to the object); `geom::area` in f32
+far from the origin (slivers under a pixel thousands of pixels out); an Action that changes
+nothing costs a frame (as before).
+
+**State.** `main` is 16d7b59 (the waiter landed 802850a, 9dd37c5, 16d7b59). Local: b51a0bc (the
+palette PNG) and this commit, pushed to `ci` together.
+
+---
+
 ## 2026-12-05 23:23:53 - Session 4 (continued): the CLI draws a PNG of a palette (character-selection's red eye)
 
 **Done.** The red eye Rive draws on character-selection's middle card, and Zuri did not, is an
