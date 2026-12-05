@@ -544,6 +544,13 @@ fn a_bind_when_changed_leaves_what_keys_it_in_between() {
     inst.advance(0.0);
     inst.advance(0.5);
     assert_eq!(x_of(&inst, "dot"), 35.0);
+    // (Written every frame, after the keys, it sets off from where it was drawn: 10.)
+    let mut inst = play(&scene(r#", "smooth": 1"#));
+    inst.advance(0.5);
+    assert!(inst.set_number("at", 20.0));
+    inst.advance(0.0);
+    inst.advance(0.5);
+    assert_eq!(x_of(&inst, "dot"), 15.0);
 }
 
 #[test]

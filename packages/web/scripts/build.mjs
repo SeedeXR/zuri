@@ -64,7 +64,12 @@ mkdirSync(dist, { recursive: true });
 // so that two meeting edge to edge, wound opposite ways, leave no seam (character-selection's
 // left card): 98,590 here against 98,419 (without keeping `clockwise` as it was, 98,470); and
 // 98,432 once a `smooth` Bind set off from what the object holds (one `mixed` the fewer).
-const LITE_LIMIT = 98_700; // bytes, brotli: a tripwire, not the budget (100 KB)
+// Raised to 98,900 the same day for a gradient's `straight` (Rive mixes its stops as they are:
+// hard-choice's soft-light shades, 1.72 % of the pixels off against Rive's canvas, now 0.53 %):
+// 98,582 here against 98,432, and 98,731 once rustfmt had moved its lines (CI measures about
+// 125 more); mixed to whole 8-bit values, 98,438, but that lost the fraction `fill` dithers
+// with (banding); each channel worked out alone in f32, 98,684.
+const LITE_LIMIT = 98_900; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

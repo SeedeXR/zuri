@@ -188,6 +188,7 @@ Gradient along a line. Needs GradientStop children. Lives inside Fill, Stroke.
 | `y0` | number | `0.0` | Gradient start y (linear) or center y (radial). |
 | `x1` | number | `0.0` | Linear gradient end x. |
 | `y1` | number | `0.0` | Linear gradient end y. |
+| `straight` | boolean | `false` | Gradient: its stops are mixed as they are and premultiplied after (Rive's, as a browser's canvas does), so toward a transparent stop the color goes toward that stop's own color (a transparent white, white). Otherwise premultiplied, which has no dark fringe toward a transparent black. |
 
 ## RadialGradient
 
@@ -199,6 +200,7 @@ Gradient outward from a center. Needs GradientStop children. Lives inside Fill, 
 | `x0` | number | `0.0` | Gradient start x (linear) or center x (radial), in the shape's space. |
 | `y0` | number | `0.0` | Gradient start y (linear) or center y (radial). |
 | `radius` | number | `0.0` | Corner radius (Rectangle, Layout) or gradient radius (RadialGradient). |
+| `straight` | boolean | `false` | Gradient: its stops are mixed as they are and premultiplied after (Rive's, as a browser's canvas does), so toward a transparent stop the color goes toward that stop's own color (a transparent white, white). Otherwise premultiplied, which has no dark fringe toward a transparent black. |
 
 ## GradientStop
 

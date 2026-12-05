@@ -229,7 +229,7 @@ What is imported:
   points, points with handles, and corners rounded by a radius, as Rive's runtime
   draws them.
 - Fills and strokes: solid colors, linear and radial gradients with their stops and
-  opacity, the even-odd rule, a stroke's width, cap and join. A paint that is hidden
+  opacity (`straight`, their stops mixed as Rive's, since 2026-12-05), the even-odd rule, a stroke's width, cap and join. A paint that is hidden
   is left out. Rive's clockwise rule is Zuri's; and a path of points that Rive's editor
   marked as drawn the other way, or as a hole (not both), Rive draws backwards for a
   clockwise fill (its `path_composer.cpp`, measured against its player on 2026-12-04):

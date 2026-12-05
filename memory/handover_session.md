@@ -5,6 +5,37 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 23:54:18 - Session 4 (continued): a gradient's stops mixed as Rive's, `straight`; the samples against Rive
+
+**Done.** The reference page now takes `bind=1` (Rive's `autoBind`), and `target/scratch/cmp.sh`
+(scratch) runs a sample through both and writes the three pictures. Found on the way: under
+headless Chrome's virtual time Rive's animation frames do not advance, so the page shows the
+first frame whatever `t` says: Zuri is compared at time 0 (the_eyes: 0.81 % off at 0, 7 % at 3 s).
+At rest: character-selection 1.10 %, futuristic 1.18 % (the launch button's edges), studiorun
+0.16 %, hard-choice 1.72 %. hard-choice's car was darker in Zuri: its 19 soft-light shades are
+gradients from a transparent white to black, which Rive (as a browser's canvas) mixes as they
+are, a clear grey halfway, where Zuri mixed them premultiplied, a clear black. A gradient's
+`straight` mixes the stops as they are and premultiplies the mix, in f32 so the fraction `fill`
+dithers with is kept; the `.riv` importer sets it on every gradient; Zuri's own default stays
+premultiplied (no dark fringe toward a transparent black), as `dashRound` kept SVG's and Lottie's
+dashes. hard-choice: 0.53 % off. Tests: `raster.rs: a_straight_gradient_goes_toward_a_transparent_stops_color`
+(halfway 64 grey where premultiplied is 0, the fraction 16320 kept), `import.rs: ..._shapes`
+(both gradients `straight`); mutants (no straight; rounded) fail them. Lite 98,582, 98,731 once rustfmt
+moved its lines (brotli moves with line numbers here); LITE_LIMIT 98,900, the forms in build.mjs. Docs: format.md, importing.md, parity.md, the schema.
+
+**Reviews.** Ponytail: "Lean already. Ship." Code review: taken, the banding (the first form
+rounded the mix to 8 bits); taken, a regression of 8265d5f: a `smooth` Bind that writes after
+the keys set off from the key's value, not from where it was drawn: only a `whenChanged` one sets
+off from what the object holds, the rest from where they were on their way, as before
+(`a_bind_when_changed_leaves...`: 15, and 35 for `whenChanged`; each mutant fails it); taken, the
+schema's "and SVG" (not checked against a browser) and a comment of `boxed_text`'s arm.
+Declined: SVG's and Lottie's gradients `straight` too (not compared with a browser yet: a
+follow-up); the clip hole of overlapping Shapes (recorded).
+
+**State.** `main` 16d7b59; on `ci`, b51a0bc and 8265d5f with their waiter; this commit after.
+
+---
+
 ## 2026-12-05 23:37:30 - Session 4 (continued): a group's Shapes clip without a seam; review fixes
 
 **Done.** The stroke Zuri drew across character-selection's left card was a seam: its fist

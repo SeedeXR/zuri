@@ -1678,10 +1678,16 @@ impl Instance {
                 // (Mixed from where it set off, by the time gone: a color that went a part
                 // of what is left at each step would be made whole each time, and stand. It
                 // sets off from what the object holds: what it wrote, or what keys wrote over
-                // a `whenChanged` one since.)
+                // a `whenChanged` one since; one that writes after the keys sets off from where
+                // it was on its way, which they have written over.)
                 let (set_off, to, gone) = self.eased[i].take().unwrap_or((v.clone(), v.clone(), b.smooth));
                 let part = |gone: f32| (gone / b.smooth).min(1.0);
-                let (set_off, gone) = if to == v { (set_off, gone + dt) } else { (self.get(b.node, b.prop).cloned().unwrap_or(set_off), dt) };
+                let (set_off, gone) = match to == v {
+                    true => (set_off, gone + dt),
+                    false => {
+                        (self.get(b.node, b.prop).filter(|_| b.when_changed).cloned().unwrap_or_else(|| mixed(Some(&set_off), to, part(gone), b.prop)), dt)
+                    }
+                };
                 active |= gone < b.smooth;
                 let at = mixed(Some(&set_off), v.clone(), part(gone), b.prop);
                 self.eased[i] = Some((set_off, v, gone));

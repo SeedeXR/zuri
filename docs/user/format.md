@@ -39,6 +39,9 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   drawn (a tool that lists defaults shows 0 for one that has none).
 - A **Path** takes SVG path data: `{ "type": "Path", "d": "M-18 0 L-6 12 L18 -12" }`.
 - A paint is a `color`, or has a `LinearGradient`, `RadialGradient` or `ShaderPaint` child.
+  A gradient's stops are mixed premultiplied (toward a transparent black, no dark fringe);
+  `"straight": true` mixes them as they are, as Rive and a browser's canvas do (toward a
+  transparent white, white).
 - `feather` on a paint blurs its edge: use it for glows and soft shadows. `featherX` /
   `featherY` move the feathered paint (a drop shadow's offset), in the shape's units, or
   with `"featherWorld": true` in the artboard's, so that the shadow keeps its direction

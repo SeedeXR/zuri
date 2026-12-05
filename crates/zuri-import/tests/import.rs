@@ -1029,6 +1029,8 @@ fn a_rive_file_comes_in_with_its_shapes() {
         assert!(source.contains(wanted), "{wanted} in {source}");
     }
     assert_eq!(source.matches(r#""type": "Fill""#).count(), 1);
+    // (Both gradients mix their stops as Rive's does, as they are.)
+    assert_eq!(source.matches(r#""straight": true"#).count(), 2, "{source}");
     // (A colour the file leaves out is Rive's grey.)
     let grey = scene(vec![artboard("Main"), (FILL, vec![(parent, U(0))]), (SOLID, vec![(parent, U(1))])]).1;
     assert!(grey.contains(r##""color": "#747474""##), "{grey}");

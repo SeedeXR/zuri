@@ -16,7 +16,7 @@ const TOLERANCE: f32 = 0.2;
 
 enum Source {
     Solid(u32),
-    Gradient { stops: Vec<(f32, u32)>, inv: Mat, p0: geom::P, p1: geom::P, radius: Option<f32> },
+    Gradient { stops: Vec<(f32, u32)>, inv: Mat, p0: geom::P, p1: geom::P, radius: Option<f32>, straight: bool },
     Image { img: Arc<Image>, inv: Mat },
 }
 
@@ -24,7 +24,9 @@ impl Source {
     fn paint(&self) -> Paint<'_> {
         match self {
             Source::Solid(c) => Paint::Solid(*c),
-            Source::Gradient { stops, inv, p0, p1, radius } => Paint::Gradient { stops, inv: *inv, p0: *p0, p1: *p1, radius: *radius },
+            Source::Gradient { stops, inv, p0, p1, radius, straight } => {
+                Paint::Gradient { stops, inv: *inv, p0: *p0, p1: *p1, radius: *radius, straight: *straight }
+            }
             Source::Image { img, inv } => Paint::Image { px: &img.px, w: img.w, h: img.h, inv: *inv, slice: None },
         }
     }
@@ -473,6 +475,7 @@ impl Instance {
                         p0: pt(self.f(g, p::X0), self.f(g, p::Y0)),
                         p1: pt(self.f(g, p::X1), self.f(g, p::Y1)),
                         radius,
+                        straight: self.u(g, p::STRAIGHT) != 0,
                     });
                 }
                 t::SHADER_PAINT => {

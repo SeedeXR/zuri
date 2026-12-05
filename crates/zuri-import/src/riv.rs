@@ -778,7 +778,8 @@ impl<'a> Riv<'a> {
             ("TextValueRun", "text") => return Some((i, "text", Turn::Text)),
             // (A Text's box, where it is as wide (or tall) as it says and placed by its left
             // (or top) edge: then its size moves nothing else of it.)
-            // (Placed by its corner, not its baseline, and not in a layout, which sets its box.)
+            // (Placed by its corner, not its baseline, and not by a layout, which sets its box
+            // where it holds a LayoutParticipant.)
             ("Text", "width" | "height") if !self.boxed_text(i) => return None,
             ("Text", "width") if from.u("sizingValue", 0) >= 1 => ("width", Turn::Same),
             ("Text", "height") if from.u("sizingValue", 0) >= 2 => ("height", Turn::Same),
@@ -3453,6 +3454,8 @@ impl<'a> Riv<'a> {
                     let mut gradient = Map::new();
                     gradient.insert("type".into(), json!(kind));
                     self.call(&mut gradient, child, false);
+                    // (Rive mixes its stops as they are: toward a transparent white, white.)
+                    gradient.insert("straight".into(), json!(true));
                     let (x0, y0) = (with.f("startX", 0.0) + off.0, with.f("startY", 0.0) + off.1);
                     let (x1, y1) = (with.f("endX", 0.0) + off.0, with.f("endY", 0.0) + off.1);
                     gradient.insert("x0".into(), num(x0));

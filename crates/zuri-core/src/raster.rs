@@ -17,7 +17,7 @@ pub enum Paint<'a> {
     Solid(u32),
     /// `inv` maps device pixels to the space `p0`/`p1` are in. Radial when `radius` is set
     /// (center `p0`). `stops` are (position, 0xAARRGGBB), sorted by position.
-    Gradient { stops: &'a [(f32, u32)], inv: Mat, p0: P, p1: P, radius: Option<f32> },
+    Gradient { stops: &'a [(f32, u32)], inv: Mat, p0: P, p1: P, radius: Option<f32>, straight: bool },
     /// Premultiplied RGBA8 pixels; `inv` maps device pixels to image pixels. With `slice`
     /// the image is nine-sliced into a box, and `inv` maps device pixels into that box:
     /// per axis (x, then y), `(start, end, size)` are the lengths of the two ends that keep
@@ -210,8 +210,8 @@ impl Raster {
         }
         let solid = match paint {
             Paint::Solid(c) => Some(premul(*c, opacity)),
-            Paint::Gradient { stops, .. } => {
-                build_lut(&mut self.lut, stops, opacity);
+            Paint::Gradient { stops, straight, .. } => {
+                build_lut(&mut self.lut, stops, opacity, *straight);
                 None
             }
             Paint::Image { .. } => None,
@@ -441,7 +441,7 @@ fn blur_pass(src: &[u8], dst: &mut [u8], w: usize, h: usize, r: usize, horizonta
 
 /// 256-entry premultiplied color ramp for a gradient, in 8.8 fixed point (255 = 0xff00):
 /// the fraction is what `fill` dithers with.
-fn build_lut(lut: &mut Vec<[u16; 4]>, stops: &[(f32, u32)], opacity: f32) {
+fn build_lut(lut: &mut Vec<[u16; 4]>, stops: &[(f32, u32)], opacity: f32, straight: bool) {
     lut.clear();
     for i in 0..256 {
         let t = i as f32 / 255.0;
@@ -452,9 +452,18 @@ fn build_lut(lut: &mut Vec<[u16; 4]>, stops: &[(f32, u32)], opacity: f32) {
                 let hi = stops.iter().position(|s| s.0 >= t).unwrap_or(stops.len() - 1).max(1);
                 let (a, b) = (stops[hi - 1], stops[hi]);
                 let f = if b.0 > a.0 { ((t - a.0) / (b.0 - a.0)).clamp(0.0, 1.0) } else { 1.0 };
-                let (pa, pb) = (premul(a.1, opacity), premul(b.1, opacity));
+                // `straight`: the stops mixed as they are, then premultiplied (Rive's, as a
+                // browser's canvas), in f32, so that the fraction `fill` dithers with is kept.
                 // Interpolating premultiplied colors avoids dark fringes toward transparent stops.
-                std::array::from_fn(|ch| ((pa[ch] as f32 + (pb[ch] as f32 - pa[ch] as f32) * f) * 256.0 + 0.5) as u16)
+                let (pa, pb) = if straight {
+                    let mix = |sh: u32| (a.1 >> sh & 255) as f32 * (1.0 - f) + (b.1 >> sh & 255) as f32 * f;
+                    let alpha = mix(24) * opacity.clamp(0.0, 1.0);
+                    let m = [mix(16) * alpha / 255.0, mix(8) * alpha / 255.0, mix(0) * alpha / 255.0, alpha];
+                    (m, m)
+                } else {
+                    (premul(a.1, opacity).map(f32::from), premul(b.1, opacity).map(f32::from))
+                };
+                std::array::from_fn(|ch| ((pa[ch] + (pb[ch] - pa[ch]) * f) * 256.0 + 0.5) as u16)
             }
         };
         lut.push(c);
@@ -753,7 +762,7 @@ mod tests {
     #[test]
     fn gradient_clip_scissor_blend_feather() {
         let stops = [(0.0, 0xff000000), (1.0, 0xffffffff)];
-        let grad = Paint::Gradient { stops: &stops, inv: Mat::IDENTITY, p0: pt(0.0, 0.0), p1: pt(16.0, 0.0), radius: None };
+        let grad = Paint::Gradient { stops: &stops, inv: Mat::IDENTITY, p0: pt(0.0, 0.0), p1: pt(16.0, 0.0), radius: None, straight: false };
         let (mut r, mut px) = surface(16, 4);
         r.fill(&mut px, &square(0.0, 0.0, 16.0, 4.0), 0, &grad, 1.0, 0, 0.0, None);
         assert!(px[0] < 16 && px[15 * 4] > 239 && (px[8 * 4] as i32 - 136).abs() < 6);
@@ -815,7 +824,7 @@ mod tests {
         };
         for vertical in [false, true] {
             let p1 = if vertical { pt(0.0, 256.0) } else { pt(256.0, 0.0) };
-            let grad = Paint::Gradient { stops: &stops, inv: Mat::IDENTITY, p0: pt(0.0, 0.0), p1, radius: None };
+            let grad = Paint::Gradient { stops: &stops, inv: Mat::IDENTITY, p0: pt(0.0, 0.0), p1, radius: None, straight: false };
             let (mut r, mut px) = surface(256, 256);
             r.fill(&mut px, &square(0.0, 0.0, 256.0, 256.0), 0, &grad, 1.0, 0, 0.0, None);
             assert!(px.chunks(4).all(|p| p[3] == 255 && p[0] == p[1] && p[1] == p[2]));
@@ -834,10 +843,31 @@ mod tests {
             }
         }
         // A flat color has nothing to dither.
-        let flat = Paint::Gradient { stops: &[(0.0, 0x80336699), (1.0, 0x80336699)], inv: Mat::IDENTITY, p0: pt(0.0, 0.0), p1: pt(8.0, 0.0), radius: None };
+        let flat = Paint::Gradient {
+            stops: &[(0.0, 0x80336699), (1.0, 0x80336699)],
+            inv: Mat::IDENTITY,
+            p0: pt(0.0, 0.0),
+            p1: pt(8.0, 0.0),
+            radius: None,
+            straight: false,
+        };
         let (mut r, mut px) = surface(8, 8);
         r.fill(&mut px, &square(0.0, 0.0, 8.0, 8.0), 0, &flat, 1.0, 0, 0.0, None);
         assert!(px.chunks(4).all(|p| p == &px[..4]));
+    }
+
+    #[test]
+    fn a_straight_gradient_goes_toward_a_transparent_stops_color() {
+        // From a transparent white to black: halfway, premultiplied, a half-clear black;
+        // straight (Rive's), a half-clear gray, premultiplied as (64, 64, 64, 128).
+        let (mut lut, stops) = (Vec::new(), [(0.0, 0x00ff_ffff), (1.0, 0xff00_0000)]);
+        let half = |lut: &[[u16; 4]]| lut[128].map(|v| (v + 128) >> 8);
+        build_lut(&mut lut, &stops, 1.0, false);
+        assert_eq!(half(&lut), [0, 0, 0, 128]);
+        build_lut(&mut lut, &stops, 1.0, true);
+        assert_eq!(half(&lut), [64, 64, 64, 128]);
+        // (Its fraction kept, for `fill` to dither with: 63.75.)
+        assert_eq!(lut[128][0], 16320);
     }
 
     #[test]
