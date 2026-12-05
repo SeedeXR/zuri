@@ -5,6 +5,39 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 12:57:09 - Session 4 (continued): a Text placed by a point, measured with its kerning; a way's events in Rive's order
+
+**Found at the start of this unit.** a6259cf (Emit) went to `main` (CI success, engines exit 0);
+dec5d75 (constraint split) on `ci`, its waiter running. character-selection 3, futuristic 13:
+"text placed by a point that depends on how its lines are set (it is measured without kerning)".
+
+**Done.** Importer only. A line's width is its letters' advances, the room after each, and the
+font's kerning between letters of one run (`zuri_core::text::kerning`, the runtime's own; Rive
+shapes a run at a time): a Text in one font at its own weight and axes, of letters the font has,
+in scripts set letter by letter (no Hebrew, Arabic, Indic and the rest by their blocks, no
+joining marks), and with nothing the font joins (`liga`: fi, fl, ff looked for, a `ponytail:`
+note) is measured as Rive's, so placed by any point it is where Rive has it. The rest is still
+said, the note naming the cases. From the code review, in the Emit commit's code: a transition's
+own events in Rive's order (those it fires as it starts, then those as it ends, whatever the
+file's order; the note of one as it ends only for an event that resolves, one per event); a way
+back to its own state fires none of the state's (`changeState` returns at once: read in
+rive-runtime earlier today). Declined: keeping the way's own event in `emit` for players from
+before Emit (they report the first alone): Rive's order is kept for the players to come, and the
+trade-off is written in importing.md. The two samples' notes are gone. importing.md, todo.
+
+**Verified.** `import.rs: ..._text` ("AV" as wide as its letters and their kerning, not zero;
+across two runs, none between; in a second font, with a `slnt` axis, at weight 700, with `ȸ`
+(none in the font), `fi` (`liga`), a joining mark: said; a dash: not), `..._state_machines` (pong
+as it ends listed first, fired after ping; a way back to its own state: no state events; an
+unresolved event as it ends: passed over, not said as done as it starts). Mutations: text 11 of
+11 (the shaped scripts' found by the punctuation case, which showed a first rule of "below
+U+0590" refused dashes and quotes: blocks now), events 3 of 3. Reviews: ponytail (seven cuts:
+the weight looked up once, the font told by `asset`, one helper for the words, `near` used
+throughout: taken; `measured` kept as a name, as it is three tests now); code review (2
+important, 3 nits): taken but the old players' one, declined above.
+
+---
+
 ## 2026-12-05 12:36:17 - Session 4 (continued): a constraint's axes at rates or limits of their own
 
 **Found at the start of this unit.** a6259cf (Emit) on `ci`, its waiter running (an earlier form,

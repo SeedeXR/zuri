@@ -1952,6 +1952,34 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     let way = all(&ordered_source, "Transition").remove(0);
     let actions = json!([{ "type": "Emit", "emit": "pong" }, { "type": "Action", "input": "n", "action": "set", "value": 3.0 }]);
     assert_eq!((&way["emit"], &way["children"]), (&json!("ping"), &actions), "{ordered_notes:?} {ordered_source}");
+    // (A way's own as Rive fires them: those as it starts (`ping`), then those as it ends
+    // (`pong`, 393: 1), whatever the file's order. A way back to its own state fires none of
+    // the state's (its `ping` as it is left: Rive's `changeState` changes nothing); and its
+    // own as it ends that names no event (99) is passed over, not said as done as it starts.)
+    let looped = vec![
+        (1, vec![(7, F(10.0)), (8, F(10.0))]),
+        (128, vec![(parent, U(0)), (name, S("ping"))]),
+        (128, vec![(parent, U(0)), (name, S("pong"))]),
+        (31, vec![(55, S("a")), (56, U(10)), (57, U(10))]),
+        (53, vec![(138, S("M"))]),
+        (57, vec![]),
+        (63, vec![]),
+        (65, vec![(151, U(1))]),
+        (169, vec![(392, U(2)), (393, U(1))]),
+        (169, vec![(392, U(1))]),
+        (61, vec![(149, U(0))]),
+        (169, vec![(392, U(1)), (393, U(1))]),
+        (65, vec![(151, U(1)), (158, U(500))]),
+        (169, vec![(392, U(99)), (393, U(1))]),
+    ];
+    let (looped_source, looped_notes) = import_bytes("looped.riv", &riv_bytes(7, &[], &looped)).unwrap();
+    let ways = all(&looped_source, "Transition");
+    assert_eq!((&ways[0]["emit"], &ways[0]["children"]), (&json!("ping"), &json!([{ "type": "Emit", "emit": "pong" }])), "{looped_source}");
+    assert_eq!((ways[1].get("emit"), &ways[1]["children"]), (None, &json!([])), "{looped_source}");
+    assert!(
+        looped_notes.contains(&"StateMachineFireEvent".to_string()) && !looped_notes.iter().any(|note| note.starts_with("what a transition does as it ends")),
+        "{looped_notes:?}"
+    );
     let heard = ["down", "enter"].map(|event| json!({ "type": "Listener", "target": "pad", "event": event, "input": "pad", "action": "fire" }));
     assert_eq!(all(&source, "Listener"), heard, "{source}");
 
@@ -3368,17 +3396,49 @@ fn a_rive_file_comes_in_with_its_text() {
         (Some(width), Some(round(-width / 2.0)), Some(round(-height / 2.0)))
     );
     assert!(notes.is_empty(), "{notes:?}");
-    // (Set from its middle and placed by its corner, it has a box too: where its line
-    // is in it counts on how wide it is, which is said.)
+    // (Set from its middle and placed by its corner, it has a box too: where its line is in
+    // it counts on how wide it is, which is measured as Rive's, in one font at its own weight.)
     let (text, notes, _) = scene(1, vec![(281, U(2))], plain(vec![]));
-    assert_eq!((text["width"].as_f64().map(round), &text["align"]), (Some(width), &json!("center")));
-    assert_eq!(notes, ["text placed by a point that depends on how its lines are set (it is measured without kerning)"]);
-    // (By its middle and set from its left: how wide it is counts, and that is measured
-    // without kerning, which is said.)
-    assert_eq!(
-        scene(1, vec![(366, F(0.5))], plain(vec![])).1,
-        ["text placed by a point that depends on how its lines are set (it is measured without kerning)"]
-    );
+    assert_eq!((text["width"].as_f64().map(round), &text["align"], notes.len()), (Some(width), &json!("center"), 0), "{notes:?}");
+    // (So by its middle and set from its left. "AV" is as wide as its letters and the
+    // font's kerning between them.)
+    let worded = |words: &'static str| {
+        let mut inside = plain(vec![]);
+        inside[3].1.retain(|prop| prop.0 != 268);
+        inside[3].1.push((268, S(words)));
+        inside
+    };
+    let (group, notes, _) = scene(1, vec![(366, F(0.5))], worded("AV"));
+    let glyph = |letter: char| face.glyph_index(letter).unwrap();
+    let kern = f64::from(zuri_core::text::kerning(&face)(glyph('A'), glyph('V')));
+    let av = ("AV".chars().map(|l| f64::from(face.glyph_hor_advance(glyph(l)).unwrap())).sum::<f64>() + kern) / em * 40.0;
+    assert!(kern != 0.0 && notes.is_empty(), "{kern} {notes:?}");
+    assert_eq!(group["children"][0]["width"].as_f64().map(round), Some(round(av)));
+    // (Across two runs, "A" and "V", Rive shapes each alone: no kerning between them.)
+    let mut apart = worded("A");
+    apart.push((135, vec![(parent, U(1)), (272, U(2)), (268, S("V"))]));
+    let (group, _, _) = scene(1, vec![(366, F(0.5))], apart);
+    assert_eq!(group["children"][0]["width"].as_f64().map(round), Some(round(av - kern / em * 40.0)));
+    // (In a second font (a style of the file's other, 279: 1, place 6), or with an axis of its
+    // own (`slnt`), it is measured near: said.)
+    let mut fonted = plain(vec![]);
+    fonted.extend([(137, vec![(parent, U(1)), (274, F(40.0)), (279, U(1))]), (135, vec![(parent, U(1)), (272, U(6)), (268, S("I"))])]);
+    let slanted: Objects = plain(vec![]).into_iter().chain([(144, vec![(parent, U(2)), (289, U(0x736c_6e74)), (288, F(-5.0))])]).collect();
+    let said = |more: Vec<(u64, Rv)>, fonts: usize, inside: Objects| scene(fonts, more, inside).1;
+    let near = "text placed by a point that depends on how its lines are set (in several fonts or another weight than its font's, with letters it has not, joins or shapes, broken into lines, or with runs of several sizes, it is measured near)";
+    assert_eq!((said(vec![(366, F(0.5))], 2, fonted), said(vec![(366, F(0.5))], 1, slanted)), (vec![near.to_string()], vec![near.to_string()]));
+    // (Nor where Rive would set it otherwise: a letter the font has not (`ȸ`), one it joins
+    // to the next (`fi`, as the font has `liga`), a mark that joins the letter before it.
+    // A dash, which is set as it is, is measured.)
+    assert!(face.glyph_index('\u{0238}').is_none() && face.glyph_index('\u{0301}').is_some() && face.tables().gsub.is_some());
+    for words in ["I\u{0238}", "fi", "e\u{0301}"] {
+        assert_eq!(said(vec![(366, F(0.5))], 1, worded(words)), [near], "{words}");
+    }
+    assert!(face.glyph_index('\u{2013}').is_some() && said(vec![(366, F(0.5))], 1, worded("I\u{2013}I")).is_empty());
+    // (At another weight than its font's (a style's axis, 144: `wght` 700), it is measured
+    // near: said.)
+    let heavier: Objects = plain(vec![]).into_iter().chain([(144, vec![(parent, U(2)), (289, U(0x7767_6874)), (288, F(700.0))])]).collect();
+    assert_eq!(scene(1, vec![(366, F(0.5))], heavier).1, [near]);
 
     // Two lines, the second of two letters, with room after each letter (390): as wide
     // as the wider and as tall as both.
@@ -3396,7 +3456,7 @@ fn a_rive_file_comes_in_with_its_text() {
     // (Placed by its first baseline in a box whose lines are in its middle: where that
     // is depends on how many lines it has: said.)
     let middle = vec![(284, U(2)), (285, F(100.0)), (286, F(50.0)), (685, U(2)), (377, U(1))];
-    assert_eq!(scene(1, middle, plain(vec![])).1, ["text placed by a point that depends on how its lines are set (it is measured without kerning)"]);
+    assert_eq!(scene(1, middle, plain(vec![])).1, [near]);
 
     // A box of its own (284: 2): as wide and as tall as the file says, with where its
     // lines are in it (685: 2 is the middle) and what becomes of what does not fit
@@ -3417,10 +3477,7 @@ fn a_rive_file_comes_in_with_its_text() {
     let (text, _, _) = scene(1, vec![(284, U(1)), (285, F(120.0)), (683, U(1))], plain(vec![]));
     assert_eq!((&text["width"], &text["noWrap"], text.get("height")), (&json!(120.0), &json!(true), None));
     // (Placed by its middle, how many lines it is broken into counts: said.)
-    assert_eq!(
-        scene(1, vec![(284, U(1)), (285, F(120.0)), (367, F(0.5))], plain(vec![])).1,
-        ["text placed by a point that depends on how its lines are set (it is measured without kerning)"]
-    );
+    assert_eq!(scene(1, vec![(284, U(1)), (285, F(120.0)), (367, F(0.5))], plain(vec![])).1, [near]);
 
     // Two styles: each run has its style's size, weight (a font that varies by weight:
     // 'wght'), room between letters, font where it is not the Text's, and paints. A third run in the first style has
@@ -3433,10 +3490,9 @@ fn a_rive_file_comes_in_with_its_text() {
     styles.extend([(31, vec![]), (25, vec![(51, U(4))]), (26, vec![(53, U(37))]), (37, vec![(88, C(0xff00_ff00))])]);
     // (Runs of two sizes, placed by the middle of their height, or by their first
     // baseline: how tall the lines are depends on which runs are on which: said.)
-    let placed = "text placed by a point that depends on how its lines are set (it is measured without kerning)";
     assert_eq!(
         (scene(2, vec![(367, F(0.5))], styles.clone()).1, scene(2, vec![(377, U(1))], styles.clone()).1),
-        (vec![placed.to_string()], vec![placed.to_string()])
+        (vec![near.to_string()], vec![near.to_string()])
     );
     // (A paint the file leaves something of says so once, however many Runs have it.)
     // (Dashes (506) of the first style's fill, which a fill has not: the last thing of the

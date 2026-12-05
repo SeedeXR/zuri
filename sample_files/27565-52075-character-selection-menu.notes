@@ -1,4 +1,3 @@
 paths in a group inside a Shape that moves (they stand where it is in the design)
 pictures that nothing drawn shows (4)
-text placed by a point that depends on how its lines are set (it is measured without kerning) (3)
 texts in a layout (Rive sets their box by it: they keep their own)

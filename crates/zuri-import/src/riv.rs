@@ -1187,8 +1187,13 @@ impl<'a> Riv<'a> {
             let mut reached = BTreeSet::new();
             for state in made.iter_mut() {
                 let left = state["name"].as_str().and_then(|name| fired.get(name)).map_or(&[][..], |events| &events[1][..]);
+                let own = state["name"].as_str().map(String::from);
                 for way in state["children"].as_array_mut().into_iter().flatten().filter(|way| way["type"] == "Transition") {
                     reached.extend(way["to"].as_str().map(String::from));
+                    // (A way back to itself changes no state: Rive's fires neither, `changeState`.)
+                    if way["to"].as_str() == own.as_deref() {
+                        continue;
+                    }
                     let come = way["to"].as_str().and_then(|to| fired.get(to)).map_or(&[][..], |events| &events[0][..]);
                     // (In Rive's order (`state_machine_instance.cpp`: `changeState`, then the
                     // transition's): the state's as it is left, the next's as it is come to, then
@@ -1509,7 +1514,8 @@ impl<'a> Riv<'a> {
         }
         said.extend(self.eased(&mut o, part.at, None, places, 1, false));
         o.extend(lots.map(|lots| ("chance".to_string(), num(lots as f64))));
-        let (mut tests, mut held) = (Vec::new(), (None, Vec::new()));
+        // (Its events, each with whether Rive fires it as it ends.)
+        let (mut tests, mut held, mut fired) = (Vec::new(), (None, Vec::new()), Vec::new());
         for test in &part.parts {
             let with = &objects[test.at];
             let (op, known) = (with.u("opValue", 0) as usize, input(with));
@@ -1550,14 +1556,8 @@ impl<'a> Riv<'a> {
                 ("TransitionNumberCondition" | "TransitionBoolCondition" | "TransitionTriggerCondition", None) => {}
                 // (What a transition fires is no condition of it: a trigger of a view model is left out.)
                 (fires, _) if fires.starts_with("StateMachineFire") => {
-                    // (One Rive fires as it ends (`occursValue` 1) fires as it starts: the same where it takes no time.)
-                    if with.u("occursValue", 0) == 1 && o.contains_key("blend") && with.get("eventId").is_some() {
-                        said.push(AT_END.into());
-                    }
                     match place_of(with, "eventId", places).and_then(|event| events.get(&event)) {
-                        Some(event) if !o.contains_key("emit") => drop(o.insert("emit".into(), json!(event))),
-                        // (Past its first, each an Emit's, after it.)
-                        Some(event) => tests.push(json!({ "type": "Emit", "emit": event })),
+                        Some(event) => fired.push((with.u("occursValue", 0) == 1, event.clone())),
                         // (One of no event fires nothing, in Rive's as in Zuri's.)
                         None if fires == "StateMachineFireEvent" && with.get("eventId").is_none() => {}
                         None => passed.push(test.at),
@@ -1569,15 +1569,7 @@ impl<'a> Riv<'a> {
                 (name, _) if name.starts_with("Bindable") => held = (Some(with), test.parts.iter().map(|bind| &objects[bind.at]).collect()),
                 // (And an event it fires, as Rive's fires as it starts or as it ends.)
                 ("ListenerFireEvent", _) => match place_of(with, "eventId", places).and_then(|event| events.get(&event)) {
-                    Some(event) => {
-                        if with.u("flags", 0) & 1 != 0 && o.contains_key("blend") {
-                            said.push(AT_END.into());
-                        }
-                        match o.contains_key("emit") {
-                            true => tests.push(json!({ "type": "Emit", "emit": event })),
-                            false => drop(o.insert("emit".into(), json!(event))),
-                        }
-                    }
+                    Some(event) => fired.push((with.u("flags", 0) & 1 != 0, event.clone())),
                     None => passed.push(test.at),
                 },
                 (does, _) if does.starts_with("Listener") || does.starts_with("FocusAction") => {
@@ -1601,6 +1593,16 @@ impl<'a> Riv<'a> {
                 }
             }
         }
+        // Its events, as Rive fires them: those as it starts, then those as it ends (which
+        // Zuri's fires as it starts: the same where it takes no time, else said). The first
+        // is its `emit`, the rest Emits after it.
+        fired.sort_by_key(|event| event.0);
+        if o.contains_key("blend") {
+            said.extend(fired.iter().filter(|event| event.0).map(|_| AT_END.to_string()));
+        }
+        let mut fired = fired.into_iter().map(|event| json!(event.1));
+        o.extend(fired.next().map(|event| ("emit".to_string(), event)));
+        tests.extend(fired.map(|event| json!({ "type": "Emit", "emit": event })));
         o.insert("children".into(), J::Array(tests));
         said.iter().for_each(|note| self.leave(note));
         passed.into_iter().for_each(|at| self.pass(at));
@@ -2003,6 +2005,7 @@ impl<'a> Riv<'a> {
         // A Run for each run, in its style: size, weight, spacing, font, and the paints
         // of the style. Where every run is in one style, its paints are the Text's.
         let (one, mut made, mut children, mut set) = (runs.iter().all(|run| run.1 == first), BTreeMap::new(), Vec::new(), Vec::new());
+        let mut measurable = true;
         let mut at = BTreeMap::new();
         for &(run, style) in &runs {
             let (of, again) = (&objects[style], made.contains_key(&style));
@@ -2045,9 +2048,9 @@ impl<'a> Riv<'a> {
             }
             // (A font that varies by weight, where the style says none, is as heavy as the
             // font is unless told: Zuri's Run is 400 unless told.)
+            let heavy = face_of(fonts[&style].0)
+                .and_then(|face| face.variation_axes().into_iter().find(|axis| u64::from(axis.tag.0) == WGHT).map(|axis| axis.def_value));
             if !ro.contains_key("weight") {
-                let heavy = face_of(fonts[&style].0)
-                    .and_then(|face| face.variation_axes().into_iter().find(|axis| u64::from(axis.tag.0) == WGHT).map(|axis| axis.def_value));
                 put(&mut ro, "weight", num(f64::from(heavy.unwrap_or(400.0))), 400.0);
             }
             if fonts[&style].1 != fonts[&first].1 {
@@ -2058,8 +2061,11 @@ impl<'a> Riv<'a> {
             } else if !paints.is_empty() {
                 ro.insert("children".into(), J::Array(paints));
             }
-            // (For measuring: each letter with its size and the room after it.)
-            set.extend(text.chars().map(|letter| (letter, of.f("fontSize", 12.0), of.f("letterSpacing", 0.0))));
+            // (For measuring: each letter with its size, the room after it and its run.)
+            set.extend(text.chars().map(|letter| (letter, of.f("fontSize", 12.0), of.f("letterSpacing", 0.0), run)));
+            // (In the first's font, at its own weight and axes: what is measured, below.)
+            let weight = ro.get("weight").and_then(J::as_f64).unwrap_or(400.0);
+            measurable &= !ro.contains_key("asset") && !ro.contains_key("axes") && heavy.is_none_or(|heavy| f64::from(heavy) == weight);
             at.insert(run, children.len());
             children.push(J::Object(ro));
         }
@@ -2096,15 +2102,37 @@ impl<'a> Riv<'a> {
         // its corner.
         let (sizing, origin) = (from.u("sizingValue", 0), (from.f("originX", 0.0), from.f("originY", 0.0)));
         let lines = set.split(|letter| letter.0 == '\n');
-        // ponytail: how wide and how tall the lines are is worked out here from the font's
-        // own advances, with no kerning and no breaking of lines: a Text that is placed
-        // by its middle and set from its middle (or by its end and from its end) is
-        // right whatever that comes to; any other that is not placed by its corner is
-        // as near as that. Zuri's own measure of the text would be exact.
-        let advance = |letter: &(char, f64, f64)| {
-            face.as_ref().and_then(|face| face.glyph_hor_advance(face.glyph_index(letter.0)?)).map_or(0.5, |wide| f64::from(wide) / em) * letter.1 + letter.2
+        // How wide its lines are, as Rive's: each letter's advance and the room after it,
+        // and the font's kerning between letters of one run (Rive shapes a run at a time),
+        // with no breaking of lines. Exact for lines in one font, at its own weight and axes
+        // (a Text placed by its middle and set from its middle, or by its end and from its
+        // end, is right whatever it comes to); any other is as near as that.
+        let kern = face.as_ref().map(zuri_core::text::kerning);
+        let glyph = |letter: char| face.as_ref().and_then(|face| face.glyph_index(letter));
+        let advance = |letter: &(char, f64, f64, usize)| {
+            face.as_ref().and_then(|face| face.glyph_hor_advance(glyph(letter.0)?)).map_or(0.5, |wide| f64::from(wide) / em) * letter.1 + letter.2
         };
-        let wide = lines.clone().map(|line| line.iter().map(advance).sum::<f64>()).fold(0.0, f64::max);
+        let kerned = |pair: &[(char, f64, f64, usize)]| match (&kern, glyph(pair[0].0), glyph(pair[1].0)) {
+            (Some(kern), Some(left), Some(right)) if pair[0].3 == pair[1].3 => f64::from(kern(left, right)) / em * pair[0].1,
+            _ => 0.0,
+        };
+        let wide = lines.clone().map(|line| line.iter().map(advance).sum::<f64>() + line.windows(2).map(kerned).sum::<f64>()).fold(0.0, f64::max);
+        // (And of letters it has (Rive's would be another font's), in scripts that are set
+        // letter by letter (none shaped from Hebrew on, no marks that join), and none the
+        // font joins (its `liga`).)
+        // ponytail: what the font joins is looked for as fi, fl and ff, not read from its lookups.
+        let joins = face.as_ref().and_then(|face| face.tables().gsub).is_some_and(|gsub| {
+            (0..gsub.features.len()).filter_map(|i| gsub.features.get(i)).any(|feature| feature.tag == ttf_parser::Tag::from_bytes(b"liga"))
+        });
+        let text: String = set.iter().map(|letter| letter.0).collect();
+        // ponytail: the scripts HarfBuzz shapes, and the marks that join, by their blocks.
+        let shaped = |letter: char| {
+            let blocks = ['\u{0300}'..='\u{036f}', '\u{0590}'..='\u{0fff}', '\u{1000}'..='\u{109f}', '\u{1780}'..='\u{18af}', '\u{1ab0}'..='\u{1aff}'];
+            let more = ['\u{1dc0}'..='\u{1dff}', '\u{20d0}'..='\u{20ff}', '\u{fb1d}'..='\u{fdff}', '\u{fe20}'..='\u{fe2f}', '\u{fe70}'..='\u{feff}'];
+            blocks.iter().chain(&more).any(|block| block.contains(&letter))
+        };
+        let lettered = set.iter().all(|letter| letter.0 == '\n' || (!shaped(letter.0) && glyph(letter.0).is_some()));
+        let measured = measurable && face.is_some() && lettered && !(joins && ["fi", "fl", "ff"].iter().any(|pair| text.contains(pair)));
         let count = lines.count() as f64;
         let tall = count * pitch * size + from.f("paragraphSpacing", 0.0) * (count - 1.0);
         let (width, height) = match sizing {
@@ -2121,7 +2149,7 @@ impl<'a> Riv<'a> {
         // (Down, a Text whose lines are not broken is as tall as its lines are many, if
         // they are all as tall; and its first baseline is as far down as its first line's
         // ascent, if that is known and the lines are set from the top.)
-        let across = sizing > 0 || [(0.0, 0), (0.5, 2), (1.0, 1)].contains(&(origin.0, align % 3)); // (Justified, 3, is set from the left.)
+        let across = sizing > 0 || measured || [(0.0, 0), (0.5, 2), (1.0, 1)].contains(&(origin.0, align % 3)); // (Justified, 3, is set from the left.)
         let down = match sizing {
             0 => origin.1 == 0.0 || even,
             1 => origin.1 == 0.0,
@@ -2130,7 +2158,7 @@ impl<'a> Riv<'a> {
         let baseline = from.u("originValue", 0) == 1;
         let exact = across && down && (!baseline || (even && (sizing < 2 || from.u("verticalAlignValue", 0) == 0)));
         if !exact {
-            self.leave("text placed by a point that depends on how its lines are set (it is measured without kerning)");
+            self.leave("text placed by a point that depends on how its lines are set (in several fonts or another weight than its font's, with letters it has not, joins or shapes, broken into lines, or with runs of several sizes, it is measured near)");
         }
         if sizing >= 2 {
             o.insert("height".into(), num(height));
