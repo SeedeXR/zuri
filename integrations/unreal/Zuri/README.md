@@ -185,8 +185,9 @@ the event's volume, in a game world only: not in the UMG designer, and not for a
 whose outer has no world. Just before `OnZuriEvent` it also broadcasts `OnZuriSound(Sound,
 Volume)` on the instance, muted or not. To play the sounds your own way (at the place of a
 surface in the world, say, or through a Sound Class), set `bMuted` and play them from
-`OnZuriSound`. WAV is tested; other formats are handed to Unreal's importer as they are, and
-a sound it cannot read is left out with an error in the import log.
+`OnZuriSound`. WAV, MP3 and Ogg Vorbis are tested (`Zuri.Sound`, `Zuri.SoundFormats`); other
+formats are handed to Unreal's importer as they are (its converter makes a WAV of what it
+can read), and a sound it cannot read is left out with an error in the import log.
 
 ## Scripts
 

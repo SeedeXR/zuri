@@ -83,9 +83,29 @@ namespace Zuri
             {
                 return sound.Length >= packet + 7 && sound[packet] == 1 && Tag(sound, packet + 1, "vorb") && sound[packet + 5] == 'i' && sound[packet + 6] == 's' ? "ogg" : null;
             }
-            // (An MPEG audio frame of a layer: AAC's ADTS frames say layer 0.)
-            bool tagged = sound.Length >= 3 && sound[0] == 'I' && sound[1] == 'D' && sound[2] == '3';
-            return tagged || (sound.Length >= 2 && sound[0] == 0xFF && (sound[1] & 0xE0) == 0xE0 && (sound[1] & 0x06) != 0) ? "mp3" : null;
+            // (An MPEG audio frame of a known version and a layer (AAC's ADTS frames say layer 0),
+            // after the ID3 tag in front where it has one: a FLAC may carry one too.)
+            int at = 0;
+            if (sound.Length >= 10 && sound[0] == 'I' && sound[1] == 'D' && sound[2] == '3')
+            {
+                at = 10 + (sound[6] << 21 | sound[7] << 14 | sound[8] << 7 | sound[9]) + ((sound[5] & 0x10) != 0 ? 10 : 0);
+            }
+            return at <= sound.Length - 2 && sound[at] == 0xFF && (sound[at + 1] & 0xE0) == 0xE0 && (sound[at + 1] & 0x18) != 0x08 && (sound[at + 1] & 0x06) != 0 ? "mp3" : null;
+        }
+
+        /// <summary>
+        /// The file:// address of a local file, each part of its path escaped (a product named
+        /// "C# Demo" or "100% Fun" is in the cache's path), a drive's letter kept: file:///C:/...
+        /// </summary>
+        internal static string FileUrl(string path)
+        {
+            string[] parts = path.Replace('\\', '/').Split('/');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                parts[i] = i == 0 && parts[i].EndsWith(":") ? parts[i] : Uri.EscapeDataString(parts[i]);
+            }
+            string url = string.Join("/", parts);
+            return "file://" + (url.StartsWith("/") ? "" : "/") + url;
         }
 
         static bool Tag(ReadOnlySpan<byte> data, int at, string tag)

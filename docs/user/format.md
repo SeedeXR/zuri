@@ -669,8 +669,9 @@ decodes: WAV, MP3, OGG, AAC; a browser plays nothing until the person has touche
 page or pressed a key). In Unity the player plays it through an `AudioSource`: an
 uncompressed WAV, or an MP3 or Ogg Vorbis that Unity decodes in the background as the player
 starts (not FLAC; not on WebGL). In Unreal, importing the file makes a Sound Wave of each
-sound and the instance plays it in a game world (WAV is tested; other formats are left to
-Unreal's importer). Each host can be muted. WAV is the one format all three play.
+sound and the instance plays it in a game world (WAV, MP3 and Ogg Vorbis are tested; the
+importer's converter takes others too). Each host can be muted. WAV, MP3 and Ogg Vorbis are
+the formats all three play (Unity on WebGL WAV only).
 An AudioAsset is embedded whole, so keep sounds short. See
 [`examples/sound.json`](../../examples/sound.json).
 

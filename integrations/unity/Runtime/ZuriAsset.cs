@@ -192,7 +192,7 @@ namespace Zuri
                 clip.hideFlags = HideFlags.HideAndDontSave;
                 clip.SetData(samples, 0);
             }
-            else if (compressed != null)
+            else if (compressed != null && Application.platform != RuntimePlatform.WebGLPlayer)
             {
                 if (Load(id, encoded.ToArray(), compressed))
                 {
@@ -201,7 +201,7 @@ namespace Zuri
             }
             else
             {
-                Debug.LogWarning("Zuri: sound " + id + " of '" + name + "' is none Unity decodes at run time (uncompressed WAV, MP3, Ogg Vorbis), and will not be played.", this);
+                Debug.LogWarning("Zuri: sound " + id + " of '" + name + "' is none Unity decodes at run time here (uncompressed WAV, and but on WebGL MP3 and Ogg Vorbis), and will not be played.", this);
             }
             _sounds[id] = clip;
             return clip;
@@ -215,7 +215,8 @@ namespace Zuri
         public void PrepareSounds()
         {
             ZuriFile file = File;
-            for (int i = 0; i < file.SoundCount; i++)
+            // (On WebGL Unity decodes none from a file: each is said when it is due.)
+            for (int i = 0; i < file.SoundCount && Application.platform != RuntimePlatform.WebGLPlayer; i++)
             {
                 // (A WAV is decoded at once when it is first played: not here, all of them.)
                 if (ZuriWav.Compressed(file.GetEncodedSound(file.SoundId(i))) != null)
@@ -239,10 +240,11 @@ namespace Zuri
                 {
                     System.IO.File.WriteAllBytes(path, encoded);
                 }
-                request = UnityWebRequestMultimedia.GetAudioClip(new Uri(path).AbsoluteUri, kind == "ogg" ? AudioType.OGGVORBIS : AudioType.MPEG);
+                request = UnityWebRequestMultimedia.GetAudioClip(ZuriWav.FileUrl(path), kind == "ogg" ? AudioType.OGGVORBIS : AudioType.MPEG);
             }
-            catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException)
+            catch (Exception e)
             {
+                // (Whatever it is (a full disk, a cache path of none), a player still starts without the sound.)
                 Debug.LogWarning("Zuri: sound " + id + " of '" + name + "' could not be written for Unity to decode (" + e.Message + "), and will not be played.", this);
                 return false;
             }

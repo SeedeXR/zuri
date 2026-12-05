@@ -263,6 +263,31 @@ static FCharacterEvent CharacterEvent(TCHAR Character, bool bRepeat = false)
 	return FCharacterEvent(Character, FModifierKeysState(), 0u, bRepeat);
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZuriSoundFormatsTest, "Zuri.SoundFormats", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/**
+ * The importer's converter makes a Sound Wave of an MP3 and of an Ogg Vorbis as well (the Unity tests'
+ * sounds.json: the click at 22,050 Hz, mono and stereo), as Rive's files carry their sounds.
+ */
+bool FZuriSoundFormatsTest::RunTest(const FString& Parameters)
+{
+	UZuriFile* File = ImportScene(*this, TEXT("sounds.zur"));
+	if (!File || !TestEqual(TEXT("a Sound Wave for each of the two sounds"), File->Sounds.Num(), 2))
+	{
+		return false;
+	}
+	TArray<int32> Channels;
+	for (const TPair<uint32, TObjectPtr<USoundWave>>& Sound : File->Sounds)
+	{
+		Channels.Add(Sound.Value->NumChannels);
+		TestEqual(TEXT("sample rate"), Sound.Value->GetImportedSampleRate(), 22050u);
+		TestTrue(TEXT("about as long as the click"), Sound.Value->GetDuration() > 0.04f && Sound.Value->GetDuration() < 0.2f);
+	}
+	Channels.Sort();
+	TestEqual(TEXT("mono and stereo"), Channels, TArray<int32>({1, 2}));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZuriSoundTest, "Zuri.Sound", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 /**

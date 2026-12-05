@@ -5,6 +5,39 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 11:35:50 - Session 4 (continued): MP3 and Ogg Vorbis in Unreal; Unity's, hardened
+
+**Found at the start of this unit.** 89b9b6f and 2c51662 (justify, Unity's MP3 and Ogg) on `ci`
+together, the waiter on CI (engines exit 0). Unreal's `USoundFactory` (UE 5.8,
+`AudioEditor/Private/Factories/SoundFactory.cpp`) takes WAV itself and gives anything else to
+`Audio::SoundFileUtils::ConvertAudioToWav` (libsndfile, under `WITH_SNDFILE_IO`): so the plugin's
+empty type for a sound that is not WAV was already the converter's way.
+
+**Done.** Unreal: test `Zuri.SoundFormats` (the Unity fixture sounds.json, compiled into
+`Resources/sounds.zur` by build-engine-scenes): an MP3 and an Ogg Vorbis each a Sound Wave, mono
+and stereo at 22,050 Hz. No code change there. From the code review, in Unity's: any exception
+writing or requesting the cache file is said and the sound left out (a cache path of none threw
+UriFormatException through `Rebuild`); the file:// address is built part by part, escaped
+(`ZuriWav.FileUrl`: a product named "C# Demo" or "100% Fun"); on WebGL no cache file is tried
+(each such sound said once when due, none prepared); an ID3 tag is skipped (its size, its footer)
+and an MPEG frame looked for after it (a FLAC may carry one), and a frame of the reserved
+version is none. Docs: format.md (WAV, MP3 and Ogg Vorbis play in all three), the Unreal README,
+parity.md, todo.
+
+**Declined.** "The trailing space of a justified line is placed past the box": a space's own x
+is set before its gap is added, and only one space can trail a wrapped line (the breaker drops
+the rest), so no glyph is moved by it. "Warn when a due sound is still loading, or add an
+IsSoundReady": `GetSound`'s doc and the README say it is null until ready and that the player
+starts them as it begins; a warning for every early event would be noise.
+
+**Verified.** Engine gate: Unreal all Zuri tests including `Zuri.SoundFormats`; Unity EditMode
+24, PlayMode 7 (Gamma, Linear); the dotnet harness (`sounds:` checks: an ID3 tag's MP3, not its
+FLAC, no reserved version, a footer; the escaped addresses). Mutations: harness 6 of 6 (then the
+footer's, killed by its own check). Reviews: ponytail "Lean already"; code review (3 important,
+5 nits): 6 taken (`sounds.zur` is committed with its test), 2 declined above.
+
+---
+
 ## 2026-12-05 11:15:08 - Session 4 (continued): MP3 and Ogg Vorbis in Unity
 
 **Found at the start of this unit.** Rive files carry their sounds as MP3 (studiorun's 40), and
