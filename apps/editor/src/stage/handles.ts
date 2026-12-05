@@ -2,7 +2,7 @@
 // around a selected object. Reads the live preview for bounds and world matrices.
 
 import { shownNumber } from '../actions.ts';
-import { type Node, find, parentOf, pathTo } from '../doc/model.ts';
+import { type Node, find, parentOf, pathTo, walk } from '../doc/model.ts';
 import { GEOMETRY_TYPES, propDef } from '../doc/schema.ts';
 import { schema } from '../runtime.ts';
 import type { State, View } from '../store.ts';
@@ -129,7 +129,12 @@ export function joystickFrame(s: State, id: string) {
   if (!node || !world) return null;
   const n = (prop: string) => shownNumber(s, node, prop);
   const [w, h] = [n('width') > 0 ? n('width') : STICK_BOX, n('height') > 0 ? n('height') : STICK_BOX];
-  const steered = node.props.handleSource !== undefined || node.children.some((c) => c.type === 'Bind' && (c.props.property === 'handleX' || c.props.property === 'handleY'));
+  // (A source steers it where it names an object of the artboard and the box has a size to
+  // read it in; a Bind, where it writes the handle, not where it reads it out, `toSource`.)
+  const board = pathTo(s.doc, id)?.[0];
+  const source = typeof node.props.handleSource === 'string' && [...walk(board?.children ?? [])].some((o) => o.props.name === node.props.handleSource);
+  const writes = (c: Node) => c.type === 'Bind' && (c.props.property === 'handleX' || c.props.property === 'handleY') && c.props.direction !== 'toSource';
+  const steered = (source && (n('width') > 0 || n('height') > 0)) || node.children.some(writes);
   return { node, world, w, h, left: n('x') - n('originX') * w, top: n('y') - n('originY') * h, steered };
 }
 
@@ -147,4 +152,27 @@ export function joystickBox(s: State, id: string): { corners: SelectionBox['corn
     return Number((def && preview.value(id, def)) ?? shownNumber(s, node, prop));
   };
   return { corners: [at(0, 0), at(1, 0), at(1, 1), at(0, 1)], handle: at((live('handleX') + 1) / 2, (live('handleY') + 1) / 2), steered };
+}
+
+/**
+ * The bones of an artboard on the stage, which draw nothing of their own: each as a long
+ * diamond from where it starts to its far end (`length` along its x axis), widest a fifth
+ * of the way along.
+ */
+export function boneShapes(s: State, board: Node | undefined): { id: string; points: Point[] }[] {
+  const view = viewMatrix(s.view);
+  return [...walk(board?.children ?? [])].flatMap((n) => {
+    const world = n.type === 'Bone' ? preview.world(n.id) : null;
+    if (!world) return [];
+    const at = (x: number, y: number) => apply(view, ...apply(world, x, y));
+    // (Its length as the runtime has it, where its children start.)
+    const def = propDef(schema, 'Bone', 'length');
+    const length = Number((def && preview.value(n.id, def)) ?? shownNumber(s, n, 'length'));
+    const [start, end, wide] = [at(0, 0), at(length, 0), at(length / 5, 0)];
+    // (Its width on the stage, in pixels: a fifth of its length there, at most 6 to a side.)
+    const [dx, dy] = [end[0] - start[0], end[1] - start[1]];
+    const long = Math.hypot(dx, dy) || 1;
+    const [nx, ny] = [(-dy / long) * Math.min(6, long / 5), (dx / long) * Math.min(6, long / 5)];
+    return [{ id: n.id, points: [start, [wide[0] + nx, wide[1] + ny], end, [wide[0] - nx, wide[1] - ny]] }];
+  });
 }

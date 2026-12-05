@@ -3,6 +3,7 @@
 // for the checks. The document is read from the store, the picture from the canvas.
 import { find, node, walk } from '../src/doc/model.ts';
 import { openBytes } from '../src/io/files.ts';
+import { toArtboard } from '../src/stage/handles.ts';
 import { preview } from '../src/stage/preview.ts';
 import { store } from '../src/store.ts';
 
@@ -249,8 +250,14 @@ try {
   // (One of no size has a box of 100 about its place, its handle at it; one whose handle a
   // source sets shows it, not to be dragged.)
   const free = node('Joystick', { name: 'free', x: 50, y: 60 });
-  const steered = node('Joystick', { name: 'led', x: 150, y: 150, handleSource: 'dot' });
-  store.open([node('Artboard', { name: 'Main', width: 200, height: 200 }, [free, steered, node('Node', { name: 'dot', x: 150, y: 150 })])], 'sticks.json', null);
+  const steered = node('Joystick', { name: 'led', x: 150, y: 150, width: 40, height: 40, handleSource: 'dot' });
+  // (Nor one whose source the runtime cannot read in a box of no size, nor one whose Bind
+  // only reads its handle out: those it does not set.)
+  const unsized = node('Joystick', { name: 'unsized', x: 20, y: 20, handleSource: 'dot' });
+  const read = node('Joystick', { name: 'read', x: 20, y: 180 }, [node('Bind', { property: 'handleX', source: 'x', direction: 'toSource' })]);
+  const model = node('ViewModel', {}, [node('Property', { name: 'x', valueType: 'number' })]);
+  const sticks = [model, free, steered, unsized, read, node('Node', { name: 'dot', x: 150, y: 150 })];
+  store.open([node('Artboard', { name: 'Main', width: 200, height: 200 }, sticks)], 'sticks.json', null);
   store.set({ selection: [free.id] });
   await frames(3);
   const freeKnob = document.querySelector('[data-handle="joystick"]');
@@ -259,7 +266,37 @@ try {
   store.set({ selection: [steered.id] });
   await frames(3);
   const steeredDraggable = document.querySelector('[data-handle="joystick"]') !== null;
-  out.joystick = { start: [Math.round(at.x - middle.clientX), Math.round(at.y - middle.clientY)], corner, middle: across, free: freeAt, steeredDraggable };
+  const draggable: boolean[] = [];
+  for (const one of [unsized, read]) {
+    store.set({ selection: [one.id] });
+    await frames(3);
+    draggable.push(document.querySelector('[data-handle="joystick"]') !== null);
+  }
+  // Bones, which draw nothing, are drawn on the stage: a bone of 80 from (40, 100) and one
+  // of 40 on it (from its far end, 120); a press on the second's outline selects it.
+  const upper = node('Bone', { name: 'arm', x: 40, y: 100, length: 80 }, [node('Bone', { name: 'hand', length: 40 })]);
+  // (A shape under the second, `skin`.)
+  const skin = node('Shape', { name: 'skin', x: 130, y: 100 }, [node('Rectangle', { width: 40, height: 20 }), node('Fill', { color: '#ff0000' })]);
+  store.open([node('Artboard', { name: 'Main', width: 200, height: 200 }, [skin, upper])], 'bones.json', null);
+  store.set({ selection: [] });
+  await frames(3);
+  const outlines = [...document.querySelectorAll('[data-bone]')];
+  const tip = (outlines[1]?.getAttribute('points') ?? '').split(' ').map((p) => p.split(',').map(Number));
+  const toArt = (p: number[]) => toArtboard(store.get().view, [p[0]!, p[1]!]).map(Math.round);
+  outlines[1]?.dispatchEvent(new PointerEvent('pointerdown', { ...onPage(130, 100), pointerId: 2, bubbles: true }));
+  stage().dispatchEvent(new PointerEvent('pointerup', { ...onPage(130, 100), pointerId: 2, bubbles: true }));
+  await frames(2);
+  const selectedNow = () => store.get().selection.map((id) => find(store.get().doc, id)?.props.name);
+  const pressed = selectedNow();
+  // (A double click on it keeps it; with Cmd a press reaches through it, to the shape under it.)
+  outlines[1]?.dispatchEvent(new MouseEvent('dblclick', { ...onPage(130, 100), bubbles: true }));
+  await frames(2);
+  const keptBone = selectedNow();
+  outlines[1]?.dispatchEvent(new PointerEvent('pointerdown', { ...onPage(130, 100), pointerId: 3, metaKey: true, bubbles: true }));
+  stage().dispatchEvent(new PointerEvent('pointerup', { ...onPage(130, 100), pointerId: 3, bubbles: true }));
+  await frames(2);
+  out.bones = { count: outlines.length, hand: [toArt(tip[0] ?? []), toArt(tip[2] ?? [])], selected: pressed, kept: keptBone, through: selectedNow() };
+  out.joystick = { start: [Math.round(at.x - middle.clientX), Math.round(at.y - middle.clientY)], corner, middle: across, free: freeAt, steeredDraggable, draggable };
 } catch (e) {
   out.failed = e instanceof Error ? `${e.message}\n${e.stack}` : String(e);
 }

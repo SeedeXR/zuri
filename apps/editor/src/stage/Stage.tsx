@@ -11,7 +11,7 @@ import { labelOf, penPath } from '../doc/ops.ts';
 import { cx } from '../panels/ui.tsx';
 import { type View, store, useStore } from '../store.ts';
 import { type Draft, type Gesture, createGesture, joystickGesture, marqueeGesture, moveGesture, panGesture, resizeGesture, rotateGesture } from './gestures.ts';
-import { HANDLES, boxPoint, joystickBox, pickDeeper, pickTarget, rotateHandle, selectionBox, toArtboard } from './handles.ts';
+import { HANDLES, boneShapes, boxPoint, joystickBox, pickDeeper, pickTarget, rotateHandle, selectionBox, toArtboard } from './handles.ts';
 import type { Point } from './matrix.ts';
 import { preview } from './preview.ts';
 
@@ -108,6 +108,9 @@ export function Stage() {
     const stage = stagePoint(e);
     const art = toArtboard(s.view, stage);
     const handle = (e.target as Element).getAttribute('data-handle');
+    // (A bone draws nothing for the runtime to find: its outline on the stage is what is pressed,
+    // unless Cmd / Ctrl reaches through it for what is under it.)
+    const bone = e.metaKey || e.ctrlKey ? null : (e.target as Element).getAttribute('data-bone');
     e.currentTarget.setPointerCapture(e.pointerId);
     let next: Gesture | null = null;
     if (e.button === 1 || s.spacePan || s.tool === 'hand') next = panGesture(stage);
@@ -123,12 +126,12 @@ export function Stage() {
       next = handle === 'rotate' ? rotateGesture(art, s.selection[0]) : handle === 'joystick' ? joystickGesture(s.selection[0]) : resizeGesture(handle, s.selection[0]);
     else {
       const additive = e.shiftKey;
-      const hit = preview.hit(stage[0], stage[1]);
+      const hit = bone ?? preview.hit(stage[0], stage[1]);
       if (!hit) {
         if (!additive) select([]);
         next = marqueeGesture(stage, art, additive, setDraft);
       } else {
-        const target = pickTarget(s, hit, e.metaKey || e.ctrlKey);
+        const target = bone ?? pickTarget(s, hit, e.metaKey || e.ctrlKey);
         if (additive) select([target], true);
         else if (!s.selection.includes(target)) select([target]);
         if (!additive) next = moveGesture(art);
@@ -164,6 +167,8 @@ export function Stage() {
       store.set({ pen: s.pen.slice(0, -1) });
       return finishPen(false);
     }
+    // (One on a bone or a handle keeps what its press selected.)
+    if ((e.target as Element).closest('[data-bone], [data-handle]')) return;
     const stage = stagePoint(e);
     const hit = s.tool === 'select' && !s.previewing ? preview.hit(stage[0], stage[1]) : null;
     if (hit) select([pickDeeper(s, hit)]);
@@ -171,6 +176,7 @@ export function Stage() {
 
   const boxes = previewing ? [] : selection.flatMap((id) => selectionBox(state, id) ?? []);
   const single = boxes.length === 1 && selection.length === 1 && tool === 'select' ? boxes[0] : null;
+  const bones = previewing ? [] : boneShapes(state, artboard);
   // (A selected Joystick: its box, and its handle to drag.)
   const stick = !previewing && selection.length === 1 && tool === 'select' ? joystickBox(state, selection[0]) : null;
   const toStage = (x: number, y: number): Point => [x * view.zoom + view.x, y * view.zoom + view.y];
@@ -200,6 +206,14 @@ export function Stage() {
       {artboard && <div className="checker absolute shadow-2xl ring-1 shadow-black/60 ring-line-strong" style={{ left: view.x, top: view.y, width: boardW, height: boardH }} />}
       <canvas ref={attachCanvas} className="absolute inset-0 size-full" aria-label="Artboard preview" />
       <svg className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden>
+        {bones.map((b) => (
+          <polygon
+            key={b.id}
+            data-bone={b.id}
+            className={cx('pointer-events-auto stroke-1', selection.includes(b.id) ? 'fill-accent/60 stroke-accent' : 'fill-fg/15 stroke-fg/60')}
+            points={points(b.points)}
+          />
+        ))}
         {boxes.map((box) => (
           <polygon key={box.id} className={outline} points={points(box.corners)} />
         ))}
@@ -233,7 +247,7 @@ export function Stage() {
             <polygon className={cx(outline, '[stroke-dasharray:3_3]')} points={points(stick.corners)} />
             {/* (Where the runtime sets it, from a source or a Bind, it is shown and not dragged.) */}
             <circle
-              className={cx(handleClass, stick.steered ? 'opacity-50' : 'cursor-move')}
+              className={cx(handleClass, stick.steered ? 'pointer-events-none opacity-50' : 'cursor-move')}
               data-handle={stick.steered ? undefined : 'joystick'}
               r={HANDLE_SIZE / 2 + 1.5}
               cx={stick.handle[0]}

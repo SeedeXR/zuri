@@ -5,6 +5,31 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 14:12:18 - Session 4 (continued): the bones on the editor's stage
+
+**Found at the start of this unit.** 1f7f857 went to `main`; 2497df4 (the joystick handle) on
+`ci`, its waiter on CI. The todo's skinning lack: a bone overlay in the editor.
+
+**Done.** Editor only. The artboard's bones, which draw nothing, are drawn on the stage: each a
+long diamond from where it starts to its far end (its live `length` along its x axis, widest a
+fifth along, at most 6 pixels to a side), filled where selected (`handles.ts: boneShapes`). A
+press on one selects it (and drags it, as a press on a drawn object does), through the same path
+as the runtime's hits; Cmd / Ctrl reaches through it to what is under it; a double click on it,
+or on a handle, keeps what its press selected. From the code review, in 2497df4's code: a
+Joystick's handle is steered (shown faded, not dragged, and taking no presses) only where its
+source names an object of the artboard and its box has a size, or a Bind writes it (not one
+`toSource`, which reads it out); and in the importer's measure, a skin's tone, a flag's letters
+and tags join as a joiner does. parity.md, the editor's README, todo.
+
+**Verified.** The editor's browser test: two bones' outlines, the second's from 120 to 160 across;
+a press selects it; a double click keeps it; Cmd reaches the shape under it; a Joystick with a
+source and no box, and one with a `toSource` Bind, draggable. Mutations: 6 of 6 (the double
+click's after a shape was put under the bone). Reviews: ponytail (the bone through the hits'
+path, `at` for the widest point, `toArtboard` in the test: taken); code review (3 important,
+5 nits): all taken; the emoji ranges have no glyph in Outfit to test them with.
+
+---
+
 ## 2026-12-05 13:52:54 - Session 4 (continued): a Joystick's handle on the editor's stage
 
 **Found at the start of this unit.** 1f7f857 (`featherWorld`) on `ci`, its waiter on CI. The

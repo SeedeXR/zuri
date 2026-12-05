@@ -32,7 +32,11 @@ check(JSON.stringify(r.wholeNumber) === JSON.stringify({ keys: [[0, 0], [9, 10]]
 check(JSON.stringify(r.play) === JSON.stringify({ offered: ['The first', 'Nothing', 'logic', 'pop'], chosen: '', shown: 'Nothing' }), `a nested artboard plays the first, nothing, or one of its artboard's by name, chosen in the inspector (${JSON.stringify(r.play)})`);
 check(JSON.stringify(r.enumStart) === JSON.stringify({ shown: ['idle', 'busy', 'busy'], written: 0 }), `a Start of an enum is one of its Options, shown by name and written by position (${JSON.stringify(r.enumStart)})`);
 check(
-  JSON.stringify(r.joystick) === JSON.stringify({ start: [0, 0], corner: [1, -1], middle: [0.5, 0], free: [0, 0], steeredDraggable: false }),
+  JSON.stringify(r.bones) === JSON.stringify({ count: 2, hand: [[120, 100], [160, 100]], selected: ['hand'], kept: ['hand'], through: ['skin'] }),
+  `bones are drawn on the stage, each from its start to its far end; a press on one selects it, a double click keeps it, and Cmd reaches through it (${JSON.stringify(r.bones)})`,
+);
+check(
+  JSON.stringify(r.joystick) === JSON.stringify({ start: [0, 0], corner: [1, -1], middle: [0.5, 0], free: [0, 0], steeredDraggable: false, draggable: [true, true] }),
   `a Joystick's handle is on the stage where it is (one of no size too), and dragged sets handleX and handleY, but not where a source sets it (${JSON.stringify(r.joystick)})`,
 );
 check(same(r.problems, []), 'the page reported no error or warning');
