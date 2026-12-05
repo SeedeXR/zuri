@@ -1708,7 +1708,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     assert_eq!(
         notes,
         [
-            "events a state fires as it is come to or left",
+            "events a state fires as it is come to or left, more than a way into or out of it fires, as it is left by the any state's ways, or as it is come to by none (one a way)",
             "transitions with a condition that is not imported",
             "what a state does as it is come to or left",
             "what a transition does as it ends, where it takes time (it is done as it starts) (2)",
@@ -1837,7 +1837,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     // they are not found among the same names), a number. A state that draws lots: a
     // way with no lot is never taken; one with a condition of another kind than its
     // input is none. A blend, after one of whose animations an event is fired (the
-    // state's, which is said; its one animation that is there mixes as Zuri's does, unsaid; the other, of no animation, is said), left after a wait (Zuri waits on a state's own
+    // state's, as it is come to: the way into it fires it; its one animation that is there mixes as Zuri's does, unsaid; the other, of no animation, is said), left after a wait (Zuri waits on a state's own
     // animation: said). A listener of the newer kind, with an object for each thing
     // it listens for (a press, the pointer coming over, a press of the second button,
     // which Zuri has none for): it turns a trigger over (not done), brings a
@@ -1874,7 +1874,6 @@ fn a_rive_file_comes_in_with_its_state_machines() {
         "BlendAnimation1D",
         "ListenerAlignTarget",
         "ListenerBoolChange",
-        "events a state fires as it is come to or left",
         "inputs with a / in their name (it is a -)",
         "keys on what cannot have focus (they hear nothing)",
         "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported",
@@ -1884,8 +1883,35 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     assert_eq!(notes, said);
     let names = |source: &str, kind: &str| all(source, kind).into_iter().map(|of| of["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
     assert_eq!(names(&source, "Property"), ["on-off", "pad", "level"]);
-    let ways = [json!({ "type": "Transition", "to": "blend", "chance": 2.0, "children": [] }), json!({ "type": "Transition", "to": "out", "children": [] })];
+    // (The blend's event, as it is come to, is the way into it's.)
+    let ways = [
+        json!({ "type": "Transition", "to": "blend", "chance": 2.0, "emit": "ping", "children": [] }),
+        json!({ "type": "Transition", "to": "out", "children": [] }),
+    ];
     assert_eq!(all(&source, "Transition"), ways, "{source}");
+    // (A state's event as it is left (393: 1) and the next's as it is come to: the way between
+    // fires the first, and the second is said; one of no event fires nothing, unsaid.)
+    let fired = vec![
+        (53, vec![(138, S("E"))]),
+        (57, vec![]),
+        (63, vec![]),
+        (65, vec![(151, U(1))]),
+        (169, vec![(392, U(9))]),
+        (169, vec![(392, U(9))]),
+        (61, vec![(149, U(0))]),
+        (169, vec![(392, U(9)), (393, U(1))]),
+        (169, vec![]),
+        (65, vec![(151, U(2))]),
+        (169, vec![]),
+        (61, vec![(149, U(1))]),
+        (169, vec![(392, U(9))]),
+    ];
+    let (fired_source, fired_notes) = scene(None, fired);
+    let all_ways = all(&fired_source, "Transition");
+    assert_eq!((&all_ways[0]["emit"], &all_ways[1]["emit"]), (&json!("ping"), &json!("ping")), "{fired_source}");
+    let one = "events a state fires as it is come to or left, more than a way into or out of it fires, as it is left by the any state's ways, or as it is come to by none (one a way)";
+    // (And the entry's way, firing two of its own: the first, the other said.)
+    assert_eq!(fired_notes, [one, "transitions that fire more than one event (the first is fired)"]);
     let heard = ["down", "enter"].map(|event| json!({ "type": "Listener", "target": "pad", "event": event, "input": "pad", "action": "fire" }));
     assert_eq!(all(&source, "Listener"), heard, "{source}");
 
@@ -3185,6 +3211,19 @@ fn a_rive_file_comes_in_with_its_text() {
     ]);
     let (_, notes, source) = scene(1, vec![(284, U(2)), (285, F(100.0)), (286, F(50.0))], nothing);
     assert!(!source.contains(r#""property": "width""#) && notes.iter().any(|n| n.starts_with("keys or binds of a Text's size")), "{notes:?}");
+    // (Keyed along an ease that swings past its keys (28, place 6: y1 1.5), it may come to
+    // nothing on the way: said.)
+    let mut swung = plain(vec![]);
+    swung.push((28, vec![(63, F(0.0)), (64, F(1.5)), (65, F(0.5)), (66, F(1.0))]));
+    swung.extend([
+        (31, vec![(55, S("wide")), (56, U(10)), (57, U(10))]),
+        (25, vec![(51, U(1))]),
+        (26, vec![(53, U(285))]),
+        (30, vec![(67, U(0)), (70, F(100.0)), (68, U(2)), (69, U(6))]),
+        (30, vec![(67, U(10)), (70, F(2.0))]),
+    ]);
+    let (_, notes, source) = scene(1, vec![(284, U(2)), (285, F(100.0)), (286, F(50.0))], swung);
+    assert!(!source.contains(r#""property": "width""#) && notes.iter().any(|n| n.starts_with("keys or binds of a Text's size")), "{notes:?} {source}");
     // (Set from its middle (281: 2) with room after its letters (390), it is set in a group,
     // which has its name: said.)
     let mut spaced = plain(vec![(390, F(4.0))]);
@@ -5104,6 +5143,25 @@ fn a_rive_file_comes_in_with_its_view_model() {
     // is as wide as from its start to its end): said, not bound.
     let (source, notes) = scene(vec![(3, vec![(parent, U(0))]), (20, vec![(parent, U(1))]), (17, vec![(parent, U(2))]), bind(42, &[0, 0], vec![])]);
     assert!(notes.contains(&"binds of RadialGradient's startX".to_string()) && !source.contains("Bind"), "{notes:?}");
+    // A Text's width (285) bound to the number, a box of its size (284: 2) placed by its corner:
+    // the Text's Bind of `width`, which never writes nothing (`min`). Hidden (129: 1), it is set
+    // in a group, which would have the bind: said, and the file is still one that builds.
+    let text = |more: Vec<(u64, Rv)>| {
+        vec![
+            (134, [vec![(parent, U(0)), (284, U(2)), (285, F(100.0)), (286, F(50.0))], more].concat()),
+            bind(285, &[0, 0], vec![]),
+            (137, vec![(parent, U(1)), (274, F(40.0)), (279, U(0))]),
+            (20, vec![(parent, U(2))]),
+            (18, vec![(parent, U(3)), (37, C(0xffff_0000))]),
+            (135, vec![(parent, U(1)), (272, U(2)), (268, S("III"))]),
+        ]
+    };
+    let (source, notes) = scene(text(vec![]));
+    zuri_import::build(&source, &assets()).unwrap();
+    assert_eq!(all(&source, "Bind"), [json!({ "type": "Bind", "source": "x", "property": "width", "min": 0.001 })], "{notes:?}");
+    let (source, notes) = scene(text(vec![(129, U(1))]));
+    zuri_import::build(&source, &assets()).unwrap();
+    assert!(all(&source, "Bind").is_empty() && notes.iter().any(|n| n.starts_with("keys or binds of a Text's size")), "{notes:?}");
     // A joystick's handle (148, its `x`, 299) bound to the number: the Joystick's Bind of `handleX`.
     let (source, notes) = scene(vec![(148, vec![(parent, U(0))]), bind(299, &[0, 0], vec![])]);
     let stick = all(&source, "Joystick").remove(0);

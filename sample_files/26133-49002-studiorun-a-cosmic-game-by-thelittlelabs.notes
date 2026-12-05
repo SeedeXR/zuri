@@ -1,6 +1,5 @@
 AudioAsset (40)
 ListenerTriggerChange
-StateMachineFireEvent (13)
 blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix: `zuri import --rive-blend` has Rive's, and the editor asks)
 fonts that no text that is drawn is in
 joysticks in what moves (their box stands where it is in the design)
@@ -16,4 +15,5 @@ nested artboards that play more than one thing (the first is played)
 paths in a group inside a Shape that moves (they stand where it is in the design) (4)
 pictures that nothing drawn shows (4)
 the sounds of events (44)
+transitions that fire more than one event (the first is fired) (3)
 view models that no artboard is of

@@ -422,6 +422,10 @@ fn only_moves(m: &Mat) -> bool {
     [m.a - 1.0, m.b, m.c, m.d - 1.0].iter().all(|v| v.abs() < 1e-5)
 }
 
+/// Said of a state's events that its ways in and out cannot all fire.
+const STATE_EVENTS: &str =
+    "events a state fires as it is come to or left, more than a way into or out of it fires, as it is left by the any state's ways, or as it is come to by none (one a way)";
+
 /// Said of keys or binds of a Text's size that Zuri's Text cannot take as Rive's does.
 const TEXT_SIZE: &str =
     "keys or binds of a Text's size where it is set in a group, set from its middle or end, or where it comes to nothing (Zuri's box is then none)";
@@ -1078,6 +1082,8 @@ impl<'a> Riv<'a> {
             };
             let states: Vec<String> = layer.parts.iter().map(|state| given.1.give(wanted(state), &|_| true)).collect();
             let mut made = Vec::new();
+            // (The events each state fires as it is come to, and as it is left (`occursValue` 1).)
+            let mut fired: BTreeMap<String, [Vec<String>; 2]> = BTreeMap::new();
             for (state, called) in layer.parts.iter().zip(&states) {
                 let from = &objects[state.at];
                 let mut o = Map::from_iter([("type".to_string(), json!("State")), ("name".to_string(), json!(called))]);
@@ -1156,7 +1162,11 @@ impl<'a> Riv<'a> {
                             inside.push(blend);
                         }
                         ("StateTransition" | "BlendStateTransition", _) => inside.extend(self.transition(of, (from, long), &states, &input, told)),
-                        ("StateMachineFireEvent", _) => self.leave("events a state fires as it is come to or left"),
+                        ("StateMachineFireEvent", _) => match place(with, "eventId").and_then(|event| events.get(&event)) {
+                            Some(event) => fired.entry(called.clone()).or_default()[usize::from(with.u("occursValue", 0) == 1)].push(event.clone()),
+                            None if with.get("eventId").is_none() => {}
+                            None => self.pass(of.at),
+                        },
                         (does, _) if does.starts_with("Listener") || does.starts_with("FocusAction") => {
                             self.leave("what a state does as it is come to or left")
                         }
@@ -1165,6 +1175,38 @@ impl<'a> Riv<'a> {
                 }
                 o.insert("children".into(), J::Array(inside));
                 made.push(J::Object(o));
+            }
+            // A state's events fire on the ways into it (as it is come to) and out of it (as it is
+            // left): each Transition's one `emit`. (More than one on a way, and a state's own as it
+            // is left by the any state's ways, which leave every state, are said.)
+            let any = made
+                .iter()
+                .any(|state| state["kind"] == "any" && state["children"].as_array().is_some_and(|ways| ways.iter().any(|way| way["type"] == "Transition")));
+            if any && fired.values().any(|events| !events[1].is_empty()) {
+                self.leave(STATE_EVENTS);
+            }
+            let mut reached = BTreeSet::new();
+            for state in made.iter_mut() {
+                let left = state["name"].as_str().and_then(|name| fired.get(name)).map_or(&[][..], |events| &events[1][..]);
+                for way in state["children"].as_array_mut().into_iter().flatten().filter(|way| way["type"] == "Transition") {
+                    reached.extend(way["to"].as_str().map(String::from));
+                    let come = way["to"].as_str().and_then(|to| fired.get(to)).map_or(&[][..], |events| &events[0][..]);
+                    let mut all = left.iter().chain(come);
+                    if way.get("emit").is_none() {
+                        if let Some(event) = all.next() {
+                            way["emit"] = json!(event);
+                        }
+                    }
+                    if all.next().is_some() {
+                        self.leave(STATE_EVENTS);
+                    }
+                }
+            }
+            // (One no way comes to, as the entry, fires its own as it is come to on none.)
+            for (state, events) in &fired {
+                if !events[0].is_empty() && !reached.contains(state) {
+                    self.leave(STATE_EVENTS);
+                }
             }
             let mut o = json!({ "type": "Layer", "children": made });
             if let Some(name) = self.called(layer.at) {
@@ -1469,8 +1511,12 @@ impl<'a> Riv<'a> {
                 ("TransitionNumberCondition" | "TransitionBoolCondition" | "TransitionTriggerCondition", None) => {}
                 // (What a transition fires is no condition of it: a trigger of a view model is left out.)
                 (fires, _) if fires.starts_with("StateMachineFire") => {
-                    match place_of(with, "eventId", places).and_then(|event| events.get(&event)).filter(|_| !o.contains_key("emit")) {
-                        Some(event) => drop(o.insert("emit".into(), json!(event))),
+                    match place_of(with, "eventId", places).and_then(|event| events.get(&event)) {
+                        Some(event) if !o.contains_key("emit") => drop(o.insert("emit".into(), json!(event))),
+                        // (Zuri's Transition fires one event.)
+                        Some(_) => said.push("transitions that fire more than one event (the first is fired)".into()),
+                        // (One of no event fires nothing, in Rive's as in Zuri's.)
+                        None if fires == "StateMachineFireEvent" && with.get("eventId").is_none() => {}
                         None => passed.push(test.at),
                     }
                 }
@@ -3763,13 +3809,9 @@ impl<'a> Riv<'a> {
             self.leave(&format!("binds of {class}'s {property}"));
             return None;
         };
-        // (A Text's size bound, only where it is set from its left: one set from its middle or
-        // end may be set in a group, which would have the bind.)
+        // (A Text's size bound: never to nothing, below; one the drawing sets in a group is
+        // said where the binds are put in.)
         let text_size = class == "Text" && matches!(zuri, "width" | "height");
-        if text_size && self.objects[to].u("alignValue", 0) != 0 {
-            self.leave(TEXT_SIZE);
-            return None;
-        }
         let (flags, source, converted) = (o.u("flags", 0), self.source(o), self.converted(o));
         let why = match &source {
             _ if matches!(turn, Turn::Color(fade) if fade != 1.0) => "binds of a color to a stop of a gradient that is faded",
@@ -5082,7 +5124,16 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 None => inside.push(J::Object(o)),
             }
         }
-        let mut binds = binds.into_iter().fold(BTreeMap::<String, Vec<J>>::new(), |mut by, (to, bind)| {
+        // (A bind of a Text's size that the drawing set in a group, which has its name: said.)
+        let mut placed_binds = Vec::new();
+        for (to, bind) in binds {
+            if r.grouped_texts.contains(&to) && matches!(bind["property"].as_str(), Some("width" | "height")) {
+                r.leave(TEXT_SIZE);
+            } else {
+                placed_binds.push((to, bind));
+            }
+        }
+        let mut binds = placed_binds.into_iter().fold(BTreeMap::<String, Vec<J>>::new(), |mut by, (to, bind)| {
             // (As a Track does: a nested artboard's place is its group's.)
             by.entry(r.target(to).cloned().unwrap_or_default()).or_default().push(bind);
             by
@@ -5337,7 +5388,12 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     (Some((_, "width" | "height")), Some(keys))
                         if object.is_some_and(|at| objects[at].name() == "Text")
                             && (object.is_some_and(|at| r.grouped_texts.contains(&at))
-                                || keys.iter().any(|key| key["value"].as_f64().is_some_and(|v| v <= 0.0))) =>
+                                || keys.iter().any(|key| {
+                                    // (Or on its way there: an ease that swings past its keys.)
+                                    let swings = key["interp"].as_str().is_some_and(|interp| interp.starts_with("elastic"))
+                                        || ["easeY1", "easeY2"].iter().any(|y| key[*y].as_f64().is_some_and(|y| !(0.0..=1.0).contains(&y)));
+                                    swings || key["value"].as_f64().is_some_and(|v| v <= 0.0)
+                                })) =>
                     {
                         r.leave(TEXT_SIZE)
                     }

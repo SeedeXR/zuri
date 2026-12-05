@@ -488,6 +488,11 @@ What is imported:
   `emit`; what it does to the focus is said. Rive's done as it ends
   is the same where the transition takes no time; where it takes time it is done as it
   starts, and said. futuristic's launch now brings up its dashboard (`dashboardReady`).
+  (2026-12-05) An event a state fires as it is come to is fired by each way into it, and
+  one as it is left by each way out of it: a Transition's one `emit`. More than a way fires,
+  a state's as it is left by the any state's ways (which leave every state), and one as it
+  is come to that no way comes to (as the entry), are said; so are a transition's events
+  past its first. One that names no event fires nothing, in Rive's too: unsaid.
 - A custom property (CustomPropertyNumber or CustomPropertyBoolean, 2026-12-04; a color's
   and a string's, 2026-12-05) bound only back, as it is, to a property of its kind of the
   view model is that Property: what keys it keys the Property. futuristic's speedometer

@@ -5,6 +5,41 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 09:50:09 - Session 4 (continued): a state's events on its ways in and out
+
+**Found at the start of this unit.** 1af1edf (a Text's size keyed) on `ci`: engines exit 0, CI
+running. studiorun's 13 "StateMachineFireEvent" notes: 10 were a transition's fire events of no
+event (Rive's fire nothing), 3 a transition's events past its first. Zuri's State fires no
+event; its Transition fires one (`emit`).
+
+**Done.** Importer only: an event a state fires as it is come to (`occursValue` 0) is the `emit`
+of each way into it, one as it is left (1) of each way out of it (`fired`, after the layer is
+made); more than a way fires, a state's as it is left by the any state's ways, and one as it is
+come to that no way comes to (as the entry), are said (`STATE_EVENTS`). A fire event of no event
+is passed over unsaid (a fire trigger still said); a transition's events past its first are said
+as such, one whose event is not found as before. From this unit's code review of 1af1edf: a bind
+of a Text's size that the drawing set in a group (hidden, of no font, placed by another point,
+holding what is drawn) put a `width` Bind on the group Node and the build failed: such binds are
+said where the binds are put in (`grouped_texts`), the alignment guard gone; keys of a Text's
+size along an ease that swings past them (elastic, or a cubic out of 0..1) are said.
+importing.md, todo, the sample's notes (studiorun: 13 to 3, "transitions that fire more than one
+event").
+
+**Verified.** `a_rive_file_comes_in_with_its_state_machines` (a state's event as it is left and the
+next's as it is come to: the way between fires the first, the other said; the entry's way firing
+two of its own; one of no event unsaid, on a state and on a transition; a blend's event as it is
+come to on the way into it; the entry's own, said), `..._text` (a swinging ease said),
+`..._view_model` (a Text's width bound: `width` with `min`; hidden: said, and it builds).
+Mutations: 6 of 6, then 5 of 5 killed. Lite unchanged (importer only). Reviews: ponytail (the
+note inline; no guard; one walk for the ways reached; borrowed lists; no null written: all taken).
+Code review: the grouped Text's bind (fixed, tested); a swinging ease (said, tested); an event not
+found after the first (passed, as before); a test of the bound size (added); the handover (this
+entry). Gates: verify.sh green here; CI and the engines by the waiter.
+
+**Open.** The rest of Milestone 1 as in todo.md.
+
+---
+
 ## 2026-12-05 09:26:54 - Session 4 (continued): a Text's width and height keyed
 
 **Found at the start of this unit.** cedd463 (grouped paths) on `main` (CI success, engines exit
