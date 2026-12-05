@@ -5,6 +5,31 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 23:23:53 - Session 4 (continued): the CLI draws a PNG of a palette (character-selection's red eye)
+
+**Done.** The red eye Rive draws on character-selection's middle card, and Zuri did not, is an
+Image (`culthulu_red_eye`, and `culthulu_eye` beside it) whose PNG is of a palette with a tRNS
+(colour type 3): the CLI's decoder took only 8-bit gray or color and skipped it, so `zuri render`
+drew nothing there (the browser, Unity and Unreal decode it themselves). It now asks the `png`
+crate for `normalize_to_color8` (a palette, a tRNS, other depths made 8-bit gray or color), and the
+match over the colour types is shorter (ponytail). Found by the reference page, which now takes
+`ab` (an artboard) and puts Rive's canvas and the difference into the page as data URLs, read
+through Chrome's `--dump-dom` (scratch; Playwright's MCP did not connect this session). Culthulu
+alone with its machine at 3 s: 0.40 % of the pixels off before, 0.16 % after; the menu at rest
+1.25 %, now 1.12 %. Test: `render.rs: render_draws_a_picture_of_a_palette` (2 bits a pixel, a
+transparent entry); without the transformation it fails.
+
+**Reviews.** Ponytail: the match shortened (taken). The code review read the three commits on `ci`
+as well: declined, `to_source` leaving the scene settled (whatever it reads was written through
+`set`, which `tally` counts as a change, so that step is unsettled already); an Action that sets
+what is already there costs a frame (a pointer Listener's `react` sets `dirty` anyway); a NaN
+from a script converter writes every frame (rare, and a converter's fault); this entry (taken).
+
+**Open.** The stroke along the left card's edge that Zuri draws and Rive does not (character
+-selection, at rest), not looked into.
+
+---
+
 ## 2026-12-05 23:05:46 - Session 4 (continued): `whenChanged` fixed, before the keys
 
 **Done.** The three faults the last entry left open in 802850a are fixed. (1) A `whenChanged`

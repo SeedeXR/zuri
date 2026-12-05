@@ -126,15 +126,20 @@ fn open(path: &str) -> Result<std::sync::Arc<File>> {
     // The CLI can decode PNG images itself; other hosts decode with their platform.
     for asset in file.roots_of(t::IMAGE_ASSET) {
         let Some(bytes) = file.objects[asset as usize].bytes(p::BYTES) else { continue };
-        let Ok(mut reader) = png::Decoder::new(std::io::Cursor::new(bytes)).read_info() else { continue };
+        // (A palette, a tRNS transparency, fewer or more than 8 bits: made 8-bit gray or color,
+        // as the platforms' decoders do; character-selection's eyes are palettes.)
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+        decoder.set_transformations(png::Transformations::normalize_to_color8());
+        let Ok(mut reader) = decoder.read_info() else { continue };
         let mut buf = vec![0; reader.output_buffer_size().unwrap_or(0)];
         let Ok(info) = reader.next_frame(&mut buf) else { continue };
-        let rgba: Vec<u8> = match (info.color_type, info.bit_depth) {
-            (png::ColorType::Rgba, png::BitDepth::Eight) => buf[..info.buffer_size()].to_vec(),
-            (png::ColorType::Rgb, png::BitDepth::Eight) => buf[..info.buffer_size()].chunks(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
-            (png::ColorType::Grayscale, png::BitDepth::Eight) => buf[..info.buffer_size()].iter().flat_map(|g| [*g, *g, *g, 255]).collect(),
-            (png::ColorType::GrayscaleAlpha, png::BitDepth::Eight) => buf[..info.buffer_size()].chunks(2).flat_map(|c| [c[0], c[0], c[0], c[1]]).collect(),
-            _ => continue,
+        buf.truncate(info.buffer_size());
+        let rgba: Vec<u8> = match info.color_type {
+            png::ColorType::Rgba => buf,
+            png::ColorType::Rgb => buf.chunks(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
+            png::ColorType::Grayscale => buf.iter().flat_map(|g| [*g, *g, *g, 255]).collect(),
+            png::ColorType::GrayscaleAlpha => buf.chunks(2).flat_map(|c| [c[0], c[0], c[0], c[1]]).collect(),
+            png::ColorType::Indexed => continue, // (expanded above)
         };
         file.set_image(asset, info.width, info.height, &rgba)?;
     }

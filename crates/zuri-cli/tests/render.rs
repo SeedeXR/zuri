@@ -147,3 +147,34 @@ fn a_key_signs_scripts_that_a_host_then_runs_alone() {
     assert_eq!(x(&text), 6.0, "signed, it runs");
     assert_eq!(x(&text.replace("n * 2", "n * 3")), 3.0, "changed after, it does not");
 }
+
+#[test]
+fn render_draws_a_picture_of_a_palette() {
+    // A PNG of a palette with a tRNS (as character-selection's eyes are), and 2 bits a pixel:
+    // drawn as its colors, the transparent one not at all.
+    let dir = concat!(env!("CARGO_TARGET_TMPDIR"), "/palette");
+    std::fs::create_dir_all(dir).unwrap();
+    let mut picture = Vec::new();
+    let mut encoder = png::Encoder::new(&mut picture, 4, 1);
+    encoder.set_color(png::ColorType::Indexed);
+    encoder.set_depth(png::BitDepth::Two);
+    encoder.set_palette(vec![255, 0, 0, 0, 0, 255]);
+    encoder.set_trns(vec![255, 0]);
+    // red, nothing, red, nothing: two bits each
+    encoder.write_header().unwrap().write_image_data(&[0b00_01_00_01]).unwrap();
+    std::fs::write(format!("{dir}/eye.png"), picture).unwrap();
+    let scene = format!("{dir}/scene.json");
+    std::fs::write(
+        &scene,
+        r#"{ "zuri": 1, "children": [ { "type": "ImageAsset", "name": "eye", "bytes": "@eye.png", "width": 4, "height": 1 },
+          { "type": "Artboard", "width": 4, "height": 1, "children": [ { "type": "Image", "asset": "eye", "x": 2, "y": 0.5 } ] } ] }"#,
+    )
+    .unwrap();
+    let out = format!("{dir}/scene.png");
+    let run = Command::new(env!("CARGO_BIN_EXE_zuri")).args(["render", &scene, "-o", &out]).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let mut reader = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&out).unwrap())).read_info().unwrap();
+    let mut px = vec![0; reader.output_buffer_size().unwrap()];
+    reader.next_frame(&mut px).unwrap();
+    assert_eq!(px[..16], [255, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 255, 0, 0, 0, 0]);
+}
