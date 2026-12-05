@@ -3099,26 +3099,41 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
     // A listener for an event (225: 5) the Leaf reports (399: its Event, `done`, its place 3,
     // as Rive resolves it there) turns `lit` on; one for the host's own (its place 2, `mine`,
     // the artboard its target) too: Zuri's `event` Listeners, which hear them. (One for an
-    // event of what is no nested artboard, a group, is said; so is one of a nested artboard
-    // that is hidden, which is none in the document.)
+    // event of what is no nested artboard, a group, hears the host's own, as Rive's matches in
+    // a nested artboard only; one of a nested artboard that is hidden, which is none in the
+    // document, is said.)
     let mut leafy = leaf(0.0);
     leafy.insert(3, (128, vec![(parent, U(0)), (4, S("done"))]));
     let hidden = nest(1, vec![(129, U(1))]);
-    let mut main = host("Main", vec![nest(1, vec![]), (128, vec![(parent, U(0)), (4, S("mine"))]), (2, vec![(parent, U(0)), (4, S("box"))]), hidden]);
+    // (The artboard can have the focus (653): see the focus coming to it, below.)
+    let mut main = host(
+        "Main",
+        vec![nest(1, vec![]), (128, vec![(parent, U(0)), (4, S("mine"))]), (2, vec![(parent, U(0)), (4, S("box"))]), hidden, (653, vec![(parent, U(0))])],
+    );
     main.extend([(53, vec![(138, S("m"))]), (59, vec![(138, S("lit"))]), (57, vec![]), (63, vec![])]);
-    for (on, event) in [(1, 3), (0, 2), (3, 2), (4, 3)] {
+    // (The hidden nested artboard's (4) of its place 2, which in the host is `mine`: none, said.)
+    for (on, event) in [(1, 3), (0, 2), (3, 2), (4, 3), (2, 2), (4, 2)] {
         main.extend([(114, vec![(224, U(on)), (225, U(5)), (399, U(event))]), (117, vec![(227, U(0))])]);
     }
+    // (And a press (2) on the artboard itself: Zuri's Listener of no target, the whole artboard;
+    // with a change of no input, which changes nothing, unsaid.)
+    main.extend([(114, vec![(224, U(0)), (225, U(2))]), (117, vec![(227, U(0))]), (117, vec![])]);
+    // (And the focus coming to the artboard itself (13), which Zuri's Listener of no target has not: said.)
+    main.extend([(114, vec![(224, U(0)), (225, U(13))]), (117, vec![(227, U(0))])]);
     let (_, notes, source) = import(vec![main, leafy]);
     assert_eq!(
         all(&source, "Listener"),
         [
             json!({ "type": "Listener", "event": "event", "hears": "done", "target": "nested", "input": "lit", "action": "set", "value": 1 }),
-            json!({ "type": "Listener", "event": "event", "hears": "mine", "input": "lit", "action": "set", "value": 1 })
+            json!({ "type": "Listener", "event": "event", "hears": "mine", "input": "lit", "action": "set", "value": 1 }),
+            json!({ "type": "Listener", "event": "event", "hears": "mine", "input": "lit", "action": "set", "value": 1 }),
+            // (Its target the event itself, as Rive's editor sets it: the host's own.)
+            json!({ "type": "Listener", "event": "event", "hears": "mine", "input": "lit", "action": "set", "value": 1 }),
+            json!({ "type": "Listener", "event": "down", "input": "lit", "action": "set", "value": 1 })
         ]
     );
-    let two = "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported (2)";
-    assert!(notes.contains(&two.to_string()), "{notes:?}");
+    let some = "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported (3)";
+    assert!(notes.contains(&some.to_string()) && !notes.iter().any(|n| n.starts_with("ListenerBoolChange")), "{notes:?}");
 }
 
 #[test]
@@ -3222,8 +3237,16 @@ fn a_rive_file_comes_in_with_its_text() {
         (30, vec![(67, U(0)), (70, F(100.0)), (68, U(2)), (69, U(6))]),
         (30, vec![(67, U(10)), (70, F(2.0))]),
     ]);
-    let (_, notes, source) = scene(1, vec![(284, U(2)), (285, F(100.0)), (286, F(50.0))], swung);
+    let (_, notes, source) = scene(1, vec![(284, U(2)), (285, F(100.0)), (286, F(50.0))], swung.clone());
     assert!(!source.contains(r#""property": "width""#) && notes.iter().any(|n| n.starts_with("keys or binds of a Text's size")), "{notes:?} {source}");
+    // (Rising, from 2 to 100, it swings past 100, away from nothing: kept.)
+    let mut rising = swung;
+    let last = rising.len() - 1;
+    rising[last - 1].1.retain(|prop| prop.0 != 70);
+    rising[last - 1].1.push((70, F(2.0)));
+    rising[last].1 = vec![(67, U(10)), (70, F(100.0))];
+    let (_, notes, source) = scene(1, vec![(284, U(2)), (285, F(100.0)), (286, F(50.0))], rising);
+    assert!(source.contains(r#""property": "width""#), "{notes:?} {source}");
     // (Set from its middle (281: 2) with room after its letters (390), it is set in a group,
     // which has its name: said.)
     let mut spaced = plain(vec![(390, F(4.0))]);

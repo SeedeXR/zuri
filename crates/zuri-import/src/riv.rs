@@ -1245,7 +1245,7 @@ impl<'a> Riv<'a> {
                     continue;
                 }
             }
-            let kinds: Vec<&str> = heard
+            let mut kinds: Vec<&str> = heard
                 .iter()
                 .filter_map(|kind| {
                     Some(
@@ -1322,14 +1322,23 @@ impl<'a> Riv<'a> {
                 let nest = on.filter(|on| self.nests.contains_key(on));
                 let name = match nest.and_then(|nest| self.boards.get(objects[nest].u("artboardId", 0) as usize)) {
                     Some(board) => place_of(of, "eventId", board).and_then(|event| self.events_of(board).remove(&event)),
-                    None if on.is_none_or(|on| on == places[0]) => place(of, "eventId").and_then(|event| events.get(&event).cloned()),
-                    None => None,
+                    // (Of a nested artboard that is not in the document (hidden, of no artboard), none.)
+                    None if on.is_some_and(|on| objects[on].name() == "NestedArtboard") => None,
+                    // (Of what is no nested artboard (the artboard, none, or the event itself, as
+                    // Rive's editor sets it), this artboard's own: Rive's matches in a nested
+                    // artboard only.)
+                    None => place(of, "eventId").and_then(|event| events.get(&event).cloned()),
                 };
                 if let Some(name) = name {
                     reported.push((nest.and_then(|nest| self.names.get(&nest).cloned()), name));
                 }
             }
-            let target = self.group(place(from, "targetId")).filter(|_| !kinds.is_empty());
+            // (The pointer on the artboard itself: Zuri's Listener of no target, the whole artboard. Its
+            // focus there is none Zuri's has: said.)
+            if at == Some(places[0]) && self.group(at).is_none() {
+                kinds.retain(|kind| !matches!(*kind, "focus" | "blur"));
+            }
+            let target = self.group(at).map(Some).or((at == Some(places[0])).then_some(None)).filter(|_| !kinds.is_empty());
             if (target.is_none() && !kinds.is_empty()) || kinds.len() + changes.len() + keyboards.len() + reported.len() < heard.len() || heard.is_empty() {
                 self.leave(
                     "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported",
@@ -1357,6 +1366,9 @@ impl<'a> Riv<'a> {
                         continue;
                     }
                     "ListenerViewModelChange" => self.changed(&std::mem::take(&mut held), does),
+                    // (A change of no input changes nothing, in Rive's as in Zuri's: its `inputId` is none
+                    // unless written.)
+                    "ListenerBoolChange" | "ListenerNumberChange" | "ListenerTriggerChange" if does.get("inputId").is_none() => continue,
                     "ListenerBoolChange" | "ListenerNumberChange" | "ListenerTriggerChange" => changed(does, self.known(does, input(does), places)),
                     "ListenerFireEvent" => match place(does, "eventId").and_then(|event| events.get(&event)).filter(|_| !o.contains_key("emit")) {
                         Some(event) => vec![("emit", json!(event))],
@@ -1396,7 +1408,13 @@ impl<'a> Riv<'a> {
             if !changes.is_empty() && o.contains_key("alignTarget") {
                 self.leave("what a listener for a change of the view model brings to the pointer (it has no pointer)");
             }
-            let pointed = target.iter().flat_map(|target| kinds.iter().map(move |event| vec![("target", json!(target)), ("event", json!(event))]));
+            let pointed = target.into_iter().flat_map(|target| {
+                kinds.iter().map(move |event| {
+                    let mut said = vec![("event", json!(event))];
+                    said.extend(target.clone().map(|target| ("target", json!(target))));
+                    said
+                })
+            });
             let changed = changes.into_iter().map(|with| vec![("event", json!("change")), ("with", json!(with))]);
             let keys = keyed.into_iter().map(|(event, key)| {
                 let mut said = vec![("event", json!(event))];
@@ -1416,11 +1434,12 @@ impl<'a> Riv<'a> {
                 if matches!(o["event"].as_str(), Some("change" | "keyDown" | "keyUp" | "event")) {
                     o.remove("alignTarget");
                     o.remove("preserveOffset");
-                    // (Nor a focus to its target where it has none: a change's, an artboard's keys.)
-                    if o.get("target").is_none() && o.get("focus").is_some_and(|focus| focus == "target") {
-                        o.remove("focus");
-                        self.leave("focus given to the target of a listener with none (a change of the view model, the artboard's keys)");
-                    }
+                }
+                // (Nor a focus to its target where it has none: a change's, an artboard's keys, the
+                // pointer on the whole artboard.)
+                if o.get("target").is_none() && o.get("focus").is_some_and(|focus| focus == "target") {
+                    o.remove("focus");
+                    self.leave("focus given to the target of a listener with none (a change of the view model, the artboard's keys)");
                 }
                 // (Nor does Zuri's move the focus as it hears it move: Rive's does, a frame later.)
                 if (o["event"] == "focus" || o["event"] == "blur") && o.remove("focus").is_some() {
@@ -5388,11 +5407,14 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     (Some((_, "width" | "height")), Some(keys))
                         if object.is_some_and(|at| objects[at].name() == "Text")
                             && (object.is_some_and(|at| r.grouped_texts.contains(&at))
-                                || keys.iter().any(|key| {
-                                    // (Or on its way there: an ease that swings past its keys.)
-                                    let swings = key["interp"].as_str().is_some_and(|interp| interp.starts_with("elastic"))
-                                        || ["easeY1", "easeY2"].iter().any(|y| key[*y].as_f64().is_some_and(|y| !(0.0..=1.0).contains(&y)));
-                                    swings || key["value"].as_f64().is_some_and(|v| v <= 0.0)
+                                || keys.iter().any(|key| key["value"].as_f64().is_some_and(|v| v <= 0.0))
+                                // (Or on its way there: an ease toward the next key that swings past
+                                // it the way of nothing.)
+                                || keys.windows(2).any(|pair| {
+                                    let (from, to) = (pair[0]["value"].as_f64().unwrap_or(0.0), pair[1]["value"].as_f64().unwrap_or(0.0));
+                                    let ys = ["easeY1", "easeY2"].map(|y| pair[0][y].as_f64());
+                                    pair[0]["interp"].as_str().is_some_and(|interp| interp.starts_with("elastic"))
+                                        || ys.iter().flatten().any(|y| (*y < 0.0 && to > from) || (*y > 1.0 && to < from))
                                 })) =>
                     {
                         r.leave(TEXT_SIZE)

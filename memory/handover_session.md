@@ -5,6 +5,39 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 10:22:38 - Session 4 (continued): studiorun's listeners all come in
+
+**Found at the start of this unit.** 1af1edf (a Text's size keyed) on `main` (CI success, engines
+exit 0); 663cc36 (state events) on `ci`, its waiter on CI. studiorun's 19 listeners left out: 18
+for an event whose target is the Event itself (as Rive's editor sets it), one for the pointer on
+the artboard itself; and under the 18, 15 changes of no `inputId`.
+
+**Done.** Importer only: a listener for an event reported hears this artboard's own where its
+target is no nested artboard (Rive's matches in a nested artboard only); one of a NestedArtboard
+not in the document (hidden, of no artboard) hears none, said, as before. The pointer on the
+artboard itself is a Listener of no target (the whole artboard); its focus or blur (Zuri's
+Listener of no target has none) is said, and a focus to its target, on any Listener of no target,
+is taken out and said. A Bool, Number or Trigger change of no input (none unless written) is
+passed over unsaid. From this unit's code review of 663cc36: a Text size key is said along an
+ease only where it swings toward nothing (below 0 rising, past 1 falling, elastic), not the last
+key's. importing.md, todo, the sample's notes (studiorun: the 19 and the trigger change gone).
+
+**Verified.** `a_rive_file_comes_in_with_its_nested_artboards` (an event of a group's target and of
+the event itself: the host's own; the hidden nested artboard's of a place that is the host's
+event: none, said; the press on the artboard: no target; a change of no input, unsaid; the focus
+coming to the artboard, which has a FocusData: said), `..._text` (rising past its key: kept).
+Mutations: 3 of 3, then 4 of 4 killed. Lite unchanged (importer only). Reviews: ponytail (the
+target one `Option<Option<_>>`, `at` used, no `aims`, the no-input change in its arm: all taken).
+Code review: the focus of a Listener of no target (fixed: focus kinds said, `focus: target` taken
+out for all, tested); a hidden nested artboard's event (fixed, tested); the overshoot (toward
+nothing only, tested); an any state's way into the state already on (declined: Zuri's runtime
+never takes it, `advance_machine` filters `tr.to != rt.cur`, as Rive's by default); the handover
+(this entry). Gates: verify.sh green here; CI and the engines by the waiter.
+
+**Open.** The rest of Milestone 1 as in todo.md.
+
+---
+
 ## 2026-12-05 09:50:09 - Session 4 (continued): a state's events on its ways in and out
 
 **Found at the start of this unit.** 1af1edf (a Text's size keyed) on `ci`: engines exit 0, CI

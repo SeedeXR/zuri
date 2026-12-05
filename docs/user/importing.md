@@ -507,7 +507,11 @@ What is imported:
   Event by its name: one a nested artboard reports, its event as that artboard has it (Rive's
   resolves it there), or one of the artboard's own. hard-choice's switches report ON and OFF
   to its host's FAST, GOOD and CHEAP, as in Rive's player. studiorun's listeners left
-  out went from 89 to 19.
+  out went from 89 to 19, and to none (2026-12-05): one for an event whose target is no
+  nested artboard (the event itself, as Rive's editor sets it, or a group) hears the
+  artboard's own, as Rive's matches in a nested artboard only; the pointer on the artboard
+  itself is Zuri's Listener of no target, the whole artboard; and a change of no input,
+  which changes nothing in Rive's either, is passed over unsaid.
 - Joysticks (2026-12-04): Zuri's `Joystick`, in the group, Shape or bone that holds it, as
   Rive's, its box where its place there says, so that it goes with what holds it (since
   2026-12-04, later the same day; in the artboard itself, from the artboard's origin), the
