@@ -415,7 +415,11 @@ What is imported:
   A transition's condition on the focus being in an object (with a FocusData; a group or a
   layout) is a Condition with `focused`, `eq` or `ne`; on one without a FocusData, where
   the focus never is, `ne` holds (no Condition) and `eq` never does.
-- Events, by their names; one that opens a link has its address. An event keyed in
+- Events, by their names; one that opens a link has its address; one that plays a sound
+  (an AudioEvent, since 2026-12-05) names it, the sound in the document with its bytes as
+  the file has them (MP3, FLAC, WAV: the host decodes and plays it as the event is
+  reported); one of no sound plays none, and a sound the file has no bytes of (hosted
+  elsewhere), or one no event plays, is said. An event keyed in
   an animation is a Cue of it; a transition and a listener report the one they fire.
 - The machine an artboard says is played is the first, which is the one Zuri plays.
 - Layouts (2026-12-01): a LayoutComponent is a Layout, and an artboard that holds one
@@ -561,8 +565,7 @@ What is not imported: the command says which of these a file has ("not imported:
   properties of different kinds, on what an object of the artboard holds, on anything
   else that is no input, or of another kind than its input (left out whole: they
   would hold always); listeners for anything but the pointer, a change of the
-  artboard's view model, the focus, keys and events reported (a gamepad, text; an event of
-  what is no nested artboard) or for a button that
+  artboard's view model, the focus, keys and events reported (a gamepad, text) or for a button that
   is not the first, keys held with a modifier and their repeats (Zuri's keys have neither),
   keys on what cannot have focus (they hear nothing in Rive), keys on a layout or a
   nested artboard (Zuri's key Listeners cannot target them), a listener for focus or blur that moves the focus (Zuri's does not), focus
@@ -572,7 +575,7 @@ What is not imported: the command says which of these a file has ("not imported:
   color or picture, by a value it heard (a pointer's, a key's), by a converter, or by
   another property than the one it changes, or to an input of another kind, and what
   a listener for a change brings to the pointer (it has none); what an event holds for a host to read,
-  where its link opens, and its sound. A transition may fire during a fade in Zuri,
+  and where its link opens. A transition may fire during a fade in Zuri,
   and in Rive only where it is allowed to leave early: that is not told apart.
 - Of layouts: lengths that are shares of the room (percent), a row or a column in
   reverse, wrapping in reverse, a gap between the lines it wraps into other than the
@@ -654,7 +657,7 @@ What is not imported: the command says which of these a file has ("not imported:
   taken to have stood where the document has it when its paths were bound, so they
   are as bound until it moves, which is said: so are the
   bones above an IK constraint that is left out. A chain that bends one way at its
-  top and the other further down is told by its top. Sounds and the other assets; layouts;
+  top and the other further down is told by its top. Assets other than pictures, fonts and sounds; layouts;
   a trim path on a fill; the draw rules of an artboard itself (Zuri's Artboard has no
   `drawAt`: what it holds is drawn in its place).
 - Of images: one whose picture is not in the file (it is hosted elsewhere), which

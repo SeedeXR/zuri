@@ -2958,7 +2958,8 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
     // (And a transition of its layer, as it starts, sets it off.)
     pressed.extend([(2, vec![(parent, U(0)), (4, S("box"))]), (53, vec![(138, S("m"))]), (59, vec![(138, S("on"))]), (57, vec![]), (63, vec![])]);
     pressed.extend([(65, vec![(151, U(0))]), (117, vec![(980, U(2)), (227, U(0)), (400, U(3)), (228, U(0))])]);
-    pressed.extend([(114, vec![(224, U(4)), (225, U(2))]), (117, vec![(227, U(0)), (400, U(3))]), (117, vec![(227, U(0)), (400, U(99))])]);
+    // (The listener's change names the nested input only, as Rive's needs: no `inputId`.)
+    pressed.extend([(114, vec![(224, U(4)), (225, U(2))]), (117, vec![(400, U(3))]), (117, vec![(227, U(0)), (400, U(99))])]);
 
     let (_, notes, source) = import(vec![host("Main", pressed.clone()), lit.clone()]);
     let fed = all(&source, "Property").into_iter().find(|p| p["valueType"] == "bool").expect(&source);
@@ -3110,15 +3111,18 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
         "Main",
         vec![nest(1, vec![]), (128, vec![(parent, U(0)), (4, S("mine"))]), (2, vec![(parent, U(0)), (4, S("box"))]), hidden, (653, vec![(parent, U(0))])],
     );
+    // (A nested artboard of a layout (452, place 6), which is none in the document: its
+    // event's place 2 is not the host's `mine`, said.)
+    main.push((452, vec![(parent, U(0)), (197, U(1))]));
     main.extend([(53, vec![(138, S("m"))]), (59, vec![(138, S("lit"))]), (57, vec![]), (63, vec![])]);
     // (The hidden nested artboard's (4) of its place 2, which in the host is `mine`: none, said.)
-    for (on, event) in [(1, 3), (0, 2), (3, 2), (4, 3), (2, 2), (4, 2)] {
+    for (on, event) in [(1, 3), (0, 2), (3, 2), (4, 3), (2, 2), (4, 2), (6, 2)] {
         main.extend([(114, vec![(224, U(on)), (225, U(5)), (399, U(event))]), (117, vec![(227, U(0))])]);
     }
     // (And a press (2) on the artboard itself: Zuri's Listener of no target, the whole artboard;
     // with a change of no input, which changes nothing, unsaid.)
     main.extend([(114, vec![(224, U(0)), (225, U(2))]), (117, vec![(227, U(0))]), (117, vec![])]);
-    // (And the focus coming to the artboard itself (13), which Zuri's Listener of no target has not: said.)
+    // (And the focus coming to the artboard itself (13), which Zuri's Listener of no target has not: said, as that.)
     main.extend([(114, vec![(224, U(0)), (225, U(13))]), (117, vec![(227, U(0))])]);
     let (_, notes, source) = import(vec![main, leafy]);
     assert_eq!(
@@ -3133,7 +3137,9 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
         ]
     );
     let some = "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported (3)";
-    assert!(notes.contains(&some.to_string()) && !notes.iter().any(|n| n.starts_with("ListenerBoolChange")), "{notes:?}");
+    let focus = "focus and blur heard on the artboard itself (Zuri's artboard has no Focus)";
+    assert!(notes.contains(&some.to_string()) && notes.contains(&focus.to_string()), "{notes:?}");
+    assert!(!notes.iter().any(|n| n.starts_with("ListenerBoolChange")), "{notes:?}");
 }
 
 #[test]
@@ -3239,6 +3245,12 @@ fn a_rive_file_comes_in_with_its_text() {
     ]);
     let (_, notes, source) = scene(1, vec![(284, U(2)), (285, F(100.0)), (286, F(50.0))], swung.clone());
     assert!(!source.contains(r#""property": "width""#) && notes.iter().any(|n| n.starts_with("keys or binds of a Text's size")), "{notes:?} {source}");
+    // (Falling only from 100 to 50 the same way, it swings no lower than 25: kept.)
+    let mut mild = swung.clone();
+    let last = mild.len() - 1;
+    mild[last].1 = vec![(67, U(10)), (70, F(50.0))];
+    let (_, notes, source) = scene(1, vec![(284, U(2)), (285, F(100.0)), (286, F(50.0))], mild);
+    assert!(source.contains(r#""property": "width""#), "{notes:?} {source}");
     // (Rising, from 2 to 100, it swings past 100, away from nothing: kept.)
     let mut rising = swung;
     let last = rising.len() - 1;
@@ -6443,4 +6455,45 @@ fn a_rive_file_comes_in_with_its_grouped_paths() {
     skewed.extend([(20, vec![(parent, U(1))]), (18, vec![(parent, U(9)), (37, C(0xffff_0000))])]);
     let (_, notes) = import_bytes("skewed.riv", &riv_bytes(7, &[], &skewed)).unwrap();
     assert_eq!(notes, ["paths in a group inside a Shape that turns and sizes them unevenly (left out)"]);
+}
+
+#[test]
+fn a_rive_file_comes_in_with_its_sounds() {
+    use serde_json::json;
+    use Rv::*;
+    let parent = 5;
+    // Two sounds (406), each with its bytes (106), the file's assets 0 and 1; an artboard
+    // with an event that plays the first (407: its asset, 408) and one that plays none.
+    let wave = b"RIFF\x24\x00\x00\x00WAVEfmt ".to_vec();
+    let objects = vec![
+        (23, vec![]),
+        (406, vec![(203, S("beep"))]),
+        (106, vec![(212, D(wave.clone()))]),
+        (406, vec![(203, S("unheard"))]),
+        (106, vec![(212, D(wave))]),
+        (1, vec![(7, F(100.0)), (8, F(100.0))]),
+        (407, vec![(parent, U(0)), (4, S("boom")), (408, U(0))]),
+        (407, vec![(parent, U(0)), (4, S("quiet"))]),
+    ];
+    let (source, notes) = import_bytes("sounds.riv", &riv_bytes(7, &[], &objects)).unwrap();
+    zuri_import::build(&source, &assets()).unwrap();
+    // The first comes into the document with its bytes, and the event names it: the host
+    // plays it as the event is reported. The one of no sound plays none, unsaid; the second
+    // sound, that no event plays, is said.
+    let sounds: Vec<_> = all(&source, "AudioAsset").iter().map(|sound| sound["name"].clone()).collect();
+    assert_eq!(sounds, [json!("beep")]);
+    assert_eq!(all(&source, "Event"), [json!({ "type": "Event", "name": "boom", "asset": "beep" }), json!({ "type": "Event", "name": "quiet" })]);
+    assert_eq!(notes, ["sounds that no event plays"]);
+    // (A sound the file holds no bytes of (hosted elsewhere, asset 2): its event's is said.)
+    let mut far = objects.clone();
+    far.insert(5, (406, vec![(203, S("far"))]));
+    far.push((407, vec![(parent, U(0)), (4, S("away")), (408, U(2))]));
+    let (_, notes) = import_bytes("far.riv", &riv_bytes(7, &[], &far)).unwrap();
+    assert!(notes.contains(&"sounds of events that are not in the file".to_string()), "{notes:?}");
+    // (Nor one whose bytes are empty: its event's only, not as one no event plays.)
+    let mut empty = objects.clone();
+    empty[4] = (106, vec![(212, D(vec![]))]);
+    empty.push((407, vec![(parent, U(0)), (4, S("hollow")), (408, U(1))]));
+    let (_, notes) = import_bytes("empty.riv", &riv_bytes(7, &[], &empty)).unwrap();
+    assert_eq!(notes, ["sounds of events that are not in the file"]);
 }

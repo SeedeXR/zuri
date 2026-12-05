@@ -1323,7 +1323,7 @@ impl<'a> Riv<'a> {
                 let name = match nest.and_then(|nest| self.boards.get(objects[nest].u("artboardId", 0) as usize)) {
                     Some(board) => place_of(of, "eventId", board).and_then(|event| self.events_of(board).remove(&event)),
                     // (Of a nested artboard that is not in the document (hidden, of no artboard), none.)
-                    None if on.is_some_and(|on| objects[on].name() == "NestedArtboard") => None,
+                    None if on.is_some_and(|on| objects[on].name().starts_with("NestedArtboard")) => None,
                     // (Of what is no nested artboard (the artboard, none, or the event itself, as
                     // Rive's editor sets it), this artboard's own: Rive's matches in a nested
                     // artboard only.)
@@ -1335,11 +1335,20 @@ impl<'a> Riv<'a> {
             }
             // (The pointer on the artboard itself: Zuri's Listener of no target, the whole artboard. Its
             // focus there is none Zuri's has: said.)
+            let mut unfocused = 0;
             if at == Some(places[0]) && self.group(at).is_none() {
+                unfocused = kinds.len();
                 kinds.retain(|kind| !matches!(*kind, "focus" | "blur"));
+                unfocused -= kinds.len();
+            }
+            if unfocused > 0 {
+                self.leave("focus and blur heard on the artboard itself (Zuri's artboard has no Focus)");
             }
             let target = self.group(at).map(Some).or((at == Some(places[0])).then_some(None)).filter(|_| !kinds.is_empty());
-            if (target.is_none() && !kinds.is_empty()) || kinds.len() + changes.len() + keyboards.len() + reported.len() < heard.len() || heard.is_empty() {
+            if (target.is_none() && !kinds.is_empty())
+                || kinds.len() + unfocused + changes.len() + keyboards.len() + reported.len() < heard.len()
+                || heard.is_empty()
+            {
                 self.leave(
                     "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported",
                 );
@@ -1366,9 +1375,13 @@ impl<'a> Riv<'a> {
                         continue;
                     }
                     "ListenerViewModelChange" => self.changed(&std::mem::take(&mut held), does),
-                    // (A change of no input changes nothing, in Rive's as in Zuri's: its `inputId` is none
-                    // unless written.)
-                    "ListenerBoolChange" | "ListenerNumberChange" | "ListenerTriggerChange" if does.get("inputId").is_none() => continue,
+                    // (A change of no input, nested or its own, changes nothing, in Rive's as in Zuri's:
+                    // its `inputId` is none unless written.)
+                    "ListenerBoolChange" | "ListenerNumberChange" | "ListenerTriggerChange"
+                        if does.get("inputId").is_none() && does.get("nestedInputId").is_none() =>
+                    {
+                        continue
+                    }
                     "ListenerBoolChange" | "ListenerNumberChange" | "ListenerTriggerChange" => changed(does, self.known(does, input(does), places)),
                     "ListenerFireEvent" => match place(does, "eventId").and_then(|event| events.get(&event)).filter(|_| !o.contains_key("emit")) {
                         Some(event) => vec![("emit", json!(event))],
@@ -1439,7 +1452,7 @@ impl<'a> Riv<'a> {
                 // pointer on the whole artboard.)
                 if o.get("target").is_none() && o.get("focus").is_some_and(|focus| focus == "target") {
                     o.remove("focus");
-                    self.leave("focus given to the target of a listener with none (a change of the view model, the artboard's keys)");
+                    self.leave("focus given to the target of a listener with none (a change of the view model, the artboard's keys, the pointer on the whole artboard)");
                 }
                 // (Nor does Zuri's move the focus as it hears it move: Rive's does, a frame later.)
                 if (o["event"] == "focus" || o["event"] == "blur") && o.remove("focus").is_some() {
@@ -5172,7 +5185,14 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                         r.leave("where the link of an event opens (in a new tab)");
                     }
                 }
-                "AudioEvent" => r.leave("the sounds of events"),
+                // (Its sound, an asset of the file by its number among them: the host plays it as
+                // the event is reported. One whose bytes the file has not is said.)
+                "AudioEvent" => match place_of(&objects[*at], "assetId", &r.assets).and_then(|asset| r.stored(asset, "AudioAsset", "sound")) {
+                    Some(sound) => o["asset"] = json!(sound),
+                    // (One of no sound plays none, in Rive's as in Zuri's.)
+                    None if objects[*at].get("assetId").is_none() => {}
+                    None => r.leave("sounds of events that are not in the file"),
+                },
                 _ => {}
             }
             // (What an event holds for a host to read: Zuri's has a name.)
@@ -5410,11 +5430,13 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                                 || keys.iter().any(|key| key["value"].as_f64().is_some_and(|v| v <= 0.0))
                                 // (Or on its way there: an ease toward the next key that swings past
                                 // it the way of nothing.)
+                                // ponytail: the curve's handles bound it (its hull), so a swing that
+                                // nears nothing without reaching it is said as well; solve the cubic if that bites.
                                 || keys.windows(2).any(|pair| {
-                                    let (from, to) = (pair[0]["value"].as_f64().unwrap_or(0.0), pair[1]["value"].as_f64().unwrap_or(0.0));
+                                    let (Some(from), Some(to)) = (pair[0]["value"].as_f64(), pair[1]["value"].as_f64()) else { return false };
                                     let ys = ["easeY1", "easeY2"].map(|y| pair[0][y].as_f64());
                                     pair[0]["interp"].as_str().is_some_and(|interp| interp.starts_with("elastic"))
-                                        || ys.iter().flatten().any(|y| (*y < 0.0 && to > from) || (*y > 1.0 && to < from))
+                                        || ys.iter().flatten().any(|y| from + (to - from) * y <= 0.0)
                                 })) =>
                     {
                         r.leave(TEXT_SIZE)
@@ -5594,9 +5616,6 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         children.push(json!({ "type": "Artboard", "name": name, "width": num(w), "height": num(h), "clip": from.u("clip", 1) != 0, "children": inside }));
     }
     // What is not in an artboard at all, or in one and not in its tree: view models, assets.
-    for o in objects.iter().filter(|o| o.name() == "AudioAsset") {
-        r.leave(o.name());
-    }
     for _ in (0..models.len() as u64).filter(|model| !used.contains(model)) {
         r.leave("view models that no artboard is of");
     }
@@ -5741,13 +5760,12 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
     children.splice(0..0, r.pictures.iter().map(stored));
     // (One with bytes that nothing drawn is of: of what is hidden, or of what is left out.
     // One with none, hosted elsewhere, that nothing is of has nothing to leave out.)
-    for (class, why) in [("ImageAsset", "pictures that nothing drawn shows"), ("FontAsset", "fonts that no text that is drawn is in")] {
-        let unseen = r.assets.iter().filter(|asset| {
-            objects[**asset].name() == class
-                && objects.get(**asset + 1).is_some_and(|contents| contents.name() == "FileAssetContents")
-                && !r.pictures.contains_key(*asset)
-        });
-        let unseen = unseen.count();
+    for (class, why) in [
+        ("ImageAsset", "pictures that nothing drawn shows"),
+        ("FontAsset", "fonts that no text that is drawn is in"),
+        ("AudioAsset", "sounds that no event plays"),
+    ] {
+        let unseen = r.assets.iter().filter(|asset| r.held(**asset, class) && !r.pictures.contains_key(*asset)).count();
         if unseen > 0 {
             r.left.insert(why.into(), unseen);
         }

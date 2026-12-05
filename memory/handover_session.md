@@ -5,6 +5,33 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 10:39:42 - Session 4 (continued): Rive's sounds come in
+
+**Found at the start of this unit.** 535f2ad (listeners) on `ci`, its waiter on CI (engines exit
+0). studiorun: 40 AudioAssets and 44 notes of the sounds of events left out.
+
+**Done.** Importer only: an AudioEvent's AudioAsset (408 `assetId`) comes in as the Zuri Event's
+`asset`, the sound in the document with its bytes (the `stored` path pictures and fonts take);
+one of no `assetId` plays none, unsaid; one whose bytes the file lacks (hosted, or empty) is said
+as "sounds of events that are not in the file", and a sound with bytes that no event plays as
+"sounds that no event plays". studiorun's .zur grows to 10.8 MB (40 sounds). From the code review
+(it took in 535f2ad too): a listener change naming a nested input only (`nestedInputId`, no
+`inputId`) is no longer passed over; an event listener on a NestedArtboardLayout or Leaf hears
+none (not the host's); a Text size key is said along an ease only where the handles' hull
+reaches nothing (`from + (to - from) * y <= 0`, not any dip; pairs of no value skipped); an asset
+whose bytes are empty is not also said as unused (`held` in the unseen filter); focus and blur on
+the artboard itself have a note of their own, and the focus note names the whole artboard.
+importing.md (sounds; the stale "not imported" lines of sounds and group-targeted events), todo,
+studiorun's notes.
+
+**Verified.** `a_rive_file_comes_in_with_its_sounds` (a played sound, one unheard, a hosted one,
+an empty one: one note), `..._nested_artboards` (the nested-input-only change; the layout nest's
+event: none; the artboard's focus note), `..._text` (100 to 50 along y1 1.5: kept). Mutations: 3
+of 3, then 5 of 5 killed. Lite unchanged. Reviews: ponytail "Lean already"; code review (2
+important, 2 pre-existing, 3 nits): all taken.
+
+---
+
 ## 2026-12-05 10:22:38 - Session 4 (continued): studiorun's listeners all come in
 
 **Found at the start of this unit.** 1af1edf (a Text's size keyed) on `main` (CI success, engines
