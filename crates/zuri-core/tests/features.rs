@@ -493,16 +493,20 @@ fn a_dash_pattern_starts_at_its_offset_and_goes_round_once() {
 
 #[test]
 fn a_bind_when_changed_leaves_what_keys_it_in_between() {
-    // `x` keyed from 0 to 100 over a second, and bound to the Property `at` (10). Written every
-    // frame, the Bind holds it at 10; `whenChanged`, it writes 10 at first, then the keys move
-    // it, until `at` changes (to 20), which it writes, as Rive's bind does.
+    // `x` keyed from 0 to 100 over a second by "go", and bound to the Property `at` (10).
+    // Written every frame, the Bind holds it at 10. `whenChanged`, it writes before the keys,
+    // as Rive's binds update before its layers apply, and only when `at` changes: the keys win
+    // while "go" plays; "still", which keys nothing of the dot, shows what it wrote last (20).
     let scene = |when: &str| {
         load(&format!(
             r##"{{ "type": "Artboard", "width": 200, "height": 20, "children": [
               {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "at", "valueType": "number", "value": 10 }} ] }},
               {{ "type": "Shape", "name": "dot", "children": [ {{ "type": "Bind", "source": "at", "property": "x" {when} }}, {{ "type": "Rectangle", "width": 4, "height": 4 }}, {{ "type": "Fill" }} ] }},
+              {{ "type": "Shape", "name": "other" }},
               {{ "type": "Animation", "name": "go", "fps": 10, "duration": 10, "children": [ {{ "type": "Track", "target": "dot", "property": "x", "children": [
-                {{ "type": "Key", "frame": 0, "value": 0 }}, {{ "type": "Key", "frame": 10, "value": 100 }} ] }} ] }} ] }}"##
+                {{ "type": "Key", "frame": 0, "value": 0 }}, {{ "type": "Key", "frame": 10, "value": 100 }} ] }} ] }},
+              {{ "type": "Animation", "name": "still", "children": [ {{ "type": "Track", "target": "other", "property": "x", "children": [
+                {{ "type": "Key", "frame": 0, "value": 5 }} ] }} ] }} ] }}"##
         ))
     };
     let run = |file: Arc<File>| {
@@ -512,10 +516,43 @@ fn a_bind_when_changed_leaves_what_keys_it_in_between() {
         let later = x_of(&inst, "dot");
         assert!(inst.set_number("at", 20.0));
         inst.advance(0.0);
-        (first, later, x_of(&inst, "dot"))
+        let changed = x_of(&inst, "dot");
+        assert!(inst.play_animation(1));
+        inst.advance(0.0);
+        (first, later, changed, x_of(&inst, "dot"))
     };
-    assert_eq!(run(scene("")), (10.0, 10.0, 20.0));
-    assert_eq!(run(scene(r#", "whenChanged": true"#)), (10.0, 50.0, 20.0));
+    assert_eq!(run(scene("")), (10.0, 10.0, 20.0, 20.0));
+    assert_eq!(run(scene(r#", "whenChanged": true"#)), (0.0, 50.0, 50.0, 20.0));
+}
+
+#[test]
+fn a_bind_when_changed_writes_what_a_listener_set_before_the_scene_settles() {
+    // The Bind writes before the machine moves: what the transition at the end of "go" sets,
+    // and what a Listener that hears it sets the frame after, are written at the advance
+    // after each, which the one that set it asks for, though nothing is left to play.
+    let file = load(
+        r##"{ "type": "Artboard", "width": 200, "height": 20, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "at", "valueType": "number", "value": 10 },
+            { "type": "Property", "name": "done", "valueType": "number" } ] },
+          { "type": "Shape", "name": "dot", "children": [ { "type": "Bind", "source": "at", "property": "x", "whenChanged": true } ] },
+          { "type": "Shape", "name": "other" },
+          { "type": "Animation", "name": "go", "fps": 10, "duration": 10, "children": [ { "type": "Track", "target": "other", "property": "x", "children": [
+            { "type": "Key", "frame": 0, "value": 0 }, { "type": "Key", "frame": 10, "value": 100 } ] } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [
+            { "type": "State", "name": "entry", "kind": "entry", "children": [ { "type": "Transition", "to": "run" } ] },
+            { "type": "State", "name": "run", "animation": "go", "children": [ { "type": "Transition", "to": "rest", "exitTime": 1, "children": [
+              { "type": "Action", "input": "done", "action": "set", "value": 1 } ] } ] },
+            { "type": "State", "name": "rest" } ] },
+            { "type": "Listener", "event": "change", "with": "done", "children": [ { "type": "Action", "input": "at", "action": "set", "value": 20 } ] } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    assert_eq!(x_of(&inst, "dot"), 10.0);
+    inst.advance(1.5);
+    let mut steps = 0;
+    while inst.advance(0.0) && steps < 10 {
+        steps += 1;
+    }
+    assert_eq!((inst.number("at"), x_of(&inst, "dot")), (Some(20.0), 20.0));
 }
 
 #[test]

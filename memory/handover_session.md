@@ -5,6 +5,39 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-05 23:05:46 - Session 4 (continued): `whenChanged` fixed, before the keys
+
+**Done.** The three faults the last entry left open in 802850a are fixed. (1) A `whenChanged`
+Bind writes in an early pass of `apply_binds(dt, early)` before the player applies keys, as
+Rive's binds update before its layers apply (smi.cpp ~5819): what an animation keys wins; the
+late passes (after the player, and the joystick's in `steer`) skip these binds, which is fault
+(3) settled the same way, keys winning. (2) `rebind()` forgets what they last wrote on
+`play_animation`, `play_state_machine` and `seek`, so they write again and a scrubbed frame does
+not depend on what was shown before (`#[inline(never)]`: inlined in its three callers it cost
+260 bytes of the lite). The code review then found that a Property set after the early pass (a
+`change` Listener's Action, the frame after the transition that set what it hears) could leave
+the scene settled with the change unwritten: `act` now sets `dirty`. Tests:
+`features.rs: a_bind_when_changed_leaves_what_keys_it_in_between` (keys win while "go" plays;
+"still", played after, shows what it wrote), `..._writes_what_a_listener_set_before_the_scene_settles`
+(failed before the `act` fix: the scene settled with `at` 20 and the dot at 10). Mutants (all
+binds late; no reset; no reset in `play_animation`; no `dirty` in `act`) each fail a test.
+Lite 98,419 (98,257 before); LITE_LIMIT 98,600, its forms in build.mjs (the same code with its
+lines moved measures 98,383 to 98,532: brotli moves by ±150 with line numbers in this build).
+Docs: `format.md`, `importing.md`, the schema's `whenChanged`.
+
+**Reviews.** Ponytail: "Lean already. Ship." Code review: the `act` lag (taken); the schema
+reference (it was regenerated after the reviewer read it; verify checks it); importing.md and
+todo.md (taken). Declined: a Property change that rounds to the same written value writes
+nothing where Rive's writes it again (the `ponytail:` note stays; keeping the Property's own
+value as well costs a second value per Bind, for a rounding Bind under a state that keys
+nothing of it). Not done: `to_source` also leaves a Property changed after the early pass, but
+in the frame whose change of the object already made it unsettled.
+
+**State.** Local, on top of `main` (04e6a49): 802850a, 9dd37c5 and this commit, pushed to `ci`
+together; the waiter lands them.
+
+---
+
 ## 2026-12-05 18:23:23 - Session 4 (continued): texts in a layout, compared with Rive's player; where this session stops
 
 **Done.** The Rive reference page is rebuilt (scratch, never committed): `target/scratch/ref/cmp.html`

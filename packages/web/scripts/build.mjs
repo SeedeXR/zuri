@@ -55,7 +55,12 @@ mkdirSync(dist, { recursive: true });
 // bind writes when its Property changes, and what an animation keys stays until then:
 // futuristic's 3): 98,211 here against 98,037, what it writes compared with what it last wrote
 // (the two-way Bind's record); other forms, 98,247 and 98,312.
-const LITE_LIMIT = 98_400; // bytes, brotli: a tripwire, not the budget (100 KB)
+// Raised to 98,600 the same day: that Bind writes before the keys, as Rive's binds update
+// before its layers apply, again after a play or a seek, and what an Action set after it is
+// written at the next advance (an Action leaves the scene unsettled): 98,419 here against
+// 98,257 (with the reset inlined in its three callers, 98,578; the same code with its lines
+// moved measured 98,383 and 98,532: brotli moves by ±150 here with the line numbers).
+const LITE_LIMIT = 98_600; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

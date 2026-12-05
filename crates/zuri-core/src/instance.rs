@@ -636,7 +636,7 @@ impl Instance {
         let ok = idx < self.def().anims.len();
         if ok {
             self.player = Player::Anim { idx, time: 0.0 };
-            self.dirty = true;
+            self.rebind();
         }
         ok
     }
@@ -652,8 +652,18 @@ impl Instance {
         self.let_go = vec![false; seen.len()];
         self.held = vec![None; seen.len()];
         self.seen = seen;
-        self.dirty = true;
+        self.rebind();
         true
+    }
+
+    /// A Bind that writes `whenChanged` writes again at the next advance (and the scene is to
+    /// be drawn again): what is shown after a play or a seek does not depend on what was before.
+    #[inline(never)] // (three callers: inlined in each, 260 bytes more of the lite)
+    fn rebind(&mut self) {
+        let binds = &self.file.artboards[self.ab].binds;
+        // (Only these keep what they wrote one way.)
+        self.synced.iter_mut().zip(binds).filter(|(_, b)| b.dir == 0).for_each(|(s, _)| *s = None);
+        self.dirty = true;
     }
 
     /// Play the first state machine, or failing that the first animation that no Joystick scrubs.
@@ -716,7 +726,7 @@ impl Instance {
             }
         }
         self.room = room;
-        self.dirty = true;
+        self.rebind();
         true
     }
 
@@ -823,6 +833,9 @@ impl Instance {
                 child.vm.iter_mut().for_each(|v| v.touched = false);
             }
         }
+        // A Bind that writes `whenChanged` writes before the keys, as Rive's binds update
+        // before its layers apply: what an animation keys wins.
+        let early = self.apply_binds(dt, true);
         let mut active = match std::mem::replace(&mut self.player, Player::None) {
             Player::None => false,
             Player::Anim { idx, time } => {
@@ -843,7 +856,8 @@ impl Instance {
                 active
             } // (A step of no time, as a nested artboard's at a speed of 0 is, moves nothing: what
               // it set is `dirty`.)
-        } && dt != 0.0;
+        } && dt != 0.0
+            || early;
         // Data goes down into nested artboards before they advance; a trigger fired here
         // fires there in the same frame.
         for (nest, (_, copies)) in file.artboards[self.ab].nests.iter().zip(&mut self.nested) {
@@ -900,7 +914,7 @@ impl Instance {
             self.scroll_to(l, to);
             self.glide[i] = (to != rest).then_some((l, rest, to));
         }
-        active |= self.apply_binds(dt);
+        active |= self.apply_binds(dt, false);
         // Joysticks pose last: where a handle is, from -1 to 1, is how far into its
         // animation the scene is (beyond them, its first or last key holds). An animation
         // that is itself being played is left to play, so that it can be watched. Nothing
@@ -999,7 +1013,7 @@ impl Instance {
                 self.apply(&ab.anims[a], (at + 1.0) * 0.5 * ab.anims[a].duration, 1.0);
             }
         }
-        self.apply_binds(0.0);
+        self.apply_binds(0.0, false);
     }
 
     fn apply(&mut self, a: &Anim, frame: f32, mix: f32) {
@@ -1334,6 +1348,9 @@ impl Instance {
                 self.events.push(a.slot as u32);
                 continue;
             }
+            // (A Property changed: not settled, so that a `whenChanged` Bind, which has had
+            // its turn in this advance, writes it at the next.)
+            self.dirty = true;
             let v = &mut self.vm[a.slot];
             v.touched = true;
             match a.action {
@@ -1593,13 +1610,14 @@ impl Instance {
         }
     }
 
-    /// True while a Bind that is `smooth` is still on its way.
-    fn apply_binds(&mut self, dt: f32) -> bool {
+    /// True while a Bind that is `smooth` is still on its way. `early`: those that write
+    /// `whenChanged`, which go before the keys; otherwise the rest.
+    fn apply_binds(&mut self, dt: f32, early: bool) -> bool {
         let file = self.file.clone();
         let ab = &file.artboards[self.ab];
         let mut active = false;
         for (i, b) in ab.binds.iter().enumerate() {
-            let Some(def) = schema::prop(b.prop) else { continue };
+            let Some(def) = schema::prop(b.prop).filter(|_| (b.when_changed && b.dir == 0) == early) else { continue };
             #[cfg(scripts)]
             if self.put_off(i, b) {
                 continue;

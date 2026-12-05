@@ -558,8 +558,8 @@ The **view model** is the contract between a scene and the app that hosts it.
   `{ "type": "Bind", "source": "accent", "property": "color" }` as a child of the object to
   drive, which has to have that property (the compiler refuses one it does not have, or
   one that names another object and holds no value).
-  `"whenChanged": true` writes only when what it writes changes (and at first), so what an
-  animation keys in between stays, as Rive's binds do. A color's alpha is scaled by `mul` where the Bind writes only to the object
+  `"whenChanged": true` writes only when what it writes changes (at first, and after a play
+  or a seek), and before the keys, so what an animation keys wins and stays, as Rive's binds do. A color's alpha is scaled by `mul` where the Bind writes only to the object
   (`"mul": 0.5` draws it half as opaque). Numbers can be scaled: `"mul": 3.6, "add": 0`, kept in a range after
   that (`"mul": 2, "add": 10, "min": 20, "max": 100` turns 0..60 into 10..130 and holds
   it within 20..100), and made whole last of all: `"round"` is `nearest` (a half goes
