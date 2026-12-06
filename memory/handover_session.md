@@ -5,6 +5,36 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-06 11:42:46 - Session 4 (continued): several ranges of a text modifier, with Rive's modes
+
+**Done.** As rive-runtime's `TextModifierRange::computeCoverage` (read that day): a group's coverage
+starts at 0 and each range in order comes into it by its mode (add, subtract, multiply, min, max,
+difference: the enum's order, which Zuri's `mode` keeps), clamped to 0..1 where it says. Zuri: a
+`Range` (type 61, NAMED, a scene node so keys and binds reach it) inside a Modifier, with the
+Modifier's range properties and `mode` (213) and `clamp` (214); `text::Modifier` holds its own range
+and its Ranges (`text::Range`), and its `cover` folds them from 0 (the Modifier's own, `add` onto 0,
+is what it was). A Range counts its Modifier's `units` (Rive's each counts its own: a `.riv` range
+of other units, or another run, is said). The `.riv` importer gives a group's further ranges as
+Ranges with their mode and clamp (`range_of` for the fields both share), and a key of a further
+range is a key of its Range. Text is not in the lite (90,637: noise).
+
+**Verified.** `runtime.rs: modifiers_change...`: four letters, the Modifier's own range on the first
+two fading them, a Range on the middle two: which are left by `add`, `max`, `min`, `multiply`,
+`difference`, `subtract`; and `clamp` (B kept at 1, then less 1, shown; unclamped, hidden).
+`import.rs: ..._text`: a second range as a Range with `max` and `clamp`; one of other units said;
+a key of the second range a Track of its Range by name. Mutants (min as max, no abs, no clamp, the
+further range's keys dropped, no Ranges) each fail one.
+
+**Reviews.** Ponytail: one helper for the test's Ranges, a duplicate import check (taken). Code
+review, taken: a Range keyed or bound laid nothing out again (the walk up from a written node to
+its Text stopped at a Range: tested by a Property bound to a Range's `shift`); a bind of a further
+range made a Bind inside a Range, which the schema refused (Binds may be in a Range now); the first
+range's `clamp` was dropped (`clamp` on the Modifier, after its own range: tested, both in the
+runtime and the importer); a Range's `interp` was any (only linear or cubic, as its Modifier's:
+tested). Declined, pre-existing: several copies taking the focus at one key, the last keeps it.
+
+---
+
 ## 2026-12-06 11:15:19 - Session 4 (continued): Rive's capture and bubbling of keys
 
 **Done.** As rive-runtime has it (`FocusManager::keyInput`, `FocusData::keyInput`,

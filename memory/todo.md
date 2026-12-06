@@ -17,8 +17,9 @@ Last updated: 2026-11-30 (audited against the tree on 2026-11-16).
 rules, blend modes, feathers, fit, font subsetting, blend states and transitions, bones and IK,
 nine-slice, elastic keys as Rive's, clips by a group, margins and absolute places, scripting's
 safety, the owner's fidelity study. Partly done, and what each lacks:
-- Rich text: shaping for complex scripts and ligatures; several ranges of a modifier with
-  Rive's modes (justified lines came in on 2026-12-05: `align` `justify`, Rive's 3).
+- Rich text: shaping for complex scripts and ligatures; a Range counting other units than its
+  Modifier (several ranges with Rive's modes and clamp came in on 2026-12-06: `Range`; justified
+  lines on 2026-12-05: `align` `justify`, Rive's 3).
 - View-model depth: a list Property that holds its items; nested view models as properties
   (a nested artboard sharing its host's view model came in 2026-12-04: a Bind `into` both ways;
   one of none reading by name takes its hosts', the same day; a view model as a property, one

@@ -195,10 +195,19 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   where it stands on the line, the line's way. See
   [`examples/typing.json`](../../examples/typing.json).
 
+  Several ranges for one change, as Rive's ranges of one modifier group: a **Range** inside
+  the Modifier has a range of its own (of the Modifier's `units`: `start`, `end`, `shift`,
+  `byIndex`, falloff, `strength`, `invert`) and a `mode` for how it comes into what the
+  Modifier's own range and the Ranges before it hold: `add` (the default), `subtract`,
+  `multiply`, `min`, `max`, `difference`; `"clamp": true` keeps that within 0 and 1 (on the
+  Modifier, after its own range); a Range can be keyed and bound as its Modifier can:
+  `{ "type": "Modifier", "units": "letters", "end": 0.5, "opacity": 0, "children": [
+  { "type": "Range", "start": 0.25, "end": 0.75, "mode": "max" } ] }` fades the first three
+  of four letters.
+
   For a Rive file's modifiers: its Offset is `shift`; its opacity modifier hides what
   is outside the range unless inverted, which here is `"opacity": 0` with
-  `"invert": true`. Not there yet: several ranges for one change (with their modes and
-  clamp), a variable font's axes, and a path of the Modifier's own.
+  `"invert": true`. Not there yet: a variable font's axes, and a path of the Modifier's own.
 
 ## Layout
 

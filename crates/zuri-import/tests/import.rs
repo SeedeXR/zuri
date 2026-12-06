@@ -3669,8 +3669,8 @@ fn a_rive_file_comes_in_with_its_text() {
         scene(1, vec![], falling).1,
         ["text modifier ranges whose ends are keyed and whose falloff is where it is in the text (it goes with the range)"]
     );
-    // Said: more than one range (the first is kept), a first range that takes away (162:
-    // nothing is changed), turning words, a fade of all but the range, a variation.
+    // Said: a first range that takes away (162: nothing is changed), turning words, a fade of
+    // all but the range, a variation; and a further range that counts other units.
     let said = |flags: u64, more: Vec<(u64, Rv)>, after: Objects| {
         let mut with = plain(vec![]);
         with.push(group(flags, more));
@@ -3678,7 +3678,17 @@ fn a_rive_file_comes_in_with_its_text() {
         scene(1, vec![], with).1
     };
     let range = |more: Vec<(u64, Rv)>| (158, [vec![(parent, U(6))], more].concat());
-    assert_eq!(said(4, vec![], vec![range(vec![]), range(vec![])]), ["text modifiers of more than one range (the first is kept)"]);
+    // (A further range is a Range of the Modifier, with Rive's mode (326: 4, max) and clamp (333).)
+    let mut two = plain(vec![]);
+    two.extend([group(4, vec![]), range(vec![(333, B(true))]), range(vec![(326, U(4)), (333, B(true)), (327, F(0.5))])]);
+    let (_, notes, source) = scene(1, vec![], two);
+    assert!(notes.is_empty() && source.contains(r#""type": "Range""#) && source.contains(r#""mode": "max""#), "{notes:?} {source}");
+    // (Both clamp: the first range's is the Modifier's.)
+    assert_eq!(source.matches(r#""clamp": true"#).count(), 2, "{source}");
+    assert_eq!(
+        said(4, vec![], vec![range(vec![]), range(vec![(316, U(2))])]),
+        ["text modifier ranges that count other units, or another run, than their group's first (they are left)"]
+    );
     // (A range that ends before it starts: left, for it changes nothing in Rive.)
     // (A range that ends before it starts changes nothing, in Rive and in Zuri: kept, for
     // its ends may be keyed. The letters stay where they are.)
@@ -3719,11 +3729,20 @@ fn a_rive_file_comes_in_with_its_text() {
     lost.extend([(31, vec![]), (25, vec![(51, U(6))]), (26, vec![(53, U(322))]), (30, vec![(70, F(15.0))])]);
     let (_, notes, source) = scene(1, vec![], lost);
     assert!(!source.contains(r#""property": "x""#) && notes.contains(&"text modifiers of a run that is not brought in".to_string()), "{notes:?}");
-    // (A key of the second range (8) is of nothing that comes in.)
+    // (A key of the second range (8) is a key of its Range, which has a name for it.)
     let mut second = plain(vec![]);
     second.extend([group(4, vec![]), range(vec![]), range(vec![])]);
     second.extend([(31, vec![]), (25, vec![(51, U(8))]), (26, vec![(53, U(336))]), (30, vec![(70, F(0.5))])]);
-    assert!(!scene(1, vec![], second).2.contains(r#""property": "end""#));
+    let (_, notes, source) = scene(1, vec![], second);
+    let doc: serde_json::Value = serde_json::from_str(&source).unwrap();
+    let (mut ranges, mut tracks) = (Vec::new(), Vec::new());
+    of_kind(&doc, "Range", &mut ranges);
+    of_kind(&doc, "Track", &mut tracks);
+    assert!(
+        notes.is_empty()
+            && tracks.iter().any(|t| t["property"] == "end" && ranges.first().is_some_and(|r| r.get("name").is_some() && r["name"] == t["target"])),
+        "{notes:?} {source}"
+    );
     assert_eq!(said(4, vec![], vec![range(vec![(326, U(1))])]), ["text modifiers whose first range takes away, multiplies or takes the least (they are left)"]);
     assert_eq!(
         said(8, vec![], vec![range(vec![(316, U(2))])]),

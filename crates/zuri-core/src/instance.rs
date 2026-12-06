@@ -604,7 +604,7 @@ impl Instance {
             self.geo[n as usize] = None;
             // A Text and its Runs are laid out together, with their Modifiers.
             let mut text = n;
-            while matches!(ab.nodes[text as usize].ty, t::RUN | t::MODIFIER) {
+            while matches!(ab.nodes[text as usize].ty, t::RUN | t::MODIFIER | t::RANGE) {
                 text = ab.nodes[text as usize].parent;
             }
             self.geo[text as usize] = None;
@@ -3727,15 +3727,24 @@ impl Instance {
         let mut runs: Vec<u32> = ab.runs(text).collect();
         // The Text's Modifiers and its Runs' (each for its Run alone), in the order of the document.
         let within = |n: u32| ab.nodes[n as usize].children.iter().copied().filter(|c| ab.nodes[*c as usize].ty == t::MODIFIER);
+        // (A Modifier's own range, and its Ranges' (mode and clamp theirs alone).)
+        let range = |r: u32| crate::text::Range {
+            by_index: self.u(r, p::BY_INDEX) != 0,
+            range: [p::START, p::END, p::SHIFT].map(|key| self.f(r, key)),
+            falloff: [p::FALLOFF_FROM, p::FALLOFF_TO].map(|key| self.f(r, key)),
+            ease: (self.u(r, p::INTERP) == 2).then(|| [p::EASE_X1, p::EASE_Y1, p::EASE_X2, p::EASE_Y2].map(|key| self.f(r, key))),
+            strength: self.f(r, p::STRENGTH),
+            invert: self.u(r, p::INVERT) != 0,
+            mode: self.u(r, p::RANGE_MODE),
+            clamp: self.u(r, p::CLAMP) != 0,
+        };
         let modifier = |span: Option<usize>, m: u32| crate::text::Modifier {
             span,
             units: self.u(m, p::UNITS),
-            by_index: self.u(m, p::BY_INDEX) != 0,
-            range: [p::START, p::END, p::SHIFT].map(|key| self.f(m, key)),
-            falloff: [p::FALLOFF_FROM, p::FALLOFF_TO].map(|key| self.f(m, key)),
-            ease: (self.u(m, p::INTERP) == 2).then(|| [p::EASE_X1, p::EASE_Y1, p::EASE_X2, p::EASE_Y2].map(|key| self.f(m, key))),
-            strength: self.f(m, p::STRENGTH),
-            invert: self.u(m, p::INVERT) != 0,
+            ranges: std::iter::once(m)
+                .chain(ab.nodes[m as usize].children.iter().copied().filter(|c| ab.nodes[*c as usize].ty == t::RANGE))
+                .map(range)
+                .collect(),
             by: [p::X, p::Y, p::ROTATION, p::SCALE_X, p::SCALE_Y].map(|key| self.f(m, key)),
             origin: [p::ORIGIN_X, p::ORIGIN_Y].map(|key| self.f(m, key)),
             opacity: self.f(m, p::OPACITY),

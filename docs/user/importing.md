@@ -305,13 +305,15 @@ What is imported:
   constraint's strength, rate, limits, distance, place along a path and point of a
   Text's box are keys of the Constraint.
 - Text modifiers: each group of a Text is a Modifier of it (of a Run, where its range
-  is of one run), by its first range: units, by index or as parts of the text, where
+  is of one run), by its first range, the others Ranges of it with their mode and clamp
+  (since 2026-12-06; one that counts other units, or another run, than the first is said):
+  units, by index or as parts of the text, where
   it starts and ends, how far it is shifted, its falloff (Rive's is where in the text
   it is, Zuri's how far into the range), strength and ease; and what the group says it
   changes: where letters are, their turn, their size about each letter's middle on
   its baseline, as Rive turns them, and their opacity where Rive fades the range
   toward it. Keys of what the group does and of its first range are keys of the
-  Modifier. Rive's range holds a unit whose middle is at its end and Zuri's does not:
+  Modifier, and of a further range keys of its Range. Rive's range holds a unit whose middle is at its end and Zuri's does not:
   its end is written a hair further on. As Rive's renderer draws them, to within a
   fifth of a percent of pixels (letters turned, moved by words, and sized).
 - A stroke's dashes: the first of a DashPath's lengths is the stroke's `dash` and the

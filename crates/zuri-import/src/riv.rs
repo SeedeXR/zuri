@@ -731,7 +731,8 @@ impl<'a> Riv<'a> {
                     "offset" => ("shift", Turn::Same),
                     _ => ("strength", Turn::Same),
                 };
-                return (self.ranges(group).next() == Some(i)).then_some((group, to, turn));
+                // (A further range is a Range of its own, where it comes in.)
+                return Some(if self.ranges(group).next() == Some(i) { (group, to, turn) } else { (i, to, turn) });
             }
             ("Dash", "length") => {
                 let (dashes, _) = above(i)?;
@@ -2205,9 +2206,9 @@ impl<'a> Riv<'a> {
         Some((o, (-origin.0 * width - trail, -origin.1 * height - up)))
     }
 
-    /// The text modifier group `group` as a Modifier, by its first range, and the run
-    /// that range is of (where it is of one). `baseline`: how far down its line a
-    /// letter's baseline is, as a part of the line. None where it changes nothing.
+    /// The text modifier group `group` as a Modifier, by its first range (the rest Ranges of
+    /// it), and the run that range is of (where it is of one). `baseline`: how far down its
+    /// line a letter's baseline is, as a part of the line. None where it changes nothing.
     fn modifier(&mut self, group: usize, baseline: f64, alike: bool) -> Option<(Option<usize>, J)> {
         let objects = self.objects;
         let g = &objects[group];
@@ -2215,11 +2216,8 @@ impl<'a> Riv<'a> {
         self.inside[group].clone().into_iter().filter(|other| objects[*other].name() != "TextModifierRange").for_each(|other| self.pass(other));
         let (range, more) = {
             let mut ranges = self.ranges(group);
-            (ranges.next()?, ranges.next().is_some())
+            (ranges.next()?, ranges.collect::<Vec<_>>())
         };
-        if more {
-            self.leave("text modifiers of more than one range (the first is kept)");
-        }
         let r = &objects[range];
         // (Of nothing, a range that takes away, multiplies or takes the least leaves
         // nothing, or less than nothing.)
@@ -2230,32 +2228,30 @@ impl<'a> Riv<'a> {
         let mut m = Map::from_iter([("type".to_string(), json!("Modifier"))]);
         self.call(&mut m, group, false);
         Self::name_of(&mut m, "units", r.u("unitsValue", 0), &["characters", "letters", "words", "lines"]);
-        if r.u("typeValue", 0) == 1 {
-            m.insert("byIndex".into(), json!(true));
+        self.range_of(range, &mut m);
+        if r.u("clamp", 0) != 0 {
+            m.insert("clamp".into(), json!(true));
         }
-        // Rive's falloff is where it is in the text, as the range's ends are; Zuri's how far
-        // into the range.
-        let (from, to) = (r.f("modifyFrom", 0.0), r.f("modifyTo", 1.0));
-        let into = |at: f64, rest: f64| if to > from { (at - from) / (to - from) } else { rest };
-        // (Where the range's ends are keyed, Rive's falloff stays where it is in the text,
-        // and Zuri's goes with the range.)
-        let falls = (r.f("falloffFrom", 0.0), r.f("falloffTo", 1.0)) != (from, to);
-        if falls && (self.moving.contains(&(range, 327)) || self.moving.contains(&(range, 336))) {
-            self.leave("text modifier ranges whose ends are keyed and whose falloff is where it is in the text (it goes with the range)");
-        }
-        put(&mut m, "start", num(from), 0.0);
-        // (Rive's range holds a unit whose middle is at its end, and Zuri's does not: its end
-        // is a hair further on.)
-        put(&mut m, "end", json!(to + NUDGE), 1.0 + NUDGE);
-        put(&mut m, "shift", num(r.f("offset", 0.0)), 0.0);
-        put(&mut m, "falloffFrom", num(into(r.f("falloffFrom", 0.0), 0.0)), 0.0);
-        put(&mut m, "falloffTo", num(into(r.f("falloffTo", 1.0), 1.0)), 1.0);
-        put(&mut m, "strength", num(r.f("strength", 1.0)), 1.0);
-        if let Some(curve) = self.inside[range].iter().map(|curve| &objects[*curve]).find(|curve| curve.name() == "CubicInterpolatorComponent") {
-            m.insert("interp".into(), json!("cubic"));
-            for (to, v) in ["easeX1", "easeY1", "easeX2", "easeY2"].into_iter().zip(handles(curve)) {
-                m.insert(to.into(), num(v));
+        // The rest, each a Range of it with its mode and clamp (Rive's own order and names),
+        // where it counts what the first does, in the same run.
+        let mut further = Vec::new();
+        for at in more {
+            let o = &objects[at];
+            if o.u("unitsValue", 0) != r.u("unitsValue", 0) || self.ranged.get(&at) != self.ranged.get(&range) {
+                self.leave("text modifier ranges that count other units, or another run, than their group's first (they are left)");
+                continue;
             }
+            let mut rm = Map::from_iter([("type".to_string(), json!("Range"))]);
+            self.call(&mut rm, at, false);
+            self.range_of(at, &mut rm);
+            Self::name_of(&mut rm, "mode", o.u("modeValue", 0), &["add", "subtract", "multiply", "min", "max", "difference"]);
+            if o.u("clamp", 0) != 0 {
+                rm.insert("clamp".into(), json!(true));
+            }
+            further.push(J::Object(rm));
+        }
+        if !further.is_empty() {
+            m.insert("children".into(), J::Array(further));
         }
         // What it changes, as its flags say: where a letter is, its turn, its size, its
         // opacity.
@@ -2296,6 +2292,40 @@ impl<'a> Riv<'a> {
             }
         }
         Some((self.ranged.get(&range).copied(), J::Object(m)))
+    }
+
+    /// The range `range` of a text modifier group, into `m`: its ends, offset, falloff, strength
+    /// and curve (a Modifier's own, or a Range's).
+    fn range_of(&mut self, range: usize, m: &mut Map<String, J>) {
+        let objects = self.objects;
+        let r = &objects[range];
+        if r.u("typeValue", 0) == 1 {
+            m.insert("byIndex".into(), json!(true));
+        }
+        // Rive's falloff is where it is in the text, as the range's ends are; Zuri's how far
+        // into the range.
+        let (from, to) = (r.f("modifyFrom", 0.0), r.f("modifyTo", 1.0));
+        let into = |at: f64, rest: f64| if to > from { (at - from) / (to - from) } else { rest };
+        // (Where the range's ends are keyed, Rive's falloff stays where it is in the text,
+        // and Zuri's goes with the range.)
+        let falls = (r.f("falloffFrom", 0.0), r.f("falloffTo", 1.0)) != (from, to);
+        if falls && (self.moving.contains(&(range, 327)) || self.moving.contains(&(range, 336))) {
+            self.leave("text modifier ranges whose ends are keyed and whose falloff is where it is in the text (it goes with the range)");
+        }
+        put(m, "start", num(from), 0.0);
+        // (Rive's range holds a unit whose middle is at its end, and Zuri's does not: its end
+        // is a hair further on.)
+        put(m, "end", json!(to + NUDGE), 1.0 + NUDGE);
+        put(m, "shift", num(r.f("offset", 0.0)), 0.0);
+        put(m, "falloffFrom", num(into(r.f("falloffFrom", 0.0), 0.0)), 0.0);
+        put(m, "falloffTo", num(into(r.f("falloffTo", 1.0), 1.0)), 1.0);
+        put(m, "strength", num(r.f("strength", 1.0)), 1.0);
+        if let Some(curve) = self.inside[range].iter().map(|curve| &objects[*curve]).find(|curve| curve.name() == "CubicInterpolatorComponent") {
+            m.insert("interp".into(), json!("cubic"));
+            for (to, v) in ["easeX1", "easeY1", "easeX2", "easeY2"].into_iter().zip(handles(curve)) {
+                m.insert(to.into(), num(v));
+            }
+        }
     }
 
     /// The text modifier ranges of the group `group`, in order.

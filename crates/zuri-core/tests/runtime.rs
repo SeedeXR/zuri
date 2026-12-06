@@ -632,6 +632,58 @@ fn modifiers_change_some_of_the_letters_of_a_text() {
     // How far down each letter is from where it is without the Modifier.
     let plain = shown("HHHH", "", "");
     assert_eq!(plain.len(), 4, "{plain:?}");
+    // Several ranges (Rive's TextModifierRanges of one group): the Modifier's own on the first
+    // two letters, a Range on the middle two, by its `mode`; which letters are left (faded out
+    // where a letter gets the whole change, and past it).
+    let left = |ranges: &str| {
+        let ranged = modifier(&format!(r#", "units": "letters", "end": 0.5, "opacity": 0, "children": [ {ranges} ]"#));
+        let seen: Vec<i32> = shown("HHHH", "", &ranged).iter().map(|l| l[0]).collect();
+        (0..4).filter(|i| seen.contains(&plain[*i][0])).collect::<Vec<_>>()
+    };
+    let mode = |mode: &str| left(&format!(r#"{{ "type": "Range", "start": 0.25, "end": 0.75, "mode": "{mode}" }}"#));
+    assert_eq!(
+        [mode("add"), mode("max"), mode("min"), mode("multiply"), mode("difference"), mode("subtract")],
+        [vec![3], vec![3], vec![0, 2, 3], vec![0, 2, 3], vec![1, 3], vec![1, 2, 3]]
+    );
+    // `clamp`: B, added to twice and kept at 1, then less B's 1, is 0 and shown (unclamped, 1).
+    let clamped = |clamp: bool| {
+        left(&format!(
+            r#"{{ "type": "Range", "start": 0.25, "end": 0.75, "clamp": {clamp} }}, {{ "type": "Range", "start": 0.25, "end": 0.5, "mode": "subtract" }}"#
+        ))
+    };
+    assert_eq!((clamped(true), clamped(false)), (vec![1, 3], vec![3]));
+    // (And the Modifier's own range: twice as strong, kept at 1, then less 1 by a Range, shown.)
+    let own = |clamp: bool| {
+        let ranged = modifier(&format!(
+            r#", "units": "letters", "end": 0.5, "opacity": 0, "strength": 2, "clamp": {clamp}, "children": [ {{ "type": "Range", "end": 0.5, "mode": "subtract" }} ]"#
+        ));
+        let seen: Vec<i32> = shown("HHHH", "", &ranged).iter().map(|l| l[0]).collect();
+        (0..4).filter(|i| seen.contains(&plain[*i][0])).collect::<Vec<_>>()
+    };
+    assert_eq!((own(true), own(false)), (vec![0, 1, 2, 3], vec![2, 3]));
+    // A Range's place bound to a Property: the change goes along the text as it changes (the
+    // text is laid out again).
+    let bound = modifier(
+        r#", "units": "letters", "end": 0, "opacity": 0, "children": [ { "type": "Range", "name": "one", "byIndex": true, "end": 1,
+          "children": [ { "type": "Bind", "source": "at", "property": "shift" } ] } ]"#,
+    );
+    let mut inst = Instance::new(
+        &scene("HHHH", "", &bound, r#", { "type": "ViewModel", "children": [ { "type": "Property", "name": "at", "valueType": "number" } ] }"#),
+        0,
+    )
+    .unwrap();
+    inst.advance(0.0);
+    let gone = |inst: &mut Instance| {
+        let seen: Vec<i32> = letters(inst).iter().map(|l| l[0]).collect();
+        (0..4).filter(|i| !seen.contains(&plain[*i][0])).collect::<Vec<_>>()
+    };
+    assert_eq!(gone(&mut inst), [0]);
+    assert!(inst.set_number("at", 2.0));
+    inst.advance(0.0);
+    assert_eq!(gone(&mut inst), [2]);
+    // A Range comes and goes along a line or a curve, as its Modifier does.
+    let elastic = std::panic::catch_unwind(|| scene("HHHH", "", &modifier(r#", "children": [ { "type": "Range", "interp": "elastic" } ]"#), ""));
+    assert!(elastic.is_err());
     let down = |text: &str, more: &str| {
         let (was, now) = (shown(text, "", ""), shown(text, "", &modifier(more)));
         assert_eq!(was.len(), now.len(), "{was:?} {now:?}");

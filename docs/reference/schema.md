@@ -481,6 +481,7 @@ Changes some of the letters of its Text (in a Run: of that Run alone). Its range
 | `easeY2` | number | `1.0` | Cubic easing control point 2 y. |
 | `strength` | number | `1.0` | How much of the constraint applies, 0..1. Animate it to blend a constraint in and out. Modifier: how much of its change applies. |
 | `invert` | boolean | `false` | `ik` Constraint: the chain bends the other way. Modifier: it changes what is outside its range and leaves what is inside. Clip: it cuts to all but the outline of its `source` (a hole in the shape of it). |
+| `clamp` | boolean | `false` | Range, or a Modifier's own range: what the Modifier holds is kept within 0 and 1 after it comes in. |
 | `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
 | `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
 | `rotation` | number | `0.0` | Rotation in degrees, clockwise. Modifier: how far it turns a unit. |
@@ -670,6 +671,29 @@ Changes a view-model Property when the Transition or Listener it is in fires. Li
 | `action` | `set` `toggle` `fire` `add` | `set` | What a Listener or Action does to its input: set it to `value`, toggle a bool, fire a trigger, or add `value`. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
 
+## Range
+
+A further range of its Modifier, of its `units`: how much of the change a unit gets is the Modifier's own range, then each Range's in order, by its `mode` (Rive's TextModifierRanges of one group). (A runtime from before it skips it.) Lives inside Modifier.
+
+| Property | Kind | Default | Description |
+|---|---|---|---|
+| `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
+| `start` | number | `0.0` | Modifier: where its range starts, as a part of the text's units from 0 to 1 (0.5: half way through), or with `byIndex` as a count of them from 0. A range that ends before it starts holds nothing. |
+| `end` | number | `1.0` | Modifier: where its range ends, as `start` is said. With `byIndex`, `start` 1 and `end` 2 is the second unit alone. |
+| `shift` | number | `0.0` | Modifier: moves the range along the text, in what `start` and `end` are said in. Key it, or bind it, to run an effect through the text (letters that come in one by one). |
+| `byIndex` | boolean | `false` | Modifier: `start`, `end` and `shift` count units (the third letter) in place of parts of the text. |
+| `falloffFrom` | number | `0.0` | Modifier: how far into its range the change has come to its whole, from 0 to 1 of the range: 0.25 lets it grow over the first quarter. 0, the default: at once. |
+| `falloffTo` | number | `1.0` | Modifier: how far into its range the change begins to go again, from 0 to 1 of the range: 0.75 lets it go over the last quarter. 1, the default: it ends at once. Where the two cross (`falloffFrom` above `falloffTo`) a unit gets the lesser of the two. With `interp` `cubic` and the `ease` numbers, it comes and goes along that curve. |
+| `interp` | `linear` `hold` `cubic` `elastic` `elasticIn` `elasticInOut` | `linear` | How the value moves from this key to the next: at a constant rate, not at all until the next key (`hold`), along a `cubic` curve, or swinging past the next key's value like a spring, on arriving (`elastic`), on leaving (`elasticIn`) or both (`elasticInOut`). On a Transition: how the cross-fade progresses (`linear`, `hold`, which switches at the end, or `cubic`). On a Modifier: how its change comes and goes over the falloff (`linear` or `cubic`). |
+| `easeX1` | number | `0.41999998688697815` | Cubic easing control point 1 x (as in CSS cubic-bezier). |
+| `easeY1` | number | `0.0` | Cubic easing control point 1 y. |
+| `easeX2` | number | `0.5799999833106995` | Cubic easing control point 2 x. |
+| `easeY2` | number | `1.0` | Cubic easing control point 2 y. |
+| `strength` | number | `1.0` | How much of the constraint applies, 0..1. Animate it to blend a constraint in and out. Modifier: how much of its change applies. |
+| `invert` | boolean | `false` | `ik` Constraint: the chain bends the other way. Modifier: it changes what is outside its range and leaves what is inside. Clip: it cuts to all but the outline of its `source` (a hole in the shape of it). |
+| `mode` | `add` `subtract` `multiply` `min` `max` `difference` | `add` | Range: how what it holds comes into its Modifier's, after the Modifier's own range and the Ranges before it (Rive's range modes): added, taken away, multiplied, the lesser, the greater, or how far apart the two are. |
+| `clamp` | boolean | `false` | Range, or a Modifier's own range: what the Modifier holds is kept within 0 and 1 after it comes in. |
+
 ## Emit
 
 Reports its `emit` Event when the Transition or Listener it is in fires: after that one's own, in order. (A runtime from before it skips it, and so the Event, and loads the file all the same.) Lives inside Transition, Listener.
@@ -741,7 +765,7 @@ One of the values an `enum` Property can take, by name. Lives inside Property.
 
 ## Bind
 
-Writes a view-model Property into `property` of the parent object every frame, or only when that changes with `whenChanged` (or `into` a nested artboard's Property). Lives inside Node, Shape, Rectangle, Ellipse, Polygon, Star, Path, Fill, Stroke, LinearGradient, RadialGradient, GradientStop, Image, Text, NestedArtboard, Model, ShaderPaint, Constraint, Bone, Run, Layout, Joystick, Modifier.
+Writes a view-model Property into `property` of the parent object every frame, or only when that changes with `whenChanged` (or `into` a nested artboard's Property). Lives inside Node, Shape, Rectangle, Ellipse, Polygon, Star, Path, Fill, Stroke, LinearGradient, RadialGradient, GradientStop, Image, Text, NestedArtboard, Model, ShaderPaint, Constraint, Bone, Run, Layout, Joystick, Modifier, Range.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|

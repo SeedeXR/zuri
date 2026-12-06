@@ -129,12 +129,24 @@ pub struct Frame {
 }
 
 /// A change to some of a text's units (see `Modifier` in the schema): the ones in its range.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Modifier {
     /// The span it keeps to; None for all of the text.
     pub span: Option<usize>,
     /// What it counts: 0 characters, 1 those that are not spaces, 2 words, 3 lines.
     pub units: u32,
+    /// Its own range and its Ranges, in order: how much of the change a unit gets.
+    pub ranges: Vec<Range>,
+    /// The change at its whole: moved by x and y, turned (degrees), sized across and down.
+    pub by: [f32; 5],
+    /// The point of a unit's box it turns and is sized about, 0..1 across and down.
+    pub origin: [f32; 2],
+    pub opacity: f32,
+}
+
+/// A range of a Modifier's units (its own, or a Range of it).
+#[derive(Clone, Copy)]
+pub struct Range {
     /// `range` counts units; otherwise it is in parts of the text, 0..1.
     pub by_index: bool,
     /// Where the range starts and ends, and how far it is moved along.
@@ -145,14 +157,13 @@ pub struct Modifier {
     pub ease: Option<[f32; 4]>,
     pub strength: f32,
     pub invert: bool,
-    /// The change at its whole: moved by x and y, turned (degrees), sized across and down.
-    pub by: [f32; 5],
-    /// The point of a unit's box it turns and is sized about, 0..1 across and down.
-    pub origin: [f32; 2],
-    pub opacity: f32,
+    /// How it comes into what the ranges before it hold (`mode`: 0 add .. 5 difference), and
+    /// whether that is kept within 0 and 1 after.
+    pub mode: u32,
+    pub clamp: bool,
 }
 
-impl Modifier {
+impl Range {
     /// How much of the change unit `u` of `count` gets: 0 outside the range.
     fn cover(&self, u: usize, count: usize) -> f32 {
         let per = if self.by_index { 1.0 } else { count as f32 };
@@ -169,6 +180,29 @@ impl Modifier {
         let c = if (0.0..1.0).contains(&at) { coming.min(going).min(1.0) } else { 0.0 };
         let c = self.ease.map_or(c, |curve| crate::instance::cubic_ease(curve, c));
         self.strength * if self.invert { 1.0 - c } else { c }
+    }
+}
+
+impl Modifier {
+    /// How much of the change unit `u` of `count` gets: its ranges, each into what those before
+    /// it hold (from nothing), as Rive's `TextModifierRange::computeCoverage`.
+    fn cover(&self, u: usize, count: usize) -> f32 {
+        self.ranges.iter().fold(0.0, |held, r| {
+            let c = r.cover(u, count);
+            let held = match r.mode {
+                1 => held - c,
+                2 => held * c,
+                3 => held.min(c),
+                4 => held.max(c),
+                5 => (held - c).abs(),
+                _ => held + c,
+            };
+            if r.clamp {
+                held.clamp(0.0, 1.0)
+            } else {
+                held
+            }
+        })
     }
 }
 
