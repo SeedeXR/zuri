@@ -534,12 +534,16 @@ A state machine decides which animations play, in response to data.
   (the host's `focus_toward(dx, dy)` does the same) (a `focus` or
   `blur` Listener does not move it: Rive's does, a frame later). `focus_next` is true while
   the focus is in the scene after it (a `stop` keeps it), false where it left. An object
-  that is no longer shown (a `solo` turned away) loses the focus, and its scopes hear `blur`. Not yet:
-  the focus inside nested artboards (there a key, `focus` or
-  `blur` Listener with a `target` never hears). A Transition can wait on the focus: a
+  that is no longer shown (a `solo` turned away) loses the focus, and its scopes hear `blur`. The
+  focus goes into nested artboards, as Rive's: Tab goes on into each copy (from its first, or with
+  Shift-Tab its last) and out after it; a press or a key there that gives something the focus
+  puts it there (off any other copy); and there its key, `focus` and `blur` Listeners hear it, and
+  a Listener with a `target` around the NestedArtboard hears its keys too. (The arrows keep to the
+  copy the focus is in; `focused` names what has it there, by the copy's own names; `focus`
+  names only the artboard's own.) A Transition can wait on the focus: a
   Condition with `"focused": "field"` (in place of an `input`) holds while the focus is on
   `field` or inside it, and with `"op": "ne"` while it is not (a focus ring as a state); in
-  a nested artboard it sees no focus (`eq` never holds), as its Listeners hear none.
+  a nested artboard, the focus in that copy.
 - `emit` on a Transition or Listener reports a named **Event** to the host.
 
 ## Data binding

@@ -71,8 +71,11 @@ mkdirSync(dist, { recursive: true });
 // with (banding); each channel worked out alone in f32, 98,684.
 // Raised to 99,000 on 2026-12-06: a `straight` gradient of two stops alike is one flat color
 // again (not speckled by the dither), its alpha between the two's whole values: 98,849 here.
-// Lowered to 89,900 the same day: built with the pinned nightly (below), 89,606.
-const LITE_LIMIT = 89_900; // bytes, brotli: a tripwire, not the budget (100 KB)
+// Lowered to 89,900 the same day: built with the pinned nightly (below), 89,606. Raised to 90,500
+// for the focus through nested artboards (Tab into each copy and out, a press or a key there):
+// 90,270 with what its review added; with a sort of the stops in place of inserting the nests
+// where they go, 91,953.
+const LITE_LIMIT = 90_500; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

@@ -345,6 +345,8 @@ pub struct Instance {
     has_shader: bool,
     /// The node that has the keyboard's focus.
     focused: Option<u32>,
+    /// Where `focused` is a nested artboard (the focus is inside it), which of its copies.
+    focus_copy: usize,
     /// A ShaderPaint in this artboard itself.
     shades: bool,
     /// At construction: a list here or below is shorter than its `count` says.
@@ -450,6 +452,7 @@ impl Instance {
             requests: Vec::new(),
             has_shader: false,
             focused: None,
+            focus_copy: 0,
             shades: ab.nodes.iter().any(|n| n.ty == t::SHADER_PAINT),
             short: false,
             room: 0,
@@ -937,6 +940,8 @@ impl Instance {
                 self.has_shader |= child.has_shader;
             }
         }
+        // (What a copy did with the focus in its step: a `solo` there hid what had it.)
+        self.adopt();
         // An `event` Listener hears what its target (each copy of it) or this artboard reported
         // in this step, as Rive's hears a nested artboard's in its frame: once for each time.
         // ponytail: what one reports here is heard by the Listeners after it only; a second
@@ -2456,6 +2461,10 @@ impl Instance {
         for (i, nest) in file.artboards[self.ab].nests.iter().enumerate() {
             let want = if self.depth < NEST_LEVELS { self.f(nest.node, p::COUNT) as usize } else { 0 };
             let have = self.nested[i].1.len();
+            // (The copy the focus is in going: it hears it go, and nothing has it.)
+            if self.focused == Some(nest.node) && self.focus_copy >= want {
+                self.set_focus(None);
+            }
             for gone in self.nested[i].1.drain(want.min(have)..) {
                 *budget += 1 + gone.census();
             }
@@ -2694,6 +2703,9 @@ impl Instance {
     /// Report a key going down or up, named as the web's `KeyboardEvent.key` names it. True
     /// when a Listener reacted (a host uses that to keep the key from doing anything else).
     pub fn key(&mut self, key: &str, down: bool) -> bool {
+        // Where the focus is as the key comes (neither a Listener here nor one in a copy that
+        // moves it changes who hears this one), and only on what is shown.
+        let focused = self.focused.filter(|f| self.shown(*f));
         // Nested artboards hear it too, unless a `solo` hides them.
         let mut nested = std::mem::take(&mut self.nested);
         let mut heard = false;
@@ -2704,11 +2716,9 @@ impl Instance {
             }
         }
         self.nested = nested;
+        self.adopt();
         let Player::Machine { idx, .. } = self.player else { return heard };
         let file = self.file.clone();
-        // Where the focus is as the key comes (a Listener that moves it does not change who
-        // hears this one), and only on what is shown.
-        let focused = self.focused.filter(|f| self.shown(*f));
         for l in &file.artboards[self.ab].machines[idx].listeners {
             // A key with no name (or one that was not text) is no key: not even "any key" hears it.
             // One with a `target` hears it only while the focus is on that or inside it.
@@ -2930,6 +2940,7 @@ impl Instance {
             child.off |= on && told == Pointer::Exit;
             child.hear(if on { kind } else { told }, x, y, edge)
         });
+        self.adopt();
         let Player::Machine { idx, .. } = self.player else { return };
         let file = self.file.clone();
         let ab = &file.artboards[self.ab];
@@ -3259,14 +3270,18 @@ impl Instance {
         let to = match l.focus {
             0 => return,
             crate::file::FOCUS_TARGET => l.target.filter(|n| self.focus_of(*n).is_some_and(|f| f.0) && self.shown(*n)).or(self.focused),
-            crate::file::FOCUS_NEXT | crate::file::FOCUS_PREVIOUS => self.next_stop(l.focus == crate::file::FOCUS_PREVIOUS).unwrap_or(self.focused),
+            // (As Tab: through what is nested too.)
+            crate::file::FOCUS_NEXT | crate::file::FOCUS_PREVIOUS => {
+                self.focus_next(l.focus == crate::file::FOCUS_PREVIOUS);
+                return;
+            }
             crate::file::FOCUS_LEFT..=crate::file::FOCUS_DOWN => {
                 let way = [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)][(l.focus - crate::file::FOCUS_LEFT) as usize];
                 self.nearest(way).or(self.focused)
             }
             _ => None,
         };
-        self.set_focus(to);
+        self.land(to, false);
     }
 
     // ---- the keyboard's focus (Rive's FocusData; docs/user/format.md, "Focus") ----------
@@ -3285,6 +3300,11 @@ impl Instance {
             return;
         }
         self.dirty = true;
+        // (Out of a nested artboard: what had it there hears it go.)
+        let copy = self.focus_copy;
+        if let Some(child) = from.and_then(|n| self.copy_mut(n, copy)) {
+            child.set_focus(None);
+        }
         let Player::Machine { idx, .. } = self.player else { return };
         let file = self.file.clone();
         for l in &file.artboards[self.ab].machines[idx].listeners {
@@ -3367,16 +3387,65 @@ impl Instance {
         (x.0.min(x.1) + y.0.min(y.1), x.0.max(x.1) + y.0.max(y.1), (b[0] + b[2]) * 0.5 * way.1 - (b[1] + b[3]) * 0.5 * way.0)
     }
 
-    /// The objects Tab stops at that are shown, in the document's order.
+    /// The objects Tab stops at that are shown, in the document's order; and the nested
+    /// artboards with such an object in a copy, as Rive's focus goes on into them.
     fn stops(&self) -> Vec<u32> {
-        self.def().focus.iter().filter(|f| f.1 && f.2 && self.shown(f.0)).map(|f| f.0).collect()
+        let mut stops: Vec<u32> = self.def().focus.iter().filter(|f| f.1 && f.2 && self.shown(f.0)).map(|f| f.0).collect();
+        // (Each where it is in the document's order: a sort would cost 2 KB of the lite.)
+        for (n, copies) in &self.nested {
+            if self.shown(*n) && copies.iter().any(|c| !c.stops().is_empty()) {
+                stops.insert(stops.partition_point(|s| s < n), *n);
+            }
+        }
+        stops
+    }
+
+    /// Copy `copy` of the nested artboard at node `n`.
+    fn copy_mut(&mut self, n: u32, copy: usize) -> Option<&mut Instance> {
+        self.nested.iter_mut().find(|nest| nest.0 == n)?.1.get_mut(copy)
+    }
+
+    /// The focus as what is nested has it after a press or a key there: on what took it in a
+    /// copy (and off the rest), or, where it left the copy it was in, nowhere.
+    // ponytail: a nested `next` past its last leaves the focus nowhere, not on the host's
+    // next; walk on here if that matters.
+    fn adopt(&mut self) {
+        let (held, copy) = (self.focused, self.focus_copy);
+        let mut took = None;
+        for (n, copies) in &self.nested {
+            for (c, child) in copies.iter().enumerate() {
+                if child.focused.is_some() && (held, copy) != (Some(*n), c) {
+                    took = Some((*n, c));
+                }
+            }
+        }
+        match took {
+            Some((n, c)) => {
+                for (m, copies) in &mut self.nested {
+                    for (d, child) in copies.iter_mut().enumerate() {
+                        if (*m, d) != (n, c) {
+                            child.set_focus(None);
+                        }
+                    }
+                }
+                self.set_focus(Some(n));
+                (self.focus_copy, self.dirty) = (c, true);
+            }
+            None if held.and_then(|n| self.copy_mut(n, copy)).is_some_and(|child| child.focused.is_none()) => self.set_focus(None),
+            None => {}
+        }
     }
 
     /// An arrow key: the focus goes to the nearest object Tab stops at the `way` (dx, dy) it
     /// points on the screen (see `nearest`), or with nothing focused to the first. False where
     /// there is none that way (the focus stays).
     pub fn focus_toward(&mut self, dx: f32, dy: f32) -> bool {
-        self.nearest((dx, dy)).map(|n| self.set_focus(Some(n))).is_some()
+        // ponytail: in a nested artboard, within it only; out across its edge if that matters.
+        let copy = self.focus_copy;
+        if let Some(child) = self.focused.and_then(|n| self.copy_mut(n, copy)) {
+            return child.focus_toward(dx, dy);
+        }
+        self.nearest((dx, dy)).map(|n| self.land(Some(n), false)).is_some()
     }
 
     /// Tab (or with `back`, Shift-Tab): the focus goes on to the next object in the
@@ -3384,9 +3453,58 @@ impl Instance {
     /// in the scene after it (it went on, or a scope's `stop` edge kept it); false where it
     /// left the scene, past the last of all (nothing has focus: the host moves its own on).
     pub fn focus_next(&mut self, back: bool) -> bool {
-        let Some(to) = self.next_stop(back) else { return true };
-        self.set_focus(to);
+        // In a nested artboard: on within it, then into its next copy that has a stop (each
+        // from its first, or with `back` its last), then on here.
+        if let Some(c) = self.focused.and_then(|n| self.walk(n, self.focus_copy, back)) {
+            self.focus_copy = c;
+            return true;
+        }
+        let Some(to) = self.next_stop(back) else {
+            // (A scope's `stop` past a nested artboard's last copy: back on that copy's last stop.)
+            if let Some(n) = self.focused {
+                let c = if back { 0 } else { self.copies(n).saturating_sub(1) };
+                if self.copy_mut(n, c).is_some_and(|child| child.focus_next(!back)) {
+                    self.focus_copy = c;
+                }
+            }
+            return true;
+        };
+        self.land(to, back);
         to.is_some()
+    }
+
+    /// How many copies the nested artboard at `n` has (none for what is not one).
+    fn copies(&self, n: u32) -> usize {
+        self.nested.iter().find(|nest| nest.0 == n).map_or(0, |nest| nest.1.len())
+    }
+
+    /// The focus goes to `to`; on a nested artboard not already holding it, into its first copy
+    /// that has a stop, or with `back` its last copy from its last (one of them has one: it is
+    /// among the stops for that).
+    // ponytail: an arrow into a nested artboard goes to its first stop, not its nearest.
+    fn land(&mut self, to: Option<u32>, back: bool) {
+        self.set_focus(to);
+        let Some(n) = to else { return };
+        let copy = self.focus_copy;
+        if self.copy_mut(n, copy).is_some_and(|child| child.focused.is_some()) {
+            return;
+        }
+        let last = self.copies(n).saturating_sub(1);
+        if let Some(c) = self.walk(n, if back { last } else { 0 }, back) {
+            self.focus_copy = c;
+        }
+    }
+
+    /// Tab in the nested artboard at `n` from copy `c` on (back with `back`), nearest first:
+    /// the copy in which the focus went on, if one.
+    fn walk(&mut self, n: u32, mut c: usize, back: bool) -> Option<usize> {
+        while let Some(child) = self.copy_mut(n, c) {
+            if child.focus_next(back) {
+                return Some(c);
+            }
+            c = if back { c.checked_sub(1)? } else { c + 1 };
+        }
+        None
     }
 
     /// The focus goes to the object named `name` (one that has a Focus that lets it, and is
@@ -3407,7 +3525,12 @@ impl Instance {
 
     /// The name of the object that has the keyboard's focus ("" for one without a name).
     pub fn focused(&self) -> Option<&str> {
-        self.focused.map(|n| self.file.objects[self.def().nodes[n as usize].obj as usize].str(p::NAME).unwrap_or(""))
+        // (Inside a nested artboard, what has it there.)
+        let nested = self.focused.and_then(|n| self.nested.iter().find(|nest| nest.0 == n)?.1.get(self.focus_copy));
+        match nested {
+            Some(child) => child.focused(),
+            None => self.focused.map(|n| self.file.objects[self.def().nodes[n as usize].obj as usize].str(p::NAME).unwrap_or("")),
+        }
     }
 
     /// Outline of a Shape / Text / Artboard node in its own space.

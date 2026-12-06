@@ -5,6 +5,45 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-06 10:56:10 - Session 4 (continued): the focus goes into nested artboards
+
+**Done.** Rive's focus is one tree: a FocusData in a nested artboard finds its parent focus node
+across the artboard's edge, through the NestedArtboard (`FocusData::findClosestFocusNode`, read in
+rive-runtime that day). Zuri's nested artboards are instances of their own, so the host's focus can
+be on a NestedArtboard node (`focus_copy`: which copy), meaning inside it. Tab: a nested artboard
+with a stop in a copy is among the host's stops in the document's order; into it, its first copy
+from its first stop (Shift-Tab: its last copy, last stop); on within it, then the next copy, then
+on here. A press or a key in a copy that gives something the focus (`adopt`, after the copies hear
+it) puts the host's focus on the nest and that copy, off the others; where the copy's focus went
+(cleared there), nowhere. Out of a nest, the copy's `set_focus(None)` lets its `blur` Listeners hear
+it. `focused()` names what has it in the copy; `focus_toward` keeps to the copy (`ponytail:`); a
+nested `next` past its last leaves the focus nowhere, not on the host's next (`ponytail:`).
+
+**Verified.** `features.rs: the_focus_goes_into_nested_artboards`: a, two copies of Item (p, q), z:
+Tab a p q p q z, out; each copy's `focus`/`blur` counts; Shift-Tab into the last copy's q; Enter
+heard by that copy alone and by the host's Listener on a scope around the nest; a press on the
+first copy's q (found by its red in a render) takes it from the second (whose q hears `blur`);
+Tab on from there; the host's `focus` out of a copy, its blur heard; Escape on q (`focus: clear`)
+leaves nothing focused and Tab starts at a. Mutants (no nests among the stops; no next copy; no
+adopt after a press; none after a key; no blur out of a nest; `focused` not through the copy) each
+fail it. Lite 90,087 (89,606 before; with a sort of the stops 91,953).
+
+**Reviews.** Ponytail: one `walk` for Tab in a nest and into one, and a filter that did nothing
+(taken); clearing only the copy that held the focus in `adopt` declined (one key without a target
+gives it in several copies at once). Code review, taken: a focus that lands on a nested artboard by
+any way (an arrow, a Listener's `target` or `next`) goes into its copy (`land`), and a Listener's
+`next`/`previous` is Tab's own walk; a scope's `stop` past the last copy keeps the focus on its
+last stop; who hears a key is decided by the focus as the key came, before the copies hear it;
+a list made shorter past the copy the focus is in leaves nothing focused; what a copy does with
+the focus in its step (a `solo` hiding what had it) reaches the host; the docs' `focus` names only
+the artboard's own. Declined: several copies taking the focus at one key, the last keeps it (each
+copy's action applies in turn, as in Rive's one focus manager, where the last also wins). The test
+grew by each (the host's `n` going on into the copy, its Escape heard on `box` as the focus was in
+it, a `solo` in a copy, `count` made 1, a `stop` scope); each fix's mutant fails it. Lite 90,270:
+LITE_LIMIT 90,500.
+
+---
+
 ## 2026-12-06 10:02:53 - Session 4 (continued): the wasm built with a pinned nightly, 9.2 KB smaller
 
 **The owner's two answers.** At 98,849 bytes of the lite's 100 KB, asked how to go on: "find savings

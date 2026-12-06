@@ -3151,6 +3151,97 @@ fn focus_goes_round_by_tab_and_by_listeners() {
 }
 
 #[test]
+fn the_focus_goes_into_nested_artboards() {
+    // a, then two copies of Item (p, then q, a red square a press gives focus), then z: Tab
+    // goes through each copy as Rive's focus goes on into a nested artboard. In Item, Enter on
+    // q adds 1 to its `n`, and the focus coming to p and leaving q are counted; the host hears
+    // Enter while the focus is anywhere in `box`, a scope around them.
+    let src = r##"{ "type": "Artboard", "name": "Host", "width": 40, "height": 20, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "count", "valueType": "number", "value": 2 },
+            { "type": "Property", "name": "heard", "valueType": "number" } ] },
+          { "type": "Node", "name": "a", "children": [ { "type": "Focus" } ] },
+          { "type": "Node", "name": "box", "children": [ { "type": "Focus", "canFocus": false },
+            { "type": "NestedArtboard", "name": "items", "artboard": "Item", "children": [ { "type": "Bind", "source": "count", "property": "count" } ] } ] },
+          { "type": "Node", "name": "z", "children": [ { "type": "Focus" } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+            { "type": "Listener", "event": "keyDown", "key": "Enter", "target": "box", "input": "heard", "action": "add", "value": 1 },
+            { "type": "Listener", "event": "keyDown", "key": "Escape", "target": "box", "input": "heard", "action": "add", "value": 10 },
+            { "type": "Listener", "event": "keyDown", "key": "n", "focus": "next" } ] } ] },
+        { "type": "Artboard", "name": "Item", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "n", "valueType": "number" },
+            { "type": "Property", "name": "came", "valueType": "number" }, { "type": "Property", "name": "went", "valueType": "number" },
+            { "type": "Property", "name": "pick", "valueType": "number", "value": 1 } ] },
+          { "type": "Node", "name": "p", "children": [ { "type": "Focus" } ] },
+          { "type": "Node", "solo": 1, "children": [ { "type": "Bind", "source": "pick", "property": "solo" },
+            { "type": "Shape", "name": "q", "x": 5, "y": 5, "children": [ { "type": "Rectangle", "width": 10, "height": 10 }, { "type": "Fill", "color": "#ff0000" }, { "type": "Focus" } ] },
+            { "type": "Node" } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+            { "type": "Listener", "event": "keyDown", "key": "Enter", "target": "q", "input": "n", "action": "add", "value": 1 },
+            { "type": "Listener", "event": "focus", "target": "p", "input": "came", "action": "add", "value": 1 },
+            { "type": "Listener", "event": "blur", "target": "q", "input": "went", "action": "add", "value": 1 },
+            { "type": "Listener", "event": "down", "target": "q", "focus": "target" },
+            { "type": "Listener", "event": "keyDown", "key": "Escape", "target": "q", "focus": "clear" } ] } ] }"##;
+    let file = load(src);
+    let mut inst = play(&file);
+    let tab = |inst: &mut Instance, back: bool| (inst.focus_next(back), inst.focused().map(str::to_string));
+    let order: Vec<_> = (0..6).map(|_| tab(&mut inst, false).1.unwrap_or_default()).collect();
+    assert_eq!(order, ["a", "p", "q", "p", "q", "z"]);
+    // Each copy heard the focus come to its p, and leave its q, once (the second as it went to z).
+    assert_eq!(["items/0/came", "items/1/came", "items/0/went", "items/1/went"].map(|at| inst.number(at)), [Some(1.0); 4]);
+    assert_eq!(tab(&mut inst, false), (false, None));
+    // Back from nothing: z, then into the last copy from its last.
+    assert_eq!(tab(&mut inst, true), (true, Some("z".into())));
+    assert_eq!(tab(&mut inst, true), (true, Some("q".into())));
+    // Enter there: heard by that copy's q (not the other's), and by the host's Listener on `box`.
+    assert!(inst.key("Enter", true));
+    assert_eq!([inst.number("items/0/n"), inst.number("items/1/n"), inst.number("heard")], [Some(0.0), Some(1.0), Some(1.0)]);
+    // A press on the first copy's q gives it the focus; Tab goes on from there, out to z.
+    inst.render(&mut Raster::default(), &mut vec![0; 40 * 20 * 4], 40, 20, inst.fit(Fit::None, 0.5, 0.5, 40.0, 20.0));
+    let at = pixels(&mut inst);
+    let (x, y) = (0..40).flat_map(|x| (0..20).map(move |y| (x, y))).find(|(x, y)| at(*x, *y) == RED).unwrap();
+    inst.pointer(Pointer::Down, x as f32 + 0.5, y as f32 + 0.5);
+    // (The second copy's q heard it go: one copy has it at a time.)
+    assert_eq!((inst.focused(), inst.number("items/1/went")), (Some("q"), Some(2.0)));
+    assert!(inst.key("Enter", true) && inst.number("items/0/n") == Some(1.0) && inst.number("items/1/n") == Some(1.0));
+    let rest: Vec<_> = (0..3).map(|_| tab(&mut inst, false).1.unwrap_or_default()).collect();
+    assert_eq!(rest, ["p", "q", "z"]);
+    // The host moving the focus out of a copy (from z back into the second, then to a): what
+    // had it there hears it go.
+    assert_eq!(tab(&mut inst, true), (true, Some("q".into())));
+    assert!(inst.focus(Some("a")) && inst.number("items/1/went") == Some(4.0), "{:?}", inst.number("items/1/went"));
+    // A key there that takes the focus off everything (Escape on q): nothing has it, here
+    // too, and Tab starts again from a.
+    assert_eq!(tab(&mut inst, true), (false, None));
+    assert_eq!(tab(&mut inst, true), (true, Some("z".into())));
+    assert_eq!(tab(&mut inst, true), (true, Some("q".into())));
+    assert!(inst.key("Escape", true));
+    assert_eq!(inst.focused(), None);
+    // (The host's Escape on `box` heard it too: the focus was in `box` as it came, 1 + 10.)
+    assert_eq!(inst.number("heard"), Some(12.0));
+    assert_eq!(tab(&mut inst, false), (true, Some("a".into())));
+    // A Listener of the host's that moves the focus on (`n`) goes into the copy as Tab does.
+    assert!(inst.key("n", true) && inst.focused() == Some("p"));
+    // A `solo` in the copy that hides its q while it has the focus: nothing has it, here too.
+    assert_eq!(tab(&mut inst, false), (true, Some("q".into())));
+    assert!(inst.set_number("items/0/pick", 2.0));
+    inst.advance(0.0);
+    assert_eq!(inst.focused(), None);
+    assert_eq!(tab(&mut inst, false), (true, Some("a".into())));
+    // The list made shorter past the copy the focus is in: nothing has it.
+    assert_eq!(tab(&mut inst, true), (false, None));
+    assert_eq!((tab(&mut inst, true), tab(&mut inst, true)), ((true, Some("z".into())), (true, Some("q".into()))));
+    assert!(inst.set_number("count", 1.0));
+    inst.advance(0.0);
+    assert_eq!(inst.focused(), None);
+
+    // A scope around the nested artboard whose `edge` is `stop`: past the last copy's q the
+    // focus stays there.
+    let mut stays = play(&load(&src.replace(r#""canFocus": false }"#, r#""canFocus": false, "edge": "stop" }"#)));
+    let order: Vec<_> = (0..6).map(|_| tab(&mut stays, false).1.unwrap_or_default()).collect();
+    assert_eq!(order, ["a", "p", "q", "p", "q", "q"]);
+}
+
+#[test]
 fn arrows_move_the_focus_to_the_nearest_object_that_way() {
     // Four squares in a grid, a b over c d, that can have focus; the right arrow, in the
     // file, moves it right.
