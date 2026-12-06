@@ -116,7 +116,7 @@ not, and in a file made some other way a path finds the first NestedArtboard of 
 | Artifact | Command |
 |---|---|
 | Shared / static library | `cargo build -p zuri-ffi --release` -> `target/release/libzuri.{dylib,so,a}`, `zuri.dll` |
-| WebAssembly | `cargo build -p zuri-ffi --profile wasm --target wasm32-unknown-unknown` |
+| WebAssembly | `cargo build -p zuri-ffi --profile wasm --target wasm32-unknown-unknown` (what ships is built by `packages/web/scripts/build.mjs` with a pinned nightly: `-Zbuild-std`, a panic a bare trap, 9 KB smaller) |
 | Authoring entry points | add `--features json` (`zuri_json_to_zur`, `zuri_zur_to_json`, `zuri_schema_json`); define `ZURI_JSON` before including `zuri.h` to declare them |
 | Without text | `--no-default-features` |
 

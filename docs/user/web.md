@@ -1,7 +1,7 @@
 # Web runtime
 
 `@seedexr/zuri` plays `.zur` files in the browser. It is the Rust runtime compiled to
-WebAssembly (from 81 KB brotli) with a small TypeScript wrapper and no dependencies.
+WebAssembly (from 88 KB brotli) with a small TypeScript wrapper and no dependencies.
 
 ```bash
 npm install @seedexr/zuri
@@ -178,11 +178,11 @@ Finer control:
 
 | File | Contains | Size (brotli) |
 |---|---|---|
-| `zuri-lite.wasm` | shapes, animation, state machines, data binding, 3D models | 90 KB |
-| `zuri.wasm` (default) | + text | 147 KB |
-| `zuri-editor.wasm` | + JSON compile / decompile / schema | 208 KB |
+| `zuri-lite.wasm` | shapes, animation, state machines, data binding, 3D models | 88 KB |
+| `zuri.wasm` (default) | + text | 144 KB |
+| `zuri-editor.wasm` | + JSON compile / decompile / schema | 206 KB |
 
-(Measured 2026-12-02. A `.zur` is not compressed itself: serve it with HTTP compression,
+(Measured 2026-12-06. A `.zur` is not compressed itself: serve it with HTTP compression,
 as the wasm is. The examples come to 238 KB as they are, 110 KB with brotli.)
 
 The lite build has no text: a Text draws nothing there, and so does anything clipped by a

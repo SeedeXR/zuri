@@ -71,7 +71,8 @@ mkdirSync(dist, { recursive: true });
 // with (banding); each channel worked out alone in f32, 98,684.
 // Raised to 99,000 on 2026-12-06: a `straight` gradient of two stops alike is one flat color
 // again (not speckled by the dither), its alpha between the two's whole values: 98,849 here.
-const LITE_LIMIT = 99_000; // bytes, brotli: a tripwire, not the budget (100 KB)
+// Lowered to 89,900 the same day: built with the pinned nightly (below), 89,606.
+const LITE_LIMIT = 89_900; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],
@@ -79,13 +80,27 @@ const variants = [
 ];
 // The wasm goes to npm: cargo-ship.sh keeps the build machine's paths out of it, and checks.
 const ship = join(repo, 'scripts', 'cargo-ship.sh');
+// A pinned nightly for the wasm only (the owner's, 2026-12-06): std built with the player and a
+// panic a bare trap, as it already was in the browser, 9.2 KB less (rust-src: the web README).
+// (Through ZURI_RUSTFLAGS: a second `--config build.rustflags` replaces cargo-ship's remap.)
+// ponytail: a dated nightly; move it with CI's, and drop it when those flags are stable.
+const NIGHTLY = 'nightly-2026-08-30';
+const nightly = { ...process.env, RUSTUP_TOOLCHAIN: NIGHTLY, ZURI_RUSTFLAGS: '-Zlocation-detail=none -Zunstable-options -Cpanic=immediate-abort' };
+// (Its sources too: without them the build fails with a -Z error that names neither.)
+try {
+  const sysroot = execFileSync('rustc', ['--print', 'sysroot'], { env: nightly, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  readFileSync(join(sysroot, 'lib', 'rustlib', 'src', 'rust', 'library', 'Cargo.toml'));
+} catch {
+  console.error(`The wasm is built with ${NIGHTLY} and its sources: rustup toolchain install ${NIGHTLY} --profile minimal --component rust-src`);
+  process.exit(1);
+}
 for (const [name, flags] of variants) {
   // A target dir per variant keeps the builds from invalidating each other.
   const target = join(repo, 'target', 'wasm-' + name.replace('.wasm', ''));
-  execFileSync('bash', [ship, 'build', '-p', 'zuri-ffi', '--profile', 'wasm', '--target', 'wasm32-unknown-unknown', '--target-dir', target, ...flags], { cwd: repo, stdio: 'inherit' });
+  execFileSync('bash', [ship, 'build', '-p', 'zuri-ffi', '--profile', 'wasm', '--target', 'wasm32-unknown-unknown', '--target-dir', target, '-Zbuild-std=std,panic_abort', ...flags], { cwd: repo, stdio: 'inherit', env: nightly });
   const out = join(dist, name);
   copyFileSync(join(target, 'wasm32-unknown-unknown', 'wasm', 'zuri.wasm'), out);
-  execFileSync('bash', [ship, '--check', out], { stdio: 'inherit' });
+  execFileSync('bash', [ship, '--check', out], { stdio: 'inherit', env: nightly });
   const wasm = readFileSync(out);
   const brotli = brotliCompressSync(wasm).length;
   console.log(`${name}: ${wasm.length} bytes (${brotli} brotli)`);

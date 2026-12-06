@@ -11,6 +11,7 @@
 # `target.<triple>.rustflags` entry replaces `build.rustflags` (cargo's rule), which is what
 # `--check` is for: run it on every binary before it ships.
 # (Cargo's own `trim-paths` profile option does all this, but is not stable in 1.98.)
+# ZURI_RUSTFLAGS, flags separated by spaces, join the remap there (a RUSTFLAGS would replace it).
 set -euo pipefail
 # Paths as the compiler writes them: on Windows (Git Bash) that is C:\... not /c/...
 native() { cygpath -w "$1" 2>/dev/null || echo "$1"; }
@@ -63,4 +64,11 @@ fi
 export LUAU_CXXFLAGS="${LUAU_CXXFLAGS:-} -DNDEBUG"
 
 remap() { printf "'--remap-path-prefix=%s=%s'" "$1" "$2"; }
-exec cargo --config "build.rustflags=[$(remap "$ROOT" zuri), $(remap "$CARGO_DIR" cargo), $(remap "$SYSROOT" rust)]" "$@"
+extra=""
+set -f # (split on spaces, not globbed; a ' would end the flag's TOML string)
+for flag in ${ZURI_RUSTFLAGS:-}; do
+    case "$flag" in *"'"*) echo "error: ZURI_RUSTFLAGS: no ' in a flag: $flag" >&2; exit 1 ;; esac
+    extra="$extra, '$flag'"
+done
+set +f
+exec cargo --config "build.rustflags=[$(remap "$ROOT" zuri), $(remap "$CARGO_DIR" cargo), $(remap "$SYSROOT" rust)$extra]" "$@"

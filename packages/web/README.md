@@ -2,7 +2,7 @@
 
 Play [Zuri](https://github.com/SeedeXR/zuri) `.zur` files in the browser: interactive
 vector animation with state machines and data binding, an open alternative to Rive. The
-runtime is Rust compiled to WebAssembly (from 81 KB brotli); the package has no
+runtime is Rust compiled to WebAssembly (from 88 KB brotli); the package has no
 dependencies. React bindings are in
 [`@seedexr/zuri-react`](https://www.npmjs.com/package/@seedexr/zuri-react).
 
@@ -55,14 +55,15 @@ Full guide: [`docs/user/web.md`](https://github.com/SeedeXR/zuri/blob/main/docs/
 
 | File | Contains | Brotli |
 |---|---|---|
-| `zuri-lite.wasm` | everything except text | 81 KB |
-| `zuri.wasm` (default) | + text | 134 KB |
-| `zuri-editor.wasm` | + JSON compile / decompile / schema | 185 KB |
+| `zuri-lite.wasm` | everything except text | 88 KB |
+| `zuri.wasm` (default) | + text | 144 KB |
+| `zuri-editor.wasm` | + JSON compile / decompile / schema | 206 KB |
 
 ## Develop
 
 ```bash
-pnpm --filter @seedexr/zuri build     # cargo (wasm32-unknown-unknown) + tsc -> dist/
+rustup toolchain install nightly-2026-08-30 --profile minimal --component rust-src   # once: the wasm's pinned nightly
+pnpm --filter @seedexr/zuri build     # cargo (wasm32-unknown-unknown, that nightly) + tsc -> dist/
 pnpm --filter @seedexr/zuri test      # Node tests, including wasm vs native golden images
 node packages/web/test/browser.mjs    # headless Chrome: player, input, WebGL2 shader paints
 ```

@@ -5,6 +5,39 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-06 10:02:53 - Session 4 (continued): the wasm built with a pinned nightly, 9.2 KB smaller
+
+**The owner's two answers.** At 98,849 bytes of the lite's 100 KB, asked how to go on: "find savings
+first". Measured on the same code (brotli): `opt-level = "z"` 100,046 (worse); wasm-opt -Os (binaryen
+132 from npm, its own folder) 98,037; nightly `-Zbuild-std=std,panic_abort` alone 98,137, with
+`-Zlocation-detail=none` 94,675, with `-Zunstable-options -Cpanic=immediate-abort` too 89,606, wasm-opt on
+top 89,286. Asked again: a pinned nightly for the three wasm builds, no wasm-opt.
+
+**Done.** `packages/web/scripts/build.mjs` builds the three wasm with `RUSTUP_TOOLCHAIN=nightly-2026-08-30`
+(the date of the toolchain's manifest; rustc 1.100.0-nightly fd7ed57df), `-Zbuild-std=std,panic_abort`,
+and those flags through `ZURI_RUSTFLAGS`, which `scripts/cargo-ship.sh` adds to its `build.rustflags`
+(a RUSTFLAGS would drop the remap, and `--check` would catch it: it passes). The three workflows
+that build the wasm (ci, npm, editor) install that nightly with rust-src after stable 1.98; native,
+Unity and Unreal builds stay on stable. A panic in the web build was already a bare trap with no
+message (no hook, `guard` catches only where it unwinds): nothing a host sees changes. Sizes:
+lite 89,606, text 147,177, editor 210,776; `LITE_LIMIT` 89,900. Docs: the READMEs' and web.md's
+sizes, abi.md, the web package's README (installing the nightly), the todo's measurements (the
+old "wasm-opt +0.8 %" now -0.8 %, the "not measured" nightly measured).
+
+**Verified.** verify.sh green here with it: the Node tests (the wasm's frames against the native
+goldens) and the browser checks run on the nightly's wasm. CI on three systems by the waiter.
+
+**Reviews.** Ponytail: the build's comment shortened, the workflows' copies of it gone (taken);
+a second `--config build.rustflags` in place of ZURI_RUSTFLAGS declined: rustc's command line
+(`cargo -v`) then has no `--remap-path-prefix` at all, the second replacing the first, where
+ZURI_RUSTFLAGS keeps all three remaps beside the flags. Code review, taken: the todo's old
+measurements; the npm description's and memory/test.md's sizes; `set -f` around the flags' loop
+and a flag with a `'` refused; the build checks first that the nightly and its sources are there,
+and says how to install them (tried with 1.98.1, which has no rust-src); the workflows read the
+nightly's date from build.mjs (one place); ci.yml's "one compiler" comment.
+
+---
+
 ## 2026-12-06 00:42:52 - Session 4 (continued): a Rive view model two levels down comes in
 
 **Done (importer only; the lite is unchanged).** A view model that is a property of a view model

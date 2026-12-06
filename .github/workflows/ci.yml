@@ -38,9 +38,11 @@ jobs:
           path: .git/lfs
           key: lfs-${{ steps.lfs.outputs.ids }}
           enableCrossOsArchive: true
-      # One compiler version: rustfmt and clippy change between releases, and the gate
-      # treats their output as errors. Keep it in step with what developers use.
+      # One stable compiler: rustfmt and clippy change between releases, and the gate treats
+      # their output as errors. Keep it in step with what developers use. (And the wasm's.)
       - run: rustup toolchain install 1.98 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown && rustup default 1.98
+      # The wasm builds' pinned nightly, its date read from packages/web/scripts/build.mjs.
+      - run: rustup toolchain install "$(grep -o "'nightly-[0-9-]*'" packages/web/scripts/build.mjs | tr -d "'")" --profile minimal --component rust-src
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
