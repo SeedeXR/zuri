@@ -415,7 +415,8 @@ What is imported:
   `ArrowLeft`; one that names no key hears every one), on its target where that has a
   FocusData (Rive's hears a key only there, while the focus is in it), on none where it is
   the artboard's and the artboard has one (it hears every key here: Rive's, only while
-  something in the artboard has focus). A letter is its lower case: with Caps Lock on the
+  something in the artboard has focus); one of Rive's capture phase on its target is
+  `capture` (since 2026-12-06; on the artboard, heard as any other, said). A letter is its lower case: with Caps Lock on the
   web names it in upper case, and the keypad's digits by what they do with Num Lock off.
   A transition's condition on the focus being in an object (with a FocusData; a group or a
   layout) is a Condition with `focused`, `eq` or `ne`; on one without a FocusData, where
@@ -580,7 +581,8 @@ What is not imported: the command says which of these a file has ("not imported:
   artboard's view model, the focus, keys and events reported (a gamepad, text) or for a button that
   is not the first, keys held with a modifier and their repeats (Zuri's keys have neither),
   keys on what cannot have focus (they hear nothing in Rive), keys on a layout or a
-  nested artboard (Zuri's key Listeners cannot target them), a listener for focus or blur that moves the focus (Zuri's does not), focus
+  nested artboard (Zuri's key Listeners cannot target them), pointer listeners of Rive's capture
+  phase or that stop the pointer going on (heard as any other), a listener for focus or blur that moves the focus (Zuri's does not), focus
   given to another object than the listener's target, a condition that the focus is in what has
   no FocusData, or another test of it than `eq` and `ne` (its transition left out, as for
   other conditions not imported), and what a listener does to a view model's string,

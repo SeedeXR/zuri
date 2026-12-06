@@ -2703,32 +2703,80 @@ impl Instance {
     /// Report a key going down or up, named as the web's `KeyboardEvent.key` names it. True
     /// when a Listener reacted (a host uses that to keep the key from doing anything else).
     pub fn key(&mut self, key: &str, down: bool) -> bool {
+        self.key_in(key, down).0
+    }
+
+    /// A key, as Rive's goes: first the capture Listeners around the focus, outermost first
+    /// (one naming the key takes it); then what is nested (the copy the focus is in, and the
+    /// others' Listeners of no target); then from the focus outwards, where the first object
+    /// with a Listener that hears it takes it; last this artboard's own, of no target. Whether a
+    /// Listener reacted, and whether one took the key (nothing around it hears it then).
+    fn key_in(&mut self, key: &str, down: bool) -> (bool, bool) {
         // Where the focus is as the key comes (neither a Listener here nor one in a copy that
         // moves it changes who hears this one), and only on what is shown.
         let focused = self.focused.filter(|f| self.shown(*f));
-        // Nested artboards hear it too, unless a `solo` hides them.
-        let mut nested = std::mem::take(&mut self.nested);
+        let file = self.file.clone();
+        let listeners = match self.player {
+            Player::Machine { idx, .. } => &file.artboards[self.ab].machines[idx].listeners[..],
+            _ => &[],
+        };
+        let event = if down { EVENT_KEY_DOWN } else { EVENT_KEY_UP };
+        // (A key with no name, or one that was not text, is no key: not even "any key" hears it.)
+        let hears = |l: &Listener| l.event == event && !key.is_empty() && l.key.as_deref().is_none_or(|k| k == key);
+        // The objects around the focus, from it outwards.
+        let mut path = Vec::new();
+        let mut n = focused.unwrap_or(NONE);
+        while n != NONE {
+            path.push(n);
+            n = self.def().nodes[n as usize].parent;
+        }
         let mut heard = false;
-        for (node, copies) in &mut nested {
-            let shown = self.shown(*node);
-            for child in copies {
-                heard |= shown && child.key(key, down);
+        for &n in path.iter().rev() {
+            let mut taken = false;
+            for l in listeners.iter().filter(|l| l.capture && l.target == Some(n) && hears(l)) {
+                self.react(l);
+                (heard, taken) = (true, taken || l.key.is_some());
+            }
+            if taken {
+                self.adopt();
+                return (true, true);
+            }
+        }
+        // Nested artboards hear it too, unless a `solo` hides them: first the copy the focus is
+        // in, then, unless that took it, the rest (their Listeners of no target).
+        let (mut nested, mut taken) = (std::mem::take(&mut self.nested), false);
+        let inside = (focused, self.focus_copy);
+        for first in [true, false] {
+            for (node, copies) in &mut nested {
+                let shown = self.shown(*node);
+                for (c, child) in copies.iter_mut().enumerate().filter(|_| shown) {
+                    if (inside == (Some(*node), c)) == first && !taken {
+                        let (h, t) = child.key_in(key, down);
+                        (heard, taken) = (heard || h, t);
+                    }
+                }
             }
         }
         self.nested = nested;
         self.adopt();
-        let Player::Machine { idx, .. } = self.player else { return heard };
-        let file = self.file.clone();
-        for l in &file.artboards[self.ab].machines[idx].listeners {
-            // A key with no name (or one that was not text) is no key: not even "any key" hears it.
-            // One with a `target` hears it only while the focus is on that or inside it.
-            let heard_here = l.target.is_none_or(|n| focused.is_some_and(|f| within_node(self.def(), f, n)));
-            if l.event == if down { EVENT_KEY_DOWN } else { EVENT_KEY_UP } && !key.is_empty() && l.key.as_deref().is_none_or(|k| k == key) && heard_here {
+        if taken {
+            return (heard, true);
+        }
+        for &n in &path {
+            let mut took = false;
+            for l in listeners.iter().filter(|l| !l.capture && l.target == Some(n) && hears(l)) {
                 self.react(l);
-                heard = true;
+                took = true;
+            }
+            if took {
+                return (true, true);
             }
         }
-        heard
+        for l in listeners.iter().filter(|l| l.target.is_none() && hears(l)) {
+            self.react(l);
+            heard = true;
+        }
+        (heard, false)
     }
 
     /// How far, in pixels of the surface, a press may go along a Layout that scrolls
@@ -3275,9 +3323,11 @@ impl Instance {
                 self.focus_next(l.focus == crate::file::FOCUS_PREVIOUS);
                 return;
             }
+            // (As the host's arrows: in a nested artboard, within the copy.)
             crate::file::FOCUS_LEFT..=crate::file::FOCUS_DOWN => {
                 let way = [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)][(l.focus - crate::file::FOCUS_LEFT) as usize];
-                self.nearest(way).or(self.focused)
+                self.focus_toward(way.0, way.1);
+                return;
             }
             _ => None,
         };
@@ -3461,9 +3511,10 @@ impl Instance {
         }
         let Some(to) = self.next_stop(back) else {
             // (A scope's `stop` past a nested artboard's last copy: back on that copy's last stop.)
+            // (Or the nearest copy before it that has one: a `solo` may hide the last one's.)
             if let Some(n) = self.focused {
                 let c = if back { 0 } else { self.copies(n).saturating_sub(1) };
-                if self.copy_mut(n, c).is_some_and(|child| child.focus_next(!back)) {
+                if let Some(c) = self.walk(n, c, !back) {
                     self.focus_copy = c;
                 }
             }

@@ -74,8 +74,10 @@ mkdirSync(dist, { recursive: true });
 // Lowered to 89,900 the same day: built with the pinned nightly (below), 89,606. Raised to 90,500
 // for the focus through nested artboards (Tab into each copy and out, a press or a key there):
 // 90,270 with what its review added; with a sort of the stops in place of inserting the nests
-// where they go, 91,953.
-const LITE_LIMIT = 90_500; // bytes, brotli: a tripwire, not the budget (100 KB)
+// where they go, 91,953. Raised to 90,900 for Rive's capture and bubbling of keys (a key goes
+// from the focus outwards, the first object that hears it takes it; `capture` first): 90,591,
+// 90,696 with what its review added.
+const LITE_LIMIT = 90_900; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

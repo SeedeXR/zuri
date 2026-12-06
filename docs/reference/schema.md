@@ -697,6 +697,7 @@ Turns a pointer event on `target`, a key, an Event reported, or a change of a vi
 | `preserveOffset` | boolean | `false` | Listener with `alignTarget`: the object keeps the distance it had from the pointer when the Listener began to fire, instead of jumping to it (a thumb that is taken hold of by its edge is not pulled to its middle). |
 | `focus` | `none` `target` `next` `previous` `clear` `left` `right` `up` `down` | `none` | Listener: also moves the keyboard's focus when it fires: to its `target` (which needs a Focus), to the next or previous object in Tab's order, off everything, or to the nearest object that way on the screen (`left` ... `down`: an arrow key's, with a key Listener). |
 | `hears` | string |  | Listener with event `event`: the name of the Event it hears, reported by its `target` (a NestedArtboard: an Event of what it plays, as Rive's event listener on a nested artboard) or, with no `target`, by this artboard (a Cue, a Transition or a Listener of its). |
+| `capture` | boolean | `false` | Key Listener with a `target`: heard before what is inside its target, outermost first (Rive's capture phase); naming its key, it takes the key, and nothing inside its target nor around it hears it (one of any key only watches). Otherwise a key goes from the focus outwards, and the first object with a Listener that hears it takes it. |
 
 ## Event
 

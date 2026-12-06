@@ -5,6 +5,44 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-06 11:15:19 - Session 4 (continued): Rive's capture and bubbling of keys
+
+**Done.** As rive-runtime has it (`FocusManager::keyInput`, `FocusData::keyInput`,
+`KeyboardListenerGroup`, `listener_phase.hpp`, read that day): first the capture Listeners on the
+objects around the focus, outermost first, one naming its key taking it (one of any key only
+watches); then the bubble from the focus outwards, where the first object with a Listener whose
+key matches takes it (all its Listeners hear it, nothing around it does). Zuri's `key_in` does that:
+capture (`capture` on a key Listener with a `target`, key 212), then what is nested (the copy the
+focus is in takes part; a copy that takes the key stops it here), then the bubble, then the
+artboard's own of no target. The `.riv` importer gives a key Listener of Rive's capture phase
+(`phaseValue` 1) on its target `capture`; on the artboard, and a pointer one of that phase or with
+`stopPropagation` (`listenerFlags` 1), are said. Pointer capture is left (the todo).
+
+**Changed behaviour.** Before, every key Listener with a target around the focus heard a key; now
+the innermost takes it. The nested-focus test's host Enter on `box` no longer hears what the
+copy's q took (it hears Enter on p, which has none); the earlier focus test is unchanged.
+
+**Verified.** `features.rs: a_key_goes_from_the_focus_outwards_and_capture_goes_first` (b takes
+Enter from its group and the artboard's own; a capture of any key watches; k bubbles to the
+group; with nothing focused, the artboard's own; `capture` refused off a key Listener with a
+target); the nested-focus test (q takes Enter, p's goes out to `box`, `box`'s capture of c goes
+first, a key that pulls the focus into a copy is not heard on `box`); `import.rs: ..._focus` (the
+capture phase, the notes). Mutants (the bubble never stops; a capture of any key takes; a capture
+never takes; a copy's take ignored; the importer's `capture` dropped) each fail one. Lite 90,591:
+LITE_LIMIT 90,800.
+
+**Reviews.** Ponytail: the path built from the focus outwards, no reverse; a needless assignment
+(taken). Code review (of 755dde4 on `ci` too), taken: a `stop` scope's fallback onto the last copy
+goes back to the nearest copy with a stop (a `solo` may hide the last one's: tested); a host
+Listener's arrow (`focus: right`) keeps to the copy as `focus_toward` does (tested: p to q); the
+copy the focus is in hears a key first, and the others' Listeners of no target only if it did not
+take it (tested). Declined: a bubble Listener of any key taking it (Rive's `KeyboardListenerGroup::
+keyInput` claims for any Listener whose key matches, but on a TextInput); the last copy keeping the
+focus when several take it at once (as before). Each fix's mutant fails the test. Lite 90,696:
+LITE_LIMIT 90,900.
+
+---
+
 ## 2026-12-06 10:56:10 - Session 4 (continued): the focus goes into nested artboards
 
 **Done.** Rive's focus is one tree: a FocusData in a nested artboard finds its parent focus node

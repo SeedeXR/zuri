@@ -180,6 +180,8 @@ pub struct Listener {
     pub align: Option<(u32, bool)>,
     /// What it does to the keyboard's focus (`FOCUS_*`; 0 nothing).
     pub focus: u32,
+    /// A key Listener heard before what is inside its target (Rive's capture phase).
+    pub capture: bool,
 }
 pub struct Machine {
     pub name: String,
@@ -1098,7 +1100,11 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                     None => bail!("{}: 'alignTarget' must be an object of this artboard", describe(objects, l as usize)),
                 },
             };
-            listeners.push(Listener { target, watch, hears, key: key.map(Arc::from), event, acts: acts(l)?, align, focus });
+            let capture = u(o(l), p::CAPTURE) != 0;
+            if capture && !(keyed && target.is_some()) {
+                bail!("{}: 'capture' is for a key Listener with a 'target'", describe(objects, l as usize));
+            }
+            listeners.push(Listener { target, watch, hears, key: key.map(Arc::from), event, acts: acts(l)?, align, focus, capture });
         }
         out.machines.push(Machine { name: o(m).str(p::NAME).unwrap_or("").to_string(), layers, listeners });
     }

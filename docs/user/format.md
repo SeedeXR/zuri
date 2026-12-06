@@ -522,7 +522,11 @@ A state machine decides which animations play, in response to data.
   says what Tab does past the last of them (`parent`, on to what follows; `loop`, back to
   the first; `stop`, stays), and with `"canFocus": false` it is only that. A key
   Listener with a `target` (which has a Focus) hears keys only while the focus is on
-  it or inside it; `focus` and `blur` Listeners hear the focus come onto their `target`
+  it or inside it, and a key goes from the focus outwards, as Rive's: the first object
+  with a Listener that hears it takes it (each of its Listeners hears it; nothing around
+  it does, the artboard's own of no target last). With `"capture": true` a key Listener is
+  heard first, outermost first; naming its key, it takes it (one of any key only watches).
+  `focus` and `blur` Listeners hear the focus come onto their `target`
   and leave it; a Listener's `focus` moves it when it fires (`target`, its own target;
   `next`, `previous`, `clear`), which is how a press gives an object focus:
   `{ "type": "Listener", "event": "down", "target": "field", "focus": "target" }`; and `left`,
@@ -538,7 +542,7 @@ A state machine decides which animations play, in response to data.
   focus goes into nested artboards, as Rive's: Tab goes on into each copy (from its first, or with
   Shift-Tab its last) and out after it; a press or a key there that gives something the focus
   puts it there (off any other copy); and there its key, `focus` and `blur` Listeners hear it, and
-  a Listener with a `target` around the NestedArtboard hears its keys too. (The arrows keep to the
+  a Listener with a `target` around the NestedArtboard hears its keys after it (those it does not take; its capture Listeners first). (The arrows keep to the
   copy the focus is in; `focused` names what has it there, by the copy's own names; `focus`
   names only the artboard's own.) A Transition can wait on the focus: a
   Condition with `"focused": "field"` (in place of an `input`) holds while the focus is on

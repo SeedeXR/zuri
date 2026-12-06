@@ -6087,8 +6087,9 @@ fn a_rive_file_comes_in_with_its_focus() {
         // Focus into the group, which would move it on (Zuri's does not: left out, said).
         listener(3, 13),
         (672, vec![(1011, U(0))]),
-        // A press on a gives it focus; blur on a; a press on b goes right; a release on a, off.
-        listener(1, 2),
+        // A press on a gives it focus (of Rive's capture phase, with stopPropagation: heard as any
+        // other, said); blur on a; a press on b goes right; a release on a, off.
+        (114, vec![(224, U(1)), (225, U(2)), (535, U(1)), (1137, U(1))]),
         (652, vec![(952, U(1))]),
         listener(1, 14),
         listener(5, 2),
@@ -6101,13 +6102,14 @@ fn a_rive_file_comes_in_with_its_focus() {
         (652, vec![(952, U(3))]),
         listener(7, 2),
         (672, vec![(1011, U(9))]),
-        // Keys: Enter down and up on a (it has focus to hear them); on the artboard, x down,
-        // every key (it names none), and Shift and q, which Zuri's keys cannot say (said).
-        (654, vec![(224, U(1))]),
+        // Keys: Enter down and up on a (it has focus to hear them), of Rive's capture phase:
+        // Zuri's `capture`; on the artboard, x down (of the capture phase too: there heard as any
+        // other, said), every key (it names none), and Shift and q, which Zuri's keys cannot say (said).
+        (654, vec![(224, U(1)), (535, U(1))]),
         (665, vec![]),
         (664, vec![(971, U(257)), (972, U(5))]),
         (652, vec![(952, U(1))]),
-        (654, vec![(224, U(0))]),
+        (654, vec![(224, U(0)), (535, U(1))]),
         (665, vec![]),
         (664, vec![(971, U(88)), (972, U(1))]),
         (654, vec![(224, U(0))]),
@@ -6121,7 +6123,9 @@ fn a_rive_file_comes_in_with_its_focus() {
         notes,
         [
             "a listener for focus or blur that moves the focus itself",
+            "key listeners of Rive's capture phase on the artboard (heard as any other)",
             "keys held with a modifier (Zuri's keys have none)",
+            "pointer listeners of Rive's capture phase, or that stop the pointer going on (heard as any other)",
             "transitions with a condition that is not imported"
         ],
         "{source}"
@@ -6172,8 +6176,12 @@ fn a_rive_file_comes_in_with_its_focus() {
             (json!("keyUp"), json!(null), json!(null)),
         ]
     );
-    let keys: Vec<_> = listeners.iter().filter(|l| l["event"].as_str().is_some_and(|e| e.starts_with("key"))).map(|l| l["key"].clone()).collect();
-    assert_eq!(keys, [json!("Enter"), json!("Enter"), json!("x"), json!(null), json!(null)]);
+    let keys: Vec<_> =
+        listeners.iter().filter(|l| l["event"].as_str().is_some_and(|e| e.starts_with("key"))).map(|l| (l["key"].clone(), l["capture"].clone())).collect();
+    assert_eq!(
+        keys,
+        [(json!("Enter"), json!(true)), (json!("Enter"), json!(true)), (json!("x"), json!(null)), (json!(null), json!(null)), (json!(null), json!(null))]
+    );
     // It builds and plays (here without the every-key listeners, to tell who hears Enter): Tab
     // stops at s and a (the group cannot have focus, b is passed by), in Zuri's order, which
     // draws the last of Rive's first: Rive's Tab goes a, then s.
