@@ -5,6 +5,20 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 01:54:13 - Session 5 (continued): the Luau guest built again; CI back
+
+**CI.** The queued run for 00f4678 sat for over three hours (macOS runners that never came, a
+rerun ending in `startup_failure`); a fresh push to `ci` (3a6a10d) ran at once. Its macOS job
+failed one step, "the committed Luau guest is what its source builds": the guest links
+zuri-core with scripting, and the TextInput's schema entries (stage 2b) changed its bytes.
+
+**Done.** `bash scripts/build-luau-guest.sh` on this Mac (Apple silicon, as the script asks):
+`crates/zuri-core/luau-guest.wasm` rebuilt (1,115,701 bytes), `--check` passes, the isolated
+scripts' tests pass (`features`, 108). A schema change rebuilds the guest: say so where it is
+made next time.
+
+---
+
 ## 2026-12-08 01:35:55 - Session 5 (continued): text input, stage 4 (the importer)
 
 **Done.** `riv.rs: text_input`: Rive's TextInput (569) is Zuri's: its TextStyle's (573; or a
