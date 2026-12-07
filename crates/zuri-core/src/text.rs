@@ -141,7 +141,17 @@ fn join(glyphs: &mut [Glyph], heads: &mut [usize], span: std::ops::Range<usize>,
 // ponytail: a variable font's coordinates are those its Face has (rustybuzz reads its features
 // at the default); clusters by character, which a Modifier counts as it does unshaped.
 #[cfg(feature = "shaping")]
-fn shape(face: &Face, scale: f32, glyphs: &mut [Glyph], span: std::ops::Range<usize>, heads: &mut [usize], nudge: &mut [(f32, f32)], extra: &mut Extra) {
+#[allow(clippy::too_many_arguments)]
+fn shape(
+    face: &Face,
+    scale: f32,
+    glyphs: &mut [Glyph],
+    span: std::ops::Range<usize>,
+    rtl: bool,
+    heads: &mut [usize],
+    nudge: &mut [(f32, f32)],
+    extra: &mut Extra,
+) {
     let text: String = glyphs[span.clone()].iter().map(|g| g.1).collect();
     // (A cluster is where its character begins in the text, in bytes.)
     let mut at = vec![0; text.len() + 1];
@@ -150,8 +160,9 @@ fn shape(face: &Face, scale: f32, glyphs: &mut [Glyph], span: std::ops::Range<us
     }
     let mut buffer = rustybuzz::UnicodeBuffer::new();
     buffer.push_str(&text);
-    buffer.set_cluster_level(rustybuzz::BufferClusterLevel::Characters);
+    buffer.set_cluster_level(rustybuzz::BufferClusterLevel::MonotoneCharacters);
     buffer.guess_segment_properties();
+    buffer.set_direction(if rtl { rustybuzz::Direction::RightToLeft } else { rustybuzz::Direction::LeftToRight });
     let shaped = rustybuzz::shape(&rustybuzz::Face::from_face(face.clone()), &[], buffer);
     for g in span.clone() {
         (glyphs[g].2, glyphs[g].3) = (None, 0.0);
@@ -188,8 +199,15 @@ fn shape(face: &Face, scale: f32, glyphs: &mut [Glyph], span: std::ops::Range<us
         let n = g - span.start;
         // What the shaper moved a character's advance by (its kerning) goes on the character after
         // it, where Zuri keeps what comes before one: a line that ends there ends where its last
-        // letter does, not with its kerning against what wrapping dropped.
-        if g + 1 < span.end {
+        // letter does, not with its kerning against what wrapping dropped. (Right to left, the
+        // shaper's glyphs are in the order they are seen: a character's advance reaches to the one
+        // before it, so it is its own.)
+        // ponytail: so a right-to-left line's first character loses its own (a line's first takes
+        // none), and the line is that much wider on its right than the shaper's; carry it to the
+        // line's end if a right-aligned Arabic line shows the half pixel.
+        if rtl {
+            glyphs[g].4 += glyphs[g].3 - plain[n];
+        } else if g + 1 < span.end {
             glyphs[g + 1].4 += glyphs[g].3 - plain[n];
         }
         glyphs[g].3 = plain[n];
@@ -469,14 +487,42 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
     // Shaped (with `shaping`), each span by the shaper: `nudge`, where a character's glyph is from
     // its place, and `extra`, the glyphs past a character's first (each with where it is).
     let mut heads: Vec<usize> = (0..glyphs.len()).collect();
+    // Shaped, each character's level and its paragraph's (Unicode's bidirectional algorithm, a
+    // paragraph's direction its first letter's): odd, right to left. Unshaped, all left to right.
+    // And the ways the shaper takes the text: a stretch at a time of one direction and one script
+    // (a space, a digit, a mark of the letters before it, or else after).
+    #[cfg(feature = "shaping")]
+    let (levels, ways) = {
+        use unicode_script::{Script, UnicodeScript};
+        let text: String = glyphs.iter().map(|g| g.1).collect();
+        let bidi = unicode_bidi::BidiInfo::new(&text, None);
+        let base = |byte: usize| bidi.paragraphs.iter().find(|p| p.range.contains(&byte)).map_or(0, |p| p.level.number());
+        let levels: Vec<(u8, u8)> = text.char_indices().map(|(byte, _)| (bidi.levels[byte].number(), base(byte))).collect();
+        let neutral = |s: &Script| matches!(s, Script::Common | Script::Inherited | Script::Unknown);
+        let mut scripts: Vec<Script> = glyphs.iter().map(|g| g.1.script()).collect();
+        let mut was = scripts.iter().copied().find(|s| !neutral(s)).unwrap_or(Script::Common);
+        for script in &mut scripts {
+            if neutral(script) {
+                *script = was;
+            } else {
+                was = *script;
+            }
+        }
+        let ways: Vec<(u8, Script)> = levels.iter().zip(scripts).map(|(l, s)| (l.0 % 2, s)).collect();
+        (levels, ways)
+    };
+    #[cfg(not(feature = "shaping"))]
+    let levels: Vec<(u8, u8)> = Vec::new();
     #[allow(unused_mut)]
     let (mut nudge, mut extra): (Vec<(f32, f32)>, Extra) = (vec![(0.0, 0.0); glyphs.len()], Vec::new());
     // (Shaped, spans in one font at one size, weight and axes are one: kerned and joined across
     // them, as Zuri kerns across Runs.)
     #[cfg(feature = "shaping")]
+    // (Its weight and axes too in a font that varies: it is another font there.)
     let alike = |a: usize, b: usize| {
+        let varies = faces[a].as_ref().is_some_and(|(face, ..)| face.is_variable());
         let (a, b) = (&spans[a], &spans[b]);
-        std::ptr::eq(a.font, b.font) && a.size == b.size && a.weight == b.weight && a.axes == b.axes
+        std::ptr::eq(a.font, b.font) && a.size == b.size && (!varies || (a.weight == b.weight && a.axes == b.axes))
     };
     let mut i = 0;
     while i < spans.len() {
@@ -490,7 +536,13 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
         let end = start + glyphs[start..].iter().take_while(|g| (i..=last).contains(&g.0)).count();
         if let Some((face, scale, _)) = &faces[i] {
             #[cfg(feature = "shaping")]
-            shape(face, *scale, &mut glyphs, start..end, &mut heads, &mut nudge, &mut extra);
+            {
+                let mut from = start;
+                for run in ways[start..end].chunk_by(|a, b| a == b) {
+                    shape(face, *scale, &mut glyphs, from..from + run.len(), run[0].0 == 1, &mut heads, &mut nudge, &mut extra);
+                    from += run.len();
+                }
+            }
             // (In the order of their characters, for the drawing to find each one's: stable,
             // a character's own in the shaper's order.)
             #[cfg(feature = "shaping")]
@@ -621,12 +673,43 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
             wide = measure(&glyphs, &line[..=last]) + gap * spaces as f32;
         }
         reach = (reach.0.min(x), reach.1.max(x + wide));
+        let takes = |g: usize| glyphs[g].3 + if glyphs[g].1 == ' ' { gap } else { 0.0 };
         for (at, &g) in line.iter().enumerate() {
             if at > 0 {
                 x += glyphs[g].4;
             }
             placed.push((g, x, n));
-            x += glyphs[g].3 + if glyphs[g].1 == ' ' { gap } else { 0.0 };
+            x += takes(g);
+        }
+        // Right to left: each stretch of the line at a level or above, from its highest down to 1,
+        // turned about itself (Unicode's rule L2): where its letters stand mirrored, not the
+        // letters, each about where it stood before any was. (The dots of an ellipsis are at
+        // their paragraph's level: at its end, whichever way it goes.)
+        // ponytail: not rule L1 (spaces that end a line at the paragraph's level); add it when a
+        // right-to-left line in a left-to-right paragraph shows its end spaces on the wrong side.
+        let first = placed.len() - line.len();
+        let row = &mut placed[first..];
+        let level: Vec<u8> = line
+            .iter()
+            .scan(0, |base, &g| {
+                let (level, its) = levels.get(g).copied().unwrap_or((*base, *base));
+                *base = its;
+                Some(level)
+            })
+            .collect();
+        let laid: Vec<f32> = row.iter().map(|e| e.1).collect();
+        for k in (1..=level.iter().copied().max().unwrap_or(0)).rev() {
+            let mut from = 0;
+            for run in level.chunk_by(|a, b| (*a >= k) == (*b >= k)) {
+                let to = from + run.len();
+                if run[0] >= k {
+                    let ends = laid[from] + laid[to - 1] + takes(row[to - 1].0);
+                    for (g, x, _) in &mut row[from..to] {
+                        *x = ends - *x - takes(*g);
+                    }
+                }
+                from = to;
+            }
         }
     }
     // Each glyph's unit of those `units` counts (in span `only`, or all; None for one it does not
@@ -768,6 +851,116 @@ mod tests {
         // stands where its anchor puts it, with letter spacing too, and takes no room.
         assert_eq!(runs(["x\u{301}", ""], 4.0).0, runs(["x\u{301}", ""], 0.0).0);
         assert_eq!(laid("x\u{301}").1, laid("x").1);
+    }
+
+    #[test]
+    #[cfg(feature = "shaping")]
+    fn shaping_sets_right_to_left() {
+        // Arabic (a few letters of Noto Sans Arabic) right to left and joined, numbers and Latin
+        // in it left to right: as Unicode's bidirectional algorithm orders them.
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/assets/");
+        let (arabic, latin) = (std::fs::read(format!("{dir}NotoSansArabic-subset.ttf")).unwrap(), std::fs::read(format!("{dir}Outfit.ttf")).unwrap());
+        let frame = super::Frame { width: 0.0, height: 0.0, align: 0, vertical: 0, line_height: 0.0, paragraph: 0.0, overflow: 0, nowrap: true };
+        // Each span's ink, from where to where across: and its middle.
+        let set = |spans: &[(&[u8], &str)]| -> Vec<(f32, f32, f32)> {
+            let spans: Vec<_> = spans.iter().map(|&(font, text)| super::Span { font, text, size: 20.0, weight: 400.0, axes: ["", ""], spacing: 0.0 }).collect();
+            let xs = |path: &super::Path| {
+                let x = path.iter().flat_map(|el| match el {
+                    super::El::M(p) | super::El::L(p) => vec![p.x],
+                    super::El::C(a, b, c) => vec![a.x, b.x, c.x],
+                    super::El::Z => vec![],
+                });
+                let (from, to) = x.fold((f32::MAX, f32::MIN), |(a, b), x| (a.min(x), b.max(x)));
+                (from, to, (from + to) / 2.0)
+            };
+            super::layout(&spans, frame, &[], None).0.iter().map(xs).collect()
+        };
+        let order = |spans: &[(&[u8], &str)]| {
+            let middles: Vec<f32> = set(spans).iter().map(|s| s.2).collect();
+            let mut order: Vec<usize> = (0..middles.len()).collect();
+            order.sort_by(|a, b| middles[*a].total_cmp(&middles[*b]));
+            order
+        };
+        // Arabic alone: its first letter on the right.
+        assert_eq!(order(&[(&arabic, "\u{628}"), (&arabic, "\u{633}"), (&arabic, "\u{645}")]), [2, 1, 0]);
+        // In a left-to-right paragraph, the Arabic between Latin words, its letters right to left.
+        assert_eq!(order(&[(&latin, "ab "), (&arabic, "\u{628}"), (&arabic, "\u{633}"), (&latin, " cd")]), [0, 2, 1, 3]);
+        // A number in Arabic reads left to right, and stands where the Arabic puts it (before).
+        assert_eq!(order(&[(&arabic, "\u{628} "), (&arabic, "1"), (&arabic, "2")]), [1, 2, 0]);
+        // Joined: a beh before another is its first form, narrower than one alone.
+        let (alone, first) = (set(&[(&arabic, "\u{628}")])[0], set(&[(&arabic, "\u{628}"), (&arabic, "\u{628}")])[0]);
+        assert!(first.1 - first.0 < alone.1 - alone.0 - 1.0, "{first:?} {alone:?}");
+        // So too in two weights of a font that has one: the same font.
+        let spans = [400.0, 700.0].map(|weight| super::Span { font: &arabic, text: "\u{628}", size: 20.0, weight, axes: ["", ""], spacing: 0.0 });
+        assert_ne!(super::layout(&spans, frame, &[], None).1, super::layout(&spans[..1], frame, &[], None).1.map(|v| v * 2.0));
+        // A mark (a fatha) stands over its letter.
+        let marked = set(&[(&arabic, "\u{633}"), (&arabic, "\u{64e}")]);
+        assert!(marked[0].0 < marked[1].2 && marked[1].2 < marked[0].1, "{marked:?}");
+        // Kerned as the shaper kerns it: a reh before an alef is 25 units (of 1000) nearer it than
+        // where it is not kerned (the alef in a copy of the font: not shaped together).
+        let copy = arabic.clone();
+        let gap = |second: &[u8]| {
+            let at = set(&[(&arabic, "\u{631}"), (second, "\u{627}")]);
+            at[0].0 - at[1].0
+        };
+        assert!((gap(&copy) - gap(&arabic) - 0.5).abs() < 1e-3, "{} {}", gap(&copy), gap(&arabic));
+        // A number that ends a line of Arabic is turned with it about where the two stood: the
+        // line still starts at 0.
+        assert!(set(&[(&arabic, "\u{628} "), (&arabic, "1"), (&arabic, "2")]).iter().all(|at| at.0 >= 0.0));
+        // Cut short, the dots go at the end of their paragraph (the right, left to right), not
+        // with the Arabic they follow: the rightmost of what is drawn is a dot.
+        let cut = |width: f32| {
+            let spans = [(&latin, "ab "), (&arabic, "\u{633}\u{645}\u{633}\u{645}\u{633}\u{645}")].map(|(font, text)| super::Span {
+                font,
+                text,
+                size: 20.0,
+                weight: 400.0,
+                axes: ["", ""],
+                spacing: 0.0,
+            });
+            super::layout(&spans, super::Frame { width, overflow: 3, ..frame }, &[], None).0
+        };
+        let wide = set(&[(&latin, "ab "), (&arabic, "\u{633}\u{645}\u{633}\u{645}\u{633}\u{645}")])[1].1;
+        let mut shapes: Vec<(f32, f32)> = Vec::new();
+        for el in &cut(wide * 0.7)[1] {
+            match el {
+                super::El::M(p) => shapes.push((p.x, p.x)),
+                super::El::L(p) | super::El::C(_, _, p) => {
+                    let last = shapes.last_mut().unwrap();
+                    *last = (last.0.min(p.x), last.1.max(p.x));
+                }
+                super::El::Z => {}
+            }
+        }
+        let rightmost = shapes.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+        assert!(rightmost.1 - rightmost.0 < 3.0, "{shapes:?}");
+    }
+
+    #[test]
+    #[cfg(feature = "shaping")]
+    fn shaping_reorders_a_syllable_in_its_own_script() {
+        // Devanagari (a few letters of Noto Sans Devanagari): the vowel sign i stands before the ka
+        // it follows, as the shaper puts it; and so in a run that starts in Latin.
+        let font = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/assets/NotoSansDevanagari-subset.ttf")).unwrap();
+        let frame = super::Frame { width: 0.0, height: 0.0, align: 0, vertical: 0, line_height: 0.0, paragraph: 0.0, overflow: 0, nowrap: true };
+        let laid = |text: &str| super::layout(&[super::Span { font: &font, text, size: 20.0, weight: 400.0, axes: ["", ""], spacing: 0.0 }], frame, &[], None);
+        let face = super::Face::parse(&font, 0).unwrap();
+        let sign = face.glyph_hor_advance(face.glyph_index('\u{93f}').unwrap()).unwrap() as f32 * 20.0 / face.units_per_em() as f32;
+        // (The ka's outline, moved by `by`, is the last of what is drawn.)
+        let ends_with_ka = |path: &super::Path, by: f32| {
+            let ka = &laid("\u{915}").0[0];
+            let moved = |el: &super::El| match *el {
+                super::El::M(p) => super::El::M(super::pt(p.x + by, p.y)),
+                super::El::L(p) => super::El::L(super::pt(p.x + by, p.y)),
+                super::El::C(a, b, c) => super::El::C(super::pt(a.x + by, a.y), super::pt(b.x + by, b.y), super::pt(c.x + by, c.y)),
+                super::El::Z => super::El::Z,
+            };
+            let near = |a: &super::El, b: &super::El| format!("{a:.2?}") == format!("{b:.2?}");
+            path.len() >= ka.len() && path[path.len() - ka.len()..].iter().zip(ka.iter().map(moved)).all(|(a, b)| near(a, &b))
+        };
+        assert!(ends_with_ka(&laid("\u{915}\u{93f}").0[0], sign));
+        let words = laid("ab ").1;
+        assert!(ends_with_ka(&laid("ab \u{915}\u{93f}").0[0], words[2] - words[0] + sign));
     }
 
     #[test]

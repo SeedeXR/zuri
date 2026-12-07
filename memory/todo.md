@@ -23,8 +23,10 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   the characters by their clusters (one or more glyphs to a character, a ligature's parts empty
   as `join` leaves them), marks at their offsets; scripts set left to right first, tested on an
   OFL font that needs it (Devanagari or the like, in `examples/assets` with its licence);
-  (2) right to left: Arabic and Hebrew, the runs of a line laid out in their own order (a
-  simple bidi: by the span's direction; numbers within RTL as a `ponytail:`); (3) the builds:
+  (2, in since 2026-12-07) right to left: Unicode's bidirectional algorithm (unicode-bidi) gives
+  each character a level, each stretch of one direction and one script (unicode-script) is shaped
+  as one, a line's stretches turned by rule L2 (not L1, a `ponytail:`; tested on subsets of Noto
+  Sans Arabic and Devanagari, 7.9 and 3.1 KB, in `examples/assets`); (3) the builds:
   `zuri-shaped.wasm` (text + shaping) beside `zuri.wasm` in `packages/web/scripts/build.mjs`, the
   web player's option to load it, the Unity and Unreal libraries built with it; a font subset for a
   shaped build keeps what the shaper may make of the text (compositions like é from e and its mark,

@@ -102,7 +102,8 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   the ligature gets the mean of its letters' change, as Rive's), never across a character the
   font has not (a zero-width non-joiner says not to join). A runtime built with `shaping` shapes
   each run as HarfBuzz does, as Rive's: marks placed and composed, the font's features, complex
-  scripts set left to right (right to left is to come). No runtime that ships has it yet: the
+  scripts; and right to left (Arabic, Hebrew), in the order Unicode's bidirectional algorithm
+  gives, each paragraph the way its first letter goes. No runtime that ships has it yet: the
   engines' libraries and a `zuri-shaped.wasm` are to come; a
   subset font keeps the ligatures of the letters it keeps.
 - **Text on a path**: `"follow": "ring"` sets a Text along the outline of the Shape named

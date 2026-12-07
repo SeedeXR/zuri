@@ -104,7 +104,7 @@ if changed: render(pixels)   # CPU reference renderer -> RGBA8
 | No ECS (the research suggested `bevy_ecs`) | A flat arena indexed by file order gives parents-before-children for free and has no dependency or version coupling. | Never. |
 | Shader paints are evaluated by the host and composited by the core | One mechanism covers shaders today (and video or engine render targets later) while keeping correct z-order, clipping and blending on the CPU path. WGSL is the source; naga translates to GLSL ES 3.00 and HLSL at build time. | The GPU backend lands; shaders then run in place. |
 | 3D files are converted at authoring time | The runtime reads one packed mesh layout and carries no OBJ/glTF/FBX parsers. | Never. |
-| Text is one glyph per character via `ttf-parser` | Small and enough for Latin UI text. | Complex scripts are needed: shape with harfrust / rustybuzz. |
+| Text is one glyph per character via `ttf-parser`; a `shaping` build shapes with rustybuzz and orders with unicode-bidi (2026-12-07) | Small and enough for Latin UI text; shaping is 170 KB of wasm, so a build of its own. | rustybuzz falls behind HarfBuzz: harfrust. |
 | Editor document = JSON source; preview = the real runtime | No second implementation of anything; what you see is what ships. | Documents become large enough that recompiling per edit is slow: add incremental property writes. |
 
 ## The C ABI

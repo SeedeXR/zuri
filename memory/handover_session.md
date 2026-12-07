@@ -5,6 +5,45 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-07 18:44:09 - Session 5 (continued): shaping, stage 2 (right to left)
+
+**Done.** In a `shaping` build: each character's level and its paragraph's from unicode-bidi
+(0.3.18, MIT/Apache, no dependencies; Unicode's algorithm, a paragraph's direction its first
+letter's); the text shaped a stretch at a time of one direction and one script (unicode-script
+0.5.9, already rustybuzz's; a space, digit or mark is of the letters before it, or else after),
+each the way it goes; on each line, from the highest level down to 1, each stretch at that level
+or above turned about where it stood before any was (rule L2: places mirrored, not glyphs). Right
+to left, the shaper's change to a character's advance is its own tuck (its glyphs are in the order
+seen). The ellipsis's dots are at their paragraph's level. Clusters are `MonotoneCharacters`
+(a syllable the shaper reorders, Devanagari's i before its ka, is one cluster, drawn through
+`extra`). Runs alike for the shaper compare weight and axes only in a font that varies (as
+kerning does). Two OFL test fonts, subset with fontTools (instanced at 400, layout features
+kept): `examples/assets/NotoSansArabic-subset.ttf` (7.9 KB) and `NotoSansDevanagari-subset.ttf`
+(3.1 KB), with their OFL files; the README names them.
+
+**Verified.** `text.rs: shaping_sets_right_to_left` (Arabic alone right to left; between Latin
+words; a number in it left to right, the line still from 0; beh joined, in two weights of a
+static font too; a fatha over its letter; reh–alef kerned 0.5 px as HarfBuzz puts it; the
+ellipsis dots at the right end of a left-to-right paragraph) and
+`shaping_reorders_a_syllable_in_its_own_script` (ki: the sign before the ka, alone and after
+Latin in one run). Each fix's mutant fails a test: direction not set, no mirroring, mirroring
+from level 2, kerning on the next character, a stretch's extent from its current ends, the dots
+at the level before them, Characters clusters, one script for all, weight compared in a static
+font. Both builds lint-clean; text build's tests unchanged.
+
+**Reviews.** Code review (high), all fixed: a stretch turned about its current ends after an inner
+one was turned (a number ending an Arabic line pushed it left of 0); Indic pre-base signs drawn
+after their consonant (`Characters` does not merge reordered clusters); one script guessed for a
+mixed run (no Indic shaping after Latin); the dots mirrored with the Arabic they follow; static
+fonts' weights split runs (no joining or kerning across them); the handover entry. Ponytail: chunk_by
+for the `stretches` helper (deleted), one `takes`, `scan` for the levels, one test frame; declined:
+`BidiInfo::reorder_visual` and placing glyphs in visual order (each glyph's tuck is the gap
+logically before it, which a reversed pair puts on its other side: longer, not shorter).
+Ponytails left: rule L1 (a line's end spaces at the paragraph's level); a right-to-left line's
+first character loses its own advance change (the line half a pixel wider on its right).
+
+---
+
 ## 2026-12-07 18:16:23 - Session 5 (continued): shaping, stage 1 (a `shaping` feature)
 
 **The owner's choices (2026-12-07).** The next large gap: complex-script shaping. rustybuzz 0.20.1

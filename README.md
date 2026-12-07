@@ -105,4 +105,4 @@ wasm build, browser checks and generated docs.
 
 ## License
 Apache-2.0: see `LICENSE`. Copyright 2026 SeedeXR and the Zuri contributors.
-The example font (Outfit) is under the SIL Open Font License (`examples/assets/Outfit-OFL.txt`).
+The example fonts (Outfit, and a few letters of Noto Sans Arabic and Noto Sans Devanagari for the tests) are under the SIL Open Font License (`examples/assets/Outfit-OFL.txt`, `examples/assets/NotoSansArabic-OFL.txt`, `examples/assets/NotoSansDevanagari-OFL.txt`).
