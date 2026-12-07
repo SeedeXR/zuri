@@ -2162,6 +2162,10 @@ impl Instance {
 
     /// Node `i` placed, its Constraints before `c` but `ik` applied, then turned by `turned[i]`
     /// in its parent's space: an `ik` chain on top of the rest, as Rive's.
+    // ponytail: the turns of every chain through a bone go on top of all its Constraints; Rive's
+    // puts a chain whose tip the bone is under a Constraint after that `ik` (the later one wins
+    // the turn). The same goal is reached; the elbow's side can differ. Keep each bone's own
+    // chain's turn apart from those it passes on (memory/todo.md, overlapping chains).
     fn stand(&mut self, ab: &Artboard, i: usize, c: u32, turned: &[f32]) {
         let mut w = self.placed(ab, i, &[]);
         for &other in ab.nodes[i].children.iter().take_while(|o| **o != c) {

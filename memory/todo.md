@@ -34,6 +34,21 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   whole fonts weigh too much), and with GSUB kept, what its lookups (but those only optional
   features name) make of the kept glyphs kept too (`font.rs: substitutes`); (4, in since 2026-12-07) the
   importer's measure of a Text placed by a point: each run shaped (rustybuzz), as Rive's.
+- Text input (the owner's choice, 2026-12-07; Rive's TextInput read that day: rive-runtime
+  `src/text/text_input.cpp`, `raw_text_input.cpp`, `cursor.cpp`, the listener group; copies in
+  `target/scratch/rive-src/textinput/`): (1, in since 2026-12-07) the editing model (`edit.rs`: a buffer of
+  characters, a caret and a selection; typed text replacing the selection, a single line's line
+  breaks made spaces, `maxCharacters`; Backspace, Delete, the arrows, Home and End, with Shift to
+  select, and the system key's A; Enter a new line only where it is multiline, else not taken);
+  (2) the format and the runtime: a `TextInput` (Rive's 569) with `text`, `multiline`,
+  `obscured` (bullets), `maxCharacters`, its font, size and paints, a caret and a selection drawn
+  with their own paints (Rive's TextInputCursor, TextInputSelection), a Focus; a press places
+  the caret and focuses it, an outside press blurs it, the caret blinks (0.5 s); typed text
+  written to `text` (a Bind both ways); (3) the hosts: `zuri_instance_text` (typed text, a
+  paste), the key with its modifiers, `zuri_instance_selected_text` (a copy), the web player's
+  keyboard and `beforeinput`, Unity's and Unreal's; (4) the importer: Rive's 569 to 575 and
+  their properties. Later: words (Alt), undo, a drag's selection, a double or triple press,
+  TextInputSelectedText, `maxLines`, scrolling the caret into view, vertical alignment.
 - Rich text: shaping in the web's default builds (a shaped build, `zuri-shaped.wasm`, the
   engines' and the editor's, shape as HarfBuzz since 2026-12-07: complex scripts, contextual
   alternates, right to left; standard ligatures came in
@@ -51,7 +66,8 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   input (an outside press blurs in Rive only a text input's focus, `FocusData::blursOnOutsidePress`
   and `FocusManager::pressEnded`, read 2026-12-05: with no text input, Zuri's keeping it is Rive's).
 - Constraints: overlapping chains in Rive's order (an IK chain on top of another constraint came in
-  on 2026-12-07).
+  on 2026-12-07; a bone that is one chain's tip and in another, with a Constraint after its own
+  `ik`, takes that chain's turn on top of it: `ponytail:` in `instance.rs: stand`).
 - Layout: a spring at the ends, a thumb's size, a scroll index, a carousel, two scrolling
   layouts at once; the pointer by draw rules' order (`shrink` came in 2026-12-04; not yet
   Yoga's stop at what a child holds).

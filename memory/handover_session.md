@@ -5,6 +5,38 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-07 21:46:01 - Session 5 (continued): text input, stage 1 (the editing model)
+
+**The owner's choice (2026-12-07):** text input next, over gamepad listeners, the smaller M1 gaps
+or Milestone 2. Rive's TextInput was read that day (rive-runtime: `text_input.cpp`,
+`raw_text_input.cpp`, `cursor.cpp`, the listener group, the focus manager; copies in
+`target/scratch/rive-src/textinput/`, a summary in the todo's "Text input" with the four stages).
+
+**Done (stage 1).** `edit.rs` (`text` feature): `Editing`, Rive's RawTextInput's editing a
+character at a time: typed or pasted text in place of the selection (a single line's line breaks
+spaces, `\r` dropped, no more than `most` characters: only as much as fits); Backspace and
+Delete (the selection, or one character); the arrows (a selection's arrow to its side first;
+the system key's to the line's ends), Home and End, up and down keeping the column; Shift to
+select; the system key's A; Enter a new line only in many lines (in one, not taken). Not yet
+used by anything (stage 2 lays it out and draws it). `ponytail:` a character, not a glyph's
+cluster; the text's own lines, not the layout's.
+
+**Verified.** `edit.rs: editing_types_selects_and_moves_as_rives_text_input`; mutants (a
+selection's arrow, the room a selection leaves under `most`, a line break in one line, Enter
+when full, `\r` alone, `\r\n` as two, Meta's line end taken as the system key's) each fail.
+
+**Reviews.** Code review (high), fixed: `\r` dropped after `most` was counted (a pasted `\r\n`
+took two places); a `\r` alone lost (now a line break, as `\r\n`); Enter in many lines not taken
+when full (it went on to what holds the input); Ctrl and an arrow going to the line's end on
+Windows: Rive's is Meta's alone (`cursorBoundary`), so `key` takes Rive's modifier bits and the
+system's (`SHIFT`, `CTRL`, `ALT`, `META`); a nested artboard's Bind dropped unsaid where its host
+has no key there (`deeper` counts by what the Binds read); a `ponytail:` without its way up.
+Declined again, written down: a bone one chain's tip and in another (`ponytail:` in `stand`, the
+todo's overlapping chains). Ponytail: `Default`/`PartialEq` gone; the typed text mapped and taken
+in one chain; up and down as four arms; kept `selected` (the copy of stage 3).
+
+---
+
 ## 2026-12-07 19:45:44 - Session 5 (continued): an IK chain on top of other Constraints
 
 **Done.** As Rive's `IKConstraint::constrain` (rive-runtime `src/constraints/ik_constraint.cpp`,

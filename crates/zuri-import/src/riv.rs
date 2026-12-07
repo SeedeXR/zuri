@@ -2215,7 +2215,8 @@ impl<'a> Riv<'a> {
         }
         // (Measured shaped, it is where Rive has it in a runtime that shapes; not in the web's
         // players that do not, which set such letters one by one, and kern by Latin's tables.)
-        // ponytail: told by their blocks; a Latin font's `calt` is not looked for.
+        // ponytail: told by their blocks; a Latin font's `calt` is not looked for: measure it unshaped
+        // too (`zuri_core::text::layout`) and say it where the two differ, if one comes in wrong.
         let latin = ['\0'..='\u{02ff}', '\u{1e00}'..='\u{1eff}', '\u{2c60}'..='\u{2c7f}', '\u{a720}'..='\u{a7ff}', '\u{fb00}'..='\u{fb06}'];
         let plain = |letter: char| !crate::font::shaped(letter) && (!letter.is_alphabetic() || latin.iter().any(|block| block.contains(&letter)));
         let by_width = !(sizing > 0 || [(0.0, 0), (0.5, 2), (1.0, 1)].contains(&(origin.0, align % 3)));
@@ -5974,7 +5975,10 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             let binds: Vec<J> = shared.collect();
             // (Its own three levels down are four in the host's: said.)
             // (And its own two down that no key of the host's three can say.)
-            deeper += usize::from(through.is_some() && theirs.iter().any(|(key, (into, _))| key >> 48 == 0 && depth(*key) >= 2 && from(*key, into).is_none()));
+            deeper += usize::from(
+                through.is_some()
+                    && theirs.iter().any(|(key, (into, _))| key >> 48 == 0 && depth(*key) >= 2 && from(*key, into).and_then(|key| mine.get(&key)).is_none()),
+            );
             if binds.is_empty() {
                 continue;
             }
