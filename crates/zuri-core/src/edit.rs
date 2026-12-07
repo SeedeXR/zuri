@@ -41,13 +41,16 @@ impl Editing {
     }
 
     /// Typed (or pasted) text in place of the selection: a line break (`\n`, `\r\n` or `\r`)
-    /// is one `\n`, or in one line (`multiline` false) a space; no more than `most` characters
+    /// is one `\n`, or in one line (`multiline` false) a space, and other control characters go; no more than `most` characters
     /// in all (0: no limit), so only as much as fits. False where none of it does.
     pub fn type_in(&mut self, typed: &str, multiline: bool, most: usize) -> bool {
         let cut = self.selection();
         let room = if most == 0 { usize::MAX } else { most.saturating_sub(self.text.len() - cut.len()) };
+        // (What else is a control character, a Backspace's or an Escape's a host passes on, is
+        // not text.)
         let typed = typed.replace("\r\n", "\n").replace('\r', "\n");
-        let chars: Vec<char> = typed.chars().map(|c| if c == '\n' && !multiline { ' ' } else { c }).take(room).collect();
+        let chars: Vec<char> =
+            typed.chars().filter(|c| *c == '\n' || !c.is_control()).map(|c| if c == '\n' && !multiline { ' ' } else { c }).take(room).collect();
         if chars.is_empty() && !typed.is_empty() {
             return false;
         }
@@ -132,6 +135,8 @@ mod tests {
         assert!(short.type_in("a\rb", true, 0) && short.string() == "a\nb");
         let mut short = Editing::new("");
         assert!(short.type_in("\r\nx", true, 2) && short.string() == "\nx");
+        // (A Backspace's or a tab's character a host passes on is no text.)
+        assert!(short.type_in("\u{8}\ty", true, 0) && short.string() == "\nxy");
         assert!(!e.key("Enter", 0, META, false, 0));
         assert!(e.type_in("abcdef", false, 9) && e.string() == "help! xab" && !e.type_in("c", false, 9));
         // (At the most, what replaces a selection fits in its room.)

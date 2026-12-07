@@ -79,6 +79,8 @@ private:
 
 	/** The key that last went down, if it is one that types a character: OnKeyChar, which follows, says which. */
 	FKey PendingKey;
+	/** The first half of a character typed in two (past the 16-bit ones), till its second comes. */
+	TCHAR HighSurrogate = 0;
 
 	TMap<FKey, FHeldKey> HeldKeys;
 };

@@ -2,6 +2,7 @@
 
 #include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Input/Events.h"
 #include "Input/Reply.h"
 #include "InputCoreTypes.h"
@@ -200,10 +201,54 @@ FReply SZuriWidget::RepeatKey(const FKey& Key) const
 	return Held && Held->bHandled ? FReply::Handled() : FReply::Unhandled();
 }
 
+/** Rive's KeyModifiers of a key event: Shift 1, Ctrl 2, Alt 4, Meta (Cmd) 8. */
+// ponytail: on a Mac either of Cmd and Ctrl is Meta too (which one Slate calls which is not checked here), so the system's
+// key works whichever it reports; read FModifierKeysState's Mac mapping if Ctrl must ever stay Ctrl alone there.
+static uint8 Modifiers(const FInputEvent& Event)
+{
+	const bool bMeta = Event.IsCommandDown() || (PLATFORM_MAC && Event.IsControlDown());
+	return (Event.IsShiftDown() ? 1 : 0) | (Event.IsControlDown() ? 2 : 0) | (Event.IsAltDown() ? 4 : 0) | (bMeta ? 8 : 0);
+}
+
+/** The system's key: Cmd on a Mac, Ctrl elsewhere. */
+static constexpr uint8 SystemKey = PLATFORM_MAC ? 8 : 2;
+
 FReply SZuriWidget::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	// A key that types a character is sent by OnKeyChar: the key event does not say which character, with Shift or on another layout.
 	const TCHAR* Name = NamedKey(InKeyEvent.GetKey());
+	// A TextInput that has the focus takes the keys it edits with first (held down they repeat, as typing does), and the
+	// system key's A, C, X and V: all of it selected, a copy, a cut, a paste. What it does not take goes on as any key does.
+	if (Instance && Instance->IsTyping())
+	{
+		const uint8 Mods = Modifiers(InKeyEvent);
+		const TCHAR Letter = FChar::ToLower(static_cast<TCHAR>(InKeyEvent.GetCharacter()));
+		const FString Edited = Name ? FString(Name) : (Mods & SystemKey) ? FString::Chr(Letter) : FString();
+		if (!Edited.IsEmpty() && Instance->EditKey(Edited, Mods, SystemKey))
+		{
+			return FReply::Handled();
+		}
+		if ((Mods & SystemKey) && (Letter == 'c' || Letter == 'x'))
+		{
+			const FString Selected = Instance->GetSelectedText();
+			if (!Selected.IsEmpty())
+			{
+				FPlatformApplicationMisc::ClipboardCopy(*Selected);
+				if (Letter == 'x')
+				{
+					Instance->EditKey(TEXT("Backspace"), 0, SystemKey);
+				}
+			}
+			return FReply::Handled();
+		}
+		if ((Mods & SystemKey) && Letter == 'v')
+		{
+			FString Pasted;
+			FPlatformApplicationMisc::ClipboardPaste(Pasted);
+			Instance->TypeText(Pasted);
+			return FReply::Handled();
+		}
+	}
 	PendingKey = Name ? EKeys::Invalid : InKeyEvent.GetKey();
 	if (!Name)
 	{
@@ -226,6 +271,31 @@ FReply SZuriWidget::OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent
 	if (FChar::IsControl(Character))
 	{
 		return FReply::Unhandled();
+	}
+	// Typed into a TextInput that has the focus (held down, again and again); its key goes on to the key Listeners too,
+	// as Rive's. A character past the 16-bit ones comes in two halves: typed when the second does.
+	if (Instance && Instance->IsTyping())
+	{
+		if (Character >= 0xD800 && Character <= 0xDBFF)
+		{
+			HighSurrogate = Character;
+			return FReply::Handled();
+		}
+		FString Typed;
+		if (Character >= 0xDC00 && Character <= 0xDFFF && HighSurrogate)
+		{
+			Typed.AppendChar(HighSurrogate);
+		}
+		HighSurrogate = 0;
+		Typed.AppendChar(Character);
+		if (Instance->TypeText(Typed))
+		{
+			if (!InCharacterEvent.IsRepeat())
+			{
+				PressKey(PendingKey, Typed);
+			}
+			return FReply::Handled();
+		}
 	}
 	return InCharacterEvent.IsRepeat() ? RepeatKey(PendingKey) : PressKey(PendingKey, FString::Chr(Character));
 }

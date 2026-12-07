@@ -680,6 +680,25 @@ static void TestNearColor(FAutomationTestBase& Test, const TCHAR* What, FColor A
 static const FColor ButtonBlue(0x4f, 0x7c, 0xff);
 static const FColor ButtonPink(0xff, 0x33, 0x66);
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZuriTypingTest, "Zuri.Typing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/** typing.zur: `field`, a TextInput with a Focus: typed into, Shift and an arrow select, the selection copied. */
+bool FZuriTypingTest::RunTest(const FString& Parameters)
+{
+	UZuriInstance* Instance = UZuriInstance::Create(GetTransientPackage(), ImportScene(*this, TEXT("typing.zur")));
+	if (!TestNotNull(TEXT("instance"), Instance))
+	{
+		return false;
+	}
+	TestFalse(TEXT("nothing to type into"), Instance->IsTyping() || Instance->TypeText(TEXT("x")));
+	TestTrue(TEXT("focused by name"), Instance->Focus(TEXT("field")) && Instance->IsTyping());
+	TestTrue(TEXT("typed"), Instance->TypeText(TEXT("hi")));
+	TestTrue(TEXT("Shift and an arrow"), Instance->EditKey(TEXT("ArrowLeft"), 1, 8));
+	TestFalse(TEXT("Tab is not the input's"), Instance->EditKey(TEXT("Tab"), 0, 8));
+	TestEqual(TEXT("the selection"), Instance->GetSelectedText(), FString(TEXT("i")));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZuriFocusTest, "Zuri.Focus", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 /** focus.zur: a and b can have the keyboard's focus; Enter, heard on b alone, adds 1 to n. Tab goes round, through the instance and the widget. */

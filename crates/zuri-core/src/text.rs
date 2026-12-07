@@ -429,6 +429,8 @@ pub fn layout(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Optio
 pub struct Places {
     pub stops: Vec<(f32, usize)>,
     pub lines: Vec<(f32, f32)>,
+    /// Where each line's last character ends.
+    pub ends: Vec<f32>,
 }
 
 impl Places {
@@ -755,8 +757,10 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
     // line starts.
     if let Some(out) = places {
         let (mut on, mut end, mut at) = (0, starts.first().copied().unwrap_or(0.0), vec![None; typed]);
+        out.ends = starts.clone();
         for &(g, x, n) in placed.iter().filter(|p| p.0 < typed) {
             at[g] = Some((x, n));
+            out.ends[n] = out.ends[n].max(x + glyphs[g].3);
         }
         for (g, glyph) in glyphs.iter().enumerate().take(typed) {
             match at[g] {

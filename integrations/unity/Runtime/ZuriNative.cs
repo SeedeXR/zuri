@@ -223,6 +223,21 @@ namespace Zuri
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         [return: MarshalAs(UnmanagedType.U1)]
+        public static extern bool zuri_instance_edit_key(IntPtr inst, byte* key, nuint keyLen, byte mods, byte system);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        public static extern bool zuri_instance_typing(IntPtr inst);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        public static extern bool zuri_instance_type_text(IntPtr inst, byte* text, nuint textLen);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern nuint zuri_instance_selected_text(IntPtr inst, byte* buf, nuint cap);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.U1)]
         public static extern bool zuri_instance_focus_next(IntPtr inst, [MarshalAs(UnmanagedType.U1)] bool back);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]

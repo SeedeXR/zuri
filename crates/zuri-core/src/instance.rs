@@ -2752,6 +2752,19 @@ impl Instance {
         self.key_in(key, down).0
     }
 
+    /// A key's press for the TextInput that has the focus alone (here or in what is nested), with
+    /// the keys held: true where it took it. The Listeners are not told: a host gives a key it did
+    /// not take to `key` (Tab to `focus_next`), as it would with no TextInput.
+    pub fn edit_key(&mut self, key: &str, mods: u8, system: u8) -> bool {
+        #[cfg(feature = "text")]
+        return self.editor().is_some_and(|inst| inst.edited(|editing, multiline, most| editing.key(key, mods, system, multiline, most)));
+        #[cfg(not(feature = "text"))]
+        {
+            let _ = (key, mods, system);
+            false
+        }
+    }
+
     /// Text typed, or pasted, into the TextInput that has the focus (here or in what is nested),
     /// in place of what is selected there. False where none has it, or none of the text fits.
     pub fn type_text(&mut self, typed: &str) -> bool {
@@ -2853,7 +2866,9 @@ impl Instance {
         let focusable = |n: u32| ab.focus.iter().any(|f| f.0 == n && f.1);
         // (Where the press reaches it: in the artboard, not under something opaque, not scrolled
         // out of its Layout.)
-        let reached = |n: u32| self.open(at) && !self.veiled(n) && !self.cut(n, at) && self.hits(n, at);
+        // (Nor where a capture Listener's `stopPropagation` holds the press.)
+        let held = |n: u32| self.claim.is_some_and(|c| n != c && within_node(ab, n, c));
+        let reached = |n: u32| self.open(at) && !self.veiled(n) && !self.cut(n, at) && !held(n) && self.hits(n, at);
         let hit = (0..ab.nodes.len() as u32).rev().find(|n| ab.nodes[*n as usize].ty == t::TEXT_INPUT && focusable(*n) && self.shown(*n) && reached(*n));
         match hit {
             Some(n) => {
@@ -2888,7 +2903,7 @@ impl Instance {
         let shown = if self.u(n, p::OBSCURED) != 0 { "\u{2022}".repeat(text.chars().count()) } else { text.to_string() };
         let multiline = self.u(n, p::MULTILINE) != 0;
         let frame = crate::text::Frame {
-            width: if multiline { self.f(n, p::WIDTH) } else { 0.0 },
+            width: self.f(n, p::WIDTH),
             height: 0.0,
             align: self.u(n, p::ALIGN),
             vertical: 0,
@@ -2937,7 +2952,9 @@ impl Instance {
             while from < picked.end {
                 let line = places.stops[from].1;
                 let to = (from..=picked.end).take_while(|i| places.stops[*i].1 == line).last().unwrap_or(from);
-                selection.extend(bar(places.stops[from].0, places.stops[to].0, line));
+                // (Going on to the next line, it reaches its line's end: the last character's too.)
+                let end = if to < picked.end { places.ends.get(line).copied().unwrap_or(places.stops[to].0) } else { places.stops[to].0 };
+                selection.extend(bar(places.stops[from].0, end, line));
                 from = to.max(from + 1);
             }
         }
@@ -3110,15 +3127,16 @@ impl Instance {
         // (`edge`: a press begins or is let go. A pointer that leaves the surface may
         // come back with the press still open.)
         let edge = matches!(kind, Pointer::Down | Pointer::Up);
-        #[cfg(feature = "text")]
-        if kind == Pointer::Down && !self.swiped {
-            self.press_input(x, y);
-        }
         match (self.swiped, told, kind) {
             (false, ..) => self.hear(kind, x, y, edge),
             (true, false, _) | (true, true, Pointer::Exit) => self.hear(Pointer::Exit, x, y, edge),
             (true, true, Pointer::Up) => self.hear(Pointer::Move, x, y, edge),
             _ => {} // the scroll goes on
+        }
+        // (A press on a TextInput, after the Listeners: a capture one may hold it.)
+        #[cfg(feature = "text")]
+        if kind == Pointer::Down && !self.swiped {
+            self.press_input(x, y);
         }
         self.swiped &= self.press.is_some();
         // Let go of with something still going: that moves under the pointer from here on.

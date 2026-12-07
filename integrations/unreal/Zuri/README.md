@@ -169,6 +169,11 @@ object that way (an arrow key; the widget leaves arrows to the scene's key liste
 say `"focus": "right"`). A key
 listener with a target hears keys only while the focus is on that target.
 
+A TextInput the scene's focus is on is typed into: the widget sends it the characters typed
+(`TypeText`), the keys it edits with and the keys held (`EditKey`; the system key is Cmd on a Mac
+and Ctrl elsewhere), and copy, cut and paste through the clipboard (`GetSelectedText`).
+`IsTyping()` says one has the focus (a keyboard on the screen should show then).
+
 ## Events
 
 A state machine emits named events (the example button emits `clicked`). `Advance` broadcasts

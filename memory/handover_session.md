@@ -5,6 +5,42 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-07 22:49:52 - Session 5 (continued): text input, stage 3b (Unity and Unreal)
+
+**Done.** Unity: `ZuriNative`'s four imports; `ZuriInstance.KeyWith`, `Typing`, `TypeText`,
+`SelectedText` (each keeping its wrapper alive past the native call); `ZuriPlayer.KeyWith(key,
+down, mods)` (the system key from the platform: Cmd on Apple's, Ctrl elsewhere), `Typing`,
+`TypeText`, `SelectedText` (keys are the game's to forward, as before). Unreal: `UZuriInstance`'s
+`KeyWith`, `IsTyping`, `TypeText`, `GetSelectedText`; the widget, with an input focused, gives
+it the named keys with the keys held (repeating), types the characters `OnKeyChar` brings (their
+keys still go to the Listeners), and the system key's A, C, X and V (select all, copy, cut,
+paste through `FPlatformApplicationMisc`: ApplicationCore is a dependency now). `smoke.c` calls
+the four on a scene with no TextInput. A shared fixture, `integrations/unreal/fixtures/typing.json`
+(Outfit cut to "hi"), built into both engines' tests (10.8 KB each).
+
+**Verified.** `bash scripts/verify-engines.sh` exit 0 here: Unity EditMode 25 passed (with
+`Player_TypesIntoATextInput`), PlayMode 7 + 7, Unreal's automation tests (with `Zuri.Typing`);
+`abi.rs` (smoke.c) passes. Untested: the Unreal widget's own typing and clipboard (the test drives
+the instance).
+
+**Reviews.** Code review (high), fixed: Tab, a shortcut, and a held key's repeats went wrong
+while typing because the hosts' key call said a Listener reacted as if the input had taken it:
+`zuri_instance_key_mods` became `zuri_instance_edit_key` (a press for the input alone, no `down`;
+the Listeners not told), core `Instance::edit_key`, web `editKey`, Unity `EditKey`, Unreal
+`EditKey`; a key it does not take goes the hosts' old way (Tab to the focus, Ctrl+C to the page,
+repeats heard once); control characters a host passes to `type_text` (a Backspace's, a tab's)
+dropped; on a Mac, Unreal's Cmd or Ctrl is Meta (`ponytail:` which Slate reports is not checked);
+a character in two UTF-16 halves typed whole in Unreal; a one-line input aligned within its
+`width` (`runtime.rs: a_text_input_in_one_line...`, its mutant fails); a selection that goes on to
+the next line reaches its line's end (`Places::ends`; untested); a press a capture Listener's
+`stopPropagation` keeps does not focus an input inside (`press_input` after the Listeners; tested,
+the mutant fails). Noted already: a phone's keyboard and input methods' composing (web.md).
+Ponytail: Unreal's system key's A folded into the edit key's call; declined: dropping `system`
+from the instances (they mirror the C ABI, a host may map its keys), and a C# string reader
+(it would rewrite `GetString` and `Focused`, outside this change).
+
+---
+
 ## 2026-12-07 22:30:38 - Session 5 (continued): text input, stage 3a (the C ABI and the web)
 
 **Done.** Core: `Instance::typing` (a TextInput has the focus, here or in the focused copy; Rive's

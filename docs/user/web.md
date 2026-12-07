@@ -86,8 +86,8 @@ scene's key Listeners, which can say `"focus": "right"`). A TextInput the scene'
 (a press on it gives it; see the format) is typed into: the player sends it the letters typed,
 the keys it edits with (with Shift, Alt, Ctrl and Cmd as held: the system key is Cmd on Apple's
 systems and Ctrl elsewhere; AltGr's letters are typed) and copy, cut and paste; from code, `instance.typing()` says one has the
-focus, `instance.typeText(text)` types or pastes, `instance.keyWith(key, down, mods, system)`
-gives a key with the keys held (Rive's bits: Shift 1, Ctrl 2, Alt 4, Meta 8), and
+focus, `instance.typeText(text)` types or pastes, `instance.editKey(key, mods, system)`
+gives it a key's press with the keys held (true where it took it: give the rest to `key`) (Rive's bits: Shift 1, Ctrl 2, Alt 4, Meta 8), and
 `instance.selectedText()` is what to copy. (Not yet: a keyboard on a phone's screen, and
 composing in an input method.) It dispatches `load`, `error`
 and `zuri-event` (`detail` is the event name, and `event.report` the whole report, as

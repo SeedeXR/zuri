@@ -263,6 +263,13 @@ in the scene, false once it has left past the last, when your UI moves its own f
 target hears keys only while the focus is on that target. Tab, like every key, is yours to
 forward.
 
+A TextInput the focus is on is typed into: while `player.Typing` is true, send it what is typed
+with `player.TypeText(text)` (from `Keyboard.onTextInput`, say, and a paste) and the keys it
+edits with by `player.EditKey(key, mods)` (`mods`: Shift 1, Ctrl 2, Alt 4, Cmd 8; the
+system key is Cmd on Apple's systems and Ctrl elsewhere, for its select-all; a key it does not
+take, true or false, goes to `Key` as before); `player.SelectedText()`
+is what to copy. Show a keyboard on the screen while `Typing` is true.
+
 ## Events
 
 Artboards emit named events, for example from a state-machine transition. The player collects

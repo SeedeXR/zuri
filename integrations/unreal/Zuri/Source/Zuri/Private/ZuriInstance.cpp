@@ -430,6 +430,28 @@ bool UZuriInstance::Key(const FString& KeyName, bool bDown)
 	return zuri_instance_key(Handle.Get(), Utf8Key.Get(), Utf8Key.Length(), bDown);
 }
 
+bool UZuriInstance::EditKey(const FString& KeyName, int32 Modifiers, int32 System)
+{
+	const FTCHARToUTF8 Utf8Key(*KeyName);
+	return zuri_instance_edit_key(Handle.Get(), Utf8Key.Get(), Utf8Key.Length(), static_cast<uint8_t>(Modifiers), static_cast<uint8_t>(System));
+}
+
+bool UZuriInstance::IsTyping() const
+{
+	return zuri_instance_typing(Handle.Get());
+}
+
+bool UZuriInstance::TypeText(const FString& Text)
+{
+	const FTCHARToUTF8 Utf8Text(*Text);
+	return zuri_instance_type_text(Handle.Get(), Utf8Text.Get(), Utf8Text.Length());
+}
+
+FString UZuriInstance::GetSelectedText()
+{
+	return Zuri::ReadString([this](char* Buffer, size_t Capacity) { return zuri_instance_selected_text(Handle.Get(), Buffer, Capacity); });
+}
+
 bool UZuriInstance::FocusNext(bool bBack)
 {
 	return zuri_instance_focus_next(Handle.Get(), bBack);

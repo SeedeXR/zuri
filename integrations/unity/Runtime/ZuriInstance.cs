@@ -493,6 +493,57 @@ namespace Zuri
         }
 
         /// <summary>
+        /// A key's press for the TextInput that has the focus, with the keys held: <paramref name="mods"/> as
+        /// Rive's KeyModifiers (Shift 1, Ctrl 2, Alt 4, Meta 8), <paramref name="system"/> the one that is the
+        /// system's (Meta 8 on Apple's systems, Ctrl 2 elsewhere). True where it took it (the arrows, Home, End,
+        /// Backspace, Delete, Shift to select, the system key's A); the listeners are not told: give a key it
+        /// did not take to <see cref="Key"/>.
+        /// </summary>
+        public bool EditKey(string key, byte mods, byte system)
+        {
+            bool taken;
+            fixed (byte* utf8 = Utf8(key, out nuint length))
+            {
+                taken = ZuriNative.zuri_instance_edit_key(Ptr, utf8, length, mods, system);
+            }
+            GC.KeepAlive(this);
+            return taken;
+        }
+
+        /// <summary>Whether a TextInput has the focus: what is typed goes to it (<see cref="TypeText"/>), and a keyboard on the screen should show.</summary>
+        public bool Typing()
+        {
+            bool typing = ZuriNative.zuri_instance_typing(Ptr);
+            GC.KeepAlive(this);
+            return typing;
+        }
+
+        /// <summary>Text typed, or pasted, into the TextInput that has the focus, in place of what is selected there. False where none has it, or none of it fits.</summary>
+        public bool TypeText(string text)
+        {
+            bool typed;
+            fixed (byte* utf8 = Utf8(text, out nuint length))
+            {
+                typed = ZuriNative.zuri_instance_type_text(Ptr, utf8, length);
+            }
+            GC.KeepAlive(this);
+            return typed;
+        }
+
+        /// <summary>What is selected in the TextInput that has the focus, for a copy: "" for none (or one that is obscured).</summary>
+        public string SelectedText()
+        {
+            nuint length = ZuriNative.zuri_instance_selected_text(Ptr, null, 0);
+            var bytes = new byte[(int)length];
+            fixed (byte* buf = bytes)
+            {
+                ZuriNative.zuri_instance_selected_text(Ptr, buf, length);
+            }
+            GC.KeepAlive(this);
+            return System.Text.Encoding.UTF8.GetString(bytes);
+        }
+
+        /// <summary>
         /// Tab (<paramref name="back"/>: Shift-Tab): the keyboard's focus goes on to the next object
         /// with a Focus that Tab stops at. True while the focus is in the scene after it (a scope's
         /// <c>stop</c> edge may keep it); false where it left the scene, past the last (nothing has

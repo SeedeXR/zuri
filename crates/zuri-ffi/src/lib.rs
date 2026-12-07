@@ -486,13 +486,15 @@ pub unsafe extern "C" fn zuri_instance_key(inst: *mut ZuriInstance, key: *const 
 
 /// (These four are in builds with text alone: the lite web build has no TextInput.)
 ///
-/// `zuri_instance_key` with the keys held: `mods` as Rive's KeyModifiers (shift 1, ctrl 2, alt
-/// 4, meta 8), `system` which of them is the system's (meta 8, or ctrl 2 on Windows). A
-/// TextInput that has the focus takes what it edits with first.
+/// A key's press for the TextInput that has the focus, with the keys held: `mods` as Rive's
+/// KeyModifiers (shift 1, ctrl 2, alt 4, meta 8), `system` which of them is the system's (meta
+/// 8 on Apple's systems, ctrl 2 elsewhere). True where it took it (the arrows, Home, End,
+/// Backspace, Delete, Shift to select, the system key's A); the Listeners are not told: send a
+/// key it did not take with `zuri_instance_key` (Tab with `zuri_instance_focus_next`).
 #[cfg(feature = "text")]
 #[no_mangle]
-pub unsafe extern "C" fn zuri_instance_key_mods(inst: *mut ZuriInstance, key: *const u8, key_len: usize, down: bool, mods: u8, system: u8) -> bool {
-    guard(false, || inst.as_mut().is_some_and(|i| i.inst.key_with(str_in(key, key_len), down, mods, system)))
+pub unsafe extern "C" fn zuri_instance_edit_key(inst: *mut ZuriInstance, key: *const u8, key_len: usize, mods: u8, system: u8) -> bool {
+    guard(false, || inst.as_mut().is_some_and(|i| i.inst.edit_key(str_in(key, key_len), mods, system)))
 }
 
 /// Text typed, or pasted, into the TextInput that has the focus (`text_len` bytes of UTF-8), in

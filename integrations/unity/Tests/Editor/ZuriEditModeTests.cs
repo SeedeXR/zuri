@@ -252,6 +252,19 @@ namespace Zuri.Tests
         }
 
         [Test]
+        public void Player_TypesIntoATextInput()
+        {
+            // typing.zur: `field`, a TextInput with a Focus.
+            ZuriPlayer player = Play("typing.zur");
+            Assert.IsFalse(player.Typing || player.TypeText("x"));
+            Assert.IsTrue(player.Focus("field") && player.Typing);
+            Assert.IsTrue(player.TypeText("hi"));
+            Assert.IsTrue(player.EditKey("ArrowLeft", 1), "Shift and an arrow select");
+            Assert.IsFalse(player.EditKey("Tab", 0), "Tab is not the input's");
+            Assert.AreEqual("i", player.SelectedText());
+        }
+
+        [Test]
         public void KeyName_NamesKeysAsTheWebDoes()
         {
             var names = new Dictionary<KeyCode, string>

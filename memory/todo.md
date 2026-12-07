@@ -46,8 +46,9 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   with their own paints (Rive's TextInputCursor, TextInputSelection), a Focus; a press places
   the caret and focuses it, an outside press blurs it, the caret blinks (0.5 s); typed text
   written to `text` (a Bind both ways); (3) the hosts (the C ABI and the web, 2026-12-07: `zuri_instance_typing`, `type_text`,
-  `key_mods`, `selected_text`; the web player's letters, keys with modifiers, copy, cut and
-  paste; left: Unity's and Unreal's, a phone's keyboard and input methods); (4) the importer: Rive's 569 to 575 and
+  `edit_key`, `selected_text`; the web player's letters, keys with modifiers, copy, cut and
+  paste; Unity's and Unreal's the same day: `EditKey`, `TypeText`, `Typing`, `SelectedText`,
+  Unreal's widget typing, its edit keys and the clipboard; left: a phone's keyboard and input methods); (4) the importer: Rive's 569 to 575 and
   their properties. Later: words (Alt), undo, a drag's selection, a double or triple press,
   TextInputSelectedText, `maxLines`, scrolling the caret into view, vertical alignment.
 - Rich text: shaping in the web's default builds (a shaped build, `zuri-shaped.wasm`, the

@@ -206,18 +206,20 @@ bool zuri_instance_can_scroll(const ZuriInstance *inst);
 /* A key went down or up, for the scene's keyDown / keyUp Listeners. `key` is the key's name
  * as the web's KeyboardEvent.key gives it: "Enter", "Escape", "Tab", "ArrowLeft", " " (space),
  * or the character typed ("a", "A", "1"). Returns true when a Listener reacted, or a TextInput
- * that has the focus took it. key_mods is the same with the keys held: mods as Rive's
- * KeyModifiers (shift 1, ctrl 2, alt 4, meta 8) and system the one that is the system's (meta
- * 8, or ctrl 2 on Windows): a focused TextInput takes the keys it edits with first. */
+ * that has the focus took it. */
 bool zuri_instance_key(ZuriInstance *inst, const char *key, size_t key_len, bool down);
-bool zuri_instance_key_mods(ZuriInstance *inst, const char *key, size_t key_len, bool down, uint8_t mods, uint8_t system);
 /* Text input (a TextInput with a Focus; these four only in builds with text, not the web's
- * lite one, which has no TextInput; key_mods with them). typing: one has the focus, so what is typed is its
+ * lite one, which has no TextInput; edit_key with them). typing: one has the focus, so what is typed is its
  * (and a keyboard on the screen shows). type_text: text typed or pasted (UTF-8) in place of
  * what is selected there; false where none has the focus or none of it fits. selected_text:
  * what is selected there, for a copy, into buf: its length (0 for none, or where it is
  * obscured). */
 bool zuri_instance_typing(const ZuriInstance *inst);
+/* edit_key: a key's press for that TextInput alone, with the keys held (mods as Rive's
+ * KeyModifiers: shift 1, ctrl 2, alt 4, meta 8; system the one that is the system's: meta 8 on
+ * Apple's systems, ctrl 2 elsewhere): true where it took it. The Listeners are not told: send a
+ * key it did not take with zuri_instance_key (Tab with focus_next), as with no TextInput. */
+bool zuri_instance_edit_key(ZuriInstance *inst, const char *key, size_t key_len, uint8_t mods, uint8_t system);
 bool zuri_instance_type_text(ZuriInstance *inst, const char *text, size_t text_len);
 size_t zuri_instance_selected_text(ZuriInstance *inst, char *buf, size_t cap);
 /* The keyboard's focus (objects with a Focus). focus_next is Tab (back: Shift-Tab): true

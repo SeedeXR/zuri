@@ -537,16 +537,17 @@ export class Instance {
   }
 
   /**
-   * `key` with the keys held: `mods` as Rive's KeyModifiers (Shift 1, Ctrl 2, Alt 4, Meta 8),
-   * `system` the one that is the system's (Meta 8, or Ctrl 2 on Windows). A TextInput that has
-   * the focus takes the keys it edits with first (the arrows, Home, End, Backspace, Delete,
-   * Shift to select, the system key's A). True where it, or a Listener, took the key.
+   * A key's press for the TextInput that has the focus, with the keys held: `mods` as Rive's
+   * KeyModifiers (Shift 1, Ctrl 2, Alt 4, Meta 8), `system` the one that is the system's (Meta 8
+   * on Apple's systems, Ctrl 2 elsewhere). True where it took it (the arrows, Home, End,
+   * Backspace, Delete, Shift to select, the system key's A); the Listeners are not told: give a
+   * key it did not take to `key` (Tab to `focusNext`).
    */
-  keyWith(key: string, down: boolean, mods: number, system: number): boolean {
-    // (The lite build has no text input: `key` there.)
-    if (!this.x.zuri_instance_key_mods) return this.key(key, down);
+  editKey(key: string, mods: number, system: number): boolean {
+    // (The lite build has no text input.)
+    if (!this.x.zuri_instance_edit_key) return false;
     const [ptr, len] = this.name(key);
-    return this.x.zuri_instance_key_mods(this.handle, ptr, len, down ? 1 : 0, mods, system) !== 0;
+    return this.x.zuri_instance_edit_key(this.handle, ptr, len, mods, system) !== 0;
   }
 
   /** Whether a TextInput has the focus: what is typed is its (`typeText`). */
@@ -1078,10 +1079,11 @@ export class ZuriPlayer {
       // A TextInput that has the focus: a letter is typed into it (not with Ctrl / Cmd: those
       // are shortcuts, and copy and paste below; but with AltGr, which Windows reports as Ctrl
       // and Alt), and its key goes on to the key Listeners too, as Rive's; the keys it edits
-      // with are its, held down they repeat, as typing does.
+      // with are its, held down they repeat, as typing does. What it does not take goes on as
+      // any key does (Tab to the focus, a shortcut to the page).
       if (type === 'keydown' && instance.typing()) {
         const letter = [...key].length === 1 && ((!ctrlKey && !metaKey) || (e as KeyboardEvent).getModifierState('AltGraph'));
-        if (letter ? instance.typeText(key) : instance.keyWith(key, true, (shiftKey ? 1 : 0) | (ctrlKey ? 2 : 0) | (altKey ? 4 : 0) | (metaKey ? 8 : 0), system)) {
+        if (letter ? instance.typeText(key) : instance.editKey(key, (shiftKey ? 1 : 0) | (ctrlKey ? 2 : 0) | (altKey ? 4 : 0) | (metaKey ? 8 : 0), system)) {
           if (letter && !repeat && instance.key(key, true)) held.add(key);
           e.preventDefault();
           return;
@@ -1108,7 +1110,7 @@ export class ZuriPlayer {
         const text = instance.selectedText();
         if (!text) return;
         clipboardData.setData('text/plain', text);
-        if (type === 'cut') instance.keyWith('Backspace', true, 0, system);
+        if (type === 'cut') instance.editKey('Backspace', 0, system);
       }
       e.preventDefault();
     };

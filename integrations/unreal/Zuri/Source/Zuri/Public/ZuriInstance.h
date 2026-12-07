@@ -295,6 +295,27 @@ public:
 	bool Key(const FString& KeyName, bool bDown);
 
 	/**
+	 * A key's press for the TextInput that has the focus, with the keys held: Modifiers as Rive's KeyModifiers (Shift 1,
+	 * Ctrl 2, Alt 4, Meta 8), System the one that is the system's (Meta 8 on a Mac, Ctrl 2 elsewhere). True where it took
+	 * it (the arrows, Home, End, Backspace, Delete, Shift to select, the system key's A); the listeners are not told: give
+	 * a key it did not take to Key. The widget does this.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Zuri|Input")
+	bool EditKey(const FString& KeyName, int32 Modifiers, int32 System);
+
+	/** Whether a TextInput has the focus: what is typed goes to it (TypeText), and a keyboard on the screen should show. */
+	UFUNCTION(BlueprintPure, Category = "Zuri|Input")
+	bool IsTyping() const;
+
+	/** Text typed, or pasted, into the TextInput that has the focus, in place of what is selected there. False where none has it, or none of it fits. The widget does this. */
+	UFUNCTION(BlueprintCallable, Category = "Zuri|Input")
+	bool TypeText(const FString& Text);
+
+	/** What is selected in the TextInput that has the focus, for a copy: empty for none (or one that is obscured). */
+	UFUNCTION(BlueprintCallable, Category = "Zuri|Input")
+	FString GetSelectedText();
+
+	/**
 	 * Tab (bBack: Shift-Tab): the keyboard's focus goes on to the next object with a Focus that Tab stops at. The
 	 * widget does this for Tab.
 	 * @return true while the focus is in the scene after it (a scope's "stop" edge may keep it); false where it left

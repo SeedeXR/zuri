@@ -305,6 +305,32 @@ namespace Zuri
         }
 
         /// <summary>
+        /// A key's press for the TextInput that has the focus, with the keys held (Rive's KeyModifiers: Shift 1,
+        /// Ctrl 2, Alt 4, Meta 8; the system's is Meta on Apple's systems, Ctrl elsewhere): true where it took
+        /// it. Give a key it did not take to <see cref="Key"/>, as with no TextInput.
+        /// </summary>
+        public bool EditKey(string key, byte mods)
+        {
+            byte system = Application.platform == RuntimePlatform.OSXPlayer || Application.platform == RuntimePlatform.OSXEditor || Application.platform == RuntimePlatform.IPhonePlayer ? (byte)8 : (byte)2;
+            return _instance != null && key != null && _instance.EditKey(key, mods, system);
+        }
+
+        /// <summary>Whether a TextInput in the scene has the focus: send it what is typed with <see cref="TypeText"/> (for example from <c>Keyboard.onTextInput</c>), and show a keyboard on the screen.</summary>
+        public bool Typing => _instance != null && _instance.Typing();
+
+        /// <summary>Text typed or pasted into the TextInput that has the focus. False where none has it.</summary>
+        public bool TypeText(string text)
+        {
+            return _instance != null && text != null && _instance.TypeText(text);
+        }
+
+        /// <summary>What is selected in the TextInput that has the focus, for a copy ("" for none).</summary>
+        public string SelectedText()
+        {
+            return _instance != null ? _instance.SelectedText() : "";
+        }
+
+        /// <summary>
         /// Tab (<paramref name="back"/>: Shift-Tab) for the artboard's keyboard focus (objects with a
         /// Focus): true while the focus is in the scene after it, false where it left (move your own
         /// UI's focus on then). Keys are not forwarded automatically, Tab neither.

@@ -1167,3 +1167,36 @@ fn a_text_input_is_typed_into() {
     assert_eq!(inst.focused(), None);
     assert!(!inst.type_text("x"));
 }
+
+#[test]
+#[cfg(feature = "text")]
+fn a_text_input_in_one_line_aligns_in_its_width_and_takes_its_own_keys() {
+    use zuri_core::edit::{META, SHIFT};
+    // `right`, in one line, set right in its 150 across; `held`, inside a capture Listener's
+    // target that keeps the press (`stopPropagation`), is not focused by one.
+    let file = compile(
+        r##"{ "zuri": 1, "children": [ { "type": "FontAsset", "name": "Outfit", "bytes": "@assets/Outfit.ttf" },
+          { "type": "Artboard", "width": 200, "height": 80, "children": [
+            { "type": "TextInput", "name": "right", "asset": "Outfit", "text": "hi", "size": 20, "width": 150, "align": "right", "x": 10, "y": 5, "children": [
+              { "type": "Fill", "color": "#ffffff" }, { "type": "Focus" } ] },
+            { "type": "Node", "name": "box", "y": 40, "children": [
+              { "type": "Shape", "children": [ { "type": "Rectangle", "width": 400, "height": 80 } ] },
+              { "type": "TextInput", "name": "held", "asset": "Outfit", "text": "x", "size": 20, "width": 150, "x": 10, "y": 5, "children": [
+                { "type": "Fill", "color": "#ffffff" }, { "type": "Focus" } ] } ] },
+            { "type": "StateMachine", "children": [ { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+              { "type": "Listener", "event": "down", "target": "box", "capture": true, "stopPropagation": true } ] } ] } ] }"##,
+    );
+    let mut inst = Instance::new(&file, 0).unwrap();
+    inst.autoplay();
+    inst.advance(0.0);
+    let px = frame(&mut inst, 200, 80);
+    let lit = |x0: usize, x1: usize| (5..30).any(|y| (x0..x1).any(|x| px[(y * 200 + x) * 4 + 3] > 100));
+    assert!(lit(120, 160) && !lit(0, 100), "the letters at the right of its width");
+    // Its own keys: what it takes it says, and Tab is not one.
+    assert!(inst.focus(Some("right")) && inst.edit_key("ArrowLeft", SHIFT, META) && !inst.edit_key("Tab", 0, META));
+    assert_eq!(inst.selected_text(), "i");
+    // A press the capture Listener keeps does not reach `held`.
+    inst.pointer(Pointer::Down, 20.0, 55.0);
+    inst.pointer(Pointer::Up, 20.0, 55.0);
+    assert_ne!(inst.focused(), Some("held"));
+}

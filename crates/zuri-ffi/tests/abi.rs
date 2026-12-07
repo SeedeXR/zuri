@@ -190,7 +190,7 @@ fn text_is_typed_into_a_text_input_through_the_c_abi() {
         assert!(zuri::zuri_instance_typing(inst));
         assert!(zuri::zuri_instance_type_text(inst, "héllo".as_ptr(), "héllo".len()));
         let left = b"ArrowLeft";
-        assert!(zuri::zuri_instance_key_mods(inst, left.as_ptr(), left.len(), true, 1, 8));
+        assert!(zuri::zuri_instance_edit_key(inst, left.as_ptr(), left.len(), 1, 8));
         let mut buf = [0u8; 8];
         let len = zuri::zuri_instance_selected_text(inst, buf.as_mut_ptr(), buf.len());
         assert_eq!(&buf[..len], b"o");

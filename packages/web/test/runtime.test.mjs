@@ -427,7 +427,7 @@ test('zuri-shaped.wasm shapes text: Arabic joined and right to left, where zuri.
   assert.notDeepEqual(shaped, plain);
 });
 
-test('text is typed into a TextInput: typeText, keyWith, selectedText', async () => {
+test('text is typed into a TextInput: typeText, editKey, selectedText', async () => {
   const font = read('examples/assets/Outfit.ttf').toString('base64');
   const zur = editor.compile(JSON.stringify({ zuri: 1, children: [
     { type: 'FontAsset', name: 'Outfit', bytes: font },
@@ -442,7 +442,7 @@ test('text is typed into a TextInput: typeText, keyWith, selectedText', async ()
     inst.pointer('up', 10, 15);
     assert.equal(inst.typing(), true, wasm);
     assert.ok(inst.typeText('héllo'));
-    assert.ok(inst.keyWith('ArrowLeft', true, 1, 8) && inst.keyWith('ArrowLeft', true, 1, 8));
+    assert.ok(inst.editKey('ArrowLeft', 1, 8) && inst.editKey('ArrowLeft', 1, 8) && !inst.editKey('Tab', 0, 8));
     assert.equal(inst.selectedText(), 'lo');
   }
 });

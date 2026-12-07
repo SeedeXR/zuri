@@ -139,6 +139,9 @@ int main(int argc, char **argv) {
     CHECK(!zuri_instance_focus_next(inst, false) && !zuri_instance_focus(inst, "a", 1) && zuri_instance_focus(inst, NULL, 0));
     CHECK(zuri_instance_focused(inst, NULL, 0) == 0 && !zuri_instance_focus_next(NULL, true) && zuri_instance_focused(NULL, NULL, 0) == 0);
     CHECK(!zuri_instance_focus_toward(inst, 1.0f, 0.0f) && !zuri_instance_focus_toward(NULL, 0.0f, 1.0f));
+    /* No TextInput here: nothing is typed into, no key is taken, nothing is selected. */
+    CHECK(!zuri_instance_typing(inst) && !zuri_instance_type_text(inst, "x", 1) && zuri_instance_selected_text(inst, NULL, 0) == 0);
+    CHECK(!zuri_instance_edit_key(inst, "ArrowLeft", 9, 1, 8) && !zuri_instance_typing(NULL) && !zuri_instance_type_text(NULL, "x", 1));
     /* Fit and alignment travel in one argument; values this runtime does not know fall back. */
     CHECK(zuri_instance_render(inst, px, W, H, ZURI_FIT_SCALE_DOWN | ZURI_ALIGN_BOTTOM_RIGHT, 0, false));
     CHECK(zuri_instance_render(inst, px, W, H, 0xffffu, 0, false));
