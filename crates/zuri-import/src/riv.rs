@@ -5974,10 +5974,10 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             });
             let binds: Vec<J> = shared.collect();
             // (Its own three levels down are four in the host's: said.)
-            // (And its own two down that no key of the host's three can say.)
+            // (And its own one or two down that no key of the host's can say.)
             deeper += usize::from(
                 through.is_some()
-                    && theirs.iter().any(|(key, (into, _))| key >> 48 == 0 && depth(*key) >= 2 && from(*key, into).and_then(|key| mine.get(&key)).is_none()),
+                    && theirs.iter().any(|(key, (into, _))| key >> 48 == 0 && depth(*key) >= 1 && from(*key, into).and_then(|key| mine.get(&key)).is_none()),
             );
             if binds.is_empty() {
                 continue;

@@ -406,7 +406,7 @@ pub fn layout(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Optio
     if frame.overflow == 4 && frame.height > 0.0 {
         let at = |by: f32, frame: Frame| {
             let small: Vec<Span> = spans.iter().map(|span| Span { size: span.size * by, spacing: span.spacing * by, ..*span }).collect();
-            set(&small, Frame { overflow: 0, paragraph: frame.paragraph * by, ..frame }, modifiers, along)
+            set(&small, Frame { overflow: 0, paragraph: frame.paragraph * by, ..frame }, modifiers, along, None)
         };
         // (With no height to keep to and set from the left, its box is how wide and how tall its lines are.)
         let fits = |by: f32| {
@@ -420,7 +420,37 @@ pub fn layout(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Optio
         };
         return at(by, frame);
     }
-    set(spans, frame, modifiers, along)
+    set(spans, frame, modifiers, along, None)
+}
+
+/// Where a caret stands in a text that `places` sets: before each character, and after the last
+/// (`stops`: across, and the line it is on); and where each line's top and bottom are.
+#[derive(Debug, Default)]
+pub struct Places {
+    pub stops: Vec<(f32, usize)>,
+    pub lines: Vec<(f32, f32)>,
+}
+
+impl Places {
+    /// The place in the text nearest a point: on the line it is on (or the nearest), the stop
+    /// nearest across; on a line with none (a wrap's empty last), the nearest line's that has.
+    pub fn at(&self, x: f32, y: f32) -> usize {
+        let away = |(top, bottom): (f32, f32)| (top - y).max(y - bottom).max(0.0);
+        let line = self.lines.iter().map(|&line| away(line)).enumerate().min_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |(n, _)| n);
+        let far = |(stop_x, on): (f32, usize)| (on.abs_diff(line), (stop_x - x).abs());
+        // (Of two at one place, a dropped space's and the end, the later.)
+        self.stops.iter().enumerate().rev().min_by(|a, b| far(*a.1).0.cmp(&far(*b.1).0).then(far(*a.1).1.total_cmp(&far(*b.1).1))).map_or(0, |(at, _)| at)
+    }
+}
+
+/// `layout`'s `Places` for a caret: the spans set as `layout` sets them (no Modifiers, not along
+/// a path, not made smaller to fit).
+// ponytail: a stop is where its character's glyph starts, so right to left it is on the
+// character's other side; take its end there when a right-to-left TextInput comes.
+pub fn places(spans: &[Span], frame: Frame) -> Places {
+    let mut places = Places::default();
+    set(spans, frame, &[], None, Some(&mut places));
+    places
 }
 
 /// What a box is taken to hold though the sum of its lines came out a hair over it (a
@@ -436,7 +466,7 @@ type Glyph = (usize, char, Option<GlyphId>, f32, f32);
 type Extra = Vec<(usize, GlyphId, f32, f32)>;
 
 /// `layout` at the sizes given.
-fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn Fn(f32) -> Option<(P, f32)>>) -> Laid {
+fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn Fn(f32) -> Option<(P, f32)>>, places: Option<&mut Places>) -> Laid {
     let Frame { width, height, align, line_height, .. } = frame;
     let mut out = vec![Path::new(); spans.len()];
     // Per span: its font at its weight, the scale from font units to its size, its kerning.
@@ -655,7 +685,7 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
 
     // Where each glyph starts on its line (glyph, x, line), and how far up each line's
     // baseline is from its top.
-    let (mut reach, mut placed, mut ascents) = ((f32::MAX, f32::MIN), Vec::new(), Vec::new());
+    let (mut reach, mut placed, mut ascents, mut starts) = ((f32::MAX, f32::MIN), Vec::new(), Vec::new(), Vec::new());
     for (n, (line, ended)) in lines.iter().enumerate() {
         ascents.push(
             line.iter().map(|g| glyphs[*g].0).filter_map(|i| faces[i].as_ref()).map(|(face, scale, _)| face.ascender() as f32 * scale).fold(0.0, f32::max),
@@ -667,6 +697,7 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
             2 => free,
             _ => 0.0,
         };
+        starts.push(x);
         // (Justified, as Rive's: the room left shared among its spaces before its last letter
         // (one after it moves no letter), and none after that letter's own spacing, which
         // Rive's line keeps.)
@@ -718,6 +749,35 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
                 from = to;
             }
         }
+    }
+    // For a caret: a character on a line stops where it starts; one that is not (a line break,
+    // a space a wrap dropped) where the one before it ended, and after a line break the next
+    // line starts.
+    if let Some(out) = places {
+        let (mut on, mut end, mut at) = (0, starts.first().copied().unwrap_or(0.0), vec![None; typed]);
+        for &(g, x, n) in placed.iter().filter(|p| p.0 < typed) {
+            at[g] = Some((x, n));
+        }
+        for (g, glyph) in glyphs.iter().enumerate().take(typed) {
+            match at[g] {
+                Some((x, n)) => {
+                    out.stops.push((x, n));
+                    (on, end) = (n, x + glyph.3);
+                }
+                // (A line break ends the first line marked ended from here: past a wrap's empty
+                // line, that one.)
+                None => match (0..lines.len()).skip(on).find(|n| lines[*n].1).filter(|_| glyph.1 == '\n') {
+                    Some(ended) => {
+                        out.stops.push(if ended == on { (end, on) } else { (starts[ended], ended) });
+                        on = (ended + 1).min(lines.len() - 1);
+                        end = starts[on];
+                    }
+                    None => out.stops.push((end, on)),
+                },
+            }
+        }
+        out.stops.push((end, on));
+        out.lines = rows_at.iter().take(lines.len()).map(|(a, b)| (a + top, b + top)).collect();
     }
     // Each glyph's unit of those `units` counts (in span `only`, or all; None for one it does not
     // count), and from where to where along its line each unit reaches.
@@ -833,6 +893,37 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn places_stand_a_caret_before_each_character_and_after_the_last() {
+        let font = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/assets/Outfit.ttf")).unwrap();
+        let set = |text: &str, width: f32| {
+            let span = super::Span { font: &font, text, size: 20.0, weight: 400.0, axes: ["", ""], spacing: 0.0 };
+            let frame = super::Frame { width, height: 0.0, align: 0, vertical: 0, line_height: 1.0, paragraph: 0.0, overflow: 0, nowrap: false };
+            super::places(&[span], frame)
+        };
+        let wide = |text: &str| set(text, 0.0).stops.last().unwrap().0;
+        // Two lines: a line break stops where its line ends, the next line starts again at 0.
+        let p = set("ab\ncd", 0.0);
+        let at = &p.stops;
+        assert_eq!(at.len(), 6);
+        assert_eq!((at[0], at[1].1, at[2], at[3], at[5].1), ((0.0, 0), 0, (wide("ab"), 0), (0.0, 1), 1));
+        assert_eq!((at[5].0, p.lines.len()), (wide("cd"), 2));
+        assert!(p.lines[1].0 >= p.lines[0].1 - 1e-3);
+        // A press finds the nearest: the second line's start, the first line's end.
+        assert_eq!((p.at(-5.0, p.lines[1].0 + 2.0), p.at(500.0, p.lines[0].0 + 2.0)), (3, 2));
+        // Wrapped, the space the wrap dropped stops where its line ends; an empty last line after a break.
+        let p = set("aa bb", wide("aa b") - 1.0);
+        assert_eq!((p.stops[2], p.stops[3]), ((wide("aa"), 0), (0.0, 1)));
+        let p = set("a\n", 0.0);
+        assert_eq!((p.stops[2], p.lines.len()), ((0.0, 1), 2));
+        // A break after a wrap's dropped space ends the wrap's empty line; a press on an empty
+        // last line (a wrapped space's) finds the end before it.
+        let p = set("aa \nb", wide("aa") + 1.0);
+        assert_eq!((p.stops[3].1, p.stops[4].1, p.lines.len()), (1, 2, 3));
+        let p = set("aa ", wide("aa") + 1.0);
+        assert_eq!((p.lines.len(), p.at(500.0, p.lines[1].0 + 2.0)), (2, 3));
+    }
+
     #[test]
     #[cfg(feature = "shaping")]
     fn shaping_composes_marks_and_joins_letters() {

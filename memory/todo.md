@@ -37,7 +37,8 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
 - Text input (the owner's choice, 2026-12-07; Rive's TextInput read that day: rive-runtime
   `src/text/text_input.cpp`, `raw_text_input.cpp`, `cursor.cpp`, the listener group; copies in
   `target/scratch/rive-src/textinput/`): (1, in since 2026-12-07) the editing model (`edit.rs`: a buffer of
-  characters, a caret and a selection; typed text replacing the selection, a single line's line
+  characters, a caret and a selection (and, 2026-12-07, `text::places`: where a caret stands
+  before each character, each line's top and bottom, the place nearest a press); typed text replacing the selection, a single line's line
   breaks made spaces, `maxCharacters`; Backspace, Delete, the arrows, Home and End, with Shift to
   select, and the system key's A; Enter a new line only where it is multiline, else not taken);
   (2) the format and the runtime: a `TextInput` (Rive's 569) with `text`, `multiline`,

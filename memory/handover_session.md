@@ -5,6 +5,32 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-07 22:00:08 - Session 5 (continued): text input, stage 2a (where a caret stands)
+
+**Done.** `text::places(spans, frame) -> Places`: the same `set` as `layout` (an out parameter,
+`None` from `layout`), and for a caret the place before each character and after the last
+(`stops`: across, and its line) and each line's top and bottom; `Places::at(x, y)`, the place
+nearest a point (the line it is on or the nearest, then the nearest stop across). A character
+on a line stops where its glyph starts; a line break or a space a wrap dropped stops where the
+one before it ended, and after a line break the next line starts (an empty last line too). Not
+used yet: stage 2b draws the caret and the selection from it and places the caret by a press.
+`ponytail:` right to left, a stop is on its character's other side.
+
+**Verified.** `text.rs: places_stand_a_caret_before_each_character_and_after_the_last` (two
+lines, a wrap's dropped space, an empty last line, `at` at a line's start and end; in the
+text and the shaped builds); the mutant with no next line after a break fails.
+
+**Reviews.** Code review (high), fixed: a line break after a wrap's dropped space ends the wrap's
+empty line, not the one before (the line it ends is the first marked ended from where the stops
+are); `at` on a line with no stops (a wrapped space's empty last) went to the text's start: it
+now takes the nearest line's stops (by line, then across; of two at one place, the later); a
+nested artboard's key one level down that no host key can say, counted as said. Declined:
+`places` at a fitted size (it says it is not made smaller to fit; a TextInput has no `fit`);
+the overlapping chains' order again (written down). Ponytail: no copy of the stops in the test;
+the nearest line found once; kept `at` (stage 2b's press is its caller).
+
+---
+
 ## 2026-12-07 21:46:01 - Session 5 (continued): text input, stage 1 (the editing model)
 
 **The owner's choice (2026-12-07):** text input next, over gamepad listeners, the smaller M1 gaps
