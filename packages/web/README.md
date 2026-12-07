@@ -58,6 +58,7 @@ Full guide: [`docs/user/web.md`](https://github.com/SeedeXR/zuri/blob/main/docs/
 | `zuri-lite.wasm` | everything except text | 88 KB |
 | `zuri.wasm` (default) | + text | 144 KB |
 | `zuri-editor.wasm` | + JSON compile / decompile / schema | 206 KB |
+| `zuri-shaped.wasm` | `zuri.wasm`'s, text shaped (Arabic, Hebrew, Indic scripts, right to left) | 271 KB |
 
 ## Develop
 

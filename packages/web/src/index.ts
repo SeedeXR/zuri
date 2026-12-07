@@ -121,7 +121,7 @@ let shared: Promise<Runtime> | undefined;
 /**
  * Load the wasm runtime. With no argument the default player build next to this module is
  * loaded once and shared. Pass a URL, bytes, a `Response` or a compiled module to choose
- * another build (`zuri-lite.wasm`, `zuri-editor.wasm`) or to control hosting.
+ * another build (`zuri-lite.wasm`, `zuri-editor.wasm`, `zuri-shaped.wasm`) or to control hosting.
  */
 export function loadRuntime(wasm?: WasmSource): Promise<Runtime> {
   if (wasm !== undefined) return instantiate(wasm).then((x) => new Runtime(x));

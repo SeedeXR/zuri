@@ -5,6 +5,37 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-07 19:03:59 - Session 5 (continued): shaping, stage 3 (the builds; subset fonts)
+
+**Done.** `zuri-shaped.wasm` (`--features shaping`, 935,998 bytes, 277,326 brotli; zuri.wasm is
+152,045) is the web package's 4th build: exported, loaded by address (`loadRuntime`, ZuriPlayer's
+`wasm`), in the build loop test, and drawn against zuri.wasm (Arabic: the two differ, so a build
+without `shaping` fails it). zuri-ffi has `shaping`; the Unity (desktop, and the mobile commands in
+comments) and Unreal (all three) libraries are built with it. The importer's subset: a font whose
+text has characters a shaper would change (marks, joiners, variation selectors, scripts that join,
+reorder or compose, by Unicode block) and that the font has is kept whole (`font.rs: shaped`);
+and with GSUB kept (a ligature kept), the glyphs its lookups make of kept ones are kept too, in
+any context, except lookups only optional features (ss01, tnum, sups, ...) name (`used`,
+`substitutes`): examples/text.json 38,131 -> 38,859 bytes. Under `shaping`, a ligature's part
+takes no letter spacing and passes its kerning on, as `join`'s (a stage 1 bug: "fix" with
+spacing 4 was 8 wider).
+
+**Verified.** `font.rs: a_subset_keeps...` (é from e and its mark, whole; Arabic text not in
+Outfit, subset; dotless i kept for "fi" through ccmp's context, not for "xyzi"; e.ss01 not kept;
+each mutant fails), `text.rs: shaping_composes...` ("fix" spaced 4 wider; the mutant 8), the web
+test above, zuri-import's tests (40 + 7), both zuri-core builds.
+
+**Reviews.** Code review (high), fixed: the ligature part's spacing; a kept GSUB reaching glyphs
+the subset emptied (Outfit's calt/ccmp; Inter's arrows); every font made whole by one string in
+another script anywhere in the document (`bound`); missing blocks (Hangul jamo, variation
+selectors, kana voicing, tone marks, Miao and others); the mobile commands without `shaping`;
+the Cargo comment's size and "to come"; a web test that did not show the build shapes; this
+entry. The first closure (every lookup) put 10 KB on text.json: now the default features' and
+those no feature names. Ponytail: a repeated example line, a comment said twice, a broken
+comment line, all cut.
+
+---
+
 ## 2026-12-07 18:44:09 - Session 5 (continued): shaping, stage 2 (right to left)
 
 **Done.** In a `shaping` build: each character's level and its paragraph's from unicode-bidi

@@ -26,11 +26,13 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   (2, in since 2026-12-07) right to left: Unicode's bidirectional algorithm (unicode-bidi) gives
   each character a level, each stretch of one direction and one script (unicode-script) is shaped
   as one, a line's stretches turned by rule L2 (not L1, a `ponytail:`; tested on subsets of Noto
-  Sans Arabic and Devanagari, 7.9 and 3.1 KB, in `examples/assets`); (3) the builds:
-  `zuri-shaped.wasm` (text + shaping) beside `zuri.wasm` in `packages/web/scripts/build.mjs`, the
-  web player's option to load it, the Unity and Unreal libraries built with it; a font subset for a
-  shaped build keeps what the shaper may make of the text (compositions like é from e and its mark,
-  through cmap; GDEF), or the font whole; (4) the importer's
+  Sans Arabic and Devanagari, 7.9 and 3.1 KB, in `examples/assets`); (3, in since 2026-12-07)
+  the builds: `zuri-shaped.wasm` (277 KB brotli) beside `zuri.wasm`, loaded by address
+  (`loadRuntime`, ZuriPlayer's `wasm`); the Unity and Unreal libraries built with `shaping`; a
+  subset font whose text a shaper would change (marks; joining, reordering scripts, by Unicode
+  block, of the characters the font has) kept whole (`font.rs: shaped`; a GSUB closure instead if
+  whole fonts weigh too much), and with GSUB kept, what its lookups (but those only optional
+  features name) make of the kept glyphs kept too (`font.rs: substitutes`); (4) the importer's
   measure of a Text placed by a point, where it is shaped (its `joins`/`alone` rules).
 - Rich text: shaping for complex scripts and contextual alternates (standard ligatures came in
   on 2026-12-07: `liga`, `clig`, `rlig`; a Range counting its own units the same day; several

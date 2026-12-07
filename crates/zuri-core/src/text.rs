@@ -195,6 +195,7 @@ fn shape(
             glyph.4 = 0.0;
         }
     }
+    let tucks: Vec<f32> = glyphs[span.clone()].iter().map(|g| g.4).collect();
     for g in span.clone() {
         let n = g - span.start;
         // What the shaper moved a character's advance by (its kerning) goes on the character after
@@ -211,9 +212,15 @@ fn shape(
             glyphs[g + 1].4 += glyphs[g].3 - plain[n];
         }
         glyphs[g].3 = plain[n];
-        // (One the shaper merged into the cluster before it, a ligature's part, is of that one.)
+        // (One the shaper merged into the cluster before it, a ligature's part, is of that one;
+        // and takes no room before it, as `join`'s: the letter spacing is the ligature's once,
+        // and the kerning it was given goes on.)
         if !had[n] && glyphs[g].1 != '\n' {
             heads[g] = (span.start..g).rev().find(|before| glyphs[*before].2.is_some()).unwrap_or(g);
+            if g + 1 < span.end {
+                glyphs[g + 1].4 += glyphs[g].4 - tucks[n];
+            }
+            glyphs[g].4 = 0.0;
         }
     }
 }
@@ -847,6 +854,9 @@ mod tests {
             super::layout(&texts.map(span), frame, &[], None)
         };
         assert_eq!(runs(["", "AV"], 0.0).1, laid("AV").1);
+        // A ligature (Outfit's fi) is spaced as one letter: "fix" with spacing 4 is 4 wider, not 8.
+        let wider = runs(["fix", ""], 4.0).1[2] - runs(["fix", ""], 0.0).1[2];
+        assert!((wider - 4.0).abs() < 1e-3, "{wider}");
         // A mark that is no part of a composed letter (x and an acute: no font has an x acute)
         // stands where its anchor puts it, with letter spacing too, and takes no room.
         assert_eq!(runs(["x\u{301}", ""], 4.0).0, runs(["x\u{301}", ""], 0.0).0);

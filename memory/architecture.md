@@ -116,7 +116,7 @@ drives the static library through a full scenario. Changing the header is a cont
 change: update the web wrapper, the C# bindings and the Unreal plugin in the same change.
 
 ## Web
-`packages/web` loads one of three wasm builds (`zuri-lite`, `zuri`, `zuri-editor`), wraps
+`packages/web` loads one of four wasm builds (`zuri-lite`, `zuri`, `zuri-editor`, `zuri-shaped`), wraps
 the ABI in `Runtime` / `ZuriFile` / `Instance`, and adds `ZuriPlayer` (canvas sizing, rAF
 loop with settle skipping, pointer input, visibility pause) and `ShaderHost` (WebGL2).
 Pixels are read straight from wasm memory; property names are encoded once.

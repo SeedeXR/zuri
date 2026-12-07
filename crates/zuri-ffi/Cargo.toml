@@ -15,6 +15,9 @@ default = ["text"]
 text = ["zuri-core/text"]
 # Authoring entry points (JSON <-> .zur, schema). The editor build enables this; players do not.
 json = ["zuri-core/json"]
+# Text shaped as HarfBuzz shapes it, right to left too (rustybuzz, unicode-bidi): the engines'
+# libraries and the web's `zuri-shaped.wasm`; not the other web builds (170 KB).
+shaping = ["text", "zuri-core/shaping"]
 # Luau scripts (docs/dev/scripting.md): native builds only; never the lite wasm.
 scripting = ["zuri-core/scripting"]
 # The same, with Luau in a WebAssembly sandbox (docs/dev/scripting.md, "Isolated").

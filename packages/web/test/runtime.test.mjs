@@ -394,7 +394,7 @@ test('the deepest file the runtime loads plays in each wasm build, on its small 
     }
     return editor.compile(JSON.stringify({ zuri: 1, children: boards }));
   };
-  for (const wasm of ['zuri-lite.wasm', 'zuri.wasm', 'zuri-editor.wasm']) {
+  for (const wasm of ['zuri-lite.wasm', 'zuri.wasm', 'zuri-editor.wasm', 'zuri-shaped.wasm']) {
     const runtime = await loadRuntime(new URL(`../dist/${wasm}`, import.meta.url));
     // (A player starts small: its stack is 256 KB, not Rust's 1 MB.)
     assert.ok(runtime.x.memory.buffer.byteLength < 1 << 20, `${wasm} starts at ${runtime.x.memory.buffer.byteLength} bytes`);
@@ -409,4 +409,20 @@ test('the deepest file the runtime loads plays in each wasm build, on its small 
       if (wasm === 'zuri-editor.wasm') assert.ok(runtime.decompile(zur).includes('deepest'));
     }
   }
+});
+
+test('zuri-shaped.wasm shapes text: Arabic joined and right to left, where zuri.wasm sets letters alone', async () => {
+  const font = read('examples/assets/NotoSansArabic-subset.ttf').toString('base64');
+  const zur = editor.compile(JSON.stringify({ zuri: 1, children: [
+    { type: 'FontAsset', name: 'Arabic', bytes: font },
+    { type: 'Artboard', width: 120, height: 60, children: [
+      { type: 'Text', asset: 'Arabic', text: 'بسم', size: 32, x: 10, y: 10, children: [{ type: 'Fill', color: '#ffffff' }] }] }] }));
+  const drawn = async (wasm) => {
+    const inst = (await loadRuntime(new URL(`../dist/${wasm}`, import.meta.url))).load(zur).instantiate();
+    inst.advance(0);
+    return [...inst.render(120, 60)];
+  };
+  const [plain, shaped] = [await drawn('zuri.wasm'), await drawn('zuri-shaped.wasm')];
+  assert.ok(plain.some((v) => v > 0) && shaped.some((v) => v > 0));
+  assert.notDeepEqual(shaped, plain);
 });

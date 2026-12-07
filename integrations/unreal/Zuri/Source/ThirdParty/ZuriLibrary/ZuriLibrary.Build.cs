@@ -15,7 +15,7 @@ public class ZuriLibrary : ModuleRules
 
 		// The system libraries are the ones rustc reports for each target (with Luau scripting,
 		// whose C++ needs the system C++ runtime):
-		//   cargo rustc -p zuri-ffi --release --features scripting --target <triple> --crate-type staticlib -- --print native-static-libs
+		//   cargo rustc -p zuri-ffi --release --features scripting,shaping --target <triple> --crate-type staticlib -- --print native-static-libs
 		string Library;
 		if (Target.Platform == UnrealTargetPlatform.Mac)
 		{

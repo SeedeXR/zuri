@@ -103,8 +103,8 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   font has not (a zero-width non-joiner says not to join). A runtime built with `shaping` shapes
   each run as HarfBuzz does, as Rive's: marks placed and composed, the font's features, complex
   scripts; and right to left (Arabic, Hebrew), in the order Unicode's bidirectional algorithm
-  gives, each paragraph the way its first letter goes. No runtime that ships has it yet: the
-  engines' libraries and a `zuri-shaped.wasm` are to come; a
+  gives, each paragraph the way its first letter goes. The Unity and Unreal libraries are
+  built with it, and so is the web package's `zuri-shaped.wasm` (docs/user/web.md); a
   subset font keeps the ligatures of the letters it keeps.
 - **Text on a path**: `"follow": "ring"` sets a Text along the outline of the Shape named
   `ring`, its baseline on the line and each letter turned to it. `position` (0..1) is
@@ -737,7 +737,9 @@ the glyphs for the characters the document's own texts use, plus the characters 
 (`"glyphs": ""` keeps only the document's). `examples/text.json` goes from 111 KB to 30 KB
 this way. Text the host sets at run time can only show characters that were kept, so
 list what it may need. Variable fonts stay variable. Fonts with CFF outlines (most
-`.otf`) are embedded whole for now. The subsetting is done by
+`.otf`) are embedded whole for now, and so is a font whose text a shaper would change (a
+combining mark; Arabic, Hebrew, an Indic script and the like): what is drawn of it is more than
+its characters' own glyphs. The subsetting is done by
 `zuri build` and the editor's export; compiling in the browser (`Runtime.compile`)
 embeds the whole font. The built file no longer says `glyphs`: a `.zur` that is dumped
 and rebuilt keeps the font it has.

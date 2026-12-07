@@ -1,7 +1,8 @@
-// Builds the three wasm variants and compiles the TypeScript wrapper into dist/.
+// Builds the four wasm variants and compiles the TypeScript wrapper into dist/.
 //   zuri-lite.wasm    shapes, animation, state machines, data binding (no text)
 //   zuri.wasm         + text                                  (the default player)
 //   zuri-editor.wasm  + JSON source compile / decompile / schema (authoring tools)
+//   zuri-shaped.wasm  + text shaped as HarfBuzz shapes it, right to left too (complex scripts)
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { brotliCompressSync } from 'node:zlib';
@@ -84,6 +85,7 @@ const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],
   ['zuri-editor.wasm', ['--features', 'json']],
+  ['zuri-shaped.wasm', ['--features', 'shaping']],
 ];
 // The wasm goes to npm: cargo-ship.sh keeps the build machine's paths out of it, and checks.
 const ship = join(repo, 'scripts', 'cargo-ship.sh');

@@ -16,7 +16,8 @@
     "./element": { "types": "./dist/element.d.ts", "default": "./dist/element.js" },
     "./zuri.wasm": "./dist/zuri.wasm",
     "./zuri-lite.wasm": "./dist/zuri-lite.wasm",
-    "./zuri-editor.wasm": "./dist/zuri-editor.wasm"
+    "./zuri-editor.wasm": "./dist/zuri-editor.wasm",
+    "./zuri-shaped.wasm": "./dist/zuri-shaped.wasm"
   },
   "files": ["dist", "README.md"],
   "publishConfig": { "access": "public" },

@@ -21,10 +21,11 @@ PLUGIN="$ROOT/integrations/unreal/Zuri"
 DEST="$PLUGIN/Source/ThirdParty/ZuriLibrary"
 
 # build <rust-triple> [features]: prints the directory holding the built archive.
-# Luau scripting is in the Mac and Win64 libraries; not yet in Linux's: `cc` builds Luau
-# against libstdc++, and Unreal's Linux toolchain links a libc++ of its own (untried).
+# Every one shapes text (`shaping`). Luau scripting is in the Mac and Win64 libraries; not yet
+# in Linux's: `cc` builds Luau against libstdc++, and Unreal's Linux toolchain links a libc++
+# of its own (untried).
 build() {
-    bash "$ROOT/scripts/cargo-ship.sh" rustc --manifest-path "$ROOT/Cargo.toml" -p zuri-ffi --release --features "${2-scripting}" --target "$1" --crate-type staticlib >&2
+    bash "$ROOT/scripts/cargo-ship.sh" rustc --manifest-path "$ROOT/Cargo.toml" -p zuri-ffi --release --features "${2-scripting,shaping}" --target "$1" --crate-type staticlib >&2
     echo "$ROOT/target/$1/release"
 }
 
@@ -52,7 +53,7 @@ for platform in "$@"; do
             ;;
         linux)
             rm -rf "$DEST/lib/Linux" && mkdir -p "$DEST/lib/Linux"
-            cp "$(build x86_64-unknown-linux-gnu text)/libzuri.a" "$DEST/lib/Linux/libzuri.a"
+            cp "$(build x86_64-unknown-linux-gnu shaping)/libzuri.a" "$DEST/lib/Linux/libzuri.a"
             ;;
         *)
             echo "unknown platform '$platform' (expected mac, win64 or linux)" >&2
