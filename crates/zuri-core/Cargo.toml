@@ -12,6 +12,10 @@ default = []
 json = ["dep:serde_json", "dep:serde"]
 # Text nodes (glyph outlines from embedded TTF/OTF fonts).
 text = ["dep:ttf-parser"]
+# Text shaped as HarfBuzz shapes it (rustybuzz): complex scripts, marks, a font's features. About
+# 170 KB of wasm (brotli), so a web build of its own (`zuri-shaped.wasm`), and the engines'
+# libraries (both to come: memory/todo.md, "Shaping").
+shaping = ["text", "dep:rustybuzz"]
 # Luau scripts (docs/dev/scripting.md): C++, so never in the lite build.
 scripting = ["dep:mlua", "dep:ed25519-compact"]
 # The same scripts, with Luau inside a WebAssembly sandbox (Pulley, wasmtime's interpreter)
@@ -24,6 +28,7 @@ scripting-isolated = ["dep:wasmtime", "dep:ed25519-compact"]
 serde_json = { version = "1", features = ["unbounded_depth"], optional = true }
 serde = { version = "1", optional = true }
 ttf-parser = { workspace = true, optional = true }
+rustybuzz = { version = "0.20.1", default-features = false, features = ["std"], optional = true }
 # (`send`: an Instance with scripts can still go to another thread.)
 mlua = { version = "0.12", features = ["luau", "vendored", "send"], optional = true }
 # A script's signature, checked where a host runs only signed ones (MIT, no dependencies).

@@ -53,6 +53,9 @@ if grep -q '^mlua' <<<"$tree"; then
 fi
 # And the editor's wasm build (authoring, without scripting): it keeps a scene's scripts.
 cargo test -p zuri-core --lib --features json -q 2>&1 | grep -E "^test result|FAILED|panicked|^error" ; [[ ${PIPESTATUS[0]} == 0 ]]
+# Shaped text (`shaping`, rustybuzz): lint-clean, and the text tests with its own goldens where they differ.
+cargo clippy -q -p zuri-core --all-targets --features shaping,json -- -D warnings
+cargo test -p zuri-core --features shaping,json --lib --test runtime -q 2>&1 | grep -E "^test result|FAILED|panicked|^error" ; [[ ${PIPESTATUS[0]} == 0 ]]
 
 if [[ "${1:-}" == "--fast" ]]; then
   printf '\n\033[32mOK (fast)\033[0m\n'

@@ -100,7 +100,10 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   ligatures: `liga`, `clig`, `rlig`, as HarfBuzz and so Rive set them) are joined within a
   Run: "fi" in a font that has it is one glyph (each letter still counts for a Modifier, and
   the ligature gets the mean of its letters' change, as Rive's), never across a character the
-  font has not (a zero-width non-joiner says not to join); a
+  font has not (a zero-width non-joiner says not to join). A runtime built with `shaping` shapes
+  each run as HarfBuzz does, as Rive's: marks placed and composed, the font's features, complex
+  scripts set left to right (right to left is to come). No runtime that ships has it yet: the
+  engines' libraries and a `zuri-shaped.wasm` are to come; a
   subset font keeps the ligatures of the letters it keeps.
 - **Text on a path**: `"follow": "ring"` sets a Text along the outline of the Shape named
   `ring`, its baseline on the line and each letter turned to it. `position` (0..1) is

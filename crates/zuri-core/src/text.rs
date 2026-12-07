@@ -87,6 +87,7 @@ fn features<'a>(table: LayoutTable<'a>, tags: &[&[u8; 4]]) -> Vec<Lookup<'a>> {
 // kern it against the ligature's glyph if a font shows that it matters. And a lookup's flags are
 // not read: a mark between its letters keeps them apart (HarfBuzz passes it where the lookup
 // ignores marks); read `lookup.flags` and GDEF's classes if accented ligatures come up.
+#[cfg(not(feature = "shaping"))]
 fn join(glyphs: &mut [Glyph], heads: &mut [usize], span: std::ops::Range<usize>, lookups: &[Vec<LigatureSubstitution>], face: &Face, scale: f32) {
     for lookup in lookups {
         for g in span.clone() {
@@ -128,6 +129,73 @@ fn join(glyphs: &mut [Glyph], heads: &mut [usize], span: std::ops::Range<usize>,
             for n in joined {
                 (glyphs[*n].2, glyphs[*n].3, glyphs[*n].4) = (None, 0.0, 0.0);
             }
+        }
+    }
+}
+
+/// The characters of one span (`glyphs[span]`) shaped as HarfBuzz shapes them (rustybuzz, script
+/// and direction guessed), each glyph on the character of its cluster: a character's first glyph
+/// is its own (`nudge`: where it is from the character's place), the rest in `extra` (each with
+/// where it is); a character with none (one a ligature joined) is a part of the one before it
+/// that has one (`heads`). A new line, and a character the font has not, draw nothing.
+// ponytail: a variable font's coordinates are those its Face has (rustybuzz reads its features
+// at the default); clusters by character, which a Modifier counts as it does unshaped.
+#[cfg(feature = "shaping")]
+fn shape(face: &Face, scale: f32, glyphs: &mut [Glyph], span: std::ops::Range<usize>, heads: &mut [usize], nudge: &mut [(f32, f32)], extra: &mut Extra) {
+    let text: String = glyphs[span.clone()].iter().map(|g| g.1).collect();
+    // (A cluster is where its character begins in the text, in bytes.)
+    let mut at = vec![0; text.len() + 1];
+    for (n, (byte, _)) in text.char_indices().enumerate() {
+        at[byte] = n;
+    }
+    let mut buffer = rustybuzz::UnicodeBuffer::new();
+    buffer.push_str(&text);
+    buffer.set_cluster_level(rustybuzz::BufferClusterLevel::Characters);
+    buffer.guess_segment_properties();
+    let shaped = rustybuzz::shape(&rustybuzz::Face::from_face(face.clone()), &[], buffer);
+    for g in span.clone() {
+        (glyphs[g].2, glyphs[g].3) = (None, 0.0);
+    }
+    // Each character's pen, its advance as the font has it (a glyph the shaper gave none, a
+    // mark, none), and whether a glyph of the shaper's is of it at all.
+    let (mut pen, mut plain, mut had) = (vec![0.0f32; span.len()], vec![0.0f32; span.len()], vec![false; span.len()]);
+    for (info, place) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
+        let n = at[info.cluster as usize];
+        let g = span.start + n;
+        had[n] = true;
+        if info.glyph_id == 0 || glyphs[g].1 == '\n' {
+            continue;
+        }
+        let (id, dx, dy) = (GlyphId(info.glyph_id as u16), pen[n] + place.x_offset as f32 * scale, place.y_offset as f32 * scale);
+        match glyphs[g].2 {
+            None => (glyphs[g].2, nudge[g]) = (Some(id), (dx, dy)),
+            Some(_) => extra.push((g, id, dx, dy)),
+        }
+        pen[n] += place.x_advance as f32 * scale;
+        glyphs[g].3 += place.x_advance as f32 * scale;
+        if place.x_advance != 0 {
+            plain[n] += face.glyph_hor_advance(id).unwrap_or(0) as f32 * scale;
+        }
+    }
+    // (A mark the shaper gave no room takes no letter spacing before it: it stands where its anchor
+    // puts it.)
+    for glyph in &mut glyphs[span.clone()] {
+        if glyph.2.is_some() && glyph.3 == 0.0 {
+            glyph.4 = 0.0;
+        }
+    }
+    for g in span.clone() {
+        let n = g - span.start;
+        // What the shaper moved a character's advance by (its kerning) goes on the character after
+        // it, where Zuri keeps what comes before one: a line that ends there ends where its last
+        // letter does, not with its kerning against what wrapping dropped.
+        if g + 1 < span.end {
+            glyphs[g + 1].4 += glyphs[g].3 - plain[n];
+        }
+        glyphs[g].3 = plain[n];
+        // (One the shaper merged into the cluster before it, a ligature's part, is of that one.)
+        if !had[n] && glyphs[g].1 != '\n' {
+            heads[g] = (span.start..g).rev().find(|before| glyphs[*before].2.is_some()).unwrap_or(g);
         }
     }
 }
@@ -338,6 +406,10 @@ const SLACK: f32 = 1e-3;
 /// line: its kerning against the glyph before it, and that one's letter spacing).
 type Glyph = (usize, char, Option<GlyphId>, f32, f32);
 
+/// The glyphs a shaped character has past its first (a mark, a part): the character, the glyph,
+/// and where it is from the character's place.
+type Extra = Vec<(usize, GlyphId, f32, f32)>;
+
 /// `layout` at the sizes given.
 fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn Fn(f32) -> Option<(P, f32)>>) -> Laid {
     let Frame { width, height, align, line_height, .. } = frame;
@@ -358,7 +430,11 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
                 }
             }
             let scale = span.size / face.units_per_em() as f32;
+            // (Shaped, the font's kerning is the shaper's.)
+            #[cfg(not(feature = "shaping"))]
             let kern = kerning(&face);
+            #[cfg(feature = "shaping")]
+            let kern = |_: GlyphId, _: GlyphId| 0;
             Some((face, scale, kern))
         })
         .collect();
@@ -390,13 +466,39 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
     }
     // Standard ligatures, a span at a time (its glyphs are one stretch): `heads`, for each
     // glyph, the ligature it is of.
+    // Shaped (with `shaping`), each span by the shaper: `nudge`, where a character's glyph is from
+    // its place, and `extra`, the glyphs past a character's first (each with where it is).
     let mut heads: Vec<usize> = (0..glyphs.len()).collect();
-    for (i, face) in faces.iter().enumerate() {
-        if let Some((face, scale, _)) = face {
-            let start = glyphs.iter().position(|g| g.0 == i).unwrap_or(0);
-            let end = start + glyphs[start..].iter().take_while(|g| g.0 == i).count();
+    #[allow(unused_mut)]
+    let (mut nudge, mut extra): (Vec<(f32, f32)>, Extra) = (vec![(0.0, 0.0); glyphs.len()], Vec::new());
+    // (Shaped, spans in one font at one size, weight and axes are one: kerned and joined across
+    // them, as Zuri kerns across Runs.)
+    #[cfg(feature = "shaping")]
+    let alike = |a: usize, b: usize| {
+        let (a, b) = (&spans[a], &spans[b]);
+        std::ptr::eq(a.font, b.font) && a.size == b.size && a.weight == b.weight && a.axes == b.axes
+    };
+    let mut i = 0;
+    while i < spans.len() {
+        #[allow(unused_mut)]
+        let mut last = i;
+        #[cfg(feature = "shaping")]
+        while last + 1 < spans.len() && alike(i, last + 1) {
+            last += 1;
+        }
+        let start = glyphs.iter().position(|g| (i..=last).contains(&g.0)).unwrap_or(glyphs.len());
+        let end = start + glyphs[start..].iter().take_while(|g| (i..=last).contains(&g.0)).count();
+        if let Some((face, scale, _)) = &faces[i] {
+            #[cfg(feature = "shaping")]
+            shape(face, *scale, &mut glyphs, start..end, &mut heads, &mut nudge, &mut extra);
+            // (In the order of their characters, for the drawing to find each one's: stable,
+            // a character's own in the shaper's order.)
+            #[cfg(feature = "shaping")]
+            extra.sort_by_key(|e| e.0);
+            #[cfg(not(feature = "shaping"))]
             join(&mut glyphs, &mut heads, start..end, &ligatures(face), face, *scale);
         }
+        i = last + 1;
     }
     let typed = glyphs.len();
     // (What each ligature joined, for the Modifiers: Rive's gives a glyph the mean of its
@@ -467,8 +569,11 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
         // (Dots left in `glyphs` from a try that did not fit are on no line.)
         for on in (0..=line.len()).rev() {
             // (Not between a ligature and what it joined: the dots kerned against the ligature
-            // may fit where after its parts they do not, and what it joined would be nowhere.)
-            if line.get(on).is_some_and(|n| heads.get(*n).is_some_and(|head| head != n && line[..on].contains(head))) {
+            // may fit where after its parts they do not, and what it joined would be nowhere. Nor
+            // between a letter and a mark of it, which takes no room: the letter would lose it.)
+            let part = |n: &usize| heads.get(*n).is_some_and(|head| head != n && line[..on].contains(head));
+            let mark = |n: &usize| *n < typed && glyphs[*n].2.is_some() && glyphs[*n].3 == 0.0 && on > 0;
+            if line.get(on).is_some_and(|n| part(n) || mark(n)) {
                 continue;
             }
             line.truncate(on);
@@ -595,19 +700,31 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
             let left = 1.0 + (m.opacity - 1.0) * c;
             alpha *= if left > 0.0 { left.min(1.0) } else { 0.0 };
         }
-        let flat = change.mul(&Mat::trs(x, base, 0.0, *scale, -*scale));
-        let to = match along.map(|along| (along(x), along(x + advance))) {
-            None => flat,
-            // It stands on the line from where it starts to where it ends.
-            Some((Some((a, facing)), Some((b, _)))) => {
-                let degrees = if a == b { facing } else { (b.y - a.y).atan2(b.x - a.x).to_degrees() };
-                // (From where the glyph starts, first: unchanged it is at 0 there, to the last bit.)
-                Mat::trs(a.x, a.y, degrees, 1.0, 1.0).mul(&Mat { tx: -x, ..Mat::IDENTITY }.mul(&flat))
-            }
-            Some(_) => continue,
-        };
+        // Its glyph, where the shaper put it, and those it has past that (marks, parts).
         let before = out[i].len();
-        face.outline_glyph(glyph, &mut Builder { out: &mut out[i], to, cur: P::default() });
+        // (The dots of an ellipsis came after the shaping: unmoved.)
+        let (dx, dy) = nudge.get(g).copied().unwrap_or_default();
+        let own = std::iter::once((glyph, dx, dy));
+        let more = &extra[extra.partition_point(|e| e.0 < g)..extra.partition_point(|e| e.0 <= g)];
+        // (Off a path, the character is left whole: its marks with it.)
+        if along.is_some_and(|along| along(x).is_none() || along(x + advance).is_none()) {
+            continue;
+        }
+        for (glyph, dx, dy) in own.chain(more.iter().map(|e| (e.1, e.2, e.3))) {
+            let x = x + dx;
+            let flat = change.mul(&Mat::trs(x, base - dy, 0.0, *scale, -*scale));
+            let to = match along.map(|along| (along(x), along(x + advance))) {
+                None => flat,
+                // It stands on the line from where it starts to where it ends.
+                Some((Some((a, facing)), Some((b, _)))) => {
+                    let degrees = if a == b { facing } else { (b.y - a.y).atan2(b.x - a.x).to_degrees() };
+                    // (From where the glyph starts, first: unchanged it is at 0 there, to the last bit.)
+                    Mat::trs(a.x, a.y, degrees, 1.0, 1.0).mul(&Mat { tx: -x, ..Mat::IDENTITY }.mul(&flat))
+                }
+                Some(_) => continue,
+            };
+            face.outline_glyph(glyph, &mut Builder { out: &mut out[i], to, cur: P::default() });
+        }
         match tints.last_mut() {
             _ if modifiers.is_empty() => {}
             Some((span, same, stretch)) if *span == i && *same == alpha => stretch.extend_from_slice(&out[i][before..]),
@@ -627,6 +744,34 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
 #[cfg(test)]
 mod tests {
     #[test]
+    #[cfg(feature = "shaping")]
+    fn shaping_composes_marks_and_joins_letters() {
+        // Shaped as HarfBuzz shapes them: e and a combining acute are the é the font has (its
+        // outline exactly, and its box).
+        let font = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/assets/Outfit.ttf")).unwrap();
+        let laid = |text: &str| {
+            let span = super::Span { font: &font, text, size: 20.0, weight: 400.0, axes: ["", ""], spacing: 0.0 };
+            let frame = super::Frame { width: 0.0, height: 0.0, align: 0, vertical: 0, line_height: 0.0, paragraph: 0.0, overflow: 0, nowrap: true };
+            super::layout(&[span], frame, &[], None)
+        };
+        let outline = |text: &str| laid(text).0.concat();
+        assert_eq!(outline("e\u{301}"), outline("\u{e9}"));
+        assert_eq!(laid("e\u{301}").1, laid("\u{e9}").1);
+        // A run after an empty one of the same font is shaped too: as it is alone.
+        let runs = |texts: [&str; 2], spacing: f32| {
+            let span = |text| super::Span { font: &font, text, size: 20.0, weight: 400.0, axes: ["", ""], spacing };
+            let frame = super::Frame { width: 0.0, height: 0.0, align: 0, vertical: 0, line_height: 0.0, paragraph: 0.0, overflow: 0, nowrap: true };
+            super::layout(&texts.map(span), frame, &[], None)
+        };
+        assert_eq!(runs(["", "AV"], 0.0).1, laid("AV").1);
+        // A mark that is no part of a composed letter (x and an acute: no font has an x acute)
+        // stands where its anchor puts it, with letter spacing too, and takes no room.
+        assert_eq!(runs(["x\u{301}", ""], 4.0).0, runs(["x\u{301}", ""], 0.0).0);
+        assert_eq!(laid("x\u{301}").1, laid("x").1);
+    }
+
+    #[test]
+    #[cfg(not(feature = "shaping"))]
     fn standard_ligatures_join_letters_within_a_span() {
         // Outfit's `liga`: f before i is one glyph (261). Not across a space, a new line, or
         // from one span to another; and in "ffi", the first two.

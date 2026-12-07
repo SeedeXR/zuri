@@ -17,6 +17,19 @@ Last updated: 2026-11-30 (audited against the tree on 2026-11-16).
 rules, blend modes, feathers, fit, font subsetting, blend states and transitions, bones and IK,
 nine-slice, elastic keys as Rive's, clips by a group, margins and absolute places, scripting's
 safety, the owner's fidelity study. Partly done, and what each lacks:
+- Shaping (the owner's choice, 2026-12-07; rustybuzz 0.20.1, MIT, on the ttf-parser 0.25 Zuri
+  has: 169.5 KB brotli in wasm alone, so a build of its own): (1, in since 2026-12-07) a `shaping` feature of
+  zuri-core: each span shaped by rustybuzz (script and direction guessed), its glyphs put back on
+  the characters by their clusters (one or more glyphs to a character, a ligature's parts empty
+  as `join` leaves them), marks at their offsets; scripts set left to right first, tested on an
+  OFL font that needs it (Devanagari or the like, in `examples/assets` with its licence);
+  (2) right to left: Arabic and Hebrew, the runs of a line laid out in their own order (a
+  simple bidi: by the span's direction; numbers within RTL as a `ponytail:`); (3) the builds:
+  `zuri-shaped.wasm` (text + shaping) beside `zuri.wasm` in `packages/web/scripts/build.mjs`, the
+  web player's option to load it, the Unity and Unreal libraries built with it; a font subset for a
+  shaped build keeps what the shaper may make of the text (compositions like é from e and its mark,
+  through cmap; GDEF), or the font whole; (4) the importer's
+  measure of a Text placed by a point, where it is shaped (its `joins`/`alone` rules).
 - Rich text: shaping for complex scripts and contextual alternates (standard ligatures came in
   on 2026-12-07: `liga`, `clig`, `rlig`; a Range counting its own units the same day; several
   ranges with Rive's modes and clamp on 2026-12-06: `Range`; justified lines on 2026-12-05:

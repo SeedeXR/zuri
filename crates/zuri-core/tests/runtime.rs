@@ -32,23 +32,45 @@ fn frame(inst: &mut Instance, w: u32, h: u32) -> Vec<u8> {
 /// Compare against `tests/golden/<name>.png`. Run with `ZURI_BLESS=1` to (re)write goldens.
 /// Tolerance absorbs last-bit differences in libm trig between platforms, nothing more.
 fn golden(name: &str, w: u32, h: u32, px: &[u8]) {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden").join(format!("{name}.png"));
-    if std::env::var("ZURI_BLESS").as_deref() == Ok("1") {
-        let mut enc = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(&path).unwrap()), w, h);
-        enc.set_color(png::ColorType::Rgba);
-        enc.set_depth(png::BitDepth::Eight);
-        enc.write_header().unwrap().write_image_data(px).unwrap();
+    // (Shaped, a text may stand a fraction of a pixel elsewhere than Zuri's own kerning puts it:
+    // its golden is `{name}_shaped.png` where there is one, blessed only where the two differ.)
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+    let shaped = dir.join(format!("{name}_shaped.png"));
+    let path = if cfg!(feature = "shaping") && shaped.exists() { shaped.clone() } else { dir.join(format!("{name}.png")) };
+    if cfg!(feature = "shaping") && std::env::var("ZURI_BLESS").as_deref() == Ok("1") {
+        // (And one no longer needed, the two alike again, goes.)
+        if differs(&dir.join(format!("{name}.png")), name, w, h, px) * 2000 >= px.len() {
+            write_png(&shaped, w, h, px);
+        } else {
+            let _ = std::fs::remove_file(&shaped);
+        }
         return;
     }
+    if std::env::var("ZURI_BLESS").as_deref() == Ok("1") {
+        write_png(&path, w, h, px);
+        return;
+    }
+    let off = differs(&path, name, w, h, px);
+    assert!(off * 2000 < px.len(), "{name}: {off} channel values differ from the golden by more than 3");
+}
+
+fn write_png(path: &std::path::Path, w: u32, h: u32, px: &[u8]) {
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path).unwrap()), w, h);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header().unwrap().write_image_data(px).unwrap();
+}
+
+/// How many channel values of `px` differ from the golden at `path` by more than 3.
+fn differs(path: &std::path::Path, name: &str, w: u32, h: u32, px: &[u8]) -> usize {
     let mut reader =
-        png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap_or_else(|_| panic!("missing golden {name}.png; run with ZURI_BLESS=1"))))
+        png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).unwrap_or_else(|_| panic!("missing golden {name}.png; run with ZURI_BLESS=1"))))
             .read_info()
             .unwrap();
     let mut want = vec![0; reader.output_buffer_size().unwrap()];
     let info = reader.next_frame(&mut want).unwrap();
     assert_eq!((info.width, info.height), (w, h), "{name}: size changed");
-    let off = px.iter().zip(&want).filter(|(a, b)| a.abs_diff(**b) > 3).count();
-    assert!(off * 2000 < px.len(), "{name}: {off} channel values differ from the golden by more than 3");
+    px.iter().zip(&want).filter(|(a, b)| a.abs_diff(**b) > 3).count()
 }
 
 fn alpha_sum(px: &[u8]) -> u64 {

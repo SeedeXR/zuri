@@ -5,6 +5,49 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-07 18:16:23 - Session 5 (continued): shaping, stage 1 (a `shaping` feature)
+
+**The owner's choices (2026-12-07).** The next large gap: complex-script shaping. rustybuzz 0.20.1
+(MIT, on the ttf-parser 0.25 Zuri has) measured 169.5 KB brotli in wasm alone (zuri.wasm, the text
+build, is 148 KB): a 4th web build, `zuri-shaped.wasm`, beside an unchanged `zuri.wasm`; the
+engines' libraries always shape. The plan is the todo's four stages.
+
+**Done (stage 1).** `shaping` (zuri-core, `text` + rustybuzz): `text::shape` shapes each run of
+spans alike (one font, size, weight and axes: kerned across them, as Zuri kerns across Runs) at the
+character cluster level, script and direction guessed; each glyph goes on its cluster's character
+(the first its own, offset by `nudge`; the rest in `extra`, drawn relative to it); a character with
+none is a part of the one before (`heads`, as `join`'s); glyph 0 and a new line draw nothing. What
+the shaper moved a glyph's advance by (kerning, mostly) goes on the next character, where Zuri keeps
+what comes before one (a line ends at its last letter). `join` and Zuri's kerning are not used
+shaped. Right to left lays out in logical order still (stage 2). Shaped builds compare against a
+`{name}_shaped.png` golden where one exists (blessed only where the picture differs: `card` and
+`text_settled`, a fraction of a pixel: Zuri's own kerning and HarfBuzz's differ on a pair or two of
+Outfit). verify.sh lints and tests the core with `shaping`.
+
+**Verified.** `text.rs: shaping_composes_marks_and_joins_letters` (e and a combining acute shaped are
+Outfit's é, its outline and box exactly; with `shape` doing nothing, the mutant, they are not); the
+runtime tests shaped (kerning across Runs, a line's end, the goldens). The text and lite builds are
+unchanged (no rustybuzz there: `zuri.wasm` 147,177).
+
+**Reviews.** Code review (high): a merged run started at the wrong glyph when an earlier span of it
+was empty (fixed: the first glyph of the run; tested: "" then "AV" lays out as "AV" alone); a
+character the shaper gave a glyph it had not (glyph 0) was made a ligature's part (fixed: `had`,
+only characters with no glyph of the shaper's at all are parts; ponytail: untested, it shows only
+in a Modifier's coverage of a character the font lacks); a mark took letter spacing before it
+(fixed: zero-advance marks take none; tested, x and an acute with spacing 4 and 0 draw the same,
+the mutant fails; Outfit has no dot below, the first try of the test tested nothing); a mark's own
+hmtx advance counted in `plain` (fixed; the mutant is equivalent for Outfit, whose marks have
+none); the ellipsis could cut between a letter and its mark (fixed: no cut before a zero-advance
+mark); a stale `_shaped` golden when a blessing came out the same as the plain one (fixed: removed);
+`extra` searched linearly per glyph (fixed: sorted, `partition_point`); a character half off a path
+drew its marks anyway (fixed: skipped whole); docs implied a runtime shipped shaping (fixed: none
+does yet). Deferred to stage 3 (todo): the importer's font subset keeps only the text's characters,
+so a shaped build could miss a composed glyph (é from e and its mark) or GDEF. Ponytail: a test
+helper renamed (`compare` to `differs`); the `nudge` allocation in unshaped builds kept (one Vec,
+and one code path).
+
+---
+
 ## 2026-12-07 16:44:57 - Session 5 (continued): the pointer hold's two untested fixes, tested
 
 **Done.** The two changes to the pointer's hold that 9e2dc78 made from review had no test of
