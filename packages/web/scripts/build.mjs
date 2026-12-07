@@ -86,8 +86,9 @@ mkdirSync(dist, { recursive: true });
 // part alone in one. Raised to 92,400 for gamepad Listeners (on 2026-12-08, Rive's: what a
 // Listener's GamepadInputs hear, read with the file): 92,041, 578 more, before the C ABI's
 // entry points for them (the host's gamepads) are in; with room for CI's Windows build, which
-// measured 159 more than here (91,622 for 91,463).
-const LITE_LIMIT = 92_400; // bytes, brotli: a tripwire, not the budget (100 KB)
+// measured 159 more than here (91,622 for 91,463). Raised to 92,600 for a gamepad's values in
+// a Listener's acts (`padValue`, each act's own): 92,205, 85 more.
+const LITE_LIMIT = 92_600; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

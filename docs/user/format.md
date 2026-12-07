@@ -555,7 +555,12 @@ A state machine decides which animations play, in response to data.
   the right, 4 and 5 the triggers), each change; `connected` or `disconnected`. With `"raw":
   true` the slot is the device's own. With none, it hears every gamepad event:
   `{ "type": "Listener", "event": "gamepad", "target": "menu", "input": "go", "action": "fire",
-  "children": [ { "type": "GamepadInput", "gamepad": "button", "slot": 0 } ] }`.
+  "children": [ { "type": "GamepadInput", "gamepad": "button", "slot": 0 } ] }`. With a
+  `padValue` its `set` or `add` takes a value of the gamepad it heard in place of its `value`:
+  `pressed` (its button `padIndex`, 1 or 0), `button` (that button's value), `axis` (its axis
+  `padIndex`) or `changed` (the value that changed), the device's own numbers, as Rive's: a stick
+  driving a Property. Each Action of the Listener can read one of its own (or keep its `value`);
+  into a bool, a value of half or more is 1.
 - A Listener with `"event": "keyDown"` (or `keyUp`) reacts to a key the host reports:
   `{ "type": "Listener", "event": "keyDown", "key": "Enter", "input": "submit", "action": "fire" }`.
   `key` is the key's name as the web's `KeyboardEvent.key` gives it (`"Enter"`,

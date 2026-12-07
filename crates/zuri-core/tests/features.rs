@@ -7897,3 +7897,41 @@ fn gamepad_listeners_hear_buttons_axes_and_connections_from_the_focus() {
     assert!(inst.gamepad_update(3, &[(false, 0, 1.0)]));
     assert_eq!(n(&mut inst), 221.0, "only its connection");
 }
+
+#[test]
+fn a_gamepad_listener_sets_a_property_from_the_gamepad() {
+    // Heard on the left stick across (axis 0): `x` set to the right stick across (axis 2), `t` to
+    // the left trigger's value (button 6), `on` (a bool) to it at half or more, and `mode` to 2
+    // (its Action's own value, though the others read the gamepad).
+    let file = load(
+        r##"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "x", "valueType": "number" },
+            { "type": "Property", "name": "t", "valueType": "number" }, { "type": "Property", "name": "on", "valueType": "bool" },
+            { "type": "Property", "name": "mode", "valueType": "number" } ] },
+          { "type": "Node", "name": "pad", "children": [ { "type": "Focus" } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+            { "type": "Listener", "event": "gamepad", "target": "pad", "input": "x", "action": "set", "padValue": "axis", "padIndex": 2, "children": [
+              { "type": "GamepadInput", "gamepad": "axis", "slot": 0 },
+              { "type": "Action", "input": "t", "action": "set", "padValue": "button", "padIndex": 6 },
+              { "type": "Action", "input": "on", "action": "set", "padValue": "button", "padIndex": 6 },
+              { "type": "Action", "input": "mode", "action": "set", "value": 2 } ] } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    assert!(inst.focus(Some("pad")));
+    inst.gamepad_connected(1, true, &[0.0; 17], &[0.0; 6]);
+    assert!(inst.gamepad_update(1, &[(true, 2, -0.75), (false, 6, 0.7), (true, 0, 0.1)]));
+    inst.advance(0.0);
+    let got = |inst: &Instance| [inst.number("x"), inst.number("t"), inst.number("mode")];
+    assert_eq!((got(&inst), inst.number("on")), ([Some(-0.75), Some(0.7), Some(2.0)], Some(1.0)));
+    // (A `padValue` is for a `gamepad` Listener's set or add.)
+    let refused = |more: &str| {
+        let src = format!(
+            r#"{{ "zuri": 1, "children": [ {{ "type": "Artboard", "width": 10, "height": 10, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "x", "valueType": "number" }} ] }},
+              {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [ {{ "type": "State", "name": "idle" }} ] }},
+                {{ "type": "Listener", "event": "keyDown", "input": "x", {more} }} ] }} ] }} ] }}"#
+        );
+        json::compile(&src, &|_| unreachable!()).and_then(|o| File::load(&format::write(&o, 0).unwrap())).is_err()
+    };
+    assert!(refused(r#""action": "set", "padValue": "axis""#) && refused(r#""action": "set", "padIndex": 1"#));
+}

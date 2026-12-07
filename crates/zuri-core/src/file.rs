@@ -112,11 +112,15 @@ pub struct Cond {
     pub with: Option<usize>,
 }
 /// A change to a view-model Property: `action` indexes the schema's enum (set, toggle, fire, add).
+#[derive(Clone, Copy)]
 pub struct Act {
     /// The Property it changes; the Event it reports, for an `action` of 4.
     pub slot: usize,
     pub action: u32,
     pub value: f32,
+    /// In a `gamepad` Listener, what of the gamepad it takes in place of `value` (`padValue`,
+    /// `padIndex`; 0: its own value).
+    pub pad: (u32, u32),
 }
 pub struct Transition {
     pub to: usize,
@@ -923,7 +927,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             // (Its Event, reported as an act of its own (4): the owner's, then its Emits', in order.)
             let ty = objects[a as usize].type_key;
             if a == owner || ty == t::EMIT_NODE {
-                list.extend(o(a).uint(p::EMIT).map(|e| Act { slot: e as usize, action: 4, value: 0.0 }));
+                list.extend(o(a).uint(p::EMIT).map(|e| Act { slot: e as usize, action: 4, value: 0.0, pad: (0, 0) }));
             }
             if a != owner && ty != t::ACTION_NODE {
                 continue;
@@ -941,7 +945,12 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             if (action == 2) != (ty == 2) || matches!(ty, 3 | 4) || action > 3 {
                 bail!("{}: 'action' cannot be applied to a Property of that type", describe(objects, a as usize));
             }
-            list.push(Act { slot, action, value: f(o(a), p::VALUE) });
+            // (A gamepad's value for a `set` or an `add`; an index only for what it reads.)
+            let pad = (u(o(a), p::PAD_VALUE), u(o(a), p::PAD_INDEX));
+            if pad.0 != 0 && !matches!(action, 0 | 3) || pad.1 != 0 && !matches!(pad.0, 1..=3) {
+                bail!("{}: 'padValue' is for a `set` or `add`, 'padIndex' for a padValue of pressed, button or axis", describe(objects, a as usize));
+            }
+            list.push(Act { slot, action, value: f(o(a), p::VALUE), pad });
         }
         Ok(list)
     };
@@ -1012,7 +1021,11 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                         ease: [f(o(tr), p::EASE_X1), f(o(tr), p::EASE_Y1), f(o(tr), p::EASE_X2), f(o(tr), p::EASE_Y2)],
                         pause: u(o(tr), p::PAUSE) != 0,
                         chance: f(o(tr), p::CHANCE),
-                        acts: acts(tr)?,
+                        acts: acts(tr)?
+                            .into_iter()
+                            .map(|a| if a.pad.0 != 0 { Err(()) } else { Ok(a) })
+                            .collect::<std::result::Result<_, _>>()
+                            .or_else(|_| bail!("{}: 'padValue' is for a `gamepad` Listener's Actions", describe(objects, tr as usize)))?,
                     });
                 }
                 let kind = u(o(s), p::KIND);
@@ -1118,10 +1131,11 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                 bail!("{}: 'stopPropagation' is for a `capture` Listener of `down`", describe(objects, l as usize));
             }
             let pads: Vec<[u32; 4]> = kids(l, t::GAMEPAD_INPUT).map(|g| [p::GAMEPAD, p::SLOT, p::PHASE, p::RAW].map(|key| u(o(g), key))).collect();
-            if !pads.is_empty() && event != EVENT_GAMEPAD {
-                bail!("{}: a GamepadInput is for a `gamepad` Listener", describe(objects, l as usize));
+            let acts = acts(l)?;
+            if (!pads.is_empty() || acts.iter().any(|a| a.pad.0 != 0)) && event != EVENT_GAMEPAD {
+                bail!("{}: a GamepadInput, and 'padValue', are for a `gamepad` Listener", describe(objects, l as usize));
             }
-            listeners.push(Listener { target, watch, hears, key: key.map(Arc::from), event, acts: acts(l)?, align, focus, capture, stop, pads });
+            listeners.push(Listener { target, watch, hears, key: key.map(Arc::from), event, acts, align, focus, capture, stop, pads });
         }
         out.machines.push(Machine { name: o(m).str(p::NAME).unwrap_or("").to_string(), layers, listeners });
     }

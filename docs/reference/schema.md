@@ -670,6 +670,8 @@ Changes a view-model Property when the Transition or Listener it is in fires. Li
 | `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by, or a Cue fires. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
 | `action` | `set` `toggle` `fire` `add` | `set` | What a Listener or Action does to its input: set it to `value`, toggle a bool, fire a trigger, or add `value`. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
+| `padValue` | `none` `pressed` `button` `axis` `changed` | `none` | A `gamepad` Listener's, or an Action's in one: what its `set` or `add` takes in place of its `value`, of the gamepad it heard (Rive's): whether its button `padIndex` is pressed (1 or 0), that button's value (0 to 1), its axis `padIndex` (-1 to 1), or the value that `changed`; into a bool, 1 at half or more. (A runtime from before it sets `value`.) |
+| `padIndex` | integer | `0.0` | With a `padValue` of `pressed`, `button` or `axis`: which button or axis, by the device's own number. |
 
 ## Range
 
@@ -781,6 +783,8 @@ Turns a pointer event on `target`, a key, an Event reported, or a change of a vi
 | `hears` | string |  | Listener with event `event`: the name of the Event it hears, reported by its `target` (a NestedArtboard: an Event of what it plays, as Rive's event listener on a nested artboard) or, with no `target`, by this artboard (a Cue, a Transition or a Listener of its). |
 | `capture` | boolean | `false` | Key or pointer Listener with a `target`: heard before what is inside its target, outermost first (Rive's capture phase). A key one naming its key takes the key, and nothing inside its target nor around it hears it (one of any key only watches); otherwise a key goes from the focus outwards, and the first object with a Listener that hears it takes it. A pointer one is heard before the rest; with `stopPropagation`, a press it hears is its own. |
 | `stopPropagation` | boolean | `false` | `capture` Listener of `down`: a press it hears is its own until it is let go: nothing inside its target, nor in a nested artboard there, hears the pointer till then (Rive's). |
+| `padValue` | `none` `pressed` `button` `axis` `changed` | `none` | A `gamepad` Listener's, or an Action's in one: what its `set` or `add` takes in place of its `value`, of the gamepad it heard (Rive's): whether its button `padIndex` is pressed (1 or 0), that button's value (0 to 1), its axis `padIndex` (-1 to 1), or the value that `changed`; into a bool, 1 at half or more. (A runtime from before it sets `value`.) |
+| `padIndex` | integer | `0.0` | With a `padValue` of `pressed`, `button` or `axis`: which button or axis, by the device's own number. |
 
 ## Event
 

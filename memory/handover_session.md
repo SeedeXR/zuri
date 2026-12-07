@@ -5,6 +5,33 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 02:30:42 - Session 5 (continued): gamepad listeners, stage 2 (values for the view model)
+
+**Done.** A `gamepad` Listener's `padValue` (none, pressed, button, axis, changed) and `padIndex`
+(Rive's ListenerViewModelChange values 8 to 11): its `set` or `add` takes, in place of its
+`value`, whether the button `padIndex` of the gamepad it heard is pressed (1 or 0), that button's
+value, its axis `padIndex`, or the value that changed; by the device's own numbers (Rive's reads
+its snapshot so). `react_with` gives the acts the value (and the Listener still moves the focus
+as it says). Only a `gamepad` Listener may say them. CI: 5727df1's Windows job failed the lite
+tripwire alone (91,622 there, 91,463 here), which 9e1891a raised: pushed with it.
+
+**Verified.** `features.rs: a_gamepad_listener_sets_a_property_from_the_gamepad` (the stick's
+-0.75 into `x`; south's 0.9 pressed, 1 into `on`, then 0.2, 0); the mutant reading the changed
+value for `pressed` fails.
+Lite 92,120 (79 more; CI's Windows about 160 above that: under 92,400).
+
+**Reviews.** Code review (high), fixed: `padValue` gave every act the gamepad's value, the
+Listener's Actions' own constants too: it is each act's now (`Act::pad`; an Action can say its
+own, as Rive's is per ListenerViewModelChange); a bool set from a value is 1 at half or more; the
+test reads other indexes than it hears and a button's value (the mutants: an axis read as the
+changed value, no bool rule: each fails); loading refuses a `padValue` on what is no `set` or
+`add`, a `padIndex` with nothing to read, and one in a Transition's Action; the schema says what
+an older runtime does (sets `value`); the Listeners that hear a gamepad event are found before
+any reacts (one that moves the focus moved who heard it). Ponytail: the gamepad's values found
+once, not per read.
+
+---
+
 ## 2026-12-08 02:15:50 - Session 5 (continued): gamepad listeners, stage 1 (the runtime)
 
 **The owner's choice (2026-12-08):** gamepad listeners next, over text input on phones, the

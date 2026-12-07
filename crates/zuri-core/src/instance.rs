@@ -3081,7 +3081,7 @@ impl Instance {
     pub fn gamepad_connected(&mut self, id: i32, standard: bool, buttons: &[f32], axes: &[f32]) {
         self.pads.retain(|pad| pad.0 != id);
         self.pads.push((id, standard, buttons.to_vec(), axes.to_vec()));
-        self.pad_heard(2, 0, 0.0, standard);
+        self.pad_heard(id, 2, 0, 0.0, standard);
     }
 
     /// What changed on gamepad `id`: each (an axis?, which, its value now). All are taken in,
@@ -3099,7 +3099,7 @@ impl Instance {
         }
         let standard = pad.1;
         for &(axis, i, value) in changes {
-            self.pad_heard(u32::from(axis), i, value, standard);
+            self.pad_heard(id, u32::from(axis), i, value, standard);
         }
         true
     }
@@ -3109,7 +3109,7 @@ impl Instance {
     pub fn gamepad_disconnected(&mut self, id: i32) {
         let standard = self.pads.iter().find(|pad| pad.0 == id).is_some_and(|pad| pad.1);
         self.pads.retain(|pad| pad.0 != id);
-        self.pad_heard(3, 0, 0.0, standard);
+        self.pad_heard(id, 3, 0, 0.0, standard);
     }
 
     /// A gamepad's event (`kind`: 0 a button, 1 an axis, 2 connected, 3 disconnected; `slot`,
@@ -3118,7 +3118,7 @@ impl Instance {
     /// none hears it.
     // ponytail: not in nested artboards (Rive's sends them none either, but to scripts); pass
     // it on to the copy the focus is in, as `key_in` does, if a nested one's are wanted.
-    fn pad_heard(&mut self, kind: u32, slot: u32, value: f32, standard: bool) {
+    fn pad_heard(&mut self, id: i32, kind: u32, slot: u32, value: f32, standard: bool) {
         let file = self.file.clone();
         let listeners = match self.player {
             Player::Machine { idx, .. } => &file.artboards[self.ab].machines[idx].listeners[..],
@@ -3136,12 +3136,33 @@ impl Instance {
                 }
         };
         let hears = |l: &Listener| l.event == EVENT_GAMEPAD && (l.pads.is_empty() || l.pads.iter().any(matches));
+        // (What an act's `padValue` reads: of the gamepad heard, as it is now; nothing of one that
+        // went. Into a bool, 1 at half or more.)
+        let (buttons, axes) = self.pads.iter().find(|pad| pad.0 == id).map(|pad| (pad.2.clone(), pad.3.clone())).unwrap_or_default();
+        let read = |a: &crate::file::Act| match a.pad.0 {
+            1 => f32::from(u8::from(buttons.get(a.pad.1 as usize).is_some_and(|v| *v >= 0.5))),
+            2 => buttons.get(a.pad.1 as usize).copied().unwrap_or(0.0),
+            3 => axes.get(a.pad.1 as usize).copied().unwrap_or(0.0),
+            _ => value,
+        };
+        // (Those that hear it, found before any reacts: one that moves the focus moves no other.)
+        let mut heard = Vec::new();
         let mut n = self.focused.filter(|f| self.shown(*f)).unwrap_or(NONE);
         while n != NONE {
-            for l in listeners.iter().filter(|l| l.target == Some(n) && hears(l)) {
-                self.react(l);
-            }
+            heard.extend(listeners.iter().filter(|l| l.target == Some(n) && hears(l)));
             n = self.def().nodes[n as usize].parent;
+        }
+        for l in heard {
+            let acts: Vec<crate::file::Act> = l
+                .acts
+                .iter()
+                .map(|a| match a.pad.0 {
+                    0 => *a,
+                    _ if self.def().vm[a.slot].ty == 1 => crate::file::Act { value: f32::from(u8::from(read(a) >= 0.5)), ..*a },
+                    _ => crate::file::Act { value: read(a), ..*a },
+                })
+                .collect();
+            self.react_with(l, &acts);
         }
     }
 
@@ -3725,7 +3746,12 @@ impl Instance {
 
     /// A Listener heard its pointer event or its key: do what it says.
     fn react(&mut self, l: &Listener) {
-        self.act(&l.acts, false);
+        self.react_with(l, &l.acts);
+    }
+
+    /// `react`, with `acts` in place of its own (a gamepad's values in them: `padValue`).
+    fn react_with(&mut self, l: &Listener, acts: &[crate::file::Act]) {
+        self.act(acts, false);
         self.dirty = true;
         // Where its `focus` puts the focus (where it is, if nowhere else).
         let to = match l.focus {
