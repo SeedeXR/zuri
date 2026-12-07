@@ -5,6 +5,50 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-07 22:15:02 - Session 5 (continued): text input, stage 2b (the TextInput in the runtime)
+
+**Done.** Schema: `TextInput` (62: `text`, `asset`, `size`, `width`, `align`, `lineHeight`,
+`letterSpacing`, `weight`, `axes`, and new `multiline` 216, `obscured` 217, `maxCharacters` 218),
+`Caret` (63) and `Selection` (64), each painted by its own Fill/Stroke; a TextInput takes Fill,
+Stroke, Focus and Bind; it is a scene object, drawn, with a transform. Runtime (`text`): the
+focused TextInput's `editing` (its `Editing` and when the caret last moved), begun in
+`set_focus` (the caret at the end; Tab selects all), ended with the focus; `editor()` finds the
+instance whose input has the focus (here or in the focused copy); `key_with(key, down, mods,
+system)` gives it a key first (what it does not take goes on to the Listeners, `key` is it with
+nothing held), `type_text` typed or pasted text, `selected_text` a copy (none if `obscured`);
+`edited` writes `text` back (a Bind both ways carries it) and starts again from text set from
+outside. A press (`press_input`, from `pointer_of` on a press that is no scroll) on a focusable
+TextInput gives it the focus with the caret at `Places::at`; elsewhere it blurs. `lay_input`
+lays it out as a Text in one span (one line unless `multiline`, bullets if `obscured`) and makes
+the Caret's bar (a unit wide, the line's height) and the Selection's boxes from `text::places`;
+its box (`lines`) is what a press hits. Drawn: Selection, the text, the Caret while
+`caret_shown` (half a second on, half off). `step` stays active while one has the focus.
+`edit` is no longer text-only (its key constants are the C ABI's to come).
+
+**Verified.** `runtime.rs: a_text_input_is_typed_into` (a press focuses it; "hello" typed is
+the view model's; caret and letters drawn; Shift and arrows select "lo", drawn, copied;
+Backspace; Enter not taken in one line; text set from outside typed into from its start; the
+caret off after 0.6 s; a press elsewhere blurs). Mutants: no press, no selection drawn, no
+blink, no restart from outside text, no blur: each fails. Sizes (brotli): lite 91,554 (190 more:
+the schema's entries and the key entry points; under `LITE_LIMIT` 91,600), zuri.wasm 158,501
+(6.5 KB more), zuri-shaped.wasm 283,353, zuri-editor.wasm 346,569.
+
+**Reviews.** Code review (high), fixed: text set shorter from outside while all was selected
+made the next draw index past it (`lay_input` starts again from the new text first: `sync_editing`,
+which a press goes through too, its text laid out again); `docs/reference/schema.md`
+regenerated; a press elsewhere blurs an input focused in a nested copy too (untested: no
+nested scene in the test); `bounds` of a TextInput; a press before the first frame (inputs laid
+out first) and an empty one-line input a unit wide to press. Declined, as Rive's: a letter's key
+and a key let go go on to the Listeners (Rive's TextInput acts on presses, and takes letters by
+`textInput`): `key_with`'s doc says so now. Deferred, as planned: the C ABI and the hosts (stage
+3). Ponytail: `input_places` inlined into the press. Tested after: a press first of all, a press
+after an outside change (at the new text's end), a draw after a shorter outside change with all
+selected; mutants without `lay_input`'s sync and without laying out before a press fail.
+CI: 7a3ddde's macOS job was cancelled with no runner twice and its reruns ended in
+`startup_failure` (the other jobs passed); a fresh push to `ci` tries again.
+
+---
+
 ## 2026-12-07 22:00:08 - Session 5 (continued): text input, stage 2a (where a caret stands)
 
 **Done.** `text::places(spans, frame) -> Places`: the same `set` as `layout` (an out parameter,

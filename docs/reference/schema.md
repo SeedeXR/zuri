@@ -136,7 +136,7 @@ Free-form path from SVG path data. Lives inside Shape.
 
 ## Fill
 
-Fills the parent's geometry with a color, or with a gradient / shader child; trimmed, what is left of each path is filled as if closed (Rive's). Lives inside Shape, Artboard, Text, Run, Layout.
+Fills the parent's geometry with a color, or with a gradient / shader child; trimmed, what is left of each path is filled as if closed (Rive's). Lives inside Shape, Artboard, Text, Run, Layout, TextInput, Caret, Selection.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
@@ -155,7 +155,7 @@ Fills the parent's geometry with a color, or with a gradient / shader child; tri
 
 ## Stroke
 
-Outlines the parent's geometry. Lives inside Shape, Artboard, Text, Run, Layout.
+Outlines the parent's geometry. Lives inside Shape, Artboard, Text, Run, Layout, TextInput, Caret, Selection.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
@@ -214,7 +214,7 @@ One color along a gradient. Lives inside LinearGradient, RadialGradient.
 
 ## Focus
 
-Its parent can have the keyboard's focus: Tab goes from one to the next in the document's order, a key Listener on it hears keys while it has focus, and `focus` / `blur` Listeners hear focus come and go. One with others inside it is a scope for them (`edge`). Rive's FocusData. Lives inside Node, Shape, Image, Text, Model, Bone, Layout.
+Its parent can have the keyboard's focus: Tab goes from one to the next in the document's order, a key Listener on it hears keys while it has focus, and `focus` / `blur` Listeners hear focus come and go. One with others inside it is a scope for them (`edge`). Rive's FocusData. Lives inside Node, Shape, Image, Text, Model, Bone, Layout, TextInput.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
@@ -695,6 +695,52 @@ A further range of its Modifier, of its own `units` or else its Modifier's: how 
 | `mode` | `add` `subtract` `multiply` `min` `max` `difference` | `add` | Range: how what it holds comes into its Modifier's, after the Modifier's own range and the Ranges before it (Rive's range modes): added, taken away, multiplied, the lesser, the greater, or how far apart the two are. |
 | `clamp` | boolean | `false` | Range, or a Modifier's own range: what the Modifier holds is kept within 0 and 1 after it comes in. |
 
+## TextInput
+
+Text that can be typed into (Rive's TextInput): set as a Text is, painted by its Fill/Stroke children; with a Focus child it takes the keyboard's focus (a press on it gives it, a press elsewhere takes it away), and then what is typed, the arrows, Home, End, Backspace and Delete, Shift to select. Its `text` is what is in it: a Bind both ways gives it to the view model. Its Caret and Selection children draw those. (A runtime from before it skips it.) Lives inside Artboard, Node, Shape, Bone, Layout.
+
+| Property | Kind | Default | Description |
+|---|---|---|---|
+| `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
+| `x` | number | `0.0` | Horizontal position in the parent's space, in artboard units. Modifier: how far it moves a unit across. |
+| `y` | number | `0.0` | Vertical position in the parent's space (y grows downward). Modifier: how far it moves a unit down. |
+| `rotation` | number | `0.0` | Rotation in degrees, clockwise. Modifier: how far it turns a unit. |
+| `scaleX` | number | `1.0` | Horizontal scale. Modifier: how wide it makes a unit (1: as it is). |
+| `scaleY` | number | `1.0` | Vertical scale. Modifier: how tall it makes a unit. |
+| `opacity` | number | `1.0` | Opacity 0..1. Multiplies down to descendants. Modifier: how opaque it leaves a unit (1: as it is). |
+| `order` | number | `0.0` | Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable. |
+| `absolute` | boolean | `false` | Inside a Layout: it takes no room there and is not placed with the rest; it stays where its own `x` and `y` put it, from the Layout's corner, or, a Layout, from where its `placeX` and `placeY` stand it (a badge on a card, a header over a list that scrolls under it). A Layout that scrolls still cuts it to its box. |
+| `opaque` | boolean | `false` | Where the pointer is on it (or, for a group, on anything in it; for a NestedArtboard, in its box), nothing drawn under it has the pointer: Listeners there hear it leave, nested artboards there too, and a Layout there is not scrolled. Without it a pointer event is for everything under the pointer. What is not drawn (faded to nothing, or cut off by its artboard) shields nothing. |
+| `drawAt` | integer | `0.0` | Drawn: where what is in it is drawn, by its DrawTargets: 0 in its place, 1 by the first DrawTarget it holds, 2 by the second, and so on (Rive's draw rules). What a DrawTarget moves is all that is drawn in it, but what is in a smaller one that holds DrawTargets of its own: that one says for it. Key it to switch. |
+| `text` | string |  | The text to display. Newlines start new lines. |
+| `asset` | reference |  | The ImageAsset, FontAsset, MeshAsset or ShaderAsset this object uses, or the AudioAsset an Event plays. |
+| `size` | number | `16.0` | Font size in artboard units. |
+| `width` | number | `0.0` | Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds. |
+| `align` | `left` `center` `right` `justify` | `left` | Horizontal text alignment. `justify`: each line of a paragraph but its last (and one an ellipsis ends) as wide as the box, the room shared among its spaces before its last letter (whose letter spacing is left at the end, as Rive's). |
+| `lineHeight` | number | `1.2000000476837158` | Line height as a multiple of the font size. |
+| `letterSpacing` | number | `0.0` | Text or Run: more room after each letter but the last of a line, in artboard units (less, with a negative number). |
+| `weight` | number | `400.0` | Font weight (100..900) for variable fonts; ignored by static fonts. Animatable. |
+| `axes` | string |  | Text, Run: where a variable font is set on its axes other than the weight (`weight` is that), each a four-letter tag and a number: `opsz 14 slnt -10`. An axis it does not name, or the font has not, is as the font is; a `wght` here is set after `weight`, and wins. A Run's are set over its Text's (what it names is its own, the rest its Text's), but for the Text's `wght`: a Run has its own `weight`. |
+| `multiline` | boolean | `false` | TextInput: Enter makes a new line, and a line break typed or pasted is one; else it is a space, and Enter goes on to what holds the input (Rive's `multiline`). |
+| `obscured` | boolean | `false` | TextInput: what is typed shows as bullets, as a password does (Rive's `obscured`). |
+| `maxCharacters` | integer | `0.0` | TextInput: no more characters than this can be typed or pasted in (0: any). |
+
+## Caret
+
+Where typing goes in its TextInput, drawn by its own Fill/Stroke children while the input has focus: a bar a unit wide, as tall as the line, blinking every half second (Rive's TextInputCursor). Lives inside TextInput.
+
+| Property | Kind | Default | Description |
+|---|---|---|---|
+| `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
+
+## Selection
+
+What is selected in its TextInput, drawn by its own Fill/Stroke children behind the text: a box along each line it is on (Rive's TextInputSelection). Lives inside TextInput.
+
+| Property | Kind | Default | Description |
+|---|---|---|---|
+| `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
+
 ## Emit
 
 Reports its `emit` Event when the Transition or Listener it is in fires: after that one's own, in order. (A runtime from before it skips it, and so the Event, and loads the file all the same.) Lives inside Transition, Listener.
@@ -767,7 +813,7 @@ One of the values an `enum` Property can take, by name. Lives inside Property.
 
 ## Bind
 
-Writes a view-model Property into `property` of the parent object every frame, or only when that changes with `whenChanged` (or `into` a nested artboard's Property). Lives inside Node, Shape, Rectangle, Ellipse, Polygon, Star, Path, Fill, Stroke, LinearGradient, RadialGradient, GradientStop, Image, Text, NestedArtboard, Model, ShaderPaint, Constraint, Bone, Run, Layout, Joystick, Modifier, Range.
+Writes a view-model Property into `property` of the parent object every frame, or only when that changes with `whenChanged` (or `into` a nested artboard's Property). Lives inside Node, Shape, Rectangle, Ellipse, Polygon, Star, Path, Fill, Stroke, LinearGradient, RadialGradient, GradientStop, Image, Text, NestedArtboard, Model, ShaderPaint, Constraint, Bone, Run, Layout, Joystick, Modifier, Range, TextInput.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|

@@ -41,7 +41,7 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   before each character, each line's top and bottom, the place nearest a press); typed text replacing the selection, a single line's line
   breaks made spaces, `maxCharacters`; Backspace, Delete, the arrows, Home and End, with Shift to
   select, and the system key's A; Enter a new line only where it is multiline, else not taken);
-  (2) the format and the runtime: a `TextInput` (Rive's 569) with `text`, `multiline`,
+  (2, in since 2026-12-07: `runtime.rs: a_text_input_is_typed_into`) the format and the runtime: a `TextInput` (Rive's 569) with `text`, `multiline`,
   `obscured` (bullets), `maxCharacters`, its font, size and paints, a caret and a selection drawn
   with their own paints (Rive's TextInputCursor, TextInputSelection), a Focus; a press places
   the caret and focuses it, an outside press blurs it, the caret blinks (0.5 s); typed text

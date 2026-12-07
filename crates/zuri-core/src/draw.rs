@@ -70,6 +70,9 @@ impl Instance {
                 }
                 if ty == t::TEXT_NODE && cfg!(feature = "text") {
                     self.lay_text(n);
+                } else if ty == t::TEXT_INPUT {
+                    #[cfg(feature = "text")]
+                    self.lay_input(n);
                 } else if schema::is_geometry(ty) || matches!(ty, t::TEXT_NODE | t::RUN) {
                     self.geo[n as usize] = Some(self.geometry(n));
                 }
@@ -285,6 +288,19 @@ impl Instance {
                     if let (Some(lb), false) = (bounds(&self.contours(by, tol)), local.is_empty()) {
                         self.paint(ab, local, &pieces, lb, by, r, px, &m);
                     }
+                }
+            }
+            // Its Selection behind its text, its text, then its Caret while it shows.
+            #[cfg(feature = "text")]
+            t::TEXT_INPUT => {
+                let of = |ty: u16| ab.nodes[n as usize].children.iter().copied().filter(move |c| ab.nodes[*c as usize].ty == ty);
+                for c in of(t::SELECTION) {
+                    self.paint_shape(ab, &[c], c, r, px, &m, opacity);
+                }
+                self.paint_shape(ab, &[n], n, r, px, &m, opacity);
+                let shown = self.caret_shown(n);
+                for c in of(t::CARET).filter(|_| shown) {
+                    self.paint_shape(ab, &[c], c, r, px, &m, opacity);
                 }
             }
             t::IMAGE => {

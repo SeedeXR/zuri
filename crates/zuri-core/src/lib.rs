@@ -45,7 +45,6 @@ fn refused(module: &str, line: u32) -> Error {
     Error(said)
 }
 
-#[cfg(feature = "text")]
 pub mod edit;
 pub mod file;
 pub mod format;

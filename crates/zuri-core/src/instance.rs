@@ -347,6 +347,10 @@ pub struct Instance {
     focused: Option<u32>,
     /// Where `focused` is a nested artboard (the focus is inside it), which of its copies.
     focus_copy: usize,
+    /// The TextInput that has the focus, what is being done in it, and since when the caret is
+    /// where it is (it blinks from then).
+    #[cfg(feature = "text")]
+    editing: Option<(u32, crate::edit::Editing, f64)>,
     /// What a `stopPropagation` press holds till it is let go: nothing in it hears the pointer.
     // ponytail: a Layout under it may still scroll with the press (of this artboard, or of a
     // nested one that took the press before the hold: it follows the drag till the release);
@@ -458,6 +462,8 @@ impl Instance {
             has_shader: false,
             focused: None,
             focus_copy: 0,
+            #[cfg(feature = "text")]
+            editing: None,
             claim: None,
             shades: ab.nodes.iter().any(|n| n.ty == t::SHADER_PAINT),
             short: false,
@@ -1011,6 +1017,9 @@ impl Instance {
         self.tally();
         // Shaders run on time, so a scene with one keeps redrawing, but only for hosts that
         // actually draw shaders (they have supplied a texture). Others settle normally.
+        // (A TextInput with the focus too: its caret blinks.)
+        #[cfg(feature = "text")]
+        let active = active || self.editing.is_some();
         std::mem::take(&mut self.dirty) || active || self.wheeled.iter().any(Option::is_some) || (self.has_shader && !self.textures.is_empty())
     }
 
@@ -2725,7 +2734,207 @@ impl Instance {
     /// Report a key going down or up, named as the web's `KeyboardEvent.key` names it. True
     /// when a Listener reacted (a host uses that to keep the key from doing anything else).
     pub fn key(&mut self, key: &str, down: bool) -> bool {
+        self.key_with(key, down, 0, crate::edit::META)
+    }
+
+    /// `key`, with the keys held (`mods`: Rive's KeyModifiers, `edit::SHIFT` and the rest) and
+    /// which of them is the system's (`system`: `edit::META`, or `edit::CTRL` on Windows). A
+    /// TextInput that has the focus takes what it does with a key's press first (as Rive's),
+    /// before any Listener; the rest goes on to them: Tab, Escape, Enter in one line, a key let
+    /// go, and a letter's key (its letter comes by `type_text`), as Rive's do.
+    pub fn key_with(&mut self, key: &str, down: bool, mods: u8, system: u8) -> bool {
+        #[cfg(feature = "text")]
+        if down && self.editor().is_some_and(|inst| inst.edited(|editing, multiline, most| editing.key(key, mods, system, multiline, most))) {
+            return true;
+        }
+        #[cfg(not(feature = "text"))]
+        let _ = (mods, system);
         self.key_in(key, down).0
+    }
+
+    /// Text typed, or pasted, into the TextInput that has the focus (here or in what is nested),
+    /// in place of what is selected there. False where none has it, or none of the text fits.
+    pub fn type_text(&mut self, typed: &str) -> bool {
+        #[cfg(feature = "text")]
+        return self.editor().is_some_and(|inst| inst.edited(|editing, multiline, most| editing.type_in(typed, multiline, most)));
+        #[cfg(not(feature = "text"))]
+        {
+            let _ = typed;
+            false
+        }
+    }
+
+    /// What is selected in the TextInput that has the focus, for a copy (none where it is
+    /// `obscured`, as Rive's).
+    pub fn selected_text(&mut self) -> String {
+        #[cfg(feature = "text")]
+        if let Some(inst) = self.editor() {
+            inst.sync_editing();
+            let (n, editing, _) = inst.editing.as_ref().expect("an editor edits");
+            if inst.u(*n, p::OBSCURED) == 0 {
+                return editing.selected();
+            }
+        }
+        String::new()
+    }
+
+    /// The instance whose TextInput has the focus: this one, or a copy nested where the focus is.
+    #[cfg(feature = "text")]
+    fn editor(&mut self) -> Option<&mut Instance> {
+        if self.editing.is_some() {
+            return Some(self);
+        }
+        let (n, copy) = (self.focused?, self.focus_copy);
+        self.copy_mut(n, copy)?.editor()
+    }
+
+    /// `change` done to what is being typed into (with whether it is `multiline` and its
+    /// `maxCharacters`): its `text` set to what it comes to, the caret shown from now. Text that
+    /// was set from outside since (a Bind, a key) is typed into afresh, from its start (Rive's).
+    #[cfg(feature = "text")]
+    fn edited(&mut self, change: impl FnOnce(&mut crate::edit::Editing, bool, usize) -> bool) -> bool {
+        self.sync_editing();
+        let Some((n, mut editing, _)) = self.editing.take() else { return false };
+        let taken = change(&mut editing, self.u(n, p::MULTILINE) != 0, self.u(n, p::MAX_CHARACTERS) as usize);
+        let now = editing.string();
+        if now != self.s(n, p::TEXT) {
+            self.set(n, p::TEXT, PVal::S(now.into()));
+        }
+        self.geo[n as usize] = None;
+        self.dirty = true;
+        self.editing = Some((n, editing, self.time));
+        taken
+    }
+
+    /// What is being typed into, started again from its `text` where that was set from outside
+    /// since (a Bind, a key): from its start, nothing selected (Rive's).
+    #[cfg(feature = "text")]
+    fn sync_editing(&mut self) {
+        let Some(n) = self.editing.as_ref().map(|e| e.0) else { return };
+        let text = self.s(n, p::TEXT).to_string();
+        if let Some((_, editing, _)) = self.editing.as_mut().filter(|e| e.1.string() != text) {
+            *editing = crate::edit::Editing::new(&text);
+        }
+    }
+
+    /// A press at a point of the surface: on a TextInput that can have the focus, it gets it,
+    /// the caret where the press is; elsewhere, one that had it loses it (Rive's).
+    // ponytail: the last such TextInput in the document's order that the press is in, not the
+    // one drawn on top; and only this artboard's, not a nested one's.
+    #[cfg(feature = "text")]
+    fn press_input(&mut self, x: f32, y: f32) {
+        let at = self.seen(Pointer::Down, x, y).1;
+        // (Laid out first: a press may come before the first frame, or after its text was set from
+        // outside, which `lay_input` takes up.)
+        let ab = self.file.clone();
+        let ab = &ab.artboards[self.ab];
+        for n in (0..ab.nodes.len() as u32).filter(|n| ab.nodes[*n as usize].ty == t::TEXT_INPUT) {
+            if self.geo[n as usize].is_none() {
+                self.lay_input(n);
+            }
+        }
+        let focusable = |n: u32| ab.focus.iter().any(|f| f.0 == n && f.1);
+        let hit = (0..ab.nodes.len() as u32).rev().find(|n| ab.nodes[*n as usize].ty == t::TEXT_INPUT && focusable(*n) && self.shown(*n) && self.hits(*n, at));
+        match hit {
+            Some(n) => {
+                self.set_focus(Some(n));
+                let local = self.world[n as usize].invert().map_or(at, |inv| inv.apply(at));
+                let (shown, frame) = self.input_text(n);
+                let place = crate::text::places(&[self.input_span(n, &shown)], frame).at(local.x, local.y);
+                if let Some((_, editing, since)) = &mut self.editing {
+                    (editing.caret, editing.anchor, *since) = (place, place, self.time);
+                }
+                self.geo[n as usize] = None;
+            }
+            // (Or one in a nested artboard that the focus went into.)
+            None if self.editor().is_some() => self.set_focus(None),
+            None => {}
+        }
+    }
+
+    /// The text a TextInput shows (bullets for what is `obscured`), its one span and its frame:
+    /// set as a Text in one Run, and in one line unless it is `multiline` (Rive's grows across).
+    #[cfg(feature = "text")]
+    fn input_text(&self, n: u32) -> (String, crate::text::Frame) {
+        let text = self.s(n, p::TEXT);
+        let shown = if self.u(n, p::OBSCURED) != 0 { "\u{2022}".repeat(text.chars().count()) } else { text.to_string() };
+        let multiline = self.u(n, p::MULTILINE) != 0;
+        let frame = crate::text::Frame {
+            width: if multiline { self.f(n, p::WIDTH) } else { 0.0 },
+            height: 0.0,
+            align: self.u(n, p::ALIGN),
+            vertical: 0,
+            line_height: self.f(n, p::LINE_HEIGHT),
+            paragraph: 0.0,
+            overflow: 0,
+            nowrap: !multiline,
+        };
+        (shown, frame)
+    }
+
+    #[cfg(feature = "text")]
+    fn input_span<'a>(&'a self, n: u32, text: &'a str) -> crate::text::Span<'a> {
+        let asset = self.u(n, p::ASSET);
+        crate::text::Span {
+            font: self.file.objects.get(asset as usize).and_then(|o| o.bytes(p::BYTES)).unwrap_or(&[]),
+            text,
+            size: self.f(n, p::SIZE),
+            weight: self.f(n, p::WEIGHT),
+            axes: ["", self.s(n, p::AXES)],
+            spacing: self.f(n, p::LETTER_SPACING),
+        }
+    }
+
+    /// TextInput `n` laid out: its text's outline, and those of its Caret (a bar a unit wide,
+    /// as tall as its line, where the caret is) and its Selection (a box along each line it is
+    /// on); its box, from 0 across to its `width` or its lines' end, down its lines.
+    #[cfg(feature = "text")]
+    pub(crate) fn lay_input(&mut self, n: u32) {
+        self.sync_editing();
+        let (shown, frame) = self.input_text(n);
+        let span = self.input_span(n, &shown);
+        let (outline, lines, _) = crate::text::layout(&[span], frame, &[], None);
+        let places = crate::text::places(&[span], frame);
+        let editing = self.editing.as_ref().filter(|e| e.0 == n).map(|e| (e.1.caret, e.1.selection()));
+        let bar = |x0: f32, x1: f32, line: usize| {
+            let (top, bottom) = places.lines.get(line).copied().unwrap_or((0.0, self.f(n, p::SIZE)));
+            vec![geom::El::M(pt(x0, top)), geom::El::L(pt(x1, top)), geom::El::L(pt(x1, bottom)), geom::El::L(pt(x0, bottom)), geom::El::Z]
+        };
+        let (mut caret, mut selection) = (Vec::new(), Vec::new());
+        if let Some((at, picked)) = editing {
+            let stop = places.stops.get(at).copied().unwrap_or_default();
+            caret = bar(stop.0, stop.0 + 1.0, stop.1);
+            // (A box for each line from its first selected place to its last.)
+            let mut from = picked.start;
+            while from < picked.end {
+                let line = places.stops[from].1;
+                let to = (from..=picked.end).take_while(|i| places.stops[*i].1 == line).last().unwrap_or(from);
+                selection.extend(bar(places.stops[from].0, places.stops[to].0, line));
+                from = to.max(from + 1);
+            }
+        }
+        let ab = self.def();
+        let kids: Vec<(u32, u16)> = ab.nodes[n as usize].children.iter().map(|c| (*c, ab.nodes[*c as usize].ty)).collect();
+        for (c, ty) in kids {
+            match ty {
+                t::CARET => self.geo[c as usize] = Some(Arc::new(caret.clone())),
+                t::SELECTION => self.geo[c as usize] = Some(Arc::new(selection.clone())),
+                _ => {}
+            }
+        }
+        self.geo[n as usize] = Some(Arc::new(outline.concat()));
+        // (An empty one, in one line, is a caret wide: something to press.)
+        let wide = self.f(n, p::WIDTH).max(lines[2]).max(1.0);
+        if let Some(kept) = self.lines.get_mut(n as usize) {
+            *kept = [0.0f32.min(lines[0]), lines[1], wide, lines[3]];
+        }
+    }
+
+    /// Whether the caret of TextInput `n` is shown now: while it has the focus, half a second
+    /// on and half off from when it last moved.
+    #[cfg(feature = "text")]
+    pub(crate) fn caret_shown(&self, n: u32) -> bool {
+        self.editing.as_ref().is_some_and(|(at, _, since)| *at == n && (((self.time - since) / 0.5) as u32).is_multiple_of(2))
     }
 
     /// A key, as Rive's goes: first the capture Listeners around the focus, outermost first
@@ -2873,6 +3082,10 @@ impl Instance {
         // (`edge`: a press begins or is let go. A pointer that leaves the surface may
         // come back with the press still open.)
         let edge = matches!(kind, Pointer::Down | Pointer::Up);
+        #[cfg(feature = "text")]
+        if kind == Pointer::Down && !self.swiped {
+            self.press_input(x, y);
+        }
         match (self.swiped, told, kind) {
             (false, ..) => self.hear(kind, x, y, edge),
             (true, false, _) | (true, true, Pointer::Exit) => self.hear(Pointer::Exit, x, y, edge),
@@ -3412,6 +3625,19 @@ impl Instance {
             return;
         }
         self.dirty = true;
+        // A TextInput that takes the focus is typed into from its end (Rive's); one that loses
+        // it has no caret and nothing selected.
+        #[cfg(feature = "text")]
+        {
+            self.editing = to.filter(|n| self.def().nodes[*n as usize].ty == t::TEXT_INPUT).map(|n| {
+                let mut editing = crate::edit::Editing::new(self.s(n, p::TEXT));
+                (editing.caret, editing.anchor) = (editing.text.len(), editing.text.len());
+                (n, editing, self.time)
+            });
+            for n in [from, to].into_iter().flatten() {
+                self.geo[n as usize] = None;
+            }
+        }
         // (Out of a nested artboard: what had it there hears it go.)
         let copy = self.focus_copy;
         if let Some(child) = from.and_then(|n| self.copy_mut(n, copy)) {
@@ -3583,6 +3809,11 @@ impl Instance {
             return true;
         };
         self.land(to, back);
+        // (Tab into a TextInput selects all of it, as Rive's.)
+        #[cfg(feature = "text")]
+        if let Some((_, editing, _)) = &mut self.editing {
+            (editing.anchor, editing.caret) = (0, editing.text.len());
+        }
         to.is_some()
     }
 
@@ -3655,7 +3886,7 @@ impl Instance {
                 let (w, h) = (self.width(), self.height());
                 out.push(Contour { pts: vec![pt(0.0, 0.0), pt(w, 0.0), pt(w, h), pt(0.0, h)], closed: true });
             }
-            t::TEXT_NODE | t::RUN => geom::flatten(&self.geometry(n), &Mat::IDENTITY, tol, &mut out),
+            t::TEXT_NODE | t::RUN | t::TEXT_INPUT | t::CARET | t::SELECTION => geom::flatten(&self.geometry(n), &Mat::IDENTITY, tol, &mut out),
             // A Layout's box, from its corner, at the size it came to.
             t::LAYOUT => {
                 let (w, h) = self.sizes.get(n as usize).copied().unwrap_or_default();
@@ -3897,6 +4128,11 @@ impl Instance {
     // ponytail: by the nonzero rule, whatever a Fill's or a Clip's rule (format.md says
     // so); each Fill's rule, as `draw` takes it, if a hole that takes presses matters.
     fn hits(&self, n: u32, at: P) -> bool {
+        // (A TextInput by its box: an empty one is pressed too.)
+        if self.def().nodes[n as usize].ty == t::TEXT_INPUT {
+            let [x0, y0, x1, y1] = self.lines[n as usize];
+            return self.world[n as usize].invert().map(|inv| inv.apply(at)).is_some_and(|p| p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1);
+        }
         matches!(self.def().nodes[n as usize].ty, t::SHAPE | t::TEXT_NODE | t::IMAGE | t::MODEL | t::LAYOUT)
             && self.world[n as usize].invert().is_some_and(|inv| geom::contains(&self.contours(n, 0.25), inv.apply(at)))
     }
@@ -3962,7 +4198,7 @@ impl Instance {
         let mut stack = vec![n];
         while let Some(n) = stack.pop() {
             let node = &self.def().nodes[n as usize];
-            if matches!(node.ty, t::ARTBOARD | t::SHAPE | t::TEXT_NODE | t::RUN | t::IMAGE | t::MODEL | t::LAYOUT) {
+            if matches!(node.ty, t::ARTBOARD | t::SHAPE | t::TEXT_NODE | t::RUN | t::IMAGE | t::MODEL | t::LAYOUT | t::TEXT_INPUT) {
                 let mut cs = self.contours(n, 0.25);
                 geom::transform_contours(&mut cs, &self.world[n as usize]);
                 all.extend(cs);

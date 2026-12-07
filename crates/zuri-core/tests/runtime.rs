@@ -1096,3 +1096,71 @@ fn hostile_files_error_instead_of_panicking() {
         }
     }
 }
+
+#[test]
+#[cfg(feature = "text")]
+fn a_text_input_is_typed_into() {
+    use zuri_core::edit::{META, SHIFT};
+    // `field`: white text, a red Caret, a blue Selection; a press gives it the focus, and its
+    // `text` goes both ways with `name`.
+    let file = compile(
+        r##"{ "zuri": 1, "children": [ { "type": "FontAsset", "name": "Outfit", "bytes": "@assets/Outfit.ttf" },
+          { "type": "Artboard", "width": 200, "height": 60, "children": [
+            { "type": "ViewModel", "children": [ { "type": "Property", "name": "name", "valueType": "string" } ] },
+            { "type": "TextInput", "name": "field", "asset": "Outfit", "size": 20, "width": 150, "x": 10, "y": 10, "children": [
+              { "type": "Fill", "color": "#ffffff" }, { "type": "Focus" },
+              { "type": "Caret", "children": [ { "type": "Fill", "color": "#ff0000" } ] },
+              { "type": "Selection", "children": [ { "type": "Fill", "color": "#0000ff" } ] },
+              { "type": "Bind", "source": "name", "property": "text", "direction": "twoWay" } ] } ] } ] }"##,
+    );
+    let mut inst = Instance::new(&file, 0).unwrap();
+    inst.autoplay();
+    inst.advance(0.0);
+    // (Pixels mostly of that color: a caret a unit wide covers its pixels in part.)
+    let count = |px: &[u8], rgb: [u8; 3]| px.chunks(4).filter(|p| p[3] > 60 && (0..3).all(|c| (p[c] > 150) == (rgb[c] > 150))).count();
+    // A press on it (before any frame is drawn): the focus, and what is typed is its text, and
+    // the view model's.
+    inst.pointer(Pointer::Down, 15.0, 20.0);
+    inst.pointer(Pointer::Up, 15.0, 20.0);
+    assert_eq!(inst.focused(), Some("field"));
+    assert!(inst.type_text("hello"));
+    inst.advance(0.0);
+    assert_eq!(inst.string("name"), Some("hello"));
+    let px = frame(&mut inst, 200, 60);
+    assert!(count(&px, [255, 0, 0]) > 0 && count(&px, [255, 255, 255]) > 0, "a caret and the letters");
+    // Shift and the arrows select (drawn behind the letters); a copy has what is selected.
+    assert!(inst.key_with("ArrowLeft", true, SHIFT, META) && inst.key_with("ArrowLeft", true, SHIFT, META));
+    assert_eq!(inst.selected_text(), "lo");
+    assert!(count(&frame(&mut inst, 200, 60), [0, 0, 255]) > 0, "the selection");
+    // Backspace takes it; Enter in one line is not the input's.
+    assert!(inst.key_with("Backspace", true, 0, META) && !inst.key_with("Enter", true, 0, META));
+    inst.advance(0.0);
+    assert_eq!(inst.string("name"), Some("hel"));
+    // Set from outside, it is typed into afresh, from its start.
+    assert!(inst.set_string("name", "abc"));
+    inst.advance(0.0);
+    assert!(inst.type_text("!"));
+    inst.advance(0.0);
+    assert_eq!(inst.string("name"), Some("!abc"));
+    // Set from outside, a press on it puts the caret in the new text, where the press is: at
+    // its end.
+    assert!(inst.set_string("name", "ab"));
+    inst.advance(0.0);
+    inst.pointer(Pointer::Down, 150.0, 20.0);
+    inst.pointer(Pointer::Up, 150.0, 20.0);
+    assert!(inst.type_text("c"));
+    inst.advance(0.0);
+    assert_eq!(inst.string("name"), Some("abc"));
+    // All selected, then set shorter from outside: drawn from the new text (no place past it).
+    assert!(inst.key_with("a", true, META, META) && inst.set_string("name", "x"));
+    inst.advance(0.0);
+    let _ = frame(&mut inst, 200, 60);
+    // The caret blinks: off after half a second.
+    inst.advance(0.6);
+    assert_eq!(count(&frame(&mut inst, 200, 60), [255, 0, 0]), 0);
+    // A press elsewhere takes the focus away: nothing is typed then.
+    inst.pointer(Pointer::Down, 195.0, 55.0);
+    inst.pointer(Pointer::Up, 195.0, 55.0);
+    assert_eq!(inst.focused(), None);
+    assert!(!inst.type_text("x"));
+}

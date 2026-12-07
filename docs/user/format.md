@@ -106,6 +106,24 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   gives, each paragraph the way its first letter goes. The Unity and Unreal libraries are
   built with it, and so is the web package's `zuri-shaped.wasm` (docs/user/web.md); a
   subset font keeps the ligatures of the letters it keeps.
+- **TextInput**: text that can be typed into, as Rive's. Set as a Text in one Run (`asset`,
+  `size`, `width`, `align`, `lineHeight`, `letterSpacing`, `weight`, `axes`), painted by its
+  Fill/Stroke children, in one line unless it is `multiline` (then it wraps at its `width`, and
+  Enter makes a new line); `obscured` shows bullets; `maxCharacters` is the most it holds. With a
+  Focus child, a press on it gives it the focus and puts the caret there, and a press elsewhere
+  takes it away; then what the host types goes in (`type_text`, a paste too), and the arrows,
+  Home, End, Backspace, Delete, Shift to select and the system key's A work on it (`key_with`
+  gives the keys held). A `Caret` child draws the caret with its own paints (blinking every half
+  second), a `Selection` child what is selected, behind the letters. Its `text` is what is in
+  it: a Bind with `"direction": "twoWay"` gives it to the view model, and text set from there is
+  typed into afresh. Only in a build with text.
+  ```json
+  { "type": "TextInput", "name": "field", "asset": "Outfit", "size": 20, "width": 150, "children": [
+    { "type": "Fill", "color": "#ffffff" }, { "type": "Focus" },
+    { "type": "Caret", "children": [ { "type": "Fill", "color": "#ff0000" } ] },
+    { "type": "Selection", "children": [ { "type": "Fill", "color": "#3355ff" } ] },
+    { "type": "Bind", "source": "name", "property": "text", "direction": "twoWay" } ] }
+  ```
 - **Text on a path**: `"follow": "ring"` sets a Text along the outline of the Shape named
   `ring`, its baseline on the line and each letter turned to it. `position` (0..1) is
   where along the outline the text starts, or with `"align": "center"` / `"right"` where
