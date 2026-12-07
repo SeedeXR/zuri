@@ -5,6 +5,41 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 02:15:50 - Session 5 (continued): gamepad listeners, stage 1 (the runtime)
+
+**The owner's choice (2026-12-08):** gamepad listeners next, over text input on phones, the
+smaller M1 gaps or Milestone 2. Rive's were read that day (rive-runtime: the listener group, the
+gamepad listener input type, the batch, the standard gamepad; copies in
+`target/scratch/rive-src/gamepad/`; a summary in the todo's "Gamepad listeners", four stages).
+
+**Done (stage 1).** Schema: the `gamepad` event (13); `GamepadInput` (65: `gamepad` button /
+axis / connected / disconnected, `slot`, `phase` down / up / both, `raw`) inside a Listener.
+`file.rs`: a Listener's `pads`; a `gamepad` Listener needs a `target` with a Focus (Rive's
+registers none without); a GamepadInput outside a `gamepad` Listener is refused. Instance:
+`gamepad_connected(id, standard, buttons, axes)`, `gamepad_update(id, changes)` (all taken in,
+then each heard, as Rive's; refused whole where the gamepad never came or a change names a
+button or an axis it has not), `gamepad_disconnected(id)`; `pad_heard` walks from the focus out,
+each Listener of the object there that hears it reacting (none takes it: Rive's bubbling). A
+button's press is half or more, with no change looked for (Rive's: each change at that is a
+press); a standard slot only on a standard gamepad (buttons to 16, axes to 5). Lite 92,041 (578
+more): `LITE_LIMIT` 92,400, the reason in build.mjs (CI's Windows build measured 159 more than
+here: 5727df1's lite, 91,622, failed its 91,600 there). The Luau guest built again: no change.
+
+**Verified.** `features.rs: gamepad_listeners_hear_buttons_axes_and_connections_from_the_focus`
+(nothing with no focus; a connection; a press not its release; an axis each change; an unknown
+gamepad and a button past its own refused; a standard slot not on a non-standard gamepad);
+mutants: no phase, standard slots on any gamepad, heard with no focus, no check of the indexes:
+each fails.
+
+**Reviews.** Code review (high): a button's `up` and `down` are each change below and at half,
+not a crossing: Rive's on purpose (its host sends changes; the phase doc says so now), kept;
+TextStyle (573) was silenced everywhere by the TextInput import: only inside a TextInput now (a
+Text's is said again); three `ponytail:` notes given their way up; the hosts' entry points are
+stage 3 (planned). Ponytail: drop the buttons' and axes' values, kept only by length? Declined:
+stage 2 reads them for the view model.
+
+---
+
 ## 2026-12-08 01:54:13 - Session 5 (continued): the Luau guest built again; CI back
 
 **CI.** The queued run for 00f4678 sat for over three hours (macOS runners that never came, a

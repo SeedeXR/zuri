@@ -545,6 +545,17 @@ A state machine decides which animations play, in response to data.
 - What an artboard cuts off at its box (it clips unless it says `"clip": false`) is
   not there to be touched: outside the box a Listener's `target` is not hit, nor is
   anything in an artboard nested there, and a Layout is not scrolled.
+- A Listener with `"event": "gamepad"` reacts to a gamepad the host reports (Rive's), while
+  the focus is on its `target` (which has a Focus) or inside it, heard from the focus outwards
+  (each such Listener on the way hears it: none takes it). Its GamepadInput children say what:
+  `"gamepad": "button"` with a `slot` (the standard gamepad's: 0 south, 1 east, 2 west, 3 north,
+  4 and 5 the shoulders, 6 and 7 the triggers, 8 back, 9 forward, 10 and 11 the sticks pressed,
+  12 to 15 the pad's up, down, left and right, 16 start) and its `phase` (`down`, a value of half
+  or more; `up`; `both`); `"gamepad": "axis"` (0 and 1 the left stick across and down, 2 and 3
+  the right, 4 and 5 the triggers), each change; `connected` or `disconnected`. With `"raw":
+  true` the slot is the device's own. With none, it hears every gamepad event:
+  `{ "type": "Listener", "event": "gamepad", "target": "menu", "input": "go", "action": "fire",
+  "children": [ { "type": "GamepadInput", "gamepad": "button", "slot": 0 } ] }`.
 - A Listener with `"event": "keyDown"` (or `keyUp`) reacts to a key the host reports:
   `{ "type": "Listener", "event": "keyDown", "key": "Enter", "input": "submit", "action": "fire" }`.
   `key` is the key's name as the web's `KeyboardEvent.key` gives it (`"Enter"`,

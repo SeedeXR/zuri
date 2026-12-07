@@ -2670,8 +2670,10 @@ impl<'a> Riv<'a> {
                 }
                 Some(self.hold(i, own.map(|o| ("TextInput", o)), false, seen))
             }
-            // (Its parts are said by it.)
-            "TextStyle" | "TextInputText" | "TextInputCursor" | "TextInputSelection" | "TextInputSelectedText" => None,
+            // (A TextInput's parts are said by it.)
+            "TextStyle" | "TextInputText" | "TextInputCursor" | "TextInputSelection" | "TextInputSelectedText" if self.objects[under].name() == "TextInput" => {
+                None
+            }
             // (One that is not in the document, which is said where that is found, or
             // that is hidden, is a group of what it holds.)
             "NestedArtboard" => {

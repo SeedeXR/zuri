@@ -733,6 +733,17 @@ Where typing goes in its TextInput, drawn by its own Fill/Stroke children while 
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 
+## GamepadInput
+
+What a `gamepad` Listener hears (Rive's GamepadInput): a button, an axis, or a gamepad connected or disconnected. A Listener with several hears what any of them matches. (A runtime from before it skips it.) Lives inside Listener.
+
+| Property | Kind | Default | Description |
+|---|---|---|---|
+| `gamepad` | `button` `axis` `connected` `disconnected` | `button` | GamepadInput: what of a gamepad it matches: a `button` pressed or let go, an `axis` moved (each change: Rive's have no dead zone), a gamepad `connected` or `disconnected`. |
+| `slot` | integer | `0.0` | GamepadInput: which button or axis, by its place in the standard gamepad's (W3C's: buttons 0 south, 1 east, 2 west, 3 north, 4 and 5 the shoulders, 6 and 7 the triggers, 8 back, 9 forward, 10 and 11 the sticks pressed, 12 to 15 the pad's up, down, left and right, 16 start; axes 0 and 1 the left stick across and down, 2 and 3 the right, 4 and 5 the triggers); with `raw`, the device's own. |
+| `phase` | `down` `up` `both` | `down` | GamepadInput of a `button`: its press or its release, as Rive's judges them: each change the host reports at half or more is a press, each below half a release (send changes only; an analog trigger moving within one half is heard each time); or both. |
+| `raw` | boolean | `false` | GamepadInput: `slot` is the device's own number for it, not the standard gamepad's (which a device that is not standard has none of). |
+
 ## Selection
 
 What is selected in its TextInput, drawn by its own Fill/Stroke children behind the text: a box along each line it is on (Rive's TextInputSelection). Lives inside TextInput.
@@ -757,7 +768,7 @@ Turns a pointer event on `target`, a key, an Event reported, or a change of a vi
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `target` | reference |  | Track: the object to animate, or a view-model Property (its `value`). Listener: the shape or node that receives the pointer (omit for the whole artboard); an `event` Listener's, the NestedArtboard whose Event it hears. Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under. |
-| `event` | `enter` `exit` `down` `up` `click` `move` `change` `keyDown` `keyUp` `drag` `focus` `blur` `event` | `enter` | What a Listener reacts to: a pointer event on its `target`; `drag`: each move of the pointer after it was pressed on the `target`, wherever it has gone since, until it is let go; `change`: the Property named by `with` got a new value (or, for a trigger, fired); `keyDown` / `keyUp`: the host reported a key (see `key`), with a `target` (which has a Focus) only while the focus is on it or inside it; `focus` / `blur`: the focus came onto its `target` (or inside it) or left it; `event`: the Event named by `hears` was reported in this step by its `target` (a NestedArtboard) or this artboard. |
+| `event` | `enter` `exit` `down` `up` `click` `move` `change` `keyDown` `keyUp` `drag` `focus` `blur` `event` `gamepad` | `enter` | What a Listener reacts to: a pointer event on its `target`; `drag`: each move of the pointer after it was pressed on the `target`, wherever it has gone since, until it is let go; `change`: the Property named by `with` got a new value (or, for a trigger, fired); `keyDown` / `keyUp`: the host reported a key (see `key`), with a `target` (which has a Focus) only while the focus is on it or inside it; `focus` / `blur`: the focus came onto its `target` (or inside it) or left it; `event`: the Event named by `hears` was reported in this step by its `target` (a NestedArtboard) or this artboard; `gamepad`: the host reported a gamepad's button, axis or connection that one of its GamepadInputs matches (any, with none), while the focus is on its `target` (which has a Focus) or inside it. |
 | `input` | reference |  | The view-model Property a Condition tests, a Listener or Action changes, or a blend State is driven by, or a Cue fires. On a BlendAnimation of a `direct` State: the number (0..1) that is its weight. |
 | `action` | `set` `toggle` `fire` `add` | `set` | What a Listener or Action does to its input: set it to `value`, toggle a bool, fire a trigger, or add `value`. |
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |

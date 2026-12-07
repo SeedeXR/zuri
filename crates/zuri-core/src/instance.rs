@@ -5,7 +5,8 @@
 //! and the previous frame is still valid, so idle scenes cost nothing.
 
 use crate::file::{
-    Act, Anim, Artboard, File, Ids, Image, Layer, Listener, PVal, Play, State, Track, EVENT_BLUR, EVENT_FOCUS, EVENT_KEY_DOWN, EVENT_KEY_UP, NONE,
+    Act, Anim, Artboard, File, Ids, Image, Layer, Listener, PVal, Play, State, Track, EVENT_BLUR, EVENT_FOCUS, EVENT_GAMEPAD, EVENT_KEY_DOWN, EVENT_KEY_UP,
+    NONE,
 };
 use crate::format::Value;
 use crate::geom::{self, lerp_path, parse_svg_path, pt, Contour, Mat, Path, P};
@@ -345,6 +346,9 @@ pub struct Instance {
     has_shader: bool,
     /// The node that has the keyboard's focus.
     focused: Option<u32>,
+    /// The gamepads the host has reported, by its number for each: whether one is the standard
+    /// gamepad (W3C's), its buttons' values and its axes'.
+    pads: Vec<(i32, bool, Vec<f32>, Vec<f32>)>,
     /// Where `focused` is a nested artboard (the focus is inside it), which of its copies.
     focus_copy: usize,
     /// The TextInput that has the focus, what is being done in it, and since when the caret is
@@ -461,6 +465,7 @@ impl Instance {
             requests: Vec::new(),
             has_shader: false,
             focused: None,
+            pads: Vec::new(),
             focus_copy: 0,
             #[cfg(feature = "text")]
             editing: None,
@@ -2854,7 +2859,8 @@ impl Instance {
     /// A press at a point of the surface: on a TextInput that can have the focus, it gets it,
     /// the caret where the press is; elsewhere, one that had it loses it (Rive's).
     // ponytail: the last such TextInput in the document's order that the press is in, not the
-    // one drawn on top; and only this artboard's, not a nested one's.
+    // one drawn on top (go by the draw order, as `hear` does, if two overlap); and only this
+    // artboard's, not a nested one's (pass it on through `each_nested` if one is wanted).
     #[cfg(feature = "text")]
     fn press_input(&mut self, x: f32, y: f32, before: Option<u32>) {
         // (Seen through no view, the pointer is nowhere.)
@@ -2895,7 +2901,7 @@ impl Instance {
             // (Where the focus is in a nested copy, the press is that copy's to place its caret or
             // take its focus away: if it does, it is off here too.)
             // ponytail: only the copy the focus is in: a press on another copy's TextInput does
-            // not focus it.
+            // not focus it (give every copy the press, through `each_nested`, if one should).
             None => {
                 let (focus, copy) = (self.focused, self.focus_copy);
                 if let Some(child) = focus.and_then(|n| self.copy_mut(n, copy)) {
@@ -3067,6 +3073,76 @@ impl Instance {
             heard = true;
         }
         (heard, false)
+    }
+
+    /// A gamepad came: the host's number for it (`id`), whether it is laid out as the standard
+    /// gamepad (W3C's), and its buttons' values (0 to 1; half or more is pressed) and its axes'
+    /// (-1 to 1). `gamepad` Listeners that hear one connected hear it.
+    pub fn gamepad_connected(&mut self, id: i32, standard: bool, buttons: &[f32], axes: &[f32]) {
+        self.pads.retain(|pad| pad.0 != id);
+        self.pads.push((id, standard, buttons.to_vec(), axes.to_vec()));
+        self.pad_heard(2, 0, 0.0, standard);
+    }
+
+    /// What changed on gamepad `id`: each (an axis?, which, its value now). All are taken in,
+    /// then each is heard in turn, as Rive's. False where the gamepad never came, or a change
+    /// names a button or an axis it has not (none is taken then).
+    pub fn gamepad_update(&mut self, id: i32, changes: &[(bool, u32, f32)]) -> bool {
+        let Some(at) = self.pads.iter().position(|pad| pad.0 == id) else { return false };
+        let pad = &mut self.pads[at];
+        if changes.iter().any(|&(axis, i, _)| i as usize >= if axis { pad.3.len() } else { pad.2.len() }) {
+            return false;
+        }
+        for &(axis, i, value) in changes {
+            let values = if axis { &mut pad.3 } else { &mut pad.2 };
+            values[i as usize] = value;
+        }
+        let standard = pad.1;
+        for &(axis, i, value) in changes {
+            self.pad_heard(u32::from(axis), i, value, standard);
+        }
+        true
+    }
+
+    /// Gamepad `id` went (one that never came, too): `gamepad` Listeners that hear one
+    /// disconnected hear it.
+    pub fn gamepad_disconnected(&mut self, id: i32) {
+        let standard = self.pads.iter().find(|pad| pad.0 == id).is_some_and(|pad| pad.1);
+        self.pads.retain(|pad| pad.0 != id);
+        self.pad_heard(3, 0, 0.0, standard);
+    }
+
+    /// A gamepad's event (`kind`: 0 a button, 1 an axis, 2 connected, 3 disconnected; `slot`,
+    /// `value` of the button or axis), heard by the `gamepad` Listeners from the focus outwards
+    /// (bubbling, as Rive's: no capture, and none takes it from those around it). With no focus,
+    /// none hears it.
+    // ponytail: not in nested artboards (Rive's sends them none either, but to scripts); pass
+    // it on to the copy the focus is in, as `key_in` does, if a nested one's are wanted.
+    fn pad_heard(&mut self, kind: u32, slot: u32, value: f32, standard: bool) {
+        let file = self.file.clone();
+        let listeners = match self.player {
+            Player::Machine { idx, .. } => &file.artboards[self.ab].machines[idx].listeners[..],
+            _ => &[],
+        };
+        // (A button by the standard gamepad's place only where the gamepad is one: up to 16, an
+        // axis up to 5; by `raw` the device's own. A press is half or more, as Rive's.)
+        let matches = |&[gamepad, at, phase, raw]: &[u32; 4]| {
+            let known = |most: u32| raw != 0 || (standard && at <= most);
+            gamepad == kind
+                && match kind {
+                    0 => known(16) && at == slot && (phase == 2 || (phase == 0) == (value >= 0.5)),
+                    1 => known(5) && at == slot,
+                    _ => true,
+                }
+        };
+        let hears = |l: &Listener| l.event == EVENT_GAMEPAD && (l.pads.is_empty() || l.pads.iter().any(matches));
+        let mut n = self.focused.filter(|f| self.shown(*f)).unwrap_or(NONE);
+        while n != NONE {
+            for l in listeners.iter().filter(|l| l.target == Some(n) && hears(l)) {
+                self.react(l);
+            }
+            n = self.def().nodes[n as usize].parent;
+        }
     }
 
     /// How far, in pixels of the surface, a press may go along a Layout that scrolls

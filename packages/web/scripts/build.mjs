@@ -83,8 +83,11 @@ mkdirSync(dist, { recursive: true });
 // (outermost first, the hold ending however the press does, what is held skipped). Raised to
 // 91,600 for an `ik` chain on top of the other Constraints of its bones (on 2026-12-07, Rive's
 // order): 91,440 turning about the bone's start in three products, 91,364 turning the linear
-// part alone in one.
-const LITE_LIMIT = 91_600; // bytes, brotli: a tripwire, not the budget (100 KB)
+// part alone in one. Raised to 92,400 for gamepad Listeners (on 2026-12-08, Rive's: what a
+// Listener's GamepadInputs hear, read with the file): 92,041, 578 more, before the C ABI's
+// entry points for them (the host's gamepads) are in; with room for CI's Windows build, which
+// measured 159 more than here (91,622 for 91,463).
+const LITE_LIMIT = 92_400; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

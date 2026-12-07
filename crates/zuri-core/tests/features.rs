@@ -7855,3 +7855,45 @@ fn a_transition_or_a_listener_reports_its_emits_events_too() {
     objects[action].props.push((p::ACTION, zuri_core::format::Value::Uint(4)));
     assert!(File::from_objects(objects).err().is_some_and(|e| e.0.contains("'action' cannot be applied")));
 }
+
+#[test]
+fn gamepad_listeners_hear_buttons_axes_and_connections_from_the_focus() {
+    // `pad` can have focus. South (0) pressed adds 1; the left stick across (axis 0) adds 10 each
+    // change; a gamepad connected, 100. All are `pad`'s: heard while the focus is on it.
+    let file = load(
+        r##"{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "n", "valueType": "number" } ] },
+          { "type": "Node", "name": "pad", "children": [ { "type": "Focus" } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+            { "type": "Listener", "event": "gamepad", "target": "pad", "input": "n", "action": "add", "value": 1, "children": [
+              { "type": "GamepadInput", "gamepad": "button", "slot": 0 } ] },
+            { "type": "Listener", "event": "gamepad", "target": "pad", "input": "n", "action": "add", "value": 10, "children": [
+              { "type": "GamepadInput", "gamepad": "axis", "slot": 0 } ] },
+            { "type": "Listener", "event": "gamepad", "target": "pad", "input": "n", "action": "add", "value": 100, "children": [
+              { "type": "GamepadInput", "gamepad": "connected" } ] } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    let n = |inst: &mut Instance| {
+        inst.advance(0.0);
+        inst.number("n").unwrap()
+    };
+    // With no focus, nothing hears it.
+    inst.gamepad_connected(1, true, &[0.0; 17], &[0.0; 6]);
+    assert!(inst.gamepad_update(1, &[(false, 0, 1.0)]));
+    assert_eq!(n(&mut inst), 0.0);
+    assert!(inst.focus(Some("pad")));
+    inst.gamepad_connected(2, true, &[0.0; 17], &[0.0; 6]);
+    assert_eq!(n(&mut inst), 100.0);
+    // A press, not its release; an axis each change.
+    assert!(inst.gamepad_update(2, &[(false, 0, 1.0)]) && inst.gamepad_update(2, &[(false, 0, 0.0)]));
+    assert_eq!(n(&mut inst), 101.0);
+    assert!(inst.gamepad_update(2, &[(true, 0, 0.3), (true, 0, 0.4)]));
+    assert_eq!(n(&mut inst), 121.0);
+    // A gamepad that never came, or a button it has not: refused, and nothing is taken.
+    assert!(!inst.gamepad_update(9, &[(false, 0, 1.0)]) && !inst.gamepad_update(2, &[(false, 0, 1.0), (false, 40, 1.0)]));
+    assert_eq!(n(&mut inst), 121.0);
+    // One that is not the standard gamepad has no standard south button.
+    inst.gamepad_connected(3, false, &[0.0; 17], &[0.0; 6]);
+    assert!(inst.gamepad_update(3, &[(false, 0, 1.0)]));
+    assert_eq!(n(&mut inst), 221.0, "only its connection");
+}

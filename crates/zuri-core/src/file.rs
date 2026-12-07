@@ -158,6 +158,7 @@ pub const EVENT_DRAG: u32 = 9;
 pub const EVENT_FOCUS: u32 = 10;
 pub const EVENT_BLUR: u32 = 11;
 pub const EVENT_EVENT: u32 = 12;
+pub const EVENT_GAMEPAD: u32 = 13;
 /// What a Listener's `focus` does to the keyboard's focus.
 pub const FOCUS_TARGET: u32 = 1;
 pub const FOCUS_NEXT: u32 = 2;
@@ -184,6 +185,9 @@ pub struct Listener {
     pub capture: bool,
     /// A capture `down` Listener whose press is its own till it is let go.
     pub stop: bool,
+    /// A `gamepad` Listener: what it hears, each (gamepad, slot, phase, raw) as its GamepadInputs
+    /// say (none: every event).
+    pub pads: Vec<[u32; 4]>,
 }
 pub struct Machine {
     pub name: String,
@@ -1075,11 +1079,13 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             // What hears the focus, or is given it, has a Focus.
             let focus = u(o(l), p::FOCUS_MOVE);
             let focusable = target.and_then(|n| out.focus.iter().find(|f| f.0 == n)).map(|f| f.1);
-            if (keyed && target.is_some() || matches!(event, EVENT_FOCUS | EVENT_BLUR)) && focusable.is_none()
+            // (A gamepad Listener hears what comes while the focus is in its target, as Rive's: it
+            // has one.)
+            if (keyed && target.is_some() || matches!(event, EVENT_FOCUS | EVENT_BLUR | EVENT_GAMEPAD)) && focusable.is_none()
                 || focus == FOCUS_TARGET && focusable != Some(true)
             {
                 bail!(
-                    "{}: this Listener's 'target' needs a Focus (a key, `focus` or `blur` Listener), one that can have focus (`focus: target`)",
+                    "{}: this Listener's 'target' needs a Focus (a key, `gamepad`, `focus` or `blur` Listener), one that can have focus (`focus: target`)",
                     describe(objects, l as usize)
                 );
             }
@@ -1094,7 +1100,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                     bail!("{}: 'preserveOffset' is for a Listener with 'alignTarget'", describe(objects, l as usize))
                 }
                 None => None,
-                Some(_) if keyed || matches!(event, EVENT_CHANGE | EVENT_FOCUS | EVENT_BLUR | EVENT_EVENT) => {
+                Some(_) if keyed || matches!(event, EVENT_CHANGE | EVENT_FOCUS | EVENT_BLUR | EVENT_EVENT | EVENT_GAMEPAD) => {
                     bail!("{}: 'alignTarget' is for a Listener of a pointer event (there is no pointer to go to)", describe(objects, l as usize))
                 }
                 Some(r) => match out.local.get(&(r as u32)) {
@@ -1111,7 +1117,11 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             if stop && !(capture && event == 2) {
                 bail!("{}: 'stopPropagation' is for a `capture` Listener of `down`", describe(objects, l as usize));
             }
-            listeners.push(Listener { target, watch, hears, key: key.map(Arc::from), event, acts: acts(l)?, align, focus, capture, stop });
+            let pads: Vec<[u32; 4]> = kids(l, t::GAMEPAD_INPUT).map(|g| [p::GAMEPAD, p::SLOT, p::PHASE, p::RAW].map(|key| u(o(g), key))).collect();
+            if !pads.is_empty() && event != EVENT_GAMEPAD {
+                bail!("{}: a GamepadInput is for a `gamepad` Listener", describe(objects, l as usize));
+            }
+            listeners.push(Listener { target, watch, hears, key: key.map(Arc::from), event, acts: acts(l)?, align, focus, capture, stop, pads });
         }
         out.machines.push(Machine { name: o(m).str(p::NAME).unwrap_or("").to_string(), layers, listeners });
     }
