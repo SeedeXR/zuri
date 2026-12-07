@@ -91,6 +91,10 @@ fn join(glyphs: &mut [Glyph], heads: &mut [usize], span: std::ops::Range<usize>,
     for lookup in lookups {
         for g in span.clone() {
             let (Some(first), true) = (glyphs[g].2, heads[g] == g) else { continue };
+            // (Most glyphs begin no ligature: nothing to gather for them.)
+            if lookup.iter().all(|sub| sub.coverage.get(first).is_none()) {
+                continue;
+            }
             // (What follows it: what a ligature joined is passed; a new line, or what the font
             // has no glyph for (a joiner that is not, a letter of another script), never.)
             let mut next = Vec::new();
@@ -520,9 +524,8 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
             x += glyphs[g].3 + if glyphs[g].1 == ' ' { gap } else { 0.0 };
         }
     }
-    // Per Modifier: the unit each glyph is in (None for one it does not count), and from
-    // where to where along its line each of its units reaches.
-    // Each glyph's unit of those `units` counts (in span `only`, or all), and each unit's reach.
+    // Each glyph's unit of those `units` counts (in span `only`, or all; None for one it does not
+    // count), and from where to where along its line each unit reaches.
     let units = |units: u32, only: Option<usize>| {
         // Counted through the text as it is written, not as it is broken: the space a
         // line ends at and a newline are characters too, and end a word.

@@ -2247,8 +2247,8 @@ impl<'a> Riv<'a> {
         if r.u("clamp", 0) != 0 {
             m.insert("clamp".into(), json!(true));
         }
-        // The rest, each a Range of it with its mode and clamp (Rive's own order and names),
-        // where it counts what the first does, in the same run.
+        // The rest, each a Range of it with its mode and clamp (Rive's own order and names), and
+        // its units where they are not the first's; of the same run.
         let mut further = Vec::new();
         for at in more {
             let o = &objects[at];

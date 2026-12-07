@@ -5,6 +5,28 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-07 16:44:57 - Session 5 (continued): the pointer hold's two untested fixes, tested
+
+**Done.** The two changes to the pointer's hold that 9e2dc78 made from review had no test of
+their own (that entry said so). `features.rs: a_new_press_holds_nothing_of_one_whose_release_was_lost`
+(a press on field is slot's; its release lost, a press outside slot begins afresh, and field
+hears the pointer move onto it; without the reset at `down` it does not) and
+`a_nested_list_that_took_a_press_before_its_hold_follows_it` (slot holds the press over a nested
+artboard whose list took it in the drag pass first: the list scrolls with the drag; skipping it
+in the drag pass too, the mutant, it stays).
+
+**Reviews.** Ponytail: the second test's press at a fixed point (the nested artboard's corner is at
+slot's middle), and an unchecked release taken out with its claim in the comment (taken). Code
+review (of c668e81 on `ci` too), taken: a Range's `units` is read as it is now (keyed or bound),
+else as the file has it, else its Modifier's (it was read from the file only, and a bound
+Modifier's own range kept the file's: `runtime.rs`, a Range's `units` bound from letters to words,
+its mutant fails); `join` gathers what follows a glyph only where it begins a ligature (a glyph of
+none, most, costs nothing now); two stale comments. Declined: a ligature's mean counting a letter no
+range counts as 0 (Rive's means its characters' coverage, the spaces between units at 0 too); the
+ellipsis guard and the 64-letter bound stay untested (said in their entry).
+
+---
+
 ## 2026-12-07 16:19:54 - Session 5 (continued): a Range counts its own units
 
 **Done.** Rive's ranges of one group each count their own units (`unitsValue` on each

@@ -643,6 +643,22 @@ fn modifiers_change_some_of_the_letters_of_a_text() {
         (0..4).filter(|i| !seen.contains(&spaced[*i][0])).collect::<Vec<_>>()
     };
     assert_eq!((gone(r#""units": "words","#), gone("")), (vec![2, 3], vec![1]));
+    // (As they are now: bound, letters (1), then words (2).)
+    let bound = modifier(
+        r#", "units": "letters", "end": 0, "opacity": 0, "children": [ { "type": "Range", "byIndex": true, "start": 1, "end": 2,
+          "children": [ { "type": "Bind", "source": "u", "property": "units" } ] } ]"#,
+    );
+    let vm = r#", { "type": "ViewModel", "children": [ { "type": "Property", "name": "u", "valueType": "number", "value": 1 } ] }"#;
+    let mut inst = Instance::new(&scene("HH HH", "", &bound, vm), 0).unwrap();
+    inst.advance(0.0);
+    let hidden = |inst: &mut Instance| {
+        let seen: Vec<i32> = letters(inst).iter().map(|l| l[0]).collect();
+        (0..4).filter(|i| !seen.contains(&spaced[*i][0])).collect::<Vec<_>>()
+    };
+    assert_eq!(hidden(&mut inst), [1]);
+    assert!(inst.set_number("u", 2.0));
+    inst.advance(0.0);
+    assert_eq!(hidden(&mut inst), [2, 3]);
     // A ligature (fi is one glyph in Outfit) gets the mean of its letters' change, as Rive's glyph
     // the mean of its characters' coverage: the i faded out alone, the fi is half faded.
     let fi = |more: &str| shown("fi", "", &modifier(more)).iter().map(|l| l[3]).max().unwrap();

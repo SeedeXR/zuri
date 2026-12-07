@@ -3777,7 +3777,11 @@ impl Instance {
         // (A Modifier's own range, and its Ranges' (mode and clamp theirs alone; their `units`
         // the Modifier's unless they say).)
         let range = |r: u32, units: u32| crate::text::Range {
-            units: self.file.objects[ab.nodes[r as usize].obj as usize].uint(p::UNITS).map_or(units, |u| u as u32),
+            // (As it is now, keyed or bound; else as the file has it; else the Modifier's.)
+            units: match self.get(r, p::UNITS) {
+                Some(PVal::U(u)) => *u,
+                _ => self.file.objects[ab.nodes[r as usize].obj as usize].uint(p::UNITS).map_or(units, |u| u as u32),
+            },
             by_index: self.u(r, p::BY_INDEX) != 0,
             range: [p::START, p::END, p::SHIFT].map(|key| self.f(r, key)),
             falloff: [p::FALLOFF_FROM, p::FALLOFF_TO].map(|key| self.f(r, key)),

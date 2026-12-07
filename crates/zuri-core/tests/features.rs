@@ -3261,6 +3261,60 @@ fn a_capture_press_with_stop_propagation_is_its_own() {
 }
 
 #[test]
+fn a_new_press_holds_nothing_of_one_whose_release_was_lost() {
+    // slot (0..40 across) holds field; a press on field is slot's (`stopPropagation`). Its release
+    // lost, a press outside slot (at 50) begins afresh: holding nothing, field hears the pointer
+    // move onto it.
+    let file = load(
+        r##"{ "type": "Artboard", "width": 60, "height": 20, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "n", "valueType": "number" } ] },
+          { "type": "Shape", "name": "slot", "x": 20, "y": 10, "children": [ { "type": "Rectangle", "width": 40, "height": 20 }, { "type": "Fill", "color": "#0000ff" },
+            { "type": "Shape", "name": "field", "children": [ { "type": "Rectangle", "width": 10, "height": 10 }, { "type": "Fill", "color": "#00ff00" } ] } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+            { "type": "Listener", "event": "down", "target": "slot", "capture": true, "stopPropagation": true },
+            { "type": "Listener", "event": "move", "target": "field", "input": "n", "action": "add", "value": 1 } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    inst.render(&mut Raster::default(), &mut vec![0; 60 * 20 * 4], 60, 20, inst.fit(Fit::None, 0.5, 0.5, 60.0, 20.0));
+    inst.pointer(Pointer::Down, 20.0, 10.0);
+    inst.pointer(Pointer::Move, 21.0, 10.0);
+    assert_eq!(inst.number("n"), Some(0.0), "held");
+    inst.pointer(Pointer::Down, 50.0, 10.0);
+    inst.pointer(Pointer::Move, 20.0, 10.0);
+    assert_eq!(inst.number("n"), Some(1.0), "a press that holds nothing");
+}
+
+#[test]
+fn a_nested_list_that_took_a_press_before_its_hold_follows_it() {
+    // slot holds the press (`stopPropagation`) over a nested artboard whose list took it first
+    // (the drag pass comes before the Listeners): the list goes with the drag, as a press there does.
+    let file = load(
+        r##"{ "type": "Artboard", "name": "Host", "width": 40, "height": 40, "children": [
+          { "type": "Shape", "name": "slot", "x": 20, "y": 20, "children": [ { "type": "Rectangle", "width": 40, "height": 40 }, { "type": "Fill", "color": "#0000ff" },
+            { "type": "NestedArtboard", "name": "kid", "artboard": "Kid" } ] },
+          { "type": "StateMachine", "children": [ { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+            { "type": "Listener", "event": "down", "target": "slot", "capture": true, "stopPropagation": true } ] } ] },
+        { "type": "Artboard", "name": "Kid", "width": 40, "height": 40, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "pos", "valueType": "number" } ] },
+          { "type": "Layout", "name": "list", "width": 40, "height": 40, "flow": "column", "scroll": true, "children": [
+            { "type": "Bind", "source": "pos", "property": "scrolled", "direction": "twoWay" },
+            { "type": "Shape", "children": [ { "type": "Rectangle", "width": 40, "height": 40 }, { "type": "Fill", "color": "#00ff00" } ] },
+            { "type": "Shape", "children": [ { "type": "Rectangle", "width": 40, "height": 40 }, { "type": "Fill", "color": "#00ff00" } ] } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    inst.render(&mut Raster::default(), &mut vec![0; 40 * 40 * 4], 40, 40, inst.fit(Fit::None, 0.5, 0.5, 40.0, 40.0));
+    // (The nested artboard's corner is at slot's middle: its list shows from (20, 20). Pressed in
+    // it, and dragged up 30.)
+    inst.pointer(Pointer::Down, 25.5, 35.5);
+    for step in 1..=6 {
+        inst.pointer(Pointer::Move, 25.5, 35.5 - 5.0 * step as f32);
+        inst.advance(0.016);
+    }
+    let moved = inst.number("kid/pos").unwrap();
+    assert!(moved > 10.0, "{moved}");
+}
+
+#[test]
 fn the_focus_goes_into_nested_artboards() {
     // a, then two copies of Item (p, then q, a red square a press gives focus), then z: Tab
     // goes through each copy as Rive's focus goes on into a nested artboard. In Item, Enter on
