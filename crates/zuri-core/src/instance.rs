@@ -2954,8 +2954,8 @@ impl Instance {
         let cut = !self.open(at);
         for (node, copies) in &mut nested {
             // (One inside what a press holds as its own hears nothing of the pointer till it is let
-            // go: see `claim`.)
-            if self.claim.is_some_and(|c| within_node(self.def(), *node, c)) {
+            // go: see `claim`. A Layout in it that took the press before is told it ends.)
+            if there && self.claim.is_some_and(|c| within_node(self.def(), *node, c)) {
                 continue;
             }
             let kind = if there && !(self.shown(*node) && self.in_view(*node, at)) { Pointer::Exit } else { kind };
@@ -2997,6 +2997,10 @@ impl Instance {
             Player::Machine { idx, .. } => &ab.machines[idx].listeners[..],
             _ => &[],
         };
+        // (A new press holds nothing yet, whatever came before it.)
+        if kind == Pointer::Down {
+            self.claim = None;
+        }
         // The capture Listeners first (Rive's capture phase: before what is inside their
         // targets, nested artboards too), then what is nested, then the rest.
         for capture in [true, false] {

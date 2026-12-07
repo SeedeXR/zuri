@@ -632,6 +632,11 @@ fn modifiers_change_some_of_the_letters_of_a_text() {
     // How far down each letter is from where it is without the Modifier.
     let plain = shown("HHHH", "", "");
     assert_eq!(plain.len(), 4, "{plain:?}");
+    // A ligature (fi is one glyph in Outfit) gets the mean of its letters' change, as Rive's glyph
+    // the mean of its characters' coverage: the i faded out alone, the fi is half faded.
+    let fi = |more: &str| shown("fi", "", &modifier(more)).iter().map(|l| l[3]).max().unwrap();
+    let (whole, half) = (fi(r#", "end": 0"#), fi(r#", "units": "letters", "byIndex": true, "start": 1, "end": 2, "opacity": 0"#));
+    assert!((whole / 2 - half).abs() <= 3, "{whole} {half}");
     // Several ranges (Rive's TextModifierRanges of one group): the Modifier's own on the first
     // two letters, a Range on the middle two, by its `mode`; which letters are left (faded out
     // where a letter gets the whole change, and past it).

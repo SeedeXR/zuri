@@ -5,6 +5,43 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-07 15:50:05 - Session 5 (continued): standard ligatures
+
+**Done.** Rive shapes with HarfBuzz, whose default features join a font's standard ligatures
+(`liga`, `clig`, `rlig`); Zuri set one glyph per character, so "fi" in Outfit (which has ff, fi
+and two more starting with f) was two glyphs where Rive's is one. `text::ligatures` reads those
+features' ligature subtables from GSUB (one script's default language, as `kerning` reads GPOS),
+and `text::join` applies each lookup over the text in turn, within a span: the first character's
+glyph becomes the ligature with its advance; those it joins keep their place (to count for a
+Modifier, to break a line at) with no glyph and no width; never across a new line or a span.
+`ponytail:` notes: no `calt` nor other substitutions; what follows a ligature keeps its kerning
+against the last letter it joined. The importer's `joins` stays (its width is measured letter by
+letter, exact only without them). Text is not in the lite.
+
+A subset font (`font.rs`) keeps the ligatures of the letters it keeps (each ligature whose glyphs
+are all kept, till none is new) and then its GSUB, whole (about 4 KB of Outfit: a subset with an f
+is now under 21 KB, was 16; a GSUB of the kept ligatures alone is the `ponytail:`'s upgrade).
+
+**Verified.** `text.rs: standard_ligatures_join_letters_within_a_span` (Outfit: fi is 261, ffi its
+first two as 258; not across a space, a new line, or two spans); mutants (across a new line, across
+spans) fail it. `font.rs: a_subset_keeps_the_ligatures_of_what_it_keeps` (fi and GSUB of "fi"; none
+of "xyz"; the mutant without them fails it). All tests, the goldens among them, as before.
+
+**Reviews.** Ponytail: `kerning` and `ligatures` choose their lookups by one `features` (taken).
+Code review (of 67c70e6 on `ci` too), taken: a subset keeps GSUB for any ligature of kept glyphs,
+also one whose glyph is kept by its own character (untested: with Outfit every kept f makes ff new,
+which kept it before too); joining passes only what a ligature joined, never what the font has no
+glyph for (a non-joiner: tested); a ligature gets the mean of its letters' Modifier change, as
+Rive's glyph its characters' coverage (`runtime.rs`: fi with its i faded, half: tested); GSUB read
+once a span and each span's stretch alone; the `ponytail:`s' upgrades; and of 67c70e6, a new press
+holds nothing yet, and a nested artboard under a hold still hears the drag pass (its Layout's
+release) (both untested: they need a lost release, or a nested list under a hold). Declined: an
+ellipsis splitting a ligature (a cut between it and its parts is as wide as one after them, tried
+first: it never stands; a test of every width showed it); a copy told the pointer left mid-press
+ending its own hold (it is told so).
+
+---
+
 ## 2026-12-07 15:34:50 - Session 5: the pointer's capture phase and `stopPropagation`
 
 **Found at the start.** The previous session ended with 9293538's waiter running; `target/` had

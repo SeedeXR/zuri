@@ -1,13 +1,14 @@
 //! Text layout: glyph outlines from embedded TTF/OTF fonts, laid out as one text, with
 //! one outline per stretch of it in one style.
 //!
-// ponytail: one glyph per character with horizontal advances, pair kerning and greedy
-// word wrap. No ligatures, bidi or complex-script shaping. Upgrade path: shape runs with
-// harfrust/rustybuzz and feed the positioned glyphs through the same outline builder.
+// ponytail: one glyph per character with horizontal advances, pair kerning, standard
+// ligatures and greedy word wrap. No bidi or complex-script shaping. Upgrade path: shape
+// runs with harfrust/rustybuzz and feed the positioned glyphs through the same outline builder.
 
 use crate::geom::{pt, El, Mat, Path, P};
 use ttf_parser::gpos::{PairAdjustment, PositioningSubtable};
-use ttf_parser::opentype_layout::Lookup;
+use ttf_parser::gsub::{LigatureSubstitution, SubstitutionSubtable};
+use ttf_parser::opentype_layout::{LayoutTable, Lookup};
 use ttf_parser::{Face, GlyphId, OutlineBuilder, Tag};
 
 /// The font's kerning: a function from two glyphs to how far the second moves when it
@@ -19,19 +20,8 @@ use ttf_parser::{Face, GlyphId, OutlineBuilder, Tag};
 // "override" subtables are read as plain kerning (ttf-parser does not tell them apart).
 // Kerning by context and by anchors (marks, cursive scripts) is shaping: see above.
 pub fn kerning<'a>(face: &Face<'a>) -> impl Fn(GlyphId, GlyphId) -> i32 + 'a {
-    // A font cannot make a pair cost more than this many lookups (or `kern` subtables),
-    // of four times as many subtables each: its tables may point at each other in circles.
-    const MOST: usize = 64;
-    let (kern, mut lookups) = (face.tables().kern, Vec::new());
-    if let Some(gpos) = face.tables().gpos {
-        let script = [b"latn", b"DFLT"].iter().find_map(|tag| gpos.scripts.find(Tag::from_bytes(tag))).or_else(|| gpos.scripts.get(0));
-        let features = script.and_then(|script| script.default_language).into_iter().flat_map(|language| language.feature_indices);
-        let kerns = features.filter_map(|i| gpos.features.get(i)).filter(|feature| feature.tag == Tag::from_bytes(b"kern"));
-        let mut indices: Vec<u16> = kerns.flat_map(|feature| feature.lookup_indices).take(4 * MOST).collect();
-        indices.sort_unstable();
-        indices.dedup();
-        lookups = indices.into_iter().take(MOST).filter_map(|i| gpos.lookups.get(i)).collect();
-    }
+    let kern = face.tables().kern;
+    let lookups = face.tables().gpos.map_or(Vec::new(), |gpos| features(gpos, &[b"kern"]));
     move |left, right| {
         if lookups.is_empty() {
             let plain = kern.into_iter().flat_map(|kern| kern.subtables).take(MOST).filter(|sub| sub.horizontal && !sub.variable && !sub.has_cross_stream);
@@ -52,6 +42,83 @@ pub fn kerning<'a>(face: &Face<'a>) -> impl Fn(GlyphId, GlyphId) -> i32 + 'a {
         let within =
             |lookup: &Lookup| (0..lookup.subtables.len().min(4 * MOST as u16)).filter_map(|i| lookup.subtables.get::<PositioningSubtable>(i)).find_map(found);
         lookups.iter().filter_map(within).map(i32::from).sum()
+    }
+}
+
+/// The font's standard ligatures (`liga`, `clig` and `rlig` of GSUB, which HarfBuzz, and so
+/// Rive, sets by default): the ligature subtables of each of their lookups, in lookup order.
+// ponytail: ligatures alone (no contextual alternates `calt`, nor other substitutions), of one
+// script's default language as `kerning` has it; a variable font's at its default. Upgrade:
+// `calt` and the text's own language when a file needs them, or shaping (see above).
+pub fn ligatures<'a>(face: &Face<'a>) -> Vec<Vec<LigatureSubstitution<'a>>> {
+    let Some(gsub) = face.tables().gsub else { return Vec::new() };
+    let of = |lookup: Lookup<'a>| {
+        (0..lookup.subtables.len().min(4 * MOST as u16))
+            .filter_map(|i| match lookup.subtables.get::<SubstitutionSubtable>(i) {
+                Some(SubstitutionSubtable::Ligature(ligature)) => Some(ligature),
+                _ => None,
+            })
+            .collect()
+    };
+    features(gsub, &[b"liga", b"clig", b"rlig"]).into_iter().map(of).collect()
+}
+
+/// A font cannot make a pair, or a letter, cost more than this many lookups (or `kern`
+/// subtables), of four times as many subtables each: its tables may point at each other in circles.
+const MOST: usize = 64;
+
+/// The lookups of the features `tags` of a GPOS or GSUB table, in lookup order: of one script's
+/// default language (Latin, else the font's default script, else its first).
+fn features<'a>(table: LayoutTable<'a>, tags: &[&[u8; 4]]) -> Vec<Lookup<'a>> {
+    let script = [b"latn", b"DFLT"].iter().find_map(|tag| table.scripts.find(Tag::from_bytes(tag))).or_else(|| table.scripts.get(0));
+    let features = script.and_then(|script| script.default_language).into_iter().flat_map(|language| language.feature_indices);
+    let wanted = features.filter_map(|i| table.features.get(i)).filter(|feature| tags.iter().any(|tag| feature.tag == Tag::from_bytes(tag)));
+    let mut indices: Vec<u16> = wanted.flat_map(|feature| feature.lookup_indices).take(4 * MOST).collect();
+    indices.sort_unstable();
+    indices.dedup();
+    indices.into_iter().take(MOST).filter_map(|i| table.lookups.get(i)).collect()
+}
+
+/// The standard ligatures of the glyphs in `span` (one span's), each lookup over them in turn:
+/// the first character's glyph becomes the ligature, with its advance; those it joins keep
+/// their place in the text (to count, to break at) with no glyph and no width, and `heads` says
+/// which ligature each is of (each else is its own).
+// ponytail: what follows a ligature keeps its kerning against the last letter it joined;
+// kern it against the ligature's glyph if a font shows that it matters.
+fn join(glyphs: &mut [Glyph], heads: &mut [usize], span: std::ops::Range<usize>, lookups: &[Vec<LigatureSubstitution>], face: &Face, scale: f32) {
+    for lookup in lookups {
+        for g in span.clone() {
+            let (Some(first), true) = (glyphs[g].2, heads[g] == g) else { continue };
+            // (What follows it: what a ligature joined is passed; a new line, or what the font
+            // has no glyph for (a joiner that is not, a letter of another script), never.)
+            let mut next = Vec::new();
+            for n in g + 1..span.end {
+                if glyphs[n].1 == '\n' || (heads[n] == n && glyphs[n].2.is_none()) || next.len() == 16 {
+                    break;
+                }
+                if heads[n] == n {
+                    next.push(n);
+                }
+            }
+            let found = lookup.iter().find_map(|sub| {
+                let set = sub.ligature_sets.get(sub.coverage.get(first)?)?;
+                set.into_iter()
+                    .find(|lig| lig.components.len() as usize <= next.len() && lig.components.into_iter().zip(&next).all(|(c, n)| glyphs[*n].2 == Some(c)))
+            });
+            let Some(lig) = found else { continue };
+            glyphs[g].2 = Some(lig.glyph);
+            glyphs[g].3 = face.glyph_hor_advance(lig.glyph).unwrap_or(0) as f32 * scale;
+            let joined = &next[..lig.components.len() as usize];
+            for n in span.clone() {
+                // (A ligature joined into another: its parts are the new one's.)
+                if joined.contains(&heads[n]) {
+                    heads[n] = g;
+                }
+            }
+            for n in joined {
+                (glyphs[*n].2, glyphs[*n].3, glyphs[*n].4) = (None, 0.0, 0.0);
+            }
+        }
     }
 }
 
@@ -307,7 +374,23 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
             glyphs.push(glyph);
         }
     }
+    // Standard ligatures, a span at a time (its glyphs are one stretch): `heads`, for each
+    // glyph, the ligature it is of.
+    let mut heads: Vec<usize> = (0..glyphs.len()).collect();
+    for (i, face) in faces.iter().enumerate() {
+        if let Some((face, scale, _)) = face {
+            let start = glyphs.iter().position(|g| g.0 == i).unwrap_or(0);
+            let end = start + glyphs[start..].iter().take_while(|g| g.0 == i).count();
+            join(&mut glyphs, &mut heads, start..end, &ligatures(face), face, *scale);
+        }
+    }
     let typed = glyphs.len();
+    // (What each ligature joined, for the Modifiers: Rive's gives a glyph the mean of its
+    // characters' coverage.)
+    let mut parts = vec![Vec::new(); typed];
+    for (n, head) in heads.iter().enumerate().filter(|(n, head)| n != *head) {
+        parts[*head].push(n);
+    }
     // The first glyph of a line is not kerned: what it followed is on the line above.
     let measure = |glyphs: &[Glyph], line: &[usize]| line.iter().enumerate().map(|(at, g)| glyphs[*g].3 + if at > 0 { glyphs[*g].4 } else { 0.0 }).sum::<f32>();
 
@@ -368,6 +451,8 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
         }
         let first = line.first().map_or(0, |g| glyphs[*g].0);
         // (Dots left in `glyphs` from a try that did not fit are on no line.)
+        // (A cut between a ligature and what it joined is as wide as one after them, which is
+        // tried first: it never stands.)
         for on in (0..=line.len()).rev() {
             line.truncate(on);
             // In the font of what it follows: its ellipsis, or three full stops where it has none.
@@ -470,7 +555,8 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
         let (mut change, mut alpha) = (Mat::IDENTITY, 1.0f32);
         for (m, (of, reach)) in modifiers.iter().zip(&ranged) {
             let Some(u) = of[g] else { continue };
-            let c = m.cover(u, reach.len());
+            let units: Vec<usize> = std::iter::once(g).chain(parts.get(g).into_iter().flatten().copied()).filter_map(|k| of[k]).collect();
+            let c = units.iter().map(|u| m.cover(*u, reach.len())).sum::<f32>() / units.len() as f32;
             let about = pt(reach[u].0 + (reach[u].1 - reach[u].0) * m.origin[0], base - ascents[n] + tall * m.origin[1]);
             let [x, y, turn, across, up] = m.by;
             let there = Mat::trs(about.x + x * c, about.y + y * c, turn * c, 1.0 + (across - 1.0) * c, 1.0 + (up - 1.0) * c);
@@ -506,4 +592,31 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
         reach = (reach.0.max(0.0), reach.1.min(width));
     }
     (out, [reach.0, 0.0, reach.1, if height > 0.0 { height } else { lines_tall }], tints)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn standard_ligatures_join_letters_within_a_span() {
+        // Outfit's `liga`: f before i is one glyph (261). Not across a space, a new line, or
+        // from one span to another; and in "ffi", the first two.
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/assets/Outfit.ttf")).unwrap();
+        let face = ttf_parser::Face::parse(&bytes, 0).unwrap();
+        let joined = |text: &[(usize, char)]| {
+            let mut glyphs: Vec<super::Glyph> = text.iter().map(|&(span, ch)| (span, ch, face.glyph_index(ch), 1.0, 0.0)).collect();
+            let mut heads: Vec<usize> = (0..glyphs.len()).collect();
+            let end = glyphs.iter().take_while(|g| g.0 == 0).count();
+            super::join(&mut glyphs, &mut heads, 0..end, &super::ligatures(&face), &face, 1.0);
+            glyphs.iter().map(|g| g.2.map(|g| g.0)).collect::<Vec<_>>()
+        };
+        let [f, i, space] = ['f', 'i', ' '].map(|ch| face.glyph_index(ch).map(|g| g.0));
+        assert_eq!(joined(&[(0, 'f'), (0, 'i')]), [Some(261), None]);
+        assert_eq!(joined(&[(0, 'f'), (0, ' '), (0, 'i')]), [f, space, i]);
+        assert_eq!(joined(&[(0, 'f'), (0, '\n'), (0, 'i')]), [f, face.glyph_index('\n').map(|g| g.0), i]);
+        assert_eq!(joined(&[(0, 'f'), (1, 'i')]), [f, i]);
+        assert_eq!(joined(&[(0, 'f'), (0, 'f'), (0, 'i')]), [Some(258), None, i]);
+        // (Nor across what the font has no glyph for: a non-joiner says not to.)
+        assert_eq!(joined(&[(0, 'f'), (0, '\u{200c}'), (0, 'i')]), [f, face.glyph_index('\u{200c}').map(|g| g.0), i]);
+        assert_eq!(joined(&[(0, 'f'), (0, '\u{4e00}'), (0, 'i')]), [f, None, i]);
+    }
 }

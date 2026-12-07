@@ -9,9 +9,10 @@
 // `CFF ` charstrings the same way when someone ships one. Of a collection (.ttc) the
 // first font is kept, which is the one the runtime reads.
 // ponytail: the result holds what Zuri's text layout reads today, nothing else. `post`,
-// hinting (`cvt `, `fpgm`, `prep`, `gasp`), GPOS / GSUB / GDEF and the vertical metrics
-// are left out: add a table to TABLES when the runtime starts to read it (they stay
-// valid, because glyph numbers do not change).
+// hinting (`cvt `, `fpgm`, `prep`, `gasp`), GDEF and the vertical metrics are left out
+// (GPOS where a `kern` table is smaller, GSUB where no ligature is kept: kept, it is the whole
+// table, about 4 KB of Outfit; a GSUB of the kept ligatures alone if that matters): add a table to
+// TABLES when the runtime starts to read it (they stay valid, because glyph numbers do not change).
 // ponytail: a glyph that is not kept loses its variation data too. In a variable font
 // with no `HVAR` table its advance then stays at the default weight's, so run-time text
 // with characters that were not kept (they draw nothing) can be spaced slightly off.
@@ -19,8 +20,8 @@
 use ttf_parser::{Face, Tag};
 
 /// What the runtime reads, plus `name` (it carries the font's copyright and license).
-const TABLES: [&[u8; 4]; 16] =
-    [b"GPOS", b"HVAR", b"MVAR", b"OS/2", b"avar", b"cmap", b"fvar", b"glyf", b"gvar", b"head", b"hhea", b"hmtx", b"kern", b"loca", b"maxp", b"name"];
+const TABLES: [&[u8; 4]; 17] =
+    [b"GPOS", b"GSUB", b"HVAR", b"MVAR", b"OS/2", b"avar", b"cmap", b"fvar", b"glyf", b"gvar", b"head", b"hhea", b"hmtx", b"kern", b"loca", b"maxp", b"name"];
 
 fn be16(d: &[u8], at: usize) -> Option<usize> {
     Some(u16::from_be_bytes(d.get(at..at + 2)?.try_into().ok()?) as usize)
@@ -43,26 +44,49 @@ pub fn subset(font: &[u8], chars: &str) -> Option<Vec<u8>> {
         glyf.get(at(g)?..at(g + 1)?)
     };
 
-    // The glyphs to keep: .notdef, one per character, and the parts composite glyphs are made of.
+    // The glyphs to keep: .notdef, one per character, the parts composite glyphs are made of,
+    // and the ligatures of what is kept (as the runtime joins them: `text::ligatures`).
     let mut keep = vec![false; count];
     let mut todo: Vec<usize> = std::iter::once(0).chain(chars.chars().filter_map(|c| face.glyph_index(c)).map(|g| g.0 as usize)).collect();
-    while let Some(g) = todo.pop() {
-        if g >= count || std::mem::replace(&mut keep[g], true) {
-            continue;
-        }
-        let data = outline(g)?;
-        if data.len() >= 10 && (be16(data, 0)? as i16) < 0 {
-            let mut at = 10;
-            loop {
-                let flags = be16(data, at)?;
-                todo.push(be16(data, at + 2)?);
-                // Skip the component's arguments (words or bytes) and its scale, if any.
-                at += 4 + if flags & 1 != 0 { 4 } else { 2 };
-                at += [(0x08, 2), (0x40, 4), (0x80, 8)].iter().find(|(bit, _)| flags & bit != 0).map_or(0, |(_, size)| *size);
-                if flags & 0x20 == 0 {
-                    break;
+    let ligatures = zuri_core::text::ligatures(&face);
+    let mut joined = false;
+    loop {
+        while let Some(g) = todo.pop() {
+            if g >= count || std::mem::replace(&mut keep[g], true) {
+                continue;
+            }
+            let data = outline(g)?;
+            if data.len() >= 10 && (be16(data, 0)? as i16) < 0 {
+                let mut at = 10;
+                loop {
+                    let flags = be16(data, at)?;
+                    todo.push(be16(data, at + 2)?);
+                    // Skip the component's arguments (words or bytes) and its scale, if any.
+                    at += 4 + if flags & 1 != 0 { 4 } else { 2 };
+                    at += [(0x08, 2), (0x40, 4), (0x80, 8)].iter().find(|(bit, _)| flags & bit != 0).map_or(0, |(_, size)| *size);
+                    if flags & 0x20 == 0 {
+                        break;
+                    }
                 }
             }
+        }
+        // (A ligature of kept glyphs, not yet kept: once there are none, it is done.)
+        let kept = |g: ttf_parser::GlyphId| keep.get(g.0 as usize) == Some(&true);
+        // (Any ligature of kept glyphs keeps GSUB, also one whose own glyph is kept some other way.)
+        let made: Vec<usize> = ligatures
+            .iter()
+            .flatten()
+            .flat_map(|sub| {
+                (0..count as u16).filter(|g| keep[*g as usize]).filter_map(move |g| sub.ligature_sets.get(sub.coverage.get(ttf_parser::GlyphId(g))?))
+            })
+            .flat_map(|set| set.into_iter())
+            .filter(|lig| lig.components.into_iter().all(kept))
+            .map(|lig| lig.glyph.0 as usize)
+            .collect();
+        joined |= !made.is_empty();
+        todo = made.into_iter().filter(|g| keep.get(*g) != Some(&true)).collect();
+        if todo.is_empty() {
+            break;
         }
     }
 
@@ -95,6 +119,7 @@ pub fn subset(font: &[u8], chars: &str) -> Option<Vec<u8>> {
                 b"loca" => &new_loca[..],
                 b"gvar" => new_gvar.as_deref()?,
                 b"GPOS" => own?,
+                b"GSUB" if !joined => return None,
                 b"kern" if own.is_some() => table(tag)?,
                 b"kern" => new_kern.as_deref()?,
                 _ => table(tag)?,
@@ -282,6 +307,23 @@ mod tests {
         assert_eq!(super::names(&table(&second, b"name")), Some(("Outfit".into(), "Thin".into())));
         assert_eq!((table(&second, b"glyf"), table(&second, b"GPOS")), (table(&font, b"glyf"), table(&font, b"GPOS")));
         assert!(ttf_parser::Face::parse(&second, 0).unwrap().glyph_index('Z').is_some());
+    }
+
+    #[test]
+    fn a_subset_keeps_the_ligatures_of_what_it_keeps() {
+        // Of "fi", Outfit's fi (261) and its GSUB; of x, y and z, no ligature, and no GSUB. (By
+        // the letters kept, not the order they come in: "f" alone keeps ff, which a text bound
+        // later may hold.)
+        let font = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/assets/Outfit.ttf")).unwrap();
+        let has = |chars: &str| {
+            let small = super::subset(&font, chars).unwrap();
+            let face = ttf_parser::Face::parse(&small, 0).unwrap();
+            let fi = face.glyph_bounding_box(ttf_parser::GlyphId(261)).is_some();
+            (fi, face.tables().gsub.is_some())
+        };
+        assert_eq!((has("fi"), has("xyz")), ((true, true), (false, false)));
+        // (Its glyph kept by its own character too, U+FB01, which Outfit may draw with it: GSUB still.)
+        assert_eq!(has("fi\u{fb01}"), (true, true));
     }
 
     #[test]

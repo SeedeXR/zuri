@@ -96,7 +96,12 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
 - Also drawable: `Text` (needs a `FontAsset`), `Image` (`ImageAsset`), `Model` (a 3D
   `MeshAsset`), `NestedArtboard` (an instance of another artboard).
 - Letters are kerned with the font's own pairs, also across Runs in the same font; a
-  subset font keeps the kerning of the glyphs it keeps.
+  subset font keeps the kerning of the glyphs it keeps. Letters the font joins (its standard
+  ligatures: `liga`, `clig`, `rlig`, as HarfBuzz and so Rive set them) are joined within a
+  Run: "fi" in a font that has it is one glyph (each letter still counts for a Modifier, and
+  the ligature gets the mean of its letters' change, as Rive's), never across a character the
+  font has not (a zero-width non-joiner says not to join); a
+  subset font keeps the ligatures of the letters it keeps.
 - **Text on a path**: `"follow": "ring"` sets a Text along the outline of the Shape named
   `ring`, its baseline on the line and each letter turned to it. `position` (0..1) is
   where along the outline the text starts, or with `"align": "center"` / `"right"` where

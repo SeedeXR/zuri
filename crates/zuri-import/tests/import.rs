@@ -4829,7 +4829,8 @@ fn a_font_with_glyphs_is_subset_and_draws_the_same() {
     let size = |source: &str| zuri_import::build(source, &assets()).unwrap().len();
     let ink = |px: &[u8]| px.chunks(4).filter(|p| p[3] > 0).count();
     let (whole, small) = (scene("", "Zuri fónts é", 400), scene(r#", "glyphs": """#, "Zuri fónts é", 400));
-    assert!(size(&whole) > 100_000 && size(&small) < 16_000, "{} -> {}", size(&whole), size(&small));
+    // (Under 21 KB: its GSUB, about 4 KB, comes too, for the f it keeps can join with another.)
+    assert!(size(&whole) > 100_000 && size(&small) < 21_000, "{} -> {}", size(&whole), size(&small));
 
     // The same pixels at the default weight and at another one (the font is variable), for
     // the text and for the bound number, whose digits are kept without being asked for.
