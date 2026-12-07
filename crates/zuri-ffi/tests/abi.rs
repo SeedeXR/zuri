@@ -168,3 +168,33 @@ fn what_a_script_says_is_polled() {
         zuri::zuri_file_free(file);
     }
 }
+
+#[cfg(feature = "text")]
+#[test]
+fn text_is_typed_into_a_text_input_through_the_c_abi() {
+    // A press gives `field` the focus; typed text, a key with Shift held, the selection for a copy.
+    let src = r##"{ "zuri": 1, "children": [ { "type": "FontAsset", "name": "Outfit", "bytes": "@Outfit.ttf" },
+      { "type": "Artboard", "width": 100, "height": 40, "children": [
+        { "type": "TextInput", "name": "field", "asset": "Outfit", "size": 20, "width": 90, "x": 5, "y": 5, "children": [
+          { "type": "Fill", "color": "#ffffff" }, { "type": "Focus" } ] } ] } ] }"##;
+    let assets = here().join("../../examples/assets");
+    let objects = zuri_core::json::compile(src, &|rel| std::fs::read(assets.join(rel)).map_err(|e| zuri_core::Error(e.to_string()))).unwrap();
+    let bytes = zuri_core::format::write(&objects, 0).unwrap();
+    unsafe {
+        let file = zuri::zuri_file_load(bytes.as_ptr(), bytes.len());
+        let inst = zuri::zuri_instance_new(file, 0);
+        zuri::zuri_instance_autoplay(inst);
+        assert!(!zuri::zuri_instance_typing(inst) && !zuri::zuri_instance_type_text(inst, b"x".as_ptr(), 1));
+        zuri::zuri_instance_pointer(inst, 1, 10.0, 15.0, 0, 0);
+        zuri::zuri_instance_pointer(inst, 2, 10.0, 15.0, 0, 0);
+        assert!(zuri::zuri_instance_typing(inst));
+        assert!(zuri::zuri_instance_type_text(inst, "héllo".as_ptr(), "héllo".len()));
+        let left = b"ArrowLeft";
+        assert!(zuri::zuri_instance_key_mods(inst, left.as_ptr(), left.len(), true, 1, 8));
+        let mut buf = [0u8; 8];
+        let len = zuri::zuri_instance_selected_text(inst, buf.as_mut_ptr(), buf.len());
+        assert_eq!(&buf[..len], b"o");
+        zuri::zuri_instance_free(inst);
+        zuri::zuri_file_free(file);
+    }
+}

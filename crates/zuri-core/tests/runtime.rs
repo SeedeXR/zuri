@@ -1155,8 +1155,11 @@ fn a_text_input_is_typed_into() {
     assert!(inst.key_with("a", true, META, META) && inst.set_string("name", "x"));
     inst.advance(0.0);
     let _ = frame(&mut inst, 200, 60);
-    // The caret blinks: off after half a second.
-    inst.advance(0.6);
+    // The caret blinks: off after half a second (a key it does not take, Shift, does not start
+    // it again).
+    inst.advance(0.3);
+    assert!(!inst.key_with("Shift", true, SHIFT, META));
+    inst.advance(0.3);
     assert_eq!(count(&frame(&mut inst, 200, 60), [255, 0, 0]), 0);
     // A press elsewhere takes the focus away: nothing is typed then.
     inst.pointer(Pointer::Down, 195.0, 55.0);

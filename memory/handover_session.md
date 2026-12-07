@@ -5,6 +5,40 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-07 22:30:38 - Session 5 (continued): text input, stage 3a (the C ABI and the web)
+
+**Done.** Core: `Instance::typing` (a TextInput has the focus, here or in the focused copy; Rive's
+`expectsTextInput`). C ABI (builds with text only: the lite web build has no TextInput):
+`zuri_instance_key_mods` (a key with Rive's modifier bits and the system's), `zuri_instance_type_text`,
+`zuri_instance_typing`, `zuri_instance_selected_text`; `zuri_instance_key`'s doc says a focused
+input may take the key. Web: `keyWith`, `typing`, `typeText` (its own buffer, freed: not the
+cached `name`), `selectedText`, each falling back where the build lacks the export (`keyWith` to
+`key`). The player: with a TextInput focused, a letter (not with Ctrl / Cmd) is typed into it
+and the keys it edits with go with the keys held (repeating), the system key Ctrl on Windows
+(as Rive's), Cmd elsewhere; copy, cut and paste through the document's clipboard events while
+the player's element has the focus. Not yet: Unity's and Unreal's (stage 3b), a phone's
+keyboard (a hidden text field) and input methods' composing.
+
+**Verified.** `abi.rs: text_is_typed_into_a_text_input_through_the_c_abi` (a press, `typing`,
+"héllo" typed, Shift and an arrow, the selection "o"; the header check too), the web's
+`text is typed into a TextInput` (zuri.wasm and zuri-shaped.wasm). Lite 91,463 brotli with the
+four exports gated (91,587 with them in it: 13 bytes under the tripwire). Untested in a browser:
+the player's key and clipboard handling (the web tests run in Node).
+
+**Reviews.** Code review (high), fixed: the system key Cmd on Apple's systems alone, Ctrl on
+Linux and ChromeOS too (Rive's web runtime says Meta there: Linux's own is Ctrl, the
+cross-platform rule's); AltGr's letters typed (Windows reports AltGr as Ctrl and Alt); a press in
+a nested copy's focused TextInput blurred it: a press the host's inputs do not take goes to the
+copy the focus is in (to place its caret, or lose its focus; `ponytail:` not another copy's); a
+press under something opaque, cut by a Layout or outside the artboard focused an input (now
+`open`, `veiled`, `cut`); a letter typed is the key Listeners' too (its keyDown, as its keyUp
+was), as Rive's; a key not taken neither restarts the blink nor lays the input out again
+(tested: Shift between; the mutant fails); a press seen through no view does nothing;
+`typeText` through `Runtime.with` (ponytail's too). Recorded: Unity's and Unreal's bindings and
+`smoke.c` with them (stage 3b).
+
+---
+
 ## 2026-12-07 22:15:02 - Session 5 (continued): text input, stage 2b (the TextInput in the runtime)
 
 **Done.** Schema: `TextInput` (62: `text`, `asset`, `size`, `width`, `align`, `lineHeight`,

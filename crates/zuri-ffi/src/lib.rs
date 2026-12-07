@@ -477,10 +477,46 @@ pub unsafe extern "C" fn zuri_instance_fire(inst: *mut ZuriInstance, name: *cons
 // ---- input and events --------------------------------------------------------------
 
 /// A key went down or up. `key` names it as the web's KeyboardEvent.key does ("Enter",
-/// "ArrowLeft", " ", "a"). True when a Listener of the scene reacted to it.
+/// "ArrowLeft", " ", "a"). True when a Listener of the scene reacted to it, or a TextInput
+/// that has the focus took it.
 #[no_mangle]
 pub unsafe extern "C" fn zuri_instance_key(inst: *mut ZuriInstance, key: *const u8, key_len: usize, down: bool) -> bool {
     guard(false, || inst.as_mut().is_some_and(|i| i.inst.key(str_in(key, key_len), down)))
+}
+
+/// (These four are in builds with text alone: the lite web build has no TextInput.)
+///
+/// `zuri_instance_key` with the keys held: `mods` as Rive's KeyModifiers (shift 1, ctrl 2, alt
+/// 4, meta 8), `system` which of them is the system's (meta 8, or ctrl 2 on Windows). A
+/// TextInput that has the focus takes what it edits with first.
+#[cfg(feature = "text")]
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_key_mods(inst: *mut ZuriInstance, key: *const u8, key_len: usize, down: bool, mods: u8, system: u8) -> bool {
+    guard(false, || inst.as_mut().is_some_and(|i| i.inst.key_with(str_in(key, key_len), down, mods, system)))
+}
+
+/// Text typed, or pasted, into the TextInput that has the focus (`text_len` bytes of UTF-8), in
+/// place of what is selected there. False where none has the focus, or none of it fits.
+#[cfg(feature = "text")]
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_type_text(inst: *mut ZuriInstance, text: *const u8, text_len: usize) -> bool {
+    guard(false, || inst.as_mut().is_some_and(|i| i.inst.type_text(str_in(text, text_len))))
+}
+
+/// Whether a TextInput has the focus: what is typed goes to it (`zuri_instance_type_text`), and
+/// a host with a keyboard on the screen shows it.
+#[cfg(feature = "text")]
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_typing(inst: *const ZuriInstance) -> bool {
+    inst.as_ref().is_some_and(|i| i.inst.typing())
+}
+
+/// What is selected in the TextInput that has the focus, for a copy, into `buf` (up to `cap`
+/// bytes): its length. 0 where nothing is selected, none has the focus, or it is `obscured`.
+#[cfg(feature = "text")]
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_selected_text(inst: *mut ZuriInstance, buf: *mut u8, cap: usize) -> usize {
+    guard(0, || inst.as_mut().map_or(0, |i| str_out(&i.inst.selected_text(), buf, cap)))
 }
 
 /// Tab (`back`: Shift-Tab): the keyboard's focus goes on to the next object whose Focus Tab

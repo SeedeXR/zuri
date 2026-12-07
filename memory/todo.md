@@ -45,9 +45,9 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   `obscured` (bullets), `maxCharacters`, its font, size and paints, a caret and a selection drawn
   with their own paints (Rive's TextInputCursor, TextInputSelection), a Focus; a press places
   the caret and focuses it, an outside press blurs it, the caret blinks (0.5 s); typed text
-  written to `text` (a Bind both ways); (3) the hosts: `zuri_instance_text` (typed text, a
-  paste), the key with its modifiers, `zuri_instance_selected_text` (a copy), the web player's
-  keyboard and `beforeinput`, Unity's and Unreal's; (4) the importer: Rive's 569 to 575 and
+  written to `text` (a Bind both ways); (3) the hosts (the C ABI and the web, 2026-12-07: `zuri_instance_typing`, `type_text`,
+  `key_mods`, `selected_text`; the web player's letters, keys with modifiers, copy, cut and
+  paste; left: Unity's and Unreal's, a phone's keyboard and input methods); (4) the importer: Rive's 569 to 575 and
   their properties. Later: words (Alt), undo, a drag's selection, a double or triple press,
   TextInputSelectedText, `maxLines`, scrolling the caret into view, vertical alignment.
 - Rich text: shaping in the web's default builds (a shaped build, `zuri-shaped.wasm`, the

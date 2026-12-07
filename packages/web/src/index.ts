@@ -537,6 +537,35 @@ export class Instance {
   }
 
   /**
+   * `key` with the keys held: `mods` as Rive's KeyModifiers (Shift 1, Ctrl 2, Alt 4, Meta 8),
+   * `system` the one that is the system's (Meta 8, or Ctrl 2 on Windows). A TextInput that has
+   * the focus takes the keys it edits with first (the arrows, Home, End, Backspace, Delete,
+   * Shift to select, the system key's A). True where it, or a Listener, took the key.
+   */
+  keyWith(key: string, down: boolean, mods: number, system: number): boolean {
+    // (The lite build has no text input: `key` there.)
+    if (!this.x.zuri_instance_key_mods) return this.key(key, down);
+    const [ptr, len] = this.name(key);
+    return this.x.zuri_instance_key_mods(this.handle, ptr, len, down ? 1 : 0, mods, system) !== 0;
+  }
+
+  /** Whether a TextInput has the focus: what is typed is its (`typeText`). */
+  typing(): boolean {
+    return !!this.x.zuri_instance_typing && this.x.zuri_instance_typing(this.handle) !== 0;
+  }
+
+  /** Text typed or pasted into the TextInput that has the focus, in place of what is selected. False where none has it, or none of it fits. */
+  typeText(text: string): boolean {
+    return !!this.x.zuri_instance_type_text && this.runtime.with(text, (ptr, len) => this.x.zuri_instance_type_text(this.handle, ptr, len) !== 0);
+  }
+
+  /** What is selected in the TextInput that has the focus, for a copy: '' for none (or one that is `obscured`). */
+  selectedText(): string {
+    if (!this.x.zuri_instance_selected_text) return '';
+    return this.runtime.string((b, c) => this.x.zuri_instance_selected_text(this.handle, b, c));
+  }
+
+  /**
    * Tab (with `back`, Shift-Tab): the keyboard's focus goes on to the next object with a
    * Focus that Tab stops at. True while the focus is in the scene after it (a scope's `stop`
    * edge may keep it where it is); false where it left the scene, past the last (nothing has
@@ -1042,8 +1071,22 @@ export class ZuriPlayer {
     // do not also scroll the page. Tab moves the focus on (the scene's first, see below),
     // and keys held with Ctrl / Cmd / Alt stay the browser's shortcuts.
     const held = new Set<string>();
+    // (The system's key: Cmd on Apple's, Ctrl elsewhere.)
+    const system = /Mac|iPhone|iPad/.test(navigator.platform) ? 8 : 2;
     const keys = (e: Event) => {
       const { key, type, repeat, ctrlKey, metaKey, altKey, shiftKey } = e as KeyboardEvent;
+      // A TextInput that has the focus: a letter is typed into it (not with Ctrl / Cmd: those
+      // are shortcuts, and copy and paste below; but with AltGr, which Windows reports as Ctrl
+      // and Alt), and its key goes on to the key Listeners too, as Rive's; the keys it edits
+      // with are its, held down they repeat, as typing does.
+      if (type === 'keydown' && instance.typing()) {
+        const letter = [...key].length === 1 && ((!ctrlKey && !metaKey) || (e as KeyboardEvent).getModifierState('AltGraph'));
+        if (letter ? instance.typeText(key) : instance.keyWith(key, true, (shiftKey ? 1 : 0) | (ctrlKey ? 2 : 0) | (altKey ? 4 : 0) | (metaKey ? 8 : 0), system)) {
+          if (letter && !repeat && instance.key(key, true)) held.add(key);
+          e.preventDefault();
+          return;
+        }
+      }
       if (ctrlKey || metaKey || altKey) return;
       if (type === 'keyup') held.delete(key);
       // A key that is held down repeats; the scene hears it once. (No redraw to ask for:
@@ -1056,6 +1099,20 @@ export class ZuriPlayer {
     };
     focused.addEventListener('keydown', keys, { signal });
     focused.addEventListener('keyup', keys, { signal });
+    // Copy, cut and paste, while a TextInput in the scene has the focus and the page's is here.
+    const clip = (e: Event) => {
+      const { type, clipboardData } = e as ClipboardEvent;
+      if (!clipboardData || !instance.typing() || !focused.matches(':focus')) return;
+      if (type === 'paste') instance.typeText(clipboardData.getData('text/plain'));
+      else {
+        const text = instance.selectedText();
+        if (!text) return;
+        clipboardData.setData('text/plain', text);
+        if (type === 'cut') instance.keyWith('Backspace', true, 0, system);
+      }
+      e.preventDefault();
+    };
+    for (const type of ['copy', 'cut', 'paste']) document.addEventListener(type, clip, { signal });
     // A key still down when the focus leaves would never be released.
     // (Nor does the scene keep its focus when the page's has gone to another element; it
     // does when the window has only gone to the back.)

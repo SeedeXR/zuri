@@ -82,7 +82,14 @@ focus moves on; the scene's focus is cleared when another element takes the page
 when the window only goes to the back). `instance.focusNext(back)`, `instance.focus(name)` (or `null`) and
 `instance.focused()` do the same from code, and `instance.focusToward(dx, dy)` moves the
 focus to the nearest object that way (an arrow key; the player leaves the arrows to the
-scene's key Listeners, which can say `"focus": "right"`). It dispatches `load`, `error`
+scene's key Listeners, which can say `"focus": "right"`). A TextInput the scene's focus is on
+(a press on it gives it; see the format) is typed into: the player sends it the letters typed,
+the keys it edits with (with Shift, Alt, Ctrl and Cmd as held: the system key is Cmd on Apple's
+systems and Ctrl elsewhere; AltGr's letters are typed) and copy, cut and paste; from code, `instance.typing()` says one has the
+focus, `instance.typeText(text)` types or pastes, `instance.keyWith(key, down, mods, system)`
+gives a key with the keys held (Rive's bits: Shift 1, Ctrl 2, Alt 4, Meta 8), and
+`instance.selectedText()` is what to copy. (Not yet: a keyboard on a phone's screen, and
+composing in an input method.) It dispatches `load`, `error`
 and `zuri-event` (`detail` is the event name, and `event.report` the whole report, as
 `onEvent` gets it: `event.report.from` is which nested artboard reported it); `element.player`
 is the `ZuriPlayer`.

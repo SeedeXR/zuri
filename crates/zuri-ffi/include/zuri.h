@@ -205,8 +205,21 @@ bool zuri_instance_wheel(ZuriInstance *inst, float x, float y, float dx, float d
 bool zuri_instance_can_scroll(const ZuriInstance *inst);
 /* A key went down or up, for the scene's keyDown / keyUp Listeners. `key` is the key's name
  * as the web's KeyboardEvent.key gives it: "Enter", "Escape", "Tab", "ArrowLeft", " " (space),
- * or the character typed ("a", "A", "1"). Returns true when a Listener reacted. */
+ * or the character typed ("a", "A", "1"). Returns true when a Listener reacted, or a TextInput
+ * that has the focus took it. key_mods is the same with the keys held: mods as Rive's
+ * KeyModifiers (shift 1, ctrl 2, alt 4, meta 8) and system the one that is the system's (meta
+ * 8, or ctrl 2 on Windows): a focused TextInput takes the keys it edits with first. */
 bool zuri_instance_key(ZuriInstance *inst, const char *key, size_t key_len, bool down);
+bool zuri_instance_key_mods(ZuriInstance *inst, const char *key, size_t key_len, bool down, uint8_t mods, uint8_t system);
+/* Text input (a TextInput with a Focus; these four only in builds with text, not the web's
+ * lite one, which has no TextInput; key_mods with them). typing: one has the focus, so what is typed is its
+ * (and a keyboard on the screen shows). type_text: text typed or pasted (UTF-8) in place of
+ * what is selected there; false where none has the focus or none of it fits. selected_text:
+ * what is selected there, for a copy, into buf: its length (0 for none, or where it is
+ * obscured). */
+bool zuri_instance_typing(const ZuriInstance *inst);
+bool zuri_instance_type_text(ZuriInstance *inst, const char *text, size_t text_len);
+size_t zuri_instance_selected_text(ZuriInstance *inst, char *buf, size_t cap);
 /* The keyboard's focus (objects with a Focus). focus_next is Tab (back: Shift-Tab): true
  * while the focus is in the scene after it (a `stop` edge may keep it), false where it left
  * the scene (nothing has focus), and the host moves its own focus on. focus gives it to the object named (NULL: off

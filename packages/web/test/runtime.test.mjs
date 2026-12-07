@@ -426,3 +426,23 @@ test('zuri-shaped.wasm shapes text: Arabic joined and right to left, where zuri.
   assert.ok(plain.some((v) => v > 0) && shaped.some((v) => v > 0));
   assert.notDeepEqual(shaped, plain);
 });
+
+test('text is typed into a TextInput: typeText, keyWith, selectedText', async () => {
+  const font = read('examples/assets/Outfit.ttf').toString('base64');
+  const zur = editor.compile(JSON.stringify({ zuri: 1, children: [
+    { type: 'FontAsset', name: 'Outfit', bytes: font },
+    { type: 'Artboard', width: 100, height: 40, children: [
+      { type: 'TextInput', name: 'field', asset: 'Outfit', size: 20, width: 90, x: 5, y: 5, children: [
+        { type: 'Fill', color: '#ffffff' }, { type: 'Focus' }] }] }] }));
+  for (const wasm of ['zuri.wasm', 'zuri-shaped.wasm']) {
+    const inst = (await loadRuntime(new URL(`../dist/${wasm}`, import.meta.url))).load(zur).instantiate();
+    inst.advance(0);
+    assert.equal(inst.typing(), false);
+    inst.pointer('down', 10, 15);
+    inst.pointer('up', 10, 15);
+    assert.equal(inst.typing(), true, wasm);
+    assert.ok(inst.typeText('héllo'));
+    assert.ok(inst.keyWith('ArrowLeft', true, 1, 8) && inst.keyWith('ArrowLeft', true, 1, 8));
+    assert.equal(inst.selectedText(), 'lo');
+  }
+});

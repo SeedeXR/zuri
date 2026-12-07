@@ -2764,6 +2764,17 @@ impl Instance {
         }
     }
 
+    /// Whether a TextInput has the focus (here or in what is nested): what is typed is its, and a
+    /// host with a keyboard on the screen shows it then (Rive's `expectsTextInput`).
+    pub fn typing(&self) -> bool {
+        #[cfg(feature = "text")]
+        if self.editing.is_some() {
+            return true;
+        }
+        let nest = self.focused.and_then(|n| self.nested.iter().find(|nest| nest.0 == n));
+        nest.and_then(|nest| nest.1.get(self.focus_copy)).is_some_and(Instance::typing)
+    }
+
     /// What is selected in the TextInput that has the focus, for a copy (none where it is
     /// `obscured`, as Rive's).
     pub fn selected_text(&mut self) -> String {
@@ -2794,15 +2805,20 @@ impl Instance {
     #[cfg(feature = "text")]
     fn edited(&mut self, change: impl FnOnce(&mut crate::edit::Editing, bool, usize) -> bool) -> bool {
         self.sync_editing();
-        let Some((n, mut editing, _)) = self.editing.take() else { return false };
+        let Some((n, mut editing, since)) = self.editing.take() else { return false };
+        let before = (editing.caret, editing.anchor);
         let taken = change(&mut editing, self.u(n, p::MULTILINE) != 0, self.u(n, p::MAX_CHARACTERS) as usize);
         let now = editing.string();
         if now != self.s(n, p::TEXT) {
             self.set(n, p::TEXT, PVal::S(now.into()));
         }
-        self.geo[n as usize] = None;
-        self.dirty = true;
-        self.editing = Some((n, editing, self.time));
+        // (What it did not take changes nothing: the caret blinks on.)
+        let moved = taken || before != (editing.caret, editing.anchor);
+        if moved {
+            self.geo[n as usize] = None;
+            self.dirty = true;
+        }
+        self.editing = Some((n, editing, if moved { self.time } else { since }));
         taken
     }
 
@@ -2823,7 +2839,8 @@ impl Instance {
     // one drawn on top; and only this artboard's, not a nested one's.
     #[cfg(feature = "text")]
     fn press_input(&mut self, x: f32, y: f32) {
-        let at = self.seen(Pointer::Down, x, y).1;
+        // (Seen through no view, the pointer is nowhere.)
+        let (Pointer::Down, at) = self.seen(Pointer::Down, x, y) else { return };
         // (Laid out first: a press may come before the first frame, or after its text was set from
         // outside, which `lay_input` takes up.)
         let ab = self.file.clone();
@@ -2834,7 +2851,10 @@ impl Instance {
             }
         }
         let focusable = |n: u32| ab.focus.iter().any(|f| f.0 == n && f.1);
-        let hit = (0..ab.nodes.len() as u32).rev().find(|n| ab.nodes[*n as usize].ty == t::TEXT_INPUT && focusable(*n) && self.shown(*n) && self.hits(*n, at));
+        // (Where the press reaches it: in the artboard, not under something opaque, not scrolled
+        // out of its Layout.)
+        let reached = |n: u32| self.open(at) && !self.veiled(n) && !self.cut(n, at) && self.hits(n, at);
+        let hit = (0..ab.nodes.len() as u32).rev().find(|n| ab.nodes[*n as usize].ty == t::TEXT_INPUT && focusable(*n) && self.shown(*n) && reached(*n));
         match hit {
             Some(n) => {
                 self.set_focus(Some(n));
@@ -2846,9 +2866,17 @@ impl Instance {
                 }
                 self.geo[n as usize] = None;
             }
-            // (Or one in a nested artboard that the focus went into.)
-            None if self.editor().is_some() => self.set_focus(None),
-            None => {}
+            None if self.editing.is_some() => self.set_focus(None),
+            // (Where the focus is in a nested copy, the press is that copy's to place its caret or
+            // take its focus away.)
+            // ponytail: only the copy the focus is in: a press on another copy's TextInput does
+            // not focus it.
+            None => {
+                let (focus, copy) = (self.focused, self.focus_copy);
+                if let Some(child) = focus.and_then(|n| self.copy_mut(n, copy)) {
+                    child.press_input(x, y);
+                }
+            }
         }
     }
 
