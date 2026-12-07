@@ -34,15 +34,17 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   whole fonts weigh too much), and with GSUB kept, what its lookups (but those only optional
   features name) make of the kept glyphs kept too (`font.rs: substitutes`); (4, in since 2026-12-07) the
   importer's measure of a Text placed by a point: each run shaped (rustybuzz), as Rive's.
-- Rich text: shaping for complex scripts and contextual alternates (standard ligatures came in
+- Rich text: shaping in the web's default builds (a shaped build, `zuri-shaped.wasm`, the
+  engines' and the editor's, shape as HarfBuzz since 2026-12-07: complex scripts, contextual
+  alternates, right to left; standard ligatures came in
   on 2026-12-07: `liga`, `clig`, `rlig`; a Range counting its own units the same day; several
   ranges with Rive's modes and clamp on 2026-12-06: `Range`; justified lines on 2026-12-05:
   `align` `justify`, Rive's 3).
 - View-model depth: a list Property that holds its items; nested view models as properties
   (a nested artboard sharing its host's view model came in 2026-12-04: a Bind `into` both ways;
   one of none reading by name takes its hosts', the same day; a view model as a property, one
-  level down, and a host's properties read by name, the same day; two levels down on 2026-12-06).
-  Left: three levels down (said).
+  level down, and a host's properties read by name, the same day; two levels down on 2026-12-06;
+  three on 2026-12-07, `flat3`). Left: four levels down (said).
 - Keyboard: a capture Listener's press of the pointer that a drag takes over (capture and
   `stopPropagation` for the pointer came in on 2026-12-07; focus through nested artboards on
   2026-12-06, and the capture and bubbling of keys); gamepad and text

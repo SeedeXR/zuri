@@ -3464,9 +3464,11 @@ fn a_rive_file_comes_in_with_its_text() {
     assert!(face.glyph_index('\u{0238}').is_none() && face.glyph_index('\u{0301}').is_some() && face.tables().gsub.is_some());
     assert_eq!(said(vec![(366, F(0.5))], 1, worded("I\u{0238}")), [near]);
     let wide = |glyph: ttf_parser::GlyphId| round(f64::from(face.glyph_hor_advance(glyph).unwrap()) / em * 40.0);
-    for (words, glyph) in [("fi", ttf_parser::GlyphId(261)), ("e\u{0301}", face.glyph_index('e').unwrap())] {
+    // (Of a mark, where the web's default player, which does not shape, would set it apart: said.)
+    let shaper = "text placed by a point in letters a shaper sets (Arabic, Hebrew, the Indic scripts, marks): where Rive has it in zuri-shaped.wasm and the engines' libraries, near in zuri.wasm";
+    for (words, glyph, said) in [("fi", ttf_parser::GlyphId(261), vec![]), ("e\u{0301}", face.glyph_index('e').unwrap(), vec![shaper.to_string()])] {
         let (group, notes, _) = scene(1, vec![(366, F(0.5))], worded(words));
-        assert_eq!((group["children"][0]["width"].as_f64().map(round), notes.len()), (Some(wide(glyph)), 0), "{words} {notes:?}");
+        assert_eq!((group["children"][0]["width"].as_f64().map(round), notes), (Some(wide(glyph)), said), "{words}");
     }
     // (With letter spacing (390), the room after each glyph: one after the fi, not two.)
     let mut spaced = plain(vec![(390, F(5.0))]);
@@ -5022,9 +5024,12 @@ fn a_rive_file_comes_in_with_its_view_model() {
         bind(14, &[0, 1], vec![]),
         bind(14, &[1, 0], vec![]),
         bind(18, &[0, 6, 6, 0], vec![]),
-        // (Paths past what there is: through `x`, a number, and to a place past 65,534.)
+        bind(18, &[0, 6, 6, 6, 0], vec![]),
+        // (Paths past what there is: through `x`, a number, to a place past 65,534, and four
+        // levels down.)
         bind(18, &[0, 0, 0, 0], vec![]),
         bind(18, &[0, 6, 0x80, 0x80, 0x04], vec![]),
+        bind(18, &[0, 6, 6, 6, 6, 0], vec![]),
         (7, vec![(parent, U(1)), (20, F(40.0)), (21, F(40.0))]),
         bind(20, &[0, 3], vec![]),
         bind(21, &[0, 0], vec![(660, U(5))]),
@@ -5075,7 +5080,7 @@ fn a_rive_file_comes_in_with_its_view_model() {
             json!({ "type": "Property", "name": "rows-mode", "valueType": "enum", "value": 1,
                 "children": [{ "type": "Option", "name": "idle" }, { "type": "Option", "name": "busy" }] }),
             // (And `rows` of that, two levels down, with the values of the instance that holds:
-            // its view model's first again. No deeper: a third `rows` is said.)
+            // its view model's first again; and three. No deeper: a fourth `rows` is said.)
             json!({ "type": "Property", "name": "rows-rows-x", "valueType": "number", "value": 30.0 }),
             json!({ "type": "Property", "name": "rows-rows-tint", "valueType": "color", "value": "#00ff00" }),
             json!({ "type": "Property", "name": "rows-rows-label", "valueType": "string", "value": "hi" }),
@@ -5083,6 +5088,14 @@ fn a_rive_file_comes_in_with_its_view_model() {
             json!({ "type": "Property", "name": "rows-rows-go", "valueType": "trigger" }),
             json!({ "type": "Property", "name": "rows-rows-mode", "valueType": "enum", "value": 1,
                 "children": [{ "type": "Option", "name": "idle" }, { "type": "Option", "name": "busy" }] }),
+            json!({ "type": "Property", "name": "rows-rows-rows-x", "valueType": "number", "value": 30.0 }),
+            json!({ "type": "Property", "name": "rows-rows-rows-tint", "valueType": "color", "value": "#00ff00" }),
+            json!({ "type": "Property", "name": "rows-rows-rows-label", "valueType": "string", "value": "hi" }),
+            json!({ "type": "Property", "name": "rows-rows-rows-on", "valueType": "bool", "value": true }),
+            json!({ "type": "Property", "name": "rows-rows-rows-go", "valueType": "trigger" }),
+            json!({ "type": "Property", "name": "rows-rows-rows-mode", "valueType": "enum", "value": 1,
+                "children": [{ "type": "Option", "name": "idle" }, { "type": "Option", "name": "busy" }] }),
+            json!({ "type": "Property", "name": "rows-rows-rows-a-b", "valueType": "bool", "value": false }),
             json!({ "type": "Property", "name": "rows-rows-a-b", "valueType": "bool", "value": false }),
             json!({ "type": "Property", "name": "rows-a-b", "valueType": "bool", "value": false }),
             json!({ "type": "Property", "name": "a-b", "valueType": "bool", "value": false }),
@@ -5102,6 +5115,8 @@ fn a_rive_file_comes_in_with_its_view_model() {
             json!({ "type": "Bind", "source": "x", "property": "rotation", "mul": 180.0 / std::f64::consts::PI }),
             // (By a path of four, two levels down: `rows`' `rows`' `x`.)
             json!({ "type": "Bind", "source": "rows-rows-x", "property": "opacity" }),
+            // (By a path of five, three levels down.)
+            json!({ "type": "Bind", "source": "rows-rows-rows-x", "property": "opacity" }),
         ],
         "{source}"
     );
@@ -5112,17 +5127,17 @@ fn a_rive_file_comes_in_with_its_view_model() {
             "binds by a name that is not one of the artboard's view model (no manifest gives it, or it is of a nested or a host's view model)",
             "binds of a view-model property that is a list, a view model, an artboard or a picture",
             "binds of a view-model property to what is of another kind (3)",
-            // (And the two paths past what there is.)
-            "binds of what is not a property of the artboard's own view model (a nested view model's) (3)",
+            // (And the three paths past what there is.)
+            "binds of what is not a property of the artboard's own view model (a nested view model's) (4)",
             "binds of what is not in the document",
             "binds through a converter that Zuri has no Bind for (a formula, a range, an interpolator and the like)",
             "objects that nothing of their artboard holds",
             "view models that no artboard is of",
-            // (Two of `rows` too, and two of the `rows` in that.)
-            "view-model enums with no values (6)",
+            // (Two of `rows` too, two of the `rows` in that, and two of the one in that.)
+            "view-model enums with no values (8)",
             "view-model properties that are view models, artboards, pictures and the like",
-            // (And `rows`' `a/b`, and its `rows`'.)
-            "view-model properties with a / in their name (it is a -) (3)",
+            // (And `rows`' `a/b`, its `rows`', and that one's `rows`'.)
+            "view-model properties with a / in their name (it is a -) (4)",
         ]
     );
     zuri_import::build(&source, &assets()).unwrap();
@@ -5156,9 +5171,9 @@ fn a_rive_file_comes_in_with_its_view_model() {
             "binds that write once (Zuri's writes every frame)",
             "fonts that no text that is drawn is in",
             "view models that no artboard is of",
-            "view-model enums with no values (6)",
+            "view-model enums with no values (8)",
             "view-model properties that are view models, artboards, pictures and the like",
-            "view-model properties with a / in their name (it is a -) (3)",
+            "view-model properties with a / in their name (it is a -) (4)",
         ]
     );
     // Through converters: a run's text from the number by the group (plus 1, times 2,
@@ -5670,10 +5685,13 @@ fn a_rive_file_comes_in_with_its_view_model() {
     let nest = |name: &str| all(&source, "NestedArtboard").into_iter().find(|nest| nest["name"] == name).unwrap();
     assert!(nest("mid")["children"].as_array().unwrap().contains(&rows_on) && nest("deep")["children"].as_array().unwrap().contains(&on), "{said:?}");
     // (And `Mid`'s own `rows`, from the host's two levels down: `rows`' `rows`.)
-    // (Its own `rows`' `rows` would be three levels down in the host's: said, the third time.)
+    // (Its own `rows`' `rows` is three levels down in the host's: bound too. Its own three would be
+    // four: said, the third time.)
     assert!(said.contains(&"view-model properties that are view models, artboards, pictures and the like (3)".to_string()), "{said:?}");
     let deeper = json!({ "type": "Bind", "source": "rows-rows-on", "into": "rows-on", "direction": "twoWay" });
-    assert!(nest("mid")["children"].as_array().unwrap().contains(&deeper), "{}", nest("mid"));
+    let deepest = json!({ "type": "Bind", "source": "rows-rows-rows-on", "into": "rows-rows-on", "direction": "twoWay" });
+    let mid = nest("mid")["children"].as_array().unwrap().clone();
+    assert!(mid.contains(&deeper) && mid.contains(&deepest), "{}", nest("mid"));
     assert!(bound("kid").iter().all(|bind| bind["direction"] == "twoWay") && bound("apart").contains(&rows_on), "{nests:?}");
     // (By a path of two names (the manifest's 8: `rows`, `x`), one of the host's view model reads
     // `x` of `rows`; and one of the other view model reads the host's `x` by its place (0, 0): a
@@ -6789,4 +6807,29 @@ fn a_rive_file_comes_in_with_its_sounds() {
     empty.push((407, vec![(parent, U(0)), (4, S("hollow")), (408, U(1))]));
     let (_, notes) = import_bytes("empty.riv", &riv_bytes(7, &[], &empty)).unwrap();
     assert_eq!(notes, ["sounds of events that are not in the file"]);
+}
+
+#[test]
+fn a_view_model_two_levels_down_keeps_its_properties_past_255() {
+    use Rv::*;
+    // `top` holds `mid` (a view model), which holds `big`, of 300 numbers; its 256th is a view
+    // model (`deep`): all 300 come in, and `deep`, which a key three levels down cannot reach
+    // (under 255), is said.
+    let mut objects = vec![
+        (435, vec![(557, S("top"))]),
+        (436, vec![(557, S("mid")), (565, U(1))]),
+        (435, vec![(557, S("m"))]),
+        (436, vec![(557, S("big")), (565, U(2))]),
+        (435, vec![(557, S("b"))]),
+    ];
+    for i in 0..300 {
+        let name: &'static str = Box::leak(format!("p{i}").into_boxed_str());
+        objects.push(if i == 255 { (436, vec![(557, S("deep")), (565, U(2))]) } else { (431, vec![(557, S(name))]) });
+    }
+    objects.push((1, vec![(7, F(100.0)), (8, F(100.0)), (583, U(0))]));
+    let (source, notes) = import_bytes("big.riv", &riv_bytes(7, &[], &objects)).unwrap();
+    let names: Vec<String> = all(&source, "Property").iter().map(|p| p["name"].as_str().unwrap().to_string()).collect();
+    assert!(names.contains(&"mid-big-p0".to_string()) && names.contains(&"mid-big-p299".to_string()), "{names:?}");
+    assert_eq!(names.len(), 299, "{names:?}");
+    assert!(notes.iter().any(|n| n.starts_with("view-model properties that are view models")), "{notes:?}");
 }

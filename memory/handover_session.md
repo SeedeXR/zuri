@@ -5,6 +5,34 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-07 19:28:44 - Session 5 (continued): view models three levels down
+
+**Done.** A `.riv`'s view model is brought in three levels down: `flat3(n, k, j, i)` keys the
+property `i` of the view model that is `flat2(n, k, j)` (`flat`'s with its top bit; `k` under
+32,767, and on a path three down `j` and `i` under 255: a `ponytail:`; two levels down keeps
+its 65,535). `depth(key)` says how far down a key is; `opened`, which view models' properties
+came in: any other one is said.
+Read by a path of five numbers, or of four names; a nested artboard's own two levels down are
+the host's three (bound both ways); a view model four down, or a nested one's three, is said.
+
+**Verified.** `import.rs: a_rive_file_comes_in_with_its_view_model` (`rows-rows-rows-*` with the
+values of the instance that holds; a bind by a path of five; one of six, said; Mid's own
+`rows-rows-on` bound from the host's `rows-rows-rows-on`) and
+`a_view_model_two_levels_down_keeps_its_properties_past_255` (300 two down, all in; a view model
+at the 256th, said). Mutants: the path of five not read, the nested mapping not made, two down
+cut at 256, the said rule by depth: each fails.
+
+**Reviews.** Code review (high), fixed: a view model at the limits dropped unsaid (now `opened`);
+every view model two down cut at 256 (the first packing: now a bit of its own); a Text placed by
+its shaped width in a player that does not shape, unsaid (now said, `font::shaped`); GSUB kept
+only for a ligature (now for any substitution the default lookups make of kept glyphs: "xyzi"
+keeps the dotless i); the measure's split and spacing as the runtime's (leading neutrals of the
+first script; spacing per cluster); a number path checked against the first of each name (now
+the properties by key). Ponytail: the two long path arms one; declined: one recursive walk for
+the three levels (a nested fn would take eight of the loop's values: longer).
+
+---
+
 ## 2026-12-07 19:20:13 - Session 5 (continued): shaping, stage 4 (the importer's measure); review fixes
 
 **Done.** A Rive Text placed by a point is measured as Rive's HarfBuzz sets it: each run of a

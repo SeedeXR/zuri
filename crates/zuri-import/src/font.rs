@@ -27,7 +27,7 @@ const TABLES: [&[u8; 4]; 17] =
 /// joiner or variation selector, a letter of a script with marks, joining, reordering or
 /// composing (Hebrew to Sinhala, Thai to Myanmar and Hangul's jamo, Khmer to Sundanese, ...), or
 /// a presentation form of one.
-fn shaped(c: char) -> bool {
+pub(crate) fn shaped(c: char) -> bool {
     matches!(c as u32,
         0x0300..=0x036F | 0x0483..=0x0489 | 0x0590..=0x0DFF | 0x0E00..=0x11FF | 0x1700..=0x1CFF | 0x1DC0..=0x1DFF
         | 0x200C..=0x200D | 0x20D0..=0x20FF | 0x302A..=0x302F | 0x3099..=0x309A | 0xA800..=0xABFF | 0xD7B0..=0xD7FF
@@ -174,9 +174,10 @@ pub fn subset(font: &[u8], chars: &str) -> Option<Vec<u8>> {
             .filter(|lig| lig.components.into_iter().all(kept))
             .map(|lig| lig.glyph.0 as usize)
             .collect();
-        joined |= !made.is_empty();
-        // (With GSUB kept, a shaped runtime may make other glyphs of the kept ones: those too.)
-        let more = (0..count as u16).filter(|g| joined && keep[*g as usize]).flat_map(|g| substitutes(&face, &used, ttf_parser::GlyphId(g), &kept));
+        // (What a shaped runtime may make of the kept glyphs, those too; and GSUB is kept if it
+        // makes anything of them, a ligature or other.)
+        let more: Vec<usize> = (0..count as u16).filter(|g| keep[*g as usize]).flat_map(|g| substitutes(&face, &used, ttf_parser::GlyphId(g), &kept)).collect();
+        joined |= !made.is_empty() || !more.is_empty();
         todo = made.into_iter().chain(more).filter(|g| keep.get(*g) != Some(&true)).collect();
         if todo.is_empty() {
             break;
@@ -419,11 +420,12 @@ mod tests {
         // (Only a character the font has: Outfit has no Arabic, and a text in another font is no
         // part of its own.)
         assert!(super::subset(&font, "e\u{301}").is_none() && super::subset(&font, "ab\u{628}").is_some());
-        // With GSUB kept, what it makes of the kept glyphs is kept: Outfit's dotless i, an i
-        // before a mark (ccmp, in context; glyph 157), for "fi"; of "xyzi", not.
+        // What GSUB makes of the kept glyphs is kept, and GSUB with it: Outfit's dotless i, an i
+        // before a mark (ccmp, in context; glyph 157), for "fi" and for "xyzi"; of "xyz", not.
         let dotless = ttf_parser::GlyphId(157);
         let drawn = |chars: &str, g| ttf_parser::Face::parse(&super::subset(&font, chars).unwrap(), 0).unwrap().glyph_bounding_box(g).is_some();
-        assert!(drawn("fi", dotless) && !drawn("xyzi", dotless));
+        assert!(drawn("fi", dotless) && drawn("xyzi", dotless) && !drawn("xyz", dotless));
+        assert!(ttf_parser::Face::parse(&super::subset(&font, "xyzi").unwrap(), 0).unwrap().tables().gsub.is_some());
         // Not what only a feature the text does not turn on makes: e's ss01 form (glyph 235).
         assert!(!drawn("fie", ttf_parser::GlyphId(235)));
         // A bracket keeps its mirror.

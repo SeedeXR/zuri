@@ -2150,20 +2150,22 @@ impl<'a> Riv<'a> {
         let advance = |letter: &(char, f64, f64, usize)| {
             face.as_ref().and_then(|face| face.glyph_hor_advance(glyph(letter.0)?)).map_or(0.5, |wide| f64::from(wide) / em) * letter.1 + letter.2
         };
-        // (A script at a time, as HarfBuzz is given it (a space, a digit or a mark is of the
-        // letters before it); the room after each glyph that takes some, as the runtime's.)
+        // (A script at a time, as HarfBuzz is given it and the runtime gives it (a space, a digit
+        // or a mark is of the letters before it, or else after); the room after each character
+        // that takes some, as the runtime's: once for a ligature or a reordered syllable.)
         let run_wide = |run: &[(char, f64, f64, usize)]| match &shaper {
             Some(shaper) if !foreign.contains(&run[0].3) => {
                 use unicode_script::{Script, UnicodeScript};
-                let mut was = None;
+                let neutral = |script: &Script| matches!(script, Script::Common | Script::Inherited | Script::Unknown);
+                let mut was = run.iter().map(|letter| letter.0.script()).find(|script| !neutral(script)).unwrap_or(Script::Common);
                 let scripts: Vec<Script> = run
                     .iter()
                     .map(|letter| {
                         let script = letter.0.script();
-                        if !matches!(script, Script::Common | Script::Inherited | Script::Unknown) {
-                            was = Some(script);
+                        if !neutral(&script) {
+                            was = script;
                         }
-                        was.unwrap_or(script)
+                        was
                     })
                     .collect();
                 let mut wide = 0.0;
@@ -2172,8 +2174,9 @@ impl<'a> Riv<'a> {
                     let mut buffer = rustybuzz::UnicodeBuffer::new();
                     buffer.push_str(&run[from..from + same.len()].iter().map(|letter| letter.0).collect::<String>());
                     let shaped = rustybuzz::shape(shaper, &[], buffer);
-                    let advances = shaped.glyph_positions().iter().map(|at| at.x_advance).filter(|x| *x != 0);
-                    wide += advances.clone().map(f64::from).sum::<f64>() / em * run[0].1 + advances.count() as f64 * run[0].2;
+                    let glyphs = shaped.glyph_infos().iter().zip(shaped.glyph_positions());
+                    let roomy: BTreeSet<u32> = glyphs.clone().filter(|(_, at)| at.x_advance != 0).map(|(info, _)| info.cluster).collect();
+                    wide += glyphs.map(|(_, at)| f64::from(at.x_advance)).sum::<f64>() / em * run[0].1 + roomy.len() as f64 * run[0].2;
                     from += same.len();
                 }
                 wide
@@ -2209,6 +2212,12 @@ impl<'a> Riv<'a> {
         let exact = across && down && (!baseline || (even && (sizing < 2 || from.u("verticalAlignValue", 0) == 0)));
         if !exact {
             self.leave("text placed by a point that depends on how its lines are set (in several fonts or another weight than its font's, with letters it has not, broken into lines, or with runs of several sizes, it is measured near)");
+        }
+        // (Measured shaped, it is where Rive has it in a runtime that shapes; not in the web's
+        // players that do not, which set such letters one by one.)
+        let by_width = !(sizing > 0 || [(0.0, 0), (0.5, 2), (1.0, 1)].contains(&(origin.0, align % 3)));
+        if exact && by_width && set.iter().any(|letter| crate::font::shaped(letter.0)) {
+            self.leave("text placed by a point in letters a shaper sets (Arabic, Hebrew, the Indic scripts, marks): where Rive has it in zuri-shaped.wasm and the engines' libraries, near in zuri.wasm");
         }
         if sizing >= 2 {
             o.insert("height".into(), num(height));
@@ -3675,8 +3684,13 @@ impl<'a> Riv<'a> {
             [of, at] if !named && self.model.1.contains_key(&above(of, at)) => Some(above(of, at)),
             [of, n, k] if !named && Some(of) == self.model.0 && k < 0xffff => Some(flat(n, k)),
             // (One there is: of none, the reason is that it is not the artboard's own.)
-            [of, n, k, j] if !named && Some(of) == self.model.0 && k < 0xffff && j < 0xffff => {
-                Some(flat2(n, k, j)).filter(|key| self.model.2.values().any(|known| known == key))
+            [of, n, k, ref deeper @ ..] if !named && Some(of) == self.model.0 && k < 0x7fff => {
+                let key = match *deeper {
+                    [j] if j < 0xffff => flat2(n, k, j),
+                    [j, i] if j < 0xff && i < 0xff => flat3(n, k, j, i),
+                    _ => return None,
+                };
+                Some(key).filter(|key| self.model.1.contains_key(key))
             }
             _ => None,
         }
@@ -4219,6 +4233,23 @@ fn flat(n: u64, k: u64) -> u64 {
 /// the artboard's view model's property `n`: two levels down (in `flat`'s, above its own).
 fn flat2(n: u64, k: u64, j: u64) -> u64 {
     flat(n, (k + 1) << 16 | j)
+}
+
+/// The key of the property `i` of the view model that is `flat2(n, k, j)`: three levels down (in
+/// `flat`'s, with its top bit, which `flat2`'s `k` under 32,767 leaves clear).
+// ponytail: on a path three levels down, `j` and `i` are under 255; a map of its own past that.
+fn flat3(n: u64, k: u64, j: u64, i: u64) -> u64 {
+    flat(n, 1 << 31 | (k + 1) << 16 | (j + 1) << 8 | i)
+}
+
+/// How far down a key of the artboard's own view model is: 0 its own property, to 3 (`flat3`).
+fn depth(key: u64) -> u64 {
+    match key & 0xffff_ffff {
+        _ if key >> 32 == 0 => 0,
+        low if low < 0x1_0000 => 1,
+        low if low < 1 << 31 => 2,
+        _ => 3,
+    }
 }
 
 /// The key of the property `at` of a host's view model `model` (above `flat`'s).
@@ -4894,6 +4925,8 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         };
         let mut seen: Vec<(u64, usize, Option<usize>, String)> = Vec::new();
         let mut noted: Vec<&str> = Vec::new();
+        // (The view-model properties whose properties are brought in: any other is said.)
+        let mut opened = BTreeSet::new();
         for (n, &at) in model.map_or(&[][..], |model| &models[model as usize]).iter().enumerate() {
             // By the name the file gives it, a list's too (a component list finds it so).
             // ponytail: by its name, the first property of that name; Rive's is the first
@@ -4906,6 +4939,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             // ponytail: keys of one level down are kept apart from a host's by the number of the
             // property, under 65,535; a map of its own for each if a view model ever has more.
             if objects[at].name() == "ViewModelPropertyViewModel" && n < 0xffff {
+                opened.insert(n as u64);
                 let of = objects[at].u("viewModelReferenceId", 0);
                 if models.get(of as usize).is_none() {
                     noted.push("view-model properties that are view models, artboards, pictures and the like");
@@ -4919,9 +4953,10 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     known.entry(format!("{said}\0{named}")).or_insert(flat(n as u64, k as u64));
                     seen.push((flat(n as u64, k as u64), sub, value(instance, k as u64), format!("{said}/{named}")));
                     // (And a view model's of that: its instance's values, two levels down.)
-                    if objects[sub].name() != "ViewModelPropertyViewModel" || k >= 0xffff {
+                    if objects[sub].name() != "ViewModelPropertyViewModel" || k >= 0x7fff {
                         continue;
                     }
+                    opened.insert(flat(n as u64, k as u64));
                     let of = objects[sub].u("viewModelReferenceId", 0);
                     if models.get(of as usize).is_none_or(|deep| deep.len() > 0xffff) {
                         noted.push("view-model properties that are view models, artboards, pictures and the like");
@@ -4934,6 +4969,25 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                         }
                         known.entry(format!("{said}\0{named}\0{last}")).or_insert(flat2(n as u64, k as u64, j as u64));
                         seen.push((flat2(n as u64, k as u64, j as u64), deep, value(inner, j as u64), format!("{said}/{named}/{last}")));
+                        // (And a view model's of that: three levels down.)
+                        if objects[deep].name() != "ViewModelPropertyViewModel" || j >= 0xff {
+                            continue;
+                        }
+                        opened.insert(flat2(n as u64, k as u64, j as u64));
+                        let of = objects[deep].u("viewModelReferenceId", 0);
+                        if models.get(of as usize).is_none_or(|deepest| deepest.len() > 0xff) {
+                            noted.push("view-model properties that are view models, artboards, pictures and the like");
+                        }
+                        let innermost = held(inner, j as u64, of);
+                        for (i, &deepest) in models.get(of as usize).into_iter().flatten().enumerate().take(0xff) {
+                            let end = r.called(deepest).unwrap_or_else(|| "property".into());
+                            if end.contains('/') {
+                                noted.push("view-model properties with a / in their name (it is a -)");
+                            }
+                            let key = flat3(n as u64, k as u64, j as u64, i as u64);
+                            known.entry(format!("{said}\0{named}\0{last}\0{end}")).or_insert(key);
+                            seen.push((key, deepest, value(innermost, i as u64), format!("{said}/{named}/{last}/{end}")));
+                        }
                     }
                 }
             }
@@ -4952,12 +5006,11 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         for (key, at, value, said) in seen {
             let Some(&(_, _, kind)) = KINDS.iter().find(|kind| kind.0 == objects[at].name()) else {
                 // (A list is the items of the component lists bound to it, and what else
-                // reads it is said where it is read; a view model is its properties, to two
-                // levels down: one deeper, or a host's, is said.)
-                let deep = key >> 48 != 0 || key & 0xffff_ffff >= 0xffff;
+                // reads it is said where it is read; a view model is its properties, to three
+                // levels down: one deeper, past the limits of a key, or a host's, is said.)
                 let told = match objects[at].name() {
                     "ViewModelPropertyList" => key > u64::from(u32::MAX),
-                    "ViewModelPropertyViewModel" => deep,
+                    "ViewModelPropertyViewModel" => !opened.contains(&key),
                     _ => true,
                 };
                 if told {
@@ -5900,8 +5953,11 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 match (key >> 48, through) {
                     (0, _) if !pathed && model_of[of] == model_of[host] => Some(key),
                     (0, Some(n)) if key <= u64::from(u32::MAX) => Some(flat(n, key)),
-                    // (Its own one level down, the host's two.)
-                    (0, Some(n)) if key >> 32 <= 0xffff && key & 0xffff_ffff < 0xffff => Some(flat2(n, (key >> 32) - 1, key & 0xffff_ffff)),
+                    // (Its own one level down, the host's two; two, the host's three.)
+                    (0, Some(n)) if depth(key) == 1 && key >> 32 <= 0x7fff && key & 0xffff < 0xffff => Some(flat2(n, (key >> 32) - 1, key & 0xffff)),
+                    (0, Some(n)) if depth(key) == 2 && key >> 32 <= 0x7fff && (key >> 16 & 0xffff) <= 0xff && key & 0xffff < 0xff => {
+                        Some(flat3(n, (key >> 32) - 1, (key >> 16 & 0xffff) - 1, key & 0xffff))
+                    }
                     (0, ..) => None,
                     (model, ..) if Some(model - 1) == model_of[host] => Some(key & 0xffff_ffff),
                     _ => mine.iter().find(|(key, (name, _))| **key <= u64::from(u32::MAX) && name == into).map(|(key, _)| *key),
@@ -5912,8 +5968,8 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 Some(json!({ "type": "Bind", "source": source, "into": into, "direction": "twoWay" }))
             });
             let binds: Vec<J> = shared.collect();
-            // (Its own two levels down are three in the host's: said.)
-            deeper += usize::from(through.is_some() && theirs.keys().any(|key| key >> 48 == 0 && key & 0xffff_ffff > 0xffff));
+            // (Its own three levels down are four in the host's: said.)
+            deeper += usize::from(through.is_some() && theirs.keys().any(|key| key >> 48 == 0 && depth(*key) == 3));
             if binds.is_empty() {
                 continue;
             }
