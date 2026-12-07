@@ -5,6 +5,38 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 02:43:40 - Session 5 (continued): gamepad listeners, stage 3a (the C ABI and the web)
+
+**Done.** C ABI (every build: gamepads are not the text's): `zuri_instance_gamepad_connected(id,
+standard, buttons, button_count, axes, axis_count)`, `zuri_instance_gamepad_update(id, axis[],
+index[], value[], count)` (all taken in, then heard; false for a gamepad that never came or a
+change past its own), `zuri_instance_gamepad_disconnected(id)`; `slice_in` reads a C array
+(`bytes_in` is it for bytes). `smoke.c` drives the three. Web: `gamepadConnected`,
+`gamepadUpdate`, `gamepadDisconnected` (typed arrays into the runtime's memory, 8-aligned);
+`ZuriPlayer` polls `navigator.getGamepads()` at each tick: one new is connected (standard when its
+`mapping` is), each changed button or axis an update, one gone disconnected. Lite 93,529 (1,324
+more: the gamepad code is reached now; `LITE_LIMIT` 93,900, the reason in build.mjs); zuri.wasm
+161,137.
+
+**Verified.** `abi.rs` (smoke.c: a gamepad that never came refused, one that came, a change past
+its own refused, gone); the web's `a gamepad is heard by gamepad Listeners` (the lite build and
+zuri.wasm: the stick's -0.5 into `x`). Untested in a browser: the player's polling (Node has no
+Gamepad API).
+
+**Reviews.** Code review (high), fixed: `getGamepads` throwing (a frame without the `gamepad`
+policy) stopped the player's loop: caught; a pad at a reused index (another device, a new
+mapping, other counts) disconnects and connects again; the first press (the browser shows a pad
+only once a button is down) was lost: a pad comes at rest, then its values as an update; an
+empty paste deleted a TextInput's selection (`type_in("")` changes nothing; tested); the C call
+with a NULL array and a count connects nothing; the wrappers check the exports (an older wasm).
+Tested: `examples/gamepad.json` (new: the left stick moves a dot, south counts presses) in the
+browser suite with a stand-in Gamepad API: the first press, the stick, the pad gone. Declined:
+only the player whose element has the page's focus hearing the gamepad (a scene's focus can be
+had without the page's, by a press: then none would); web.md says every playing player hears
+them. Ponytail: one generic `bytes_in`, a zip, one `floats`, no copy of the map's keys.
+
+---
+
 ## 2026-12-08 02:30:42 - Session 5 (continued): gamepad listeners, stage 2 (values for the view model)
 
 **Done.** A `gamepad` Listener's `padValue` (none, pressed, button, axis, changed) and `padIndex`

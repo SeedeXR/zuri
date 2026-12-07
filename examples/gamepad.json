@@ -1,0 +1,38 @@
+{
+  "zuri": 1,
+  "children": [
+    {
+      "type": "Artboard", "name": "Gamepad", "width": 200, "height": 200,
+      "children": [
+        { "type": "Shape", "name": "ground", "x": 100, "y": 100, "children": [
+          { "type": "Rectangle", "width": 200, "height": 200 }, { "type": "Fill", "color": "#1d2230" }
+        ] },
+        { "type": "ViewModel", "name": "vm", "children": [
+          { "type": "Property", "name": "x", "valueType": "number", "value": 0 },
+          { "type": "Property", "name": "y", "valueType": "number", "value": 0 },
+          { "type": "Property", "name": "presses", "valueType": "number", "value": 0 }
+        ] },
+        { "type": "Node", "name": "pad", "x": 100, "y": 100, "children": [
+          { "type": "Focus" },
+          { "type": "Shape", "name": "dot", "children": [
+            { "type": "Ellipse", "width": 24, "height": 24 }, { "type": "Fill", "color": "#4f7cff" },
+            { "type": "Bind", "source": "x", "property": "x", "mul": 80 },
+            { "type": "Bind", "source": "y", "property": "y", "mul": 80 }
+          ] }
+        ] },
+        { "type": "StateMachine", "name": "Gamepad", "children": [
+          { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
+          { "type": "Listener", "event": "gamepad", "target": "pad", "input": "x", "action": "set", "padValue": "axis", "padIndex": 0, "children": [
+            { "type": "GamepadInput", "gamepad": "axis", "slot": 0 }
+          ] },
+          { "type": "Listener", "event": "gamepad", "target": "pad", "input": "y", "action": "set", "padValue": "axis", "padIndex": 1, "children": [
+            { "type": "GamepadInput", "gamepad": "axis", "slot": 1 }
+          ] },
+          { "type": "Listener", "event": "gamepad", "target": "pad", "input": "presses", "action": "add", "value": 1, "children": [
+            { "type": "GamepadInput", "gamepad": "button", "slot": 0 }
+          ] }
+        ] }
+      ]
+    }
+  ]
+}

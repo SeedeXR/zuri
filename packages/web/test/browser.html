@@ -12,6 +12,7 @@
 <canvas id="list" style="width: 240px; height: 200px"></canvas>
 <canvas id="pages" style="width: 240px; height: 160px"></canvas>
 <canvas id="slider" style="width: 240px; height: 80px"></canvas>
+<canvas id="gamepad" style="width: 200px; height: 200px"></canvas>
 <zuri-player src="../../../examples/dist/hello.zur" style="width: 400px; height: 300px"></zuri-player>
 <pre id="result"></pre>
 <script type="module">
@@ -90,6 +91,27 @@
     button.instance.setColor('accent', '#ff3366');
     await frames(3);
     out.buttonRecolored = pixel(canvas, 100, 80);
+
+    // Gamepads (examples/gamepad.json), through a stand-in for the Gamepad API: a pad first seen
+    // with south down (its press is heard), the stick moved, the pad gone (its update refused).
+    {
+      const pad = (axes, south) => ({ index: 0, id: 'pad', mapping: 'standard', connected: true, axes, buttons: Array.from({ length: 17 }, (_, i) => ({ value: i === 0 ? south : 0 })) });
+      let pads = [];
+      const getGamepads = navigator.getGamepads;
+      navigator.getGamepads = () => pads;
+      const player = await create('gamepad', 'gamepad.zur');
+      player.instance.focus('pad');
+      pads = [pad([0, 0, 0, 0], 1)];
+      player.tick(0);
+      const pressed = player.instance.getNumber('presses');
+      pads = [pad([0.5, -0.25, 0, 0], 0)];
+      player.tick(0);
+      const moved = [player.instance.getNumber('x'), player.instance.getNumber('y')];
+      pads = [];
+      player.tick(0);
+      out.gamepad = [pressed, ...moved, player.instance.gamepadUpdate(0, [{ axis: true, index: 0, value: 1 }])];
+      navigator.getGamepads = getGamepads;
+    }
 
     // A list (examples/list.json) on a screen with two pixels to the CSS pixel, which is
     // one unit of the scene. The player lets a mouse go 4 CSS pixels and a finger or a

@@ -446,3 +446,26 @@ test('text is typed into a TextInput: typeText, editKey, selectedText', async ()
     assert.equal(inst.selectedText(), 'lo');
   }
 });
+
+test('a gamepad is heard by gamepad Listeners: gamepadConnected, gamepadUpdate, gamepadDisconnected', async () => {
+  const zur = editor.compile(JSON.stringify({ zuri: 1, children: [
+    { type: 'Artboard', width: 10, height: 10, children: [
+      { type: 'ViewModel', children: [{ type: 'Property', name: 'x', valueType: 'number' }] },
+      { type: 'Node', name: 'pad', children: [{ type: 'Focus' }] },
+      { type: 'StateMachine', children: [{ type: 'Layer', children: [{ type: 'State', name: 'idle' }] },
+        { type: 'Listener', event: 'gamepad', target: 'pad', input: 'x', action: 'set', padValue: 'axis', padIndex: 0, children: [
+          { type: 'GamepadInput', gamepad: 'axis', slot: 0 }] }] }] }] }));
+  for (const wasm of ['zuri-lite.wasm', 'zuri.wasm']) {
+    const inst = (await loadRuntime(new URL(`../dist/${wasm}`, import.meta.url))).load(zur).instantiate();
+    inst.play();
+    inst.advance(0);
+    assert.ok(inst.focus('pad'));
+    assert.equal(inst.gamepadUpdate(3, [{ axis: true, index: 0, value: 0.5 }]), false, 'a gamepad that never came');
+    inst.gamepadConnected(3, true, new Array(17).fill(0), [0, 0, 0, 0]);
+    assert.ok(inst.gamepadUpdate(3, [{ axis: true, index: 0, value: -0.5 }]));
+    inst.advance(0);
+    assert.equal(inst.getNumber('x'), -0.5, wasm);
+    inst.gamepadDisconnected(3);
+    assert.equal(inst.gamepadUpdate(3, [{ axis: true, index: 0, value: 0.5 }]), false);
+  }
+});

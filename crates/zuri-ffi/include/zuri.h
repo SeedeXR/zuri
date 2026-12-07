@@ -222,6 +222,16 @@ bool zuri_instance_typing(const ZuriInstance *inst);
 bool zuri_instance_edit_key(ZuriInstance *inst, const char *key, size_t key_len, uint8_t mods, uint8_t system);
 bool zuri_instance_type_text(ZuriInstance *inst, const char *text, size_t text_len);
 size_t zuri_instance_selected_text(ZuriInstance *inst, char *buf, size_t cap);
+/* Gamepads, for the scene's `gamepad` Listeners (heard from the focus outwards, as Rive's).
+ * gamepad_connected: one came, by the host's number for it (id), whether it is laid out as the
+ * standard gamepad (W3C's), its buttons' values (0 to 1) and axes' (-1 to 1). gamepad_update:
+ * count changes, each an axis or a button (axis[i]), which (index[i]) and its value now
+ * (value[i]); all are taken in, then each is heard; false where the gamepad never came or a
+ * change names what it has not (none is taken). Send changes only: a button at half or more is
+ * a press each time (Rive's). gamepad_disconnected: it went. */
+void zuri_instance_gamepad_connected(ZuriInstance *inst, int32_t id, bool standard, const float *buttons, size_t button_count, const float *axes, size_t axis_count);
+bool zuri_instance_gamepad_update(ZuriInstance *inst, int32_t id, const bool *axis, const uint32_t *index, const float *value, size_t count);
+void zuri_instance_gamepad_disconnected(ZuriInstance *inst, int32_t id);
 /* The keyboard's focus (objects with a Focus). focus_next is Tab (back: Shift-Tab): true
  * while the focus is in the scene after it (a `stop` edge may keep it), false where it left
  * the scene (nothing has focus), and the host moves its own focus on. focus gives it to the object named (NULL: off

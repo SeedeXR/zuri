@@ -89,7 +89,12 @@ systems and Ctrl elsewhere; AltGr's letters are typed) and copy, cut and paste; 
 focus, `instance.typeText(text)` types or pastes, `instance.editKey(key, mods, system)`
 gives it a key's press with the keys held (true where it took it: give the rest to `key`) (Rive's bits: Shift 1, Ctrl 2, Alt 4, Meta 8), and
 `instance.selectedText()` is what to copy. (Not yet: a keyboard on a phone's screen, and
-composing in an input method.) It dispatches `load`, `error`
+composing in an input method.) The page's gamepads reach the scene's `gamepad` Listeners: the
+player reads the Gamepad API each frame it plays and reports a gamepad that came, what changed on
+each, and one that went (`instance.gamepadConnected`, `gamepadUpdate`, `gamepadDisconnected` do
+it from code). Every player that plays hears them (a scene's `gamepad` Listeners only while its
+focus is on their target). A gamepad the browser shows first with a button down comes at rest
+and then has that press. In a frame the `gamepad` permission policy leaves out, none is read. It dispatches `load`, `error`
 and `zuri-event` (`detail` is the event name, and `event.report` the whole report, as
 `onEvent` gets it: `event.report.from` is which nested artboard reported it); `element.player`
 is the `ZuriPlayer`.

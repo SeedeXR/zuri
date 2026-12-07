@@ -44,6 +44,10 @@ impl Editing {
     /// is one `\n`, or in one line (`multiline` false) a space, and other control characters go; no more than `most` characters
     /// in all (0: no limit), so only as much as fits. False where none of it does.
     pub fn type_in(&mut self, typed: &str, multiline: bool, most: usize) -> bool {
+        // (Nothing typed, an empty paste, changes nothing: what is selected stays.)
+        if typed.is_empty() {
+            return false;
+        }
         let cut = self.selection();
         let room = if most == 0 { usize::MAX } else { most.saturating_sub(self.text.len() - cut.len()) };
         // (What else is a control character, a Backspace's or an Escape's a host passes on, is
@@ -123,6 +127,10 @@ mod tests {
     fn editing_types_selects_and_moves_as_rives_text_input() {
         let mut e = Editing::new("");
         assert!(e.type_in("hello", false, 0) && e.string() == "hello" && e.caret == 5);
+        // (An empty paste takes nothing away.)
+        e.anchor = 0;
+        assert!(!e.type_in("", false, 0) && e.string() == "hello");
+        e.anchor = 5;
         // Shift and the arrows select; typing replaces what is selected.
         assert!(e.key("ArrowLeft", SHIFT, META, false, 0) && e.key("ArrowLeft", SHIFT, META, false, 0));
         assert_eq!((e.selected(), e.selection()), ("lo".to_string(), 3..5));

@@ -19,6 +19,9 @@ type Exports = { memory: WebAssembly.Memory } & Record<string, (...args: number[
 /** What `File.setScripts` takes, by its number in the C ABI (`ZURI_SCRIPTS_*`). */
 const SCRIPTS = ['off', 'source', 'signed'] as const;
 
+/** Numbers as the bytes of 32-bit floats, for the runtime. */
+const floats = (v: number[]) => new Uint8Array(new Float32Array(v).buffer);
+
 /** Raw bytes in any of the forms browsers and Node hand them out. */
 export type Bytes = ArrayBufferLike | ArrayBufferView;
 export type WasmSource = string | URL | Response | Promise<Response> | Bytes | WebAssembly.Module;
@@ -564,6 +567,35 @@ export class Instance {
   selectedText(): string {
     if (!this.x.zuri_instance_selected_text) return '';
     return this.runtime.string((b, c) => this.x.zuri_instance_selected_text(this.handle, b, c));
+  }
+
+  /**
+   * A gamepad came, for the scene's `gamepad` Listeners: your number for it, whether it is the
+   * standard gamepad (the Gamepad API's `mapping === 'standard'`), its buttons' values (0 to 1)
+   * and its axes' (-1 to 1). The player reports the page's gamepads itself.
+   */
+  gamepadConnected(id: number, standard: boolean, buttons: number[], axes: number[]): void {
+    // (A runtime from before gamepads has none.)
+    if (!this.x.zuri_instance_gamepad_connected) return;
+    this.runtime.with(floats(buttons), (b) =>
+      this.runtime.with(floats(axes), (a) => this.x.zuri_instance_gamepad_connected(this.handle, id, standard ? 1 : 0, b, buttons.length, a, axes.length)),
+    );
+  }
+
+  /** What changed on gamepad `id` (changes only: a button at half or more is a press each time, as Rive's). False where it never came, or a change names what it has not. */
+  gamepadUpdate(id: number, changes: { axis: boolean; index: number; value: number }[]): boolean {
+    if (!this.x.zuri_instance_gamepad_update) return false;
+    const axis = new Uint8Array(changes.map((c) => (c.axis ? 1 : 0)));
+    const index = new Uint8Array(new Uint32Array(changes.map((c) => c.index)).buffer);
+    const value = floats(changes.map((c) => c.value));
+    return this.runtime.with(axis, (a) =>
+      this.runtime.with(index, (i) => this.runtime.with(value, (v) => this.x.zuri_instance_gamepad_update(this.handle, id, a, i, v, changes.length) !== 0)),
+    );
+  }
+
+  /** Gamepad `id` went. */
+  gamepadDisconnected(id: number): void {
+    this.x.zuri_instance_gamepad_disconnected?.(this.handle, id);
   }
 
   /**
@@ -1164,6 +1196,7 @@ export class ZuriPlayer {
    */
   tick(seconds = 0): void {
     const { instance, canvas, options } = this;
+    this.pollGamepads();
     // advance() returning false means the picture is unchanged: skip the render and upload.
     if (!instance.advance(seconds) && !this.stale) return;
     this.stale = false;
@@ -1178,6 +1211,50 @@ export class ZuriPlayer {
       if (event.sound !== null && !this.muted) this.sounds.play(event.sound, event.volume);
       if (options.openUrls && event.url && /^https?:\/\//i.test(event.url)) window.open(event.url, `_${event.target}`, 'noopener');
       options.onEvent?.(event.name, event);
+    }
+  }
+
+  /** The page's gamepads as last seen, by their index: which device, its mapping, its buttons' values and axes'. */
+  private pads = new Map<number, { id: string; mapping: string; buttons: number[]; axes: number[] }>();
+
+  /**
+   * The page's gamepads to the scene (every playing player hears them): one that came, what
+   * changed on each since the last frame, one that went. One the browser shows first with a
+   * button down (it shows none till one is pressed) comes at rest and then has that press.
+   */
+  private pollGamepads(): void {
+    let pads: (Gamepad | null)[];
+    try {
+      pads = navigator.getGamepads?.() ?? [];
+    } catch {
+      return; // (Not this document's to read: a frame the `gamepad` policy leaves out.)
+    }
+    const seen = new Set<number>();
+    for (const pad of pads) {
+      if (!pad?.connected) continue;
+      seen.add(pad.index);
+      const now = { id: pad.id, mapping: pad.mapping, buttons: pad.buttons.map((b) => b.value), axes: [...pad.axes] };
+      let last = this.pads.get(pad.index);
+      // (Another device at that index, or the same laid out anew: it goes and comes again.)
+      if (last && (last.id !== now.id || last.mapping !== now.mapping || last.buttons.length !== now.buttons.length || last.axes.length !== now.axes.length)) {
+        this.instance.gamepadDisconnected(pad.index);
+        last = undefined;
+      }
+      if (!last) {
+        last = { ...now, buttons: now.buttons.map(() => 0), axes: now.axes.map(() => 0) };
+        this.instance.gamepadConnected(pad.index, now.mapping === 'standard', last.buttons, last.axes);
+      }
+      const changes = [
+        ...now.buttons.flatMap((value, index) => (value !== last.buttons[index] ? [{ axis: false, index, value }] : [])),
+        ...now.axes.flatMap((value, index) => (value !== last.axes[index] ? [{ axis: true, index, value }] : [])),
+      ];
+      if (changes.length) this.instance.gamepadUpdate(pad.index, changes);
+      this.pads.set(pad.index, now);
+    }
+    for (const index of this.pads.keys()) {
+      if (seen.has(index)) continue;
+      this.instance.gamepadDisconnected(index);
+      this.pads.delete(index);
     }
   }
 

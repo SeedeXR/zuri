@@ -31,6 +31,7 @@ check(same(r.buttonIdle, [0x4f, 0x7c, 0xff, 255]), 'button renders its blue');
 check(r.clicks === 1 && r.hover === true, 'pointer events reach listeners (hover, click)');
 check(same(r.events, ['clicked']), 'the click event is reported once');
 check(same(r.keys, [true, false, true, false, 2]), 'Enter on the focused canvas presses the button once; other keys and shortcuts pass through');
+check(same(r.gamepad, [1, 0.5, -0.25, false]), `the player reports the page's gamepads: a first press, the stick, the pad gone (${JSON.stringify(r.gamepad)})`);
 check(same(r.elementKeys, [true, 1]), '<zuri-player> takes keys on itself (its canvas is in a shadow root)');
 check(same(r.elementEvents, [['clicked', 'clicked', '']]), `<zuri-player> dispatches an event with its name and its report (${JSON.stringify(r.elementEvents)})`);
 check(same(r.fingers, [7, true]), `a second finger and another mouse button are not the scene's (${r.fingers}: clicks, hover)`);

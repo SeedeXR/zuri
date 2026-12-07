@@ -65,7 +65,8 @@ fn guard<T>(default: T, f: impl FnOnce() -> T) -> T {
     }
 }
 
-unsafe fn bytes_in<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
+/// `len` of what `ptr` points at (none for NULL).
+unsafe fn bytes_in<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
     if ptr.is_null() || len == 0 {
         &[]
     } else {
@@ -519,6 +520,59 @@ pub unsafe extern "C" fn zuri_instance_typing(inst: *const ZuriInstance) -> bool
 #[no_mangle]
 pub unsafe extern "C" fn zuri_instance_selected_text(inst: *mut ZuriInstance, buf: *mut u8, cap: usize) -> usize {
     guard(0, || inst.as_mut().map_or(0, |i| str_out(&i.inst.selected_text(), buf, cap)))
+}
+
+/// A gamepad came: the host's number for it (`id`), whether it is laid out as the standard
+/// gamepad (W3C's), its `button_count` buttons' values (0 to 1) and `axis_count` axes' (-1 to 1).
+/// `gamepad` Listeners of one connected hear it (while the focus is on their target).
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_gamepad_connected(
+    inst: *mut ZuriInstance,
+    id: i32,
+    standard: bool,
+    buttons: *const f32,
+    button_count: usize,
+    axes: *const f32,
+    axis_count: usize,
+) {
+    guard((), || {
+        // (Values said to be there and not: no gamepad, as the update refuses such.)
+        if let (Some(i), false) = (inst.as_mut(), buttons.is_null() && button_count > 0 || axes.is_null() && axis_count > 0) {
+            i.inst.gamepad_connected(id, standard, bytes_in(buttons, button_count), bytes_in(axes, axis_count));
+        }
+    })
+}
+
+/// What changed on gamepad `id`: `count` changes, each an axis or a button (`axis[i]`), which
+/// (`index[i]`) and its value now (`value[i]`). All are taken in, then each is heard. False where
+/// the gamepad never came, or a change names a button or an axis it has not (none is taken).
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_gamepad_update(
+    inst: *mut ZuriInstance,
+    id: i32,
+    axis: *const bool,
+    index: *const u32,
+    value: *const f32,
+    count: usize,
+) -> bool {
+    guard(false, || {
+        let (axis, index, value) = (bytes_in(axis, count), bytes_in(index, count), bytes_in(value, count));
+        if axis.len() != count || index.len() != count || value.len() != count {
+            return false;
+        }
+        let changes: Vec<(bool, u32, f32)> = axis.iter().zip(index).zip(value).map(|((a, i), v)| (*a, *i, *v)).collect();
+        inst.as_mut().is_some_and(|i| i.inst.gamepad_update(id, &changes))
+    })
+}
+
+/// Gamepad `id` went: `gamepad` Listeners of one disconnected hear it.
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_gamepad_disconnected(inst: *mut ZuriInstance, id: i32) {
+    guard((), || {
+        if let Some(i) = inst.as_mut() {
+            i.inst.gamepad_disconnected(id);
+        }
+    })
 }
 
 /// Tab (`back`: Shift-Tab): the keyboard's focus goes on to the next object whose Focus Tab
