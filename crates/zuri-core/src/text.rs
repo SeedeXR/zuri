@@ -84,7 +84,9 @@ fn features<'a>(table: LayoutTable<'a>, tags: &[&[u8; 4]]) -> Vec<Lookup<'a>> {
 /// their place in the text (to count, to break at) with no glyph and no width, and `heads` says
 /// which ligature each is of (each else is its own).
 // ponytail: what follows a ligature keeps its kerning against the last letter it joined;
-// kern it against the ligature's glyph if a font shows that it matters.
+// kern it against the ligature's glyph if a font shows that it matters. And a lookup's flags are
+// not read: a mark between its letters keeps them apart (HarfBuzz passes it where the lookup
+// ignores marks); read `lookup.flags` and GDEF's classes if accented ligatures come up.
 fn join(glyphs: &mut [Glyph], heads: &mut [usize], span: std::ops::Range<usize>, lookups: &[Vec<LigatureSubstitution>], face: &Face, scale: f32) {
     for lookup in lookups {
         for g in span.clone() {
@@ -93,7 +95,7 @@ fn join(glyphs: &mut [Glyph], heads: &mut [usize], span: std::ops::Range<usize>,
             // has no glyph for (a joiner that is not, a letter of another script), never.)
             let mut next = Vec::new();
             for n in g + 1..span.end {
-                if glyphs[n].1 == '\n' || (heads[n] == n && glyphs[n].2.is_none()) || next.len() == 16 {
+                if glyphs[n].1 == '\n' || (heads[n] == n && glyphs[n].2.is_none()) || next.len() == 64 {
                     break;
                 }
                 if heads[n] == n {
@@ -102,8 +104,12 @@ fn join(glyphs: &mut [Glyph], heads: &mut [usize], span: std::ops::Range<usize>,
             }
             let found = lookup.iter().find_map(|sub| {
                 let set = sub.ligature_sets.get(sub.coverage.get(first)?)?;
-                set.into_iter()
-                    .find(|lig| lig.components.len() as usize <= next.len() && lig.components.into_iter().zip(&next).all(|(c, n)| glyphs[*n].2 == Some(c)))
+                // (Not one a subset font left out: it would draw nothing.)
+                set.into_iter().find(|lig| {
+                    lig.components.len() as usize <= next.len()
+                        && lig.components.into_iter().zip(&next).all(|(c, n)| glyphs[*n].2 == Some(c))
+                        && face.glyph_bounding_box(lig.glyph).is_some()
+                })
             });
             let Some(lig) = found else { continue };
             glyphs[g].2 = Some(lig.glyph);
@@ -211,9 +217,11 @@ pub struct Modifier {
     pub opacity: f32,
 }
 
-/// A range of a Modifier's units (its own, or a Range of it).
+/// A range of a Modifier's text (its own, or a Range of it).
 #[derive(Clone, Copy)]
 pub struct Range {
+    /// What it counts (as a Modifier's `units`): a Range's own, or its Modifier's.
+    pub units: u32,
     /// `range` counts units; otherwise it is in parts of the text, 0..1.
     pub by_index: bool,
     /// Where the range starts and ends, and how far it is moved along.
@@ -251,11 +259,13 @@ impl Range {
 }
 
 impl Modifier {
-    /// How much of the change unit `u` of `count` gets: its ranges, each into what those before
-    /// it hold (from nothing), as Rive's `TextModifierRange::computeCoverage`.
-    fn cover(&self, u: usize, count: usize) -> f32 {
+    /// How much of the change a glyph gets: its ranges, each into what those before it hold
+    /// (from nothing), as Rive's `TextModifierRange::computeCoverage`. `at`: the glyph's unit of
+    /// those a range counts, and how many there are (none: it is in none, as a space of letters).
+    fn cover(&self, at: impl Fn(u32) -> (Option<usize>, usize)) -> f32 {
         self.ranges.iter().fold(0.0, |held, r| {
-            let c = r.cover(u, count);
+            let (u, count) = at(r.units);
+            let c = u.map_or(0.0, |u| r.cover(u, count));
             let held = match r.mode {
                 1 => held - c,
                 2 => held * c,
@@ -451,9 +461,12 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
         }
         let first = line.first().map_or(0, |g| glyphs[*g].0);
         // (Dots left in `glyphs` from a try that did not fit are on no line.)
-        // (A cut between a ligature and what it joined is as wide as one after them, which is
-        // tried first: it never stands.)
         for on in (0..=line.len()).rev() {
+            // (Not between a ligature and what it joined: the dots kerned against the ligature
+            // may fit where after its parts they do not, and what it joined would be nowhere.)
+            if line.get(on).is_some_and(|n| heads.get(*n).is_some_and(|head| head != n && line[..on].contains(head))) {
+                continue;
+            }
             line.truncate(on);
             // In the font of what it follows: its ellipsis, or three full stops where it has none.
             let i = line.last().map_or(first, |g| glyphs[*g].0);
@@ -509,38 +522,49 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
     }
     // Per Modifier: the unit each glyph is in (None for one it does not count), and from
     // where to where along its line each of its units reaches.
+    // Each glyph's unit of those `units` counts (in span `only`, or all), and each unit's reach.
+    let units = |units: u32, only: Option<usize>| {
+        // Counted through the text as it is written, not as it is broken: the space a
+        // line ends at and a newline are characters too, and end a word.
+        let (mut of, mut count, mut open) = (vec![None; glyphs.len()], 0, false);
+        for (g, &(span, ch, ..)) in glyphs.iter().enumerate().take(typed) {
+            let counted = only.is_none_or(|only| only == span) && (matches!(units, 0 | 3) || !ch.is_whitespace());
+            if counted {
+                // A word goes on while its letters do; anything else is a unit by itself.
+                count += usize::from(!(open && units == 2));
+                of[g] = Some(count - 1);
+            }
+            open = counted;
+        }
+        // The dots of an ellipsis are not of the text: they go with what they follow.
+        // And a line is the Text's line, in a Run too.
+        let mut before = None;
+        for &(g, _, n) in &placed {
+            before = if g < typed { of[g] } else { before };
+            of[g] = before.map(|unit| if units == 3 { n } else { unit });
+        }
+        if units == 3 {
+            count = lines.len();
+        }
+        let mut reach = vec![(f32::MAX, f32::MIN); count];
+        for &(g, x, _) in &placed {
+            if let Some(u) = of[g] {
+                reach[u] = (reach[u].0.min(x), reach[u].1.max(x + glyphs[g].3));
+            }
+        }
+        (of, reach)
+    };
+    // (For each Modifier: its own units' first, and those of its Ranges that count others.)
     let ranged: Vec<_> = modifiers
         .iter()
         .map(|m| {
-            // Counted through the text as it is written, not as it is broken: the space a
-            // line ends at and a newline are characters too, and end a word.
-            let (mut of, mut count, mut open) = (vec![None; glyphs.len()], 0, false);
-            for (g, &(span, ch, ..)) in glyphs.iter().enumerate().take(typed) {
-                let counted = m.span.is_none_or(|only| only == span) && (matches!(m.units, 0 | 3) || !ch.is_whitespace());
-                if counted {
-                    // A word goes on while its letters do; anything else is a unit by itself.
-                    count += usize::from(!(open && m.units == 2));
-                    of[g] = Some(count - 1);
-                }
-                open = counted;
-            }
-            // The dots of an ellipsis are not of the text: they go with what they follow.
-            // And a line is the Text's line, in a Run too.
-            let mut before = None;
-            for &(g, _, n) in &placed {
-                before = if g < typed { of[g] } else { before };
-                of[g] = before.map(|unit| if m.units == 3 { n } else { unit });
-            }
-            if m.units == 3 {
-                count = lines.len();
-            }
-            let mut reach = vec![(f32::MAX, f32::MIN); count];
-            for &(g, x, _) in &placed {
-                if let Some(u) = of[g] {
-                    reach[u] = (reach[u].0.min(x), reach[u].1.max(x + glyphs[g].3));
+            let mut maps: Vec<(u32, _)> = Vec::new();
+            for kind in std::iter::once(m.units).chain(m.ranges.iter().map(|r| r.units)) {
+                if maps.iter().all(|map| map.0 != kind) {
+                    maps.push((kind, units(kind, m.span)));
                 }
             }
-            (of, reach)
+            maps
         })
         .collect();
 
@@ -553,10 +577,13 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
         let base = if along.is_some() { down } else { ascents[n] + down };
         // What the Modifiers do to it, each about its unit's own box, and how far they fade it.
         let (mut change, mut alpha) = (Mat::IDENTITY, 1.0f32);
-        for (m, (of, reach)) in modifiers.iter().zip(&ranged) {
+        for (m, maps) in modifiers.iter().zip(&ranged) {
+            let (of, reach) = &maps[0].1;
             let Some(u) = of[g] else { continue };
-            let units: Vec<usize> = std::iter::once(g).chain(parts.get(g).into_iter().flatten().copied()).filter_map(|k| of[k]).collect();
-            let c = units.iter().map(|u| m.cover(*u, reach.len())).sum::<f32>() / units.len() as f32;
+            // (A ligature's: the mean of what its letters get.)
+            let members: Vec<usize> = std::iter::once(g).chain(parts.get(g).into_iter().flatten().copied()).collect();
+            let at = |k: usize| move |units: u32| maps.iter().find(|map| map.0 == units).map_or((None, 0), |(_, (of, reach))| (of[k], reach.len()));
+            let c = members.iter().map(|k| m.cover(at(*k))).sum::<f32>() / members.len() as f32;
             let about = pt(reach[u].0 + (reach[u].1 - reach[u].0) * m.origin[0], base - ascents[n] + tall * m.origin[1]);
             let [x, y, turn, across, up] = m.by;
             let there = Mat::trs(about.x + x * c, about.y + y * c, turn * c, 1.0 + (across - 1.0) * c, 1.0 + (up - 1.0) * c);

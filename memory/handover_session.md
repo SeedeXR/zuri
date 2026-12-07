@@ -5,6 +5,39 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-07 16:19:54 - Session 5 (continued): a Range counts its own units
+
+**Done.** Rive's ranges of one group each count their own units (`unitsValue` on each
+TextModifierRange); Zuri's Range counted its Modifier's. A Range takes `units` (the Modifier's
+where it says none: read by whether the object has it); `text::Range` carries it, `set` maps the
+glyphs to units once for each kind a Modifier's ranges count, and `Modifier::cover` looks each
+range's unit up in its own map. Where a range holds nothing of a glyph's units (a space, of
+letters), it gives nothing. The transform's point is still of the Modifier's own unit (a glyph
+of none of its units, a space of letters, is not changed by it: as before). The `.riv` importer
+writes a further range's units where they differ from the first's (characters too: written, for
+a Range that says none takes its Modifier's); one of another run is still said. Text only (the lite
+is unchanged).
+
+**Verified.** `runtime.rs: modifiers_change...` ("HH HH": a Range of words, the second word's two
+letters faded; of the Modifier's letters, the second letter; its mutant (a Range's units ignored)
+fails); `import.rs: ..._text` (a range of words written `words`, one of characters under letters
+`characters`).
+
+**Reviews.** Ponytail: four shortenings (the units' kinds in one loop, `cover`'s match, a type
+inferred, a read once): taken. Code review (of 9e2dc78 on `ci` too), taken: a ligature may join up
+to 64 letters (an icon font's names; was 16: untested, no such font here); the ellipsis's guard is
+back (I took it out as never standing, but the dots kerned against a ligature may fit where after
+its parts they do not: untested); a ligature whose glyph a subset left out is not made (`font.rs`:
+a subset for "ff", "fi" still draws its f; the mutant fails); the schema says a Range of no `units`
+counts its Modifier's; the hold's `ponytail:` says what scrolls under it now; a .riv range of
+units Zuri does not know is said and left (tested); marks between a ligature's letters: a
+`ponytail:`. Declined: a nested hold left from a press its host held (the host's capture is heard
+before the nested artboard, which from the Down on hears nothing and so holds nothing; where the
+host holds nothing, the nested one hears its release); the pointer changes of 9e2dc78 still have
+no test of their own (as that entry says).
+
+---
+
 ## 2026-12-07 15:50:05 - Session 5 (continued): standard ligatures
 
 **Done.** Rive shapes with HarfBuzz, whose default features join a font's standard ligatures

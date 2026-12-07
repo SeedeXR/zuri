@@ -201,7 +201,7 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   [`examples/typing.json`](../../examples/typing.json).
 
   Several ranges for one change, as Rive's ranges of one modifier group: a **Range** inside
-  the Modifier has a range of its own (of the Modifier's `units`: `start`, `end`, `shift`,
+  the Modifier has a range of its own (of its own `units`, or else the Modifier's: `start`, `end`, `shift`,
   `byIndex`, falloff, `strength`, `invert`) and a `mode` for how it comes into what the
   Modifier's own range and the Ranges before it hold: `add` (the default), `subtract`,
   `multiply`, `min`, `max`, `difference`; `"clamp": true` keeps that within 0 and 1 (on the

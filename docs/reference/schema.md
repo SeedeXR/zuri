@@ -467,7 +467,7 @@ Changes some of the letters of its Text (in a Run: of that Run alone). Its range
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
-| `units` | `characters` `letters` `words` `lines` | `characters` | Modifier: what its range counts, and what is moved, turned and sized as one: every character of the text as it is written (a space and a newline too, wherever the lines break), the `letters` alone (no spaces), words, or lines as the text is broken (the Text's lines, in a Run too). |
+| `units` | `characters` `letters` `words` `lines` | `characters` | Modifier: what its range counts, and what is moved, turned and sized as one: every character of the text as it is written (a space and a newline too, wherever the lines break), the `letters` alone (no spaces), words, or lines as the text is broken (the Text's lines, in a Run too). A Range that says none counts its Modifier's. |
 | `start` | number | `0.0` | Modifier: where its range starts, as a part of the text's units from 0 to 1 (0.5: half way through), or with `byIndex` as a count of them from 0. A range that ends before it starts holds nothing. |
 | `end` | number | `1.0` | Modifier: where its range ends, as `start` is said. With `byIndex`, `start` 1 and `end` 2 is the second unit alone. |
 | `shift` | number | `0.0` | Modifier: moves the range along the text, in what `start` and `end` are said in. Key it, or bind it, to run an effect through the text (letters that come in one by one). |
@@ -673,11 +673,12 @@ Changes a view-model Property when the Transition or Listener it is in fires. Li
 
 ## Range
 
-A further range of its Modifier, of its `units`: how much of the change a unit gets is the Modifier's own range, then each Range's in order, by its `mode` (Rive's TextModifierRanges of one group). (A runtime from before it skips it.) Lives inside Modifier.
+A further range of its Modifier, of its own `units` or else its Modifier's: how much of the change a unit gets is the Modifier's own range, then each Range's in order, by its `mode` (Rive's TextModifierRanges of one group). (A runtime from before it skips it.) Lives inside Modifier.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
+| `units` | `characters` `letters` `words` `lines` | `characters` | Modifier: what its range counts, and what is moved, turned and sized as one: every character of the text as it is written (a space and a newline too, wherever the lines break), the `letters` alone (no spaces), words, or lines as the text is broken (the Text's lines, in a Run too). A Range that says none counts its Modifier's. |
 | `start` | number | `0.0` | Modifier: where its range starts, as a part of the text's units from 0 to 1 (0.5: half way through), or with `byIndex` as a count of them from 0. A range that ends before it starts holds nothing. |
 | `end` | number | `1.0` | Modifier: where its range ends, as `start` is said. With `byIndex`, `start` 1 and `end` 2 is the second unit alone. |
 | `shift` | number | `0.0` | Modifier: moves the range along the text, in what `start` and `end` are said in. Key it, or bind it, to run an effect through the text (letters that come in one by one). |

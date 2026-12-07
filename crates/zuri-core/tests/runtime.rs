@@ -632,6 +632,17 @@ fn modifiers_change_some_of_the_letters_of_a_text() {
     // How far down each letter is from where it is without the Modifier.
     let plain = shown("HHHH", "", "");
     assert_eq!(plain.len(), 4, "{plain:?}");
+    // A Range counts its own `units` where it says them (Rive's ranges each count their own):
+    // the second word of two, not the second letter.
+    let spaced = shown("HH HH", "", "");
+    let gone = |units: &str| {
+        let ranged = modifier(&format!(
+            r#", "units": "letters", "end": 0, "opacity": 0, "children": [ {{ "type": "Range", {units} "byIndex": true, "start": 1, "end": 2 }} ]"#
+        ));
+        let seen: Vec<i32> = shown("HH HH", "", &ranged).iter().map(|l| l[0]).collect();
+        (0..4).filter(|i| !seen.contains(&spaced[*i][0])).collect::<Vec<_>>()
+    };
+    assert_eq!((gone(r#""units": "words","#), gone("")), (vec![2, 3], vec![1]));
     // A ligature (fi is one glyph in Outfit) gets the mean of its letters' change, as Rive's glyph
     // the mean of its characters' coverage: the i faded out alone, the fi is half faded.
     let fi = |more: &str| shown("fi", "", &modifier(more)).iter().map(|l| l[3]).max().unwrap();

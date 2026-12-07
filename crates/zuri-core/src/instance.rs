@@ -348,8 +348,9 @@ pub struct Instance {
     /// Where `focused` is a nested artboard (the focus is inside it), which of its copies.
     focus_copy: usize,
     /// What a `stopPropagation` press holds till it is let go: nothing in it hears the pointer.
-    // ponytail: a Layout of this artboard under it may still scroll with the press (one in a
-    // nested artboard there does not); look at `claim` in `scroll` if a slider in a list needs it.
+    // ponytail: a Layout under it may still scroll with the press (of this artboard, or of a
+    // nested one that took the press before the hold: it follows the drag till the release);
+    // look at `claim` in `scroll` and `drags` if a slider in a list needs it.
     claim: Option<u32>,
     /// A ShaderPaint in this artboard itself.
     shades: bool,
@@ -3773,8 +3774,10 @@ impl Instance {
         let mut runs: Vec<u32> = ab.runs(text).collect();
         // The Text's Modifiers and its Runs' (each for its Run alone), in the order of the document.
         let within = |n: u32| ab.nodes[n as usize].children.iter().copied().filter(|c| ab.nodes[*c as usize].ty == t::MODIFIER);
-        // (A Modifier's own range, and its Ranges' (mode and clamp theirs alone).)
-        let range = |r: u32| crate::text::Range {
+        // (A Modifier's own range, and its Ranges' (mode and clamp theirs alone; their `units`
+        // the Modifier's unless they say).)
+        let range = |r: u32, units: u32| crate::text::Range {
+            units: self.file.objects[ab.nodes[r as usize].obj as usize].uint(p::UNITS).map_or(units, |u| u as u32),
             by_index: self.u(r, p::BY_INDEX) != 0,
             range: [p::START, p::END, p::SHIFT].map(|key| self.f(r, key)),
             falloff: [p::FALLOFF_FROM, p::FALLOFF_TO].map(|key| self.f(r, key)),
@@ -3789,7 +3792,7 @@ impl Instance {
             units: self.u(m, p::UNITS),
             ranges: std::iter::once(m)
                 .chain(ab.nodes[m as usize].children.iter().copied().filter(|c| ab.nodes[*c as usize].ty == t::RANGE))
-                .map(range)
+                .map(|r| range(r, self.u(m, p::UNITS)))
                 .collect(),
             by: [p::X, p::Y, p::ROTATION, p::SCALE_X, p::SCALE_Y].map(|key| self.f(m, key)),
             origin: [p::ORIGIN_X, p::ORIGIN_Y].map(|key| self.f(m, key)),

@@ -324,6 +324,15 @@ mod tests {
         assert_eq!((has("fi"), has("xyz")), ((true, true), (false, false)));
         // (Its glyph kept by its own character too, U+FB01, which Outfit may draw with it: GSUB still.)
         assert_eq!(has("fi\u{fb01}"), (true, true));
+        // Kept for "ff", the font joins no f and i at run time into the fi it left out (which
+        // would draw nothing): the f is drawn.
+        let small = super::subset(&font, "ff").unwrap();
+        let drawn = |text: &str| {
+            let span = zuri_core::text::Span { font: &small, text, size: 20.0, weight: 400.0, axes: ["", ""], spacing: 0.0 };
+            let frame = zuri_core::text::Frame { width: 0.0, height: 0.0, align: 0, vertical: 0, line_height: 0.0, paragraph: 0.0, overflow: 0, nowrap: true };
+            zuri_core::text::layout(&[span], frame, &[], None).0.concat().len()
+        };
+        assert!(drawn("fi") >= drawn("f") && drawn("f") > 0, "{} {}", drawn("fi"), drawn("f"));
     }
 
     #[test]

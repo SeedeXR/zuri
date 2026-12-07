@@ -3685,10 +3685,18 @@ fn a_rive_file_comes_in_with_its_text() {
     assert!(notes.is_empty() && source.contains(r#""type": "Range""#) && source.contains(r#""mode": "max""#), "{notes:?} {source}");
     // (Both clamp: the first range's is the Modifier's.)
     assert_eq!(source.matches(r#""clamp": true"#).count(), 2, "{source}");
-    assert_eq!(
-        said(4, vec![], vec![range(vec![]), range(vec![(316, U(2))])]),
-        ["text modifier ranges that count other units, or another run, than their group's first (they are left)"]
-    );
+    // (One that counts other units, words (316: 2): its own.)
+    let mut worded = plain(vec![]);
+    worded.extend([group(4, vec![]), range(vec![]), range(vec![(316, U(2))])]);
+    let (_, notes, source) = scene(1, vec![], worded);
+    assert!(notes.is_empty() && source.contains(r#""units": "words""#), "{notes:?} {source}");
+    // (Of units Zuri does not know (7): said, and left out.)
+    assert_eq!(said(4, vec![], vec![range(vec![]), range(vec![(316, U(7))])]), ["text modifier ranges of units Zuri does not know (they are left)"]);
+    // (And characters (0) under a group of letters (1): said, not left to the Modifier's.)
+    let mut lettered = plain(vec![]);
+    lettered.extend([group(4, vec![]), range(vec![(316, U(1))]), range(vec![(316, U(0))])]);
+    let (_, _, source) = scene(1, vec![], lettered);
+    assert!(source.contains(r#""units": "characters""#), "{source}");
     // (A range that ends before it starts: left, for it changes nothing in Rive.)
     // (A range that ends before it starts changes nothing, in Rive and in Zuri: kept, for
     // its ends may be keyed. The letters stay where they are.)

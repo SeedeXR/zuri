@@ -306,7 +306,7 @@ What is imported:
   Text's box are keys of the Constraint.
 - Text modifiers: each group of a Text is a Modifier of it (of a Run, where its range
   is of one run), by its first range, the others Ranges of it with their mode and clamp
-  (since 2026-12-06; one that counts other units, or another run, than the first is said):
+  (since 2026-12-06; counting their own units since 2026-12-07; one of another run than the first is said):
   units, by index or as parts of the text, where
   it starts and ends, how far it is shifted, its falloff (Rive's is where in the text
   it is, Zuri's how far into the range), strength and ease; and what the group says it

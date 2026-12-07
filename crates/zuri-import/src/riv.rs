@@ -2252,11 +2252,21 @@ impl<'a> Riv<'a> {
         let mut further = Vec::new();
         for at in more {
             let o = &objects[at];
-            if o.u("unitsValue", 0) != r.u("unitsValue", 0) || self.ranged.get(&at) != self.ranged.get(&range) {
-                self.leave("text modifier ranges that count other units, or another run, than their group's first (they are left)");
+            if self.ranged.get(&at) != self.ranged.get(&range) {
+                self.leave("text modifier ranges of another run than their group's first (they are left)");
                 continue;
             }
             let mut rm = Map::from_iter([("type".to_string(), json!("Range"))]);
+            // (Counting other units than the first: its own, as Rive's; characters too, which a
+            // Range not saying would take from its Modifier.)
+            let counts = o.u("unitsValue", 0);
+            let Some(units) = ["characters", "letters", "words", "lines"].get(counts as usize) else {
+                self.leave("text modifier ranges of units Zuri does not know (they are left)");
+                continue;
+            };
+            if counts != r.u("unitsValue", 0) {
+                rm.insert("units".into(), json!(units));
+            }
             self.call(&mut rm, at, false);
             self.range_of(at, &mut rm);
             Self::name_of(&mut rm, "mode", o.u("modeValue", 0), &["add", "subtract", "multiply", "min", "max", "difference"]);
