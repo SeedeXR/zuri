@@ -32,8 +32,8 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   subset font whose text a shaper would change (marks; joining, reordering scripts, by Unicode
   block, of the characters the font has) kept whole (`font.rs: shaped`; a GSUB closure instead if
   whole fonts weigh too much), and with GSUB kept, what its lookups (but those only optional
-  features name) make of the kept glyphs kept too (`font.rs: substitutes`); (4) the importer's
-  measure of a Text placed by a point, where it is shaped (its `joins`/`alone` rules).
+  features name) make of the kept glyphs kept too (`font.rs: substitutes`); (4, in since 2026-12-07) the
+  importer's measure of a Text placed by a point: each run shaped (rustybuzz), as Rive's.
 - Rich text: shaping for complex scripts and contextual alternates (standard ligatures came in
   on 2026-12-07: `liga`, `clig`, `rlig`; a Range counting its own units the same day; several
   ranges with Rive's modes and clamp on 2026-12-06: `Range`; justified lines on 2026-12-05:

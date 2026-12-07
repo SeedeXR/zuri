@@ -5,6 +5,36 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-07 19:20:13 - Session 5 (continued): shaping, stage 4 (the importer's measure); review fixes
+
+**Done.** A Rive Text placed by a point is measured as Rive's HarfBuzz sets it: each run of a
+line shaped by rustybuzz (now a workspace dependency, as unicode-script is), a script at a time,
+with the letter spacing after each glyph that takes room (as the runtime's: one after a ligature,
+none after a mark). The `joins`/`alone` rules are gone: "fi" and "e" with an acute are measured,
+not near; a letter the font has not, another font, another weight, broken lines still are. The
+subset (stage 3's, from its review): the lookups kept are the default features' (rvrn, ccmp,
+locl, rlig, liga, clig, calt, rclt, frac, numr, dnom, rand, ltra, ltrm, rtla, rtlm) and those
+their contexts call, read by index (ttf-parser's iterators of offsets stop at the first missing
+one); a bracket keeps its mirror (the common pairs: a `ponytail:`). examples/text.json 38,363
+bytes (38,131 before stage 3). The editor's build has shaping (`json,shaping`, 340,640 bytes
+brotli, was 216,450): its preview draws text as the engines' libraries do.
+
+**Verified.** `import.rs: a_rive_file_comes_in_with_its_text` ("fi" as wide as Outfit's fi,
+"e" + acute as the e, "fi" spaced 5 as the fi + 5; mutants: measured unshaped, spacing per
+character, each fails); `font.rs: a_subset_keeps...` (dotless i through ccmp's context: with
+contexts not followed it fails; a bracket's mirror); the web tests (15) and the editor's (31)
+on the new builds. Untested: the script split of a run (no font of the tests has two scripts
+with letters: a `ponytail:` in the handover, not the code).
+
+**Reviews.** Code review (high), fixed: a run of two scripts shaped as one; spacing per
+character, not glyph; lookups an optional feature names but a context calls, dropped, and the
+direction features missing from the default list; a bracket set right to left drawn as an
+emptied mirror; the editor's preview unshaped while the engines shape; sizes said three ways
+(now about 125 KB); this entry. Ponytail: `guess_segment_properties` before `shape` (which does
+it), dropped; rustybuzz into the workspace's dependencies.
+
+---
+
 ## 2026-12-07 19:03:59 - Session 5 (continued): shaping, stage 3 (the builds; subset fonts)
 
 **Done.** `zuri-shaped.wasm` (`--features shaping`, 935,998 bytes, 277,326 brotli; zuri.wasm is

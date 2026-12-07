@@ -1729,9 +1729,11 @@ dependencies = [
  "gltf",
  "miniz_oxide 0.8.9",
  "naga",
+ "rustybuzz",
  "serde_json",
  "ttf-parser",
  "ufbx",
+ "unicode-script",
  "usvg",
  "zuri-core",
 ]

@@ -28,11 +28,11 @@ scripting-isolated = ["dep:wasmtime", "dep:ed25519-compact"]
 serde_json = { version = "1", features = ["unbounded_depth"], optional = true }
 serde = { version = "1", optional = true }
 ttf-parser = { workspace = true, optional = true }
-rustybuzz = { version = "0.20.1", default-features = false, features = ["std"], optional = true }
+rustybuzz = { workspace = true, optional = true }
 # The order of text in both directions (Unicode's bidirectional algorithm), for `shaping`.
 unicode-bidi = { version = "0.3.18", default-features = false, features = ["hardcoded-data", "std"], optional = true }
 # Each character's script, for `shaping` (one script to a shaped run; rustybuzz's own).
-unicode-script = { version = "0.5.9", optional = true }
+unicode-script = { workspace = true, optional = true }
 # (`send`: an Instance with scripts can still go to another thread.)
 mlua = { version = "0.12", features = ["luau", "vendored", "send"], optional = true }
 # A script's signature, checked where a host runs only signed ones (MIT, no dependencies).

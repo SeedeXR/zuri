@@ -35,22 +35,42 @@ fn shaped(c: char) -> bool {
         | 0x16AD0..=0x16F9F | 0x1E800..=0x1EFFF | 0xE0100..=0xE01EF)
 }
 
-/// The lookups of GSUB a shaper may use with the features it turns on by itself: all but those
-/// that only other features (ss01, tnum, sups, ...) name. (One no feature names, which a
-/// context calls, is kept.)
+/// The lookups of GSUB a shaper may use with the features it turns on by itself: theirs, and
+/// those their contexts call. (Not those of ss01, tnum, sups, ...)
 fn used(face: &Face) -> Vec<bool> {
-    const ON: [&[u8; 4]; 11] = [b"rvrn", b"ccmp", b"locl", b"rlig", b"liga", b"clig", b"calt", b"rclt", b"frac", b"numr", b"dnom"];
+    use ttf_parser::gsub::SubstitutionSubtable as Sub;
+    use ttf_parser::opentype_layout::{ChainedContextLookup as Chained, ContextLookup as Context};
+    const ON: [&[u8; 4]; 16] =
+        [b"rvrn", b"ccmp", b"locl", b"rlig", b"liga", b"clig", b"calt", b"rclt", b"frac", b"numr", b"dnom", b"rand", b"ltra", b"ltrm", b"rtla", b"rtlm"];
     let Some(gsub) = face.tables().gsub else { return Vec::new() };
-    let (mut on, mut off) = (vec![false; gsub.lookups.len() as usize], vec![false; gsub.lookups.len() as usize]);
-    for feature in gsub.features {
-        let set = if ON.iter().any(|tag| feature.tag == Tag::from_bytes(tag)) { &mut on } else { &mut off };
-        for i in feature.lookup_indices {
-            if let Some(it) = set.get_mut(i as usize) {
-                *it = true;
+    let mut used = vec![false; gsub.lookups.len() as usize];
+    // (By index: ttf-parser's iterators of offsets stop at the first that is missing.)
+    let features = (0..gsub.features.len()).filter_map(|i| gsub.features.get(i));
+    let mut todo: Vec<u16> =
+        features.filter(|feature| ON.iter().any(|tag| feature.tag == Tag::from_bytes(tag))).flat_map(|feature| feature.lookup_indices).collect();
+    while let Some(i) = todo.pop() {
+        let (Some(false), Some(lookup)) = (used.get(i as usize).copied(), gsub.lookups.get(i)) else { continue };
+        used[i as usize] = true;
+        for sub in (0..lookup.subtables.len()).filter_map(|n| lookup.subtables.get::<Sub>(n)) {
+            let mut calls = Vec::new();
+            match sub {
+                Sub::Context(Context::Format1 { sets, .. } | Context::Format2 { sets, .. }) => {
+                    for set in (0..sets.len()).filter_map(|n| sets.get(n)) {
+                        calls.extend((0..set.len()).filter_map(|n| set.get(n)).flat_map(|rule| rule.lookups));
+                    }
+                }
+                Sub::ChainContext(Chained::Format1 { sets, .. } | Chained::Format2 { sets, .. }) => {
+                    for set in (0..sets.len()).filter_map(|n| sets.get(n)) {
+                        calls.extend((0..set.len()).filter_map(|n| set.get(n)).flat_map(|rule| rule.lookups));
+                    }
+                }
+                Sub::Context(Context::Format3 { lookups, .. }) | Sub::ChainContext(Chained::Format3 { lookups, .. }) => calls.extend(lookups),
+                _ => {}
             }
+            todo.extend(calls.iter().map(|call| call.lookup_list_index));
         }
     }
-    on.iter().zip(off).map(|(on, off)| *on || !off).collect()
+    used
 }
 
 /// The glyphs the `used` substitutions make of glyph `g`, in any context (a ligature only of
@@ -58,9 +78,9 @@ fn used(face: &Face) -> Vec<bool> {
 fn substitutes(face: &Face, used: &[bool], g: ttf_parser::GlyphId, kept: &dyn Fn(ttf_parser::GlyphId) -> bool) -> Vec<usize> {
     use ttf_parser::gsub::{SingleSubstitution as One, SubstitutionSubtable as Sub};
     let mut out = Vec::new();
-    let lookups = face.tables().gsub.into_iter().flat_map(|gsub| gsub.lookups).enumerate();
-    for (_, lookup) in lookups.filter(|(i, _)| used.get(*i) == Some(&true)) {
-        for sub in lookup.subtables.into_iter::<Sub>() {
+    let Some(gsub) = face.tables().gsub else { return Vec::new() };
+    for lookup in (0..gsub.lookups.len()).filter(|i| used.get(*i as usize) == Some(&true)).filter_map(|i| gsub.lookups.get(i)) {
+        for sub in (0..lookup.subtables.len()).filter_map(|n| lookup.subtables.get::<Sub>(n)) {
             match sub {
                 Sub::Single(One::Format1 { coverage, delta }) if coverage.get(g).is_some() => out.push(g.0.wrapping_add(delta as u16)),
                 Sub::Single(One::Format2 { coverage, substitutes }) => out.extend(coverage.get(g).and_then(|i| substitutes.get(i)).map(|s| s.0)),
@@ -113,7 +133,11 @@ pub fn subset(font: &[u8], chars: &str) -> Option<Vec<u8>> {
     // The glyphs to keep: .notdef, one per character, the parts composite glyphs are made of,
     // and the ligatures of what is kept (as the runtime joins them: `text::ligatures`).
     let mut keep = vec![false; count];
-    let mut todo: Vec<usize> = std::iter::once(0).chain(chars.chars().filter_map(|c| face.glyph_index(c)).map(|g| g.0 as usize)).collect();
+    // (And a bracket's mirror: set right to left, a shaped runtime draws that.)
+    // ponytail: the common pairs; all of Unicode's (unicode-bidi-mirroring) if another is missed.
+    const MIRRORED: [(char, char); 6] = [('(', ')'), ('[', ']'), ('{', '}'), ('<', '>'), ('\u{ab}', '\u{bb}'), ('\u{2039}', '\u{203a}')];
+    let mirrors = chars.chars().filter_map(|c| MIRRORED.iter().find_map(|&(a, b)| [(a, b), (b, a)].into_iter().find(|pair| pair.0 == c)).map(|pair| pair.1));
+    let mut todo: Vec<usize> = std::iter::once(0).chain(chars.chars().chain(mirrors).filter_map(|c| face.glyph_index(c)).map(|g| g.0 as usize)).collect();
     let ligatures = zuri_core::text::ligatures(&face);
     let used = used(&face);
     let mut joined = false;
@@ -402,6 +426,9 @@ mod tests {
         assert!(drawn("fi", dotless) && !drawn("xyzi", dotless));
         // Not what only a feature the text does not turn on makes: e's ss01 form (glyph 235).
         assert!(!drawn("fie", ttf_parser::GlyphId(235)));
+        // A bracket keeps its mirror.
+        let close = ttf_parser::Face::parse(&font, 0).unwrap().glyph_index(')').unwrap();
+        assert!(drawn("x(", close) && !drawn("x", close));
         // (Its glyph kept by its own character too, U+FB01, which Outfit may draw with it: GSUB still.)
         assert_eq!(has("fi\u{fb01}"), (true, true));
         // Kept for "ff", the font joins no f and i at run time into the fi it left out (which

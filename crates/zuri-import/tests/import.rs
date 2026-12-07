@@ -3456,15 +3456,27 @@ fn a_rive_file_comes_in_with_its_text() {
     fonted.extend([(137, vec![(parent, U(1)), (274, F(40.0)), (279, U(1))]), (135, vec![(parent, U(1)), (272, U(6)), (268, S("I"))])]);
     let slanted: Objects = plain(vec![]).into_iter().chain([(144, vec![(parent, U(2)), (289, U(0x736c_6e74)), (288, F(-5.0))])]).collect();
     let said = |more: Vec<(u64, Rv)>, fonts: usize, inside: Objects| scene(fonts, more, inside).1;
-    let near = "text placed by a point that depends on how its lines are set (in several fonts or another weight than its font's, with letters it has not, joins or shapes, broken into lines, or with runs of several sizes, it is measured near)";
+    let near = "text placed by a point that depends on how its lines are set (in several fonts or another weight than its font's, with letters it has not, broken into lines, or with runs of several sizes, it is measured near)";
     assert_eq!((said(vec![(366, F(0.5))], 2, fonted), said(vec![(366, F(0.5))], 1, slanted)), (vec![near.to_string()], vec![near.to_string()]));
-    // (Nor where Rive would set it otherwise: a letter the font has not (`ȸ`), one it joins
-    // to the next (`fi`, as the font has `liga`), a mark that joins the letter before it.
-    // A dash, which is set as it is, is measured.)
+    // (Nor with a letter the font has not (`ȸ`), which Rive sets in another. Shaped as Rive's
+    // HarfBuzz shapes it, a ligature and a mark are measured: "fi" is Outfit's fi (glyph 261),
+    // "e" and its acute are as wide as the e.)
     assert!(face.glyph_index('\u{0238}').is_none() && face.glyph_index('\u{0301}').is_some() && face.tables().gsub.is_some());
-    for words in ["I\u{0238}", "fi", "e\u{0301}"] {
-        assert_eq!(said(vec![(366, F(0.5))], 1, worded(words)), [near], "{words}");
+    assert_eq!(said(vec![(366, F(0.5))], 1, worded("I\u{0238}")), [near]);
+    let wide = |glyph: ttf_parser::GlyphId| round(f64::from(face.glyph_hor_advance(glyph).unwrap()) / em * 40.0);
+    for (words, glyph) in [("fi", ttf_parser::GlyphId(261)), ("e\u{0301}", face.glyph_index('e').unwrap())] {
+        let (group, notes, _) = scene(1, vec![(366, F(0.5))], worded(words));
+        assert_eq!((group["children"][0]["width"].as_f64().map(round), notes.len()), (Some(wide(glyph)), 0), "{words} {notes:?}");
     }
+    // (With letter spacing (390), the room after each glyph: one after the fi, not two.)
+    let mut spaced = plain(vec![(390, F(5.0))]);
+    spaced[3].1.retain(|prop| prop.0 != 268);
+    spaced[3].1.push((268, S("fi")));
+    let (group, _, _) = scene(1, vec![(366, F(0.5))], spaced);
+    assert_eq!(
+        group["children"][0]["width"].as_f64().map(round),
+        Some(round(f64::from(face.glyph_hor_advance(ttf_parser::GlyphId(261)).unwrap()) / em * 40.0 + 5.0))
+    );
     assert!(face.glyph_index('\u{2013}').is_some() && said(vec![(366, F(0.5))], 1, worded("I\u{2013}I")).is_empty());
     // (A modifier letter, as Latin's apostrophe (`ʼ`), is set as a letter of Latin is.)
     assert!(face.glyph_index('\u{02bc}').is_some() && said(vec![(366, F(0.5))], 1, worded("I\u{02bc}I")).is_empty());

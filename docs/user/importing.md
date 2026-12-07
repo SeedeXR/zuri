@@ -708,13 +708,11 @@ What is not imported: the command says which of these a file has ("not imported:
   each letter about its own middle), a fade of all but the range (Rive's shows the
   range alone, unless it says otherwise), varying the font, following a path; a blend mode; a text in a font that is not in the file
   (hosted elsewhere), which is a group of what it holds; how wide the lines of a Text
-  are, where that places it, is worked out from the font's own advances and its kerning
-  within a run (as Rive's, since 2026-12-05), without the breaking of lines: in several
-  fonts, at another weight or axes than its font's own, with letters the font has not,
-  joins (its ligatures) or shapes (Hebrew, Arabic, the Indic scripts, marks that join),
-  broken into lines (or, down, with runs of other sizes on one line), a Text placed by a
-  point that depends on that (or of letters of another script than Latin: the kerning
-  read is Latin's) is
+  are, where that places it, is worked out by shaping each run as Rive's HarfBuzz does
+  (rustybuzz: kerning, ligatures, marks, any script; since 2026-12-07), without the breaking
+  of lines: in several fonts, at another weight or axes than its font's own, with letters
+  the font has not, broken into lines (or, down, with runs of other sizes on one line), a
+  Text placed by a point that depends on that is
   near where Rive has it, and the command says so (one placed by its corner, or set
   from its middle and placed by its middle, or from its end and by its end, is where
   Rive has it whatever it is in). A font that no text drawn is in is not brought in, and that is said.

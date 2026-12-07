@@ -2139,46 +2139,50 @@ impl<'a> Riv<'a> {
         // its corner.
         let (sizing, origin) = (from.u("sizingValue", 0), (from.f("originX", 0.0), from.f("originY", 0.0)));
         let lines = set.split(|letter| letter.0 == '\n');
-        // How wide its lines are, as Rive's: each letter's advance and the room after it,
-        // and the font's kerning between letters of one run (Rive shapes a run at a time),
-        // with no breaking of lines. Exact for lines in one font, at its own weight and axes
-        // (a Text placed by its middle and set from its middle, or by its end and from its
-        // end, is right whatever it comes to); any other is as near as that.
-        let kern = face.as_ref().map(zuri_core::text::kerning);
+        // How wide its lines are, as Rive's: each run of a line shaped alone, as Rive's HarfBuzz
+        // shapes it (its kerning, ligatures, marks, any script), and the room after each letter;
+        // with no breaking of lines. Exact for lines in one font, at its own weight and axes, of
+        // letters it has (a Text placed by its middle and set from its middle, or by its end and
+        // from its end, is right whatever it comes to); any other is as near as that (a run in
+        // another font by the first's advances).
+        let shaper = face.as_ref().map(|face| rustybuzz::Face::from_face(face.clone()));
         let glyph = |letter: char| face.as_ref().and_then(|face| face.glyph_index(letter));
         let advance = |letter: &(char, f64, f64, usize)| {
             face.as_ref().and_then(|face| face.glyph_hor_advance(glyph(letter.0)?)).map_or(0.5, |wide| f64::from(wide) / em) * letter.1 + letter.2
         };
-        let kerned = |pair: &[(char, f64, f64, usize)]| match (&kern, glyph(pair[0].0), glyph(pair[1].0)) {
-            (Some(kern), Some(left), Some(right)) if pair[0].3 == pair[1].3 && !foreign.contains(&pair[0].3) => f64::from(kern(left, right)) / em * pair[0].1,
-            _ => 0.0,
+        // (A script at a time, as HarfBuzz is given it (a space, a digit or a mark is of the
+        // letters before it); the room after each glyph that takes some, as the runtime's.)
+        let run_wide = |run: &[(char, f64, f64, usize)]| match &shaper {
+            Some(shaper) if !foreign.contains(&run[0].3) => {
+                use unicode_script::{Script, UnicodeScript};
+                let mut was = None;
+                let scripts: Vec<Script> = run
+                    .iter()
+                    .map(|letter| {
+                        let script = letter.0.script();
+                        if !matches!(script, Script::Common | Script::Inherited | Script::Unknown) {
+                            was = Some(script);
+                        }
+                        was.unwrap_or(script)
+                    })
+                    .collect();
+                let mut wide = 0.0;
+                let mut from = 0;
+                for same in scripts.chunk_by(|a, b| a == b) {
+                    let mut buffer = rustybuzz::UnicodeBuffer::new();
+                    buffer.push_str(&run[from..from + same.len()].iter().map(|letter| letter.0).collect::<String>());
+                    let shaped = rustybuzz::shape(shaper, &[], buffer);
+                    let advances = shaped.glyph_positions().iter().map(|at| at.x_advance).filter(|x| *x != 0);
+                    wide += advances.clone().map(f64::from).sum::<f64>() / em * run[0].1 + advances.count() as f64 * run[0].2;
+                    from += same.len();
+                }
+                wide
+            }
+            _ => run.iter().map(advance).sum(),
         };
-        let wide = lines.clone().map(|line| line.iter().map(advance).sum::<f64>() + line.windows(2).map(kerned).sum::<f64>()).fold(0.0, f64::max);
-        // (And of letters it has (Rive's would be another font's), in scripts that are set
-        // letter by letter (none shaped from Hebrew on, no marks that join), and none the
-        // font joins (its `liga`).)
-        // ponytail: what the font joins is looked for as fi, fl and ff, not read from its lookups,
-        // and no other substitution (calt, clig, rlig, ccmp) is; ceiling: those come in as if
-        // set letter by letter; upgrade: shape with rustybuzz, as Rive's HarfBuzz does.
-        let joins = face.as_ref().and_then(|face| face.tables().gsub).is_some_and(|gsub| {
-            (0..gsub.features.len()).filter_map(|i| gsub.features.get(i)).any(|feature| feature.tag == ttf_parser::Tag::from_bytes(b"liga"))
-        });
-        let text: String = set.iter().map(|letter| letter.0).collect();
-        // (Letters of the Latin script only: the kerning read is that script's (or the font's
-        // default), and others are shaped; and no marks that join.)
-        // ponytail: told by their blocks; ceiling: Greek, Cyrillic and the rest are said as near
-        // where they may be set as Latin; upgrade: kerning by the text's script.
-        let alone = |letter: char| {
-            let latin = ['\0'..='\u{02ff}', '\u{1e00}'..='\u{1eff}', '\u{2c60}'..='\u{2c7f}', '\u{a720}'..='\u{a7ff}', '\u{fb00}'..='\u{fb06}'];
-            // (Nor what joins into one: a joiner, a variation's selector, a skin's tone, the
-            // letters of a flag, a tag.)
-            let marks = ['\u{0300}'..='\u{036f}', '\u{1ab0}'..='\u{1aff}', '\u{1dc0}'..='\u{1dff}', '\u{20d0}'..='\u{20ff}', '\u{fe20}'..='\u{fe2f}'];
-            let joined = ['\u{200d}'..='\u{200d}', '\u{fe00}'..='\u{fe0f}', '\u{1f3fb}'..='\u{1f3ff}', '\u{1f1e6}'..='\u{1f1ff}', '\u{e0020}'..='\u{e007f}'];
-            let marks = marks.iter().chain(&joined);
-            (!letter.is_alphabetic() || latin.iter().any(|block| block.contains(&letter))) && !marks.clone().any(|block| block.contains(&letter))
-        };
-        let lettered = set.iter().all(|letter| letter.0 == '\n' || (alone(letter.0) && glyph(letter.0).is_some()));
-        let measured = measurable && face.is_some() && lettered && !(joins && ["fi", "fl", "ff"].iter().any(|pair| text.contains(pair)));
+        let wide = lines.clone().map(|line| line.chunk_by(|a, b| a.3 == b.3).map(run_wide).sum::<f64>()).fold(0.0, f64::max);
+        let lettered = set.iter().all(|letter| letter.0 == '\n' || glyph(letter.0).is_some());
+        let measured = measurable && face.is_some() && lettered;
         let count = lines.count() as f64;
         let tall = count * pitch * size + from.f("paragraphSpacing", 0.0) * (count - 1.0);
         let (width, height) = match sizing {
@@ -2204,7 +2208,7 @@ impl<'a> Riv<'a> {
         let baseline = from.u("originValue", 0) == 1;
         let exact = across && down && (!baseline || (even && (sizing < 2 || from.u("verticalAlignValue", 0) == 0)));
         if !exact {
-            self.leave("text placed by a point that depends on how its lines are set (in several fonts or another weight than its font's, with letters it has not, joins or shapes, broken into lines, or with runs of several sizes, it is measured near)");
+            self.leave("text placed by a point that depends on how its lines are set (in several fonts or another weight than its font's, with letters it has not, broken into lines, or with runs of several sizes, it is measured near)");
         }
         if sizing >= 2 {
             o.insert("height".into(), num(height));

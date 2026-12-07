@@ -180,10 +180,10 @@ Finer control:
 |---|---|---|
 | `zuri-lite.wasm` | shapes, animation, state machines, data binding, 3D models | 88 KB |
 | `zuri.wasm` (default) | + text | 144 KB |
-| `zuri-editor.wasm` | + JSON compile / decompile / schema | 206 KB |
+| `zuri-editor.wasm` | `zuri-shaped.wasm`'s, + JSON compile / decompile / schema | 333 KB |
 | `zuri-shaped.wasm` | `zuri.wasm`'s, with text shaped: marks, Arabic, Hebrew, Indic scripts and the like, right to left | 271 KB |
 
-(Measured 2026-12-06; `zuri-shaped.wasm` 2026-12-07. A `.zur` is not compressed itself: serve it with HTTP compression,
+(Measured 2026-12-06; `zuri-shaped.wasm` and `zuri-editor.wasm` 2026-12-07. A `.zur` is not compressed itself: serve it with HTTP compression,
 as the wasm is. The examples come to 238 KB as they are, 110 KB with brotli.)
 
 The lite build has no text: a Text draws nothing there, and so does anything clipped by a
