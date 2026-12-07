@@ -5,6 +5,39 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 01:35:55 - Session 5 (continued): text input, stage 4 (the importer)
+
+**Done.** `riv.rs: text_input`: Rive's TextInput (569) is Zuri's: its TextStyle's (573; or a
+TextStylePaint) font (by its place among the file's fonts), size, line height (the style's, or
+the font's own ascent and descent), letter spacing, weight and axes (its TextStyleAxis
+children); its `text`, `multiline` (Rive's default is true), `obscured`, `maxCharacters` (a
+whole number: the build refuses 8.0), `alignValue`; its TextInputText's (572) Fills and Strokes as
+its paints, its TextInputCursor (571) a Caret and its TextInputSelection (574) a Selection with
+theirs; its FocusData a Focus (as any). Its parts convert to nothing themselves, so `hold`
+keeps it whole. Said: its width (Rive's layout gives it: a multiline one breaks at its line
+breaks alone), TextInputSelectedText's paints, vertical alignment, `maxLines`,
+`selectAllOnFocus`; a hidden one, or one whose font is not in the file, is a group.
+
+**Verified.** `import.rs: a_rive_text_input_comes_in_as_zuris` (built; the mutant with no
+TextInput arm fails); Rive's own `tests/unit_tests/assets/text_input.riv` (rive-runtime,
+fetched to `target/scratch/rive-riv/`, never committed) imports with its TextInput (Inter 20,
+`opsz` 14, its Fill, Caret, Selection, Focus), builds and renders.
+
+**Reviews.** Code review (high), fixed (some in stages 2 and 3, already committed): a `down`
+Listener that gave a TextInput the focus (a label's `focus`) lost it to the same press
+(`press_input` blurs only where the press did not move the focus; tested, the mutant fails); a
+font a TextInput uses was subset to its first text (what is typed would draw nothing): it stays
+whole (`import.rs: a_font_a_text_input_uses_stays_whole`; the engines' `typing.json` now in the 3
+KB Devanagari subset: 3,158 bytes each); a TextInput in a Layout took no room (`outlines` and
+the measuring pass now lay it out by its box); a press that blurs a nested copy's input takes
+the host's focus off too; Tab back onto the focused input draws its selection; `text`'s doc
+comment back on it; a TextInput's blend mode said. Declined: input methods' composing and a
+phone's keyboard (noted in web.md as not yet); a core "cut" (the hosts compose a copy and a
+Backspace: no behaviour of the runtime's is done twice). Ponytail: one `axes` and one `face` for
+`text` and `text_input`; the `multiline` test inline.
+
+---
+
 ## 2026-12-07 22:49:52 - Session 5 (continued): text input, stage 3b (Unity and Unreal)
 
 **Done.** Unity: `ZuriNative`'s four imports; `ZuriInstance.KeyWith`, `Typing`, `TypeText`,

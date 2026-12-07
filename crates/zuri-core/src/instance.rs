@@ -1830,7 +1830,8 @@ impl Instance {
         let node = &ab.nodes[n as usize];
         let mut cs = match node.ty {
             t::TEXT_NODE if self.node_ref(n, p::FOLLOW).is_some() || !cfg!(feature = "text") => Vec::new(),
-            t::TEXT_NODE => {
+            // (A TextInput by its box too: an empty one has room to be typed into.)
+            t::TEXT_NODE | t::TEXT_INPUT => {
                 let b = self.lines[n as usize];
                 vec![Contour { pts: vec![pt(b[0], b[1]), pt(b[2], b[1]), pt(b[2], b[3]), pt(b[0], b[3])], closed: true }]
             }
@@ -1896,6 +1897,10 @@ impl Instance {
         for n in 0..ab.nodes.len() {
             if cfg!(feature = "text") && ab.nodes[n].ty == t::TEXT_NODE && self.geo[n].is_none() {
                 self.lay_text(n as u32);
+            }
+            #[cfg(feature = "text")]
+            if ab.nodes[n].ty == t::TEXT_INPUT && self.geo[n].is_none() {
+                self.lay_input(n as u32);
             }
         }
         // Along the flow and across it: (x, y) for a row, (y, x) for a column.
@@ -2851,7 +2856,7 @@ impl Instance {
     // ponytail: the last such TextInput in the document's order that the press is in, not the
     // one drawn on top; and only this artboard's, not a nested one's.
     #[cfg(feature = "text")]
-    fn press_input(&mut self, x: f32, y: f32) {
+    fn press_input(&mut self, x: f32, y: f32, before: Option<u32>) {
         // (Seen through no view, the pointer is nowhere.)
         let (Pointer::Down, at) = self.seen(Pointer::Down, x, y) else { return };
         // (Laid out first: a press may come before the first frame, or after its text was set from
@@ -2881,15 +2886,24 @@ impl Instance {
                 }
                 self.geo[n as usize] = None;
             }
-            None if self.editing.is_some() => self.set_focus(None),
+            // (Not where a Listener of the press gave it the focus, or moved it on.)
+            None if self.editing.is_some() => {
+                if self.focused == before {
+                    self.set_focus(None);
+                }
+            }
             // (Where the focus is in a nested copy, the press is that copy's to place its caret or
-            // take its focus away.)
+            // take its focus away: if it does, it is off here too.)
             // ponytail: only the copy the focus is in: a press on another copy's TextInput does
             // not focus it.
             None => {
                 let (focus, copy) = (self.focused, self.focus_copy);
                 if let Some(child) = focus.and_then(|n| self.copy_mut(n, copy)) {
-                    child.press_input(x, y);
+                    let had = child.focused;
+                    child.press_input(x, y, had);
+                    if had.is_some() && child.focused.is_none() {
+                        self.set_focus(None);
+                    }
                 }
             }
         }
@@ -3127,6 +3141,8 @@ impl Instance {
         // (`edge`: a press begins or is let go. A pointer that leaves the surface may
         // come back with the press still open.)
         let edge = matches!(kind, Pointer::Down | Pointer::Up);
+        #[cfg(feature = "text")]
+        let before = self.focused;
         match (self.swiped, told, kind) {
             (false, ..) => self.hear(kind, x, y, edge),
             (true, false, _) | (true, true, Pointer::Exit) => self.hear(Pointer::Exit, x, y, edge),
@@ -3136,7 +3152,7 @@ impl Instance {
         // (A press on a TextInput, after the Listeners: a capture one may hold it.)
         #[cfg(feature = "text")]
         if kind == Pointer::Down && !self.swiped {
-            self.press_input(x, y);
+            self.press_input(x, y, before);
         }
         self.swiped &= self.press.is_some();
         // Let go of with something still going: that moves under the pointer from here on.
@@ -3857,8 +3873,9 @@ impl Instance {
         self.land(to, back);
         // (Tab into a TextInput selects all of it, as Rive's.)
         #[cfg(feature = "text")]
-        if let Some((_, editing, _)) = &mut self.editing {
-            (editing.anchor, editing.caret) = (0, editing.text.len());
+        if let Some((n, editing, since)) = &mut self.editing {
+            (editing.anchor, editing.caret, *since) = (0, editing.text.len(), self.time);
+            self.geo[*n as usize] = None;
         }
         to.is_some()
     }

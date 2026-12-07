@@ -1,11 +1,11 @@
 {
   "zuri": 1,
   "children": [
-    { "type": "FontAsset", "name": "Outfit", "bytes": "@../../../examples/assets/Outfit.ttf", "glyphs": "hi" },
+    { "type": "FontAsset", "name": "Noto", "bytes": "@../../../examples/assets/NotoSansDevanagari-subset.ttf" },
     {
       "type": "Artboard", "name": "Typing", "width": 100, "height": 40,
       "children": [
-        { "type": "TextInput", "name": "field", "asset": "Outfit", "size": 20, "width": 90, "x": 5, "y": 5, "children": [
+        { "type": "TextInput", "name": "field", "asset": "Noto", "size": 20, "width": 90, "x": 5, "y": 5, "children": [
           { "type": "Fill", "color": "#ffffff" }, { "type": "Focus" }
         ] }
       ]

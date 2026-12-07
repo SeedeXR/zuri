@@ -1183,8 +1183,10 @@ fn a_text_input_in_one_line_aligns_in_its_width_and_takes_its_own_keys() {
               { "type": "Shape", "children": [ { "type": "Rectangle", "width": 400, "height": 80 } ] },
               { "type": "TextInput", "name": "held", "asset": "Outfit", "text": "x", "size": 20, "width": 150, "x": 10, "y": 5, "children": [
                 { "type": "Fill", "color": "#ffffff" }, { "type": "Focus" } ] } ] },
+            { "type": "Shape", "name": "label", "x": 190, "y": 10, "children": [ { "type": "Rectangle", "width": 20, "height": 20 } ] },
             { "type": "StateMachine", "children": [ { "type": "Layer", "children": [ { "type": "State", "name": "idle" } ] },
-              { "type": "Listener", "event": "down", "target": "box", "capture": true, "stopPropagation": true } ] } ] } ] }"##,
+              { "type": "Listener", "event": "down", "target": "box", "capture": true, "stopPropagation": true },
+              { "type": "Listener", "event": "down", "target": "label", "focus": "next" } ] } ] } ] }"##,
     );
     let mut inst = Instance::new(&file, 0).unwrap();
     inst.autoplay();
@@ -1195,6 +1197,11 @@ fn a_text_input_in_one_line_aligns_in_its_width_and_takes_its_own_keys() {
     // Its own keys: what it takes it says, and Tab is not one.
     assert!(inst.focus(Some("right")) && inst.edit_key("ArrowLeft", SHIFT, META) && !inst.edit_key("Tab", 0, META));
     assert_eq!(inst.selected_text(), "i");
+    // A label whose press moves the focus on, onto `right`: the press leaves it there.
+    assert!(inst.focus(None));
+    inst.pointer(Pointer::Down, 190.0, 10.0);
+    inst.pointer(Pointer::Up, 190.0, 10.0);
+    assert_eq!(inst.focused(), Some("right"));
     // A press the capture Listener keeps does not reach `held`.
     inst.pointer(Pointer::Down, 20.0, 55.0);
     inst.pointer(Pointer::Up, 20.0, 55.0);

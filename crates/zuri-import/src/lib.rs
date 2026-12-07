@@ -276,7 +276,9 @@ fn subset_fonts(objects: &mut [zuri_core::format::RawObject]) {
         // A Run that names no font is set in its Text's.
         let font_of = |o: &zuri_core::format::RawObject| o.uint(p::ASSET).or_else(|| objects.get(o.parent().filter(|_| o.type_key == t::RUN)?)?.uint(p::ASSET));
         let texts = objects.iter().filter(|text| font_of(text) == Some(i as u64)).filter_map(|text| text.str(p::TEXT));
-        let small = font::subset(font, &texts.chain([bound.as_str(), listed]).collect::<String>());
+        // (A TextInput's font is typed in: what will be is not known, so it stays whole.)
+        let typed = objects.iter().any(|input| input.type_key == t::TEXT_INPUT && font_of(input) == Some(i as u64));
+        let small = font::subset(font, &texts.chain([bound.as_str(), listed]).collect::<String>()).filter(|_| !typed);
         let size = font.len();
         let o = &mut objects[i];
         // The built file does not say `glyphs` any more: its font holds what it holds, and

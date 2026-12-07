@@ -48,8 +48,9 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   written to `text` (a Bind both ways); (3) the hosts (the C ABI and the web, 2026-12-07: `zuri_instance_typing`, `type_text`,
   `edit_key`, `selected_text`; the web player's letters, keys with modifiers, copy, cut and
   paste; Unity's and Unreal's the same day: `EditKey`, `TypeText`, `Typing`, `SelectedText`,
-  Unreal's widget typing, its edit keys and the clipboard; left: a phone's keyboard and input methods); (4) the importer: Rive's 569 to 575 and
-  their properties. Later: words (Alt), undo, a drag's selection, a double or triple press,
+  Unreal's widget typing, its edit keys and the clipboard; left: a phone's keyboard and input methods); (4, in since 2026-12-07: `import.rs: a_rive_text_input_comes_in_as_zuris`, Rive's `text_input.riv`
+  imported and drawn) the importer: Rive's 569 to 575 and their properties; left: its width from
+  Rive's layout. Later: words (Alt), undo, a drag's selection, a double or triple press,
   TextInputSelectedText, `maxLines`, scrolling the caret into view, vertical alignment.
 - Rich text: shaping in the web's default builds (a shaped build, `zuri-shaped.wasm`, the
   engines' and the editor's, shape as HarfBuzz since 2026-12-07: complex scripts, contextual

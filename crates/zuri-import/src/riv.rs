@@ -1989,6 +1989,111 @@ impl<'a> Riv<'a> {
         matches!(contents.and_then(|contents| contents.get("bytes")), Some(Val::Bytes(bytes)) if !bytes.is_empty())
     }
 
+    /// The font of the FontAsset at `asset`, from its bytes (which follow it).
+    fn face(&self, asset: usize) -> Option<Face<'a>> {
+        match self.objects.get(asset + 1)?.get("bytes") {
+            Some(Val::Bytes(bytes)) => Face::parse(bytes, 0).ok(),
+            _ => None,
+        }
+    }
+
+    /// A style's place on a font's axes (its TextStyleAxis children): its `weight`, and the
+    /// rest as `axes`, each a tag of four letters in a number, into `o`. (One that is no four
+    /// letters is said, unless `quiet`: said already.)
+    fn axes(&mut self, style: usize, o: &mut Map<String, J>, quiet: bool) {
+        let objects = self.objects;
+        let mut axes = Vec::new();
+        for axis in self.inside[style].iter().map(|axis| &objects[*axis]).filter(|axis| axis.name() == "TextStyleAxis").collect::<Vec<_>>() {
+            let tag = axis.u("tag", 0);
+            match (tag, u32::try_from(tag).ok().map(u32::to_be_bytes)) {
+                (WGHT, _) => drop(o.insert("weight".into(), num(axis.f("axisValue", 400.0)))),
+                (_, Some(tag)) if tag.iter().all(u8::is_ascii_graphic) => {
+                    axes.push(format!("{} {}", String::from_utf8_lossy(&tag), num(axis.f("axisValue", 0.0))))
+                }
+                _ if quiet => {}
+                _ => self.leave("font axes that are no four letters"),
+            }
+        }
+        if !axes.is_empty() {
+            o.insert("axes".into(), json!(axes.join(" ")));
+        }
+    }
+
+    /// A TextInput (Rive's 569), as Zuri's: its TextStyle's font, size, weight and axes; its
+    /// `text`, `multiline` (Rive's is unless it says not), `obscured`, `maxCharacters` and
+    /// alignment; its TextInputText's paints as its own, its TextInputCursor a Caret and its
+    /// TextInputSelection a Selection, each with its paints. None (said) where its font is not
+    /// in the file.
+    // ponytail: no width: Rive's layout gives one, which is not worked out here (a multiline
+    // one breaks at its line breaks alone, said); nor a TextInputSelectedText's own paints, the
+    // vertical alignment, `maxLines` or `selectAllOnFocus` (said where set).
+    fn text_input(&mut self, i: usize) -> Option<Map<String, J>> {
+        let (objects, from) = (self.objects, &self.objects[i]);
+        let kids = self.inside[i].clone();
+        let of = |name: &str| kids.iter().copied().find(|c| objects[*c].name() == name);
+        let Some(style) = of("TextStyle").or_else(|| of("TextStylePaint")) else {
+            self.leave("text inputs with no style (Rive's sets none)");
+            return None;
+        };
+        let Some(asset) = place_of(&objects[style], "fontAssetId", &self.assets).filter(|asset| self.held(*asset, "FontAsset")) else {
+            self.leave("text in a font that is not in the file");
+            return None;
+        };
+        let font = self.stored(asset, "FontAsset", "font")?;
+        let size = objects[style].f("fontSize", 12.0);
+        let mut o = Map::from_iter([("asset".to_string(), json!(font)), ("size".to_string(), num(size))]);
+        if let Some(text) = from.text("text").filter(|text| !text.is_empty()) {
+            o.insert("text".into(), json!(text));
+        }
+        // (As far apart as the font says, unless the style says how far: Zuri's in sizes.)
+        let face = self.face(asset);
+        let natural = face.as_ref().map_or(1.2, |face| f64::from(face.ascender() - face.descender()) / f64::from(face.units_per_em()));
+        let apart = objects[style].f("lineHeight", -1.0);
+        o.insert("lineHeight".into(), num(if apart >= 0.0 && size > 0.0 { apart / size } else { natural }));
+        put(&mut o, "letterSpacing", num(objects[style].f("letterSpacing", 0.0)), 0.0);
+        self.axes(style, &mut o, false);
+        if from.u("multiline", 1) != 0 {
+            o.insert("multiline".into(), json!(true));
+            self.leave("text inputs in many lines (their width, which Rive's layout gives, is not: they break at line breaks alone)");
+        }
+        if from.u("obscured", 0) != 0 {
+            o.insert("obscured".into(), json!(true));
+        }
+        if let Some(most) = Some(from.u("maxCharacters", 0)).filter(|most| *most > 0) {
+            o.insert("maxCharacters".into(), json!(most));
+        }
+        let align = from.u("alignValue", 0);
+        Self::name_of(&mut o, "align", align, &["", "right", "center", "justify"]);
+        for (key, why) in [
+            ("verticalAlignValue", "the vertical alignment of text inputs"),
+            ("maxLines", "the most lines of a text input"),
+            ("selectAllOnFocus", "text inputs that select all as they take the focus"),
+        ] {
+            if from.u(key, 0) != 0 {
+                self.leave(why);
+            }
+        }
+        // Its parts: the text's paints its own, the caret's and the selection's in theirs.
+        let mut children = Vec::new();
+        let paints = |this: &mut Self, part: usize| -> Vec<J> {
+            let held = this.inside[part].clone();
+            held.into_iter().filter(|c| matches!(objects[*c].name(), "Fill" | "Stroke")).filter_map(|c| this.paint(c, (0.0, 0.0))).collect()
+        };
+        if let Some(text) = of("TextInputText") {
+            children.extend(paints(self, text));
+        }
+        for (part, ty) in [("TextInputCursor", "Caret"), ("TextInputSelection", "Selection")] {
+            if let Some(part) = of(part) {
+                children.push(json!({ "type": ty, "children": paints(self, part) }));
+            }
+        }
+        if of("TextInputSelectedText").is_some() {
+            self.leave("the paints of a text input's selected letters (they are its others)");
+        }
+        o.insert("children".into(), J::Array(children));
+        Some(o)
+    }
+
     /// The Text `i` as a Text of the document, with its runs and their paints, and how
     /// far its box is from where the Text is. None where it has no run, or is in a font
     /// that is not in the file (which is said).
@@ -2014,11 +2119,7 @@ impl<'a> Riv<'a> {
         // line and how far the line goes on below it, as parts of the size. Rive sets
         // lines that far apart unless a style says how far; Zuri by a number of sizes.
         // (A font's bytes follow it.)
-        let face_of = |asset: usize| match objects[asset + 1].get("bytes") {
-            Some(Val::Bytes(bytes)) => Face::parse(bytes, 0).ok(),
-            _ => None,
-        };
-        let face = face_of(fonts[&first].0);
+        let face = self.face(fonts[&first].0);
         let em = face.as_ref().map_or(1.0, |face| f64::from(face.units_per_em()));
         let (ascent, descent) = face.as_ref().map_or((1.0, 0.2), |face| (f64::from(face.ascender()) / em, -f64::from(face.descender()) / em));
         if face.is_none() {
@@ -2063,26 +2164,12 @@ impl<'a> Riv<'a> {
             ro.insert("text".into(), json!(text));
             ro.insert("size".into(), num(of.f("fontSize", 12.0)));
             put(&mut ro, "letterSpacing", num(of.f("letterSpacing", 0.0)), 0.0);
-            // (A font that varies: how heavy it is here, and where it is on its other axes,
-            // each a tag of four letters in a number: 'wght' and the rest.)
-            let mut axes = Vec::new();
-            for axis in self.inside[style].iter().map(|axis| &objects[*axis]).filter(|axis| axis.name() == "TextStyleAxis").collect::<Vec<_>>() {
-                let tag = axis.u("tag", 0);
-                match (tag, u32::try_from(tag).ok().map(u32::to_be_bytes)) {
-                    (WGHT, _) => drop(ro.insert("weight".into(), num(axis.f("axisValue", 400.0)))),
-                    (_, Some(tag)) if tag.iter().all(u8::is_ascii_graphic) => {
-                        axes.push(format!("{} {}", String::from_utf8_lossy(&tag), num(axis.f("axisValue", 0.0))))
-                    }
-                    _ if again => {}
-                    _ => self.leave("font axes that are no four letters"),
-                }
-            }
-            if !axes.is_empty() {
-                ro.insert("axes".into(), json!(axes.join(" ")));
-            }
+            // (A font that varies: how heavy it is here, and where it is on its other axes.)
+            self.axes(style, &mut ro, again);
             // (A font that varies by weight, where the style says none, is as heavy as the
             // font is unless told: Zuri's Run is 400 unless told.)
-            let heavy = face_of(fonts[&style].0)
+            let heavy = self
+                .face(fonts[&style].0)
                 .and_then(|face| face.variation_axes().into_iter().find(|axis| u64::from(axis.tag.0) == WGHT).map(|axis| axis.def_value));
             if !ro.contains_key("weight") {
                 put(&mut ro, "weight", num(f64::from(heavy.unwrap_or(400.0))), 400.0);
@@ -2573,6 +2660,18 @@ impl<'a> Riv<'a> {
             }
             // (A text's styles and runs are said by it.)
             "TextStylePaint" | "TextValueRun" | "TextModifierGroup" => None,
+            // A TextInput: Zuri's, its parts its children (`text_input`); a hidden one, or one
+            // whose font is not in the file, is a group of what it holds.
+            "TextInput" => {
+                let own = if from.u("drawableFlags", 0) & 1 == 0 { self.text_input(i) } else { None };
+                let seen = own.is_some();
+                if seen && from.u("blendModeValue", 3) != 3 {
+                    self.leave("the blend mode of a text input");
+                }
+                Some(self.hold(i, own.map(|o| ("TextInput", o)), false, seen))
+            }
+            // (Its parts are said by it.)
+            "TextStyle" | "TextInputText" | "TextInputCursor" | "TextInputSelection" | "TextInputSelectedText" => None,
             // (One that is not in the document, which is said where that is found, or
             // that is hidden, is a group of what it holds.)
             "NestedArtboard" => {

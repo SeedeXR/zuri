@@ -6835,3 +6835,55 @@ fn a_view_model_two_levels_down_keeps_its_properties_past_255() {
     assert_eq!(names.len(), 299, "{names:?}");
     assert!(notes.iter().any(|n| n.starts_with("view-model properties that are view models")), "{notes:?}");
 }
+
+#[test]
+fn a_rive_text_input_comes_in_as_zuris() {
+    use serde_json::json;
+    use Rv::*;
+    // A TextInput (569) in one line, obscured, of 8 at most, with its TextStyle (573: Outfit at
+    // 20), its TextInputText's red fill (572), a TextInputCursor (571) with a blue one, and a
+    // FocusData (653). Places: the artboard 0, the input 1, the style 2, the text 3 (its fill 4
+    // and color 5), the cursor 6 (its fill 7 and color 8), the focus 9.
+    let font = std::fs::read(assets().join("Outfit.ttf")).unwrap();
+    let objects = vec![
+        (23, vec![]),
+        (141, vec![(203, S("Outfit"))]),
+        (106, vec![(212, D(font))]),
+        (1, vec![(7, F(200.0)), (8, F(100.0))]),
+        (569, vec![(5, U(0)), (13, F(20.0)), (14, F(10.0)), (817, S("hi")), (979, U(0)), (1095, U(1)), (489, U(8))]),
+        (573, vec![(5, U(1)), (274, F(20.0)), (279, U(0))]),
+        (572, vec![(5, U(1))]),
+        (20, vec![(5, U(3))]),
+        (18, vec![(5, U(4)), (37, C(0xffff_0000))]),
+        (571, vec![(5, U(1))]),
+        (20, vec![(5, U(6))]),
+        (18, vec![(5, U(7)), (37, C(0xff00_00ff))]),
+        (653, vec![(5, U(1))]),
+    ];
+    let (source, notes) = import_bytes("input.riv", &riv_bytes(7, &[], &objects)).unwrap();
+    zuri_import::build(&source, &assets()).unwrap();
+    let input = all(&source, "TextInput").remove(0);
+    let types: Vec<&str> = input["children"].as_array().unwrap().iter().map(|c| c["type"].as_str().unwrap()).collect();
+    assert_eq!(
+        (&input["asset"], &input["size"], &input["text"], &input["obscured"], &input["maxCharacters"], input.get("multiline")),
+        (&json!("Outfit"), &json!(20.0), &json!("hi"), &json!(true), &json!(8), None)
+    );
+    assert_eq!(
+        (types, &input["children"][0]["color"], &input["children"][1]["children"][0]["color"]),
+        (vec!["Fill", "Caret", "Focus"], &json!("#ff0000"), &json!("#0000ff"))
+    );
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
+#[test]
+fn a_font_a_text_input_uses_stays_whole() {
+    // What will be typed is not known: `glyphs` does not cut the font of a TextInput.
+    let source = |ty: &str| {
+        format!(
+            r#"{{ "zuri": 1, "children": [ {{ "type": "FontAsset", "name": "Outfit", "bytes": "@Outfit.ttf", "glyphs": "" }},
+              {{ "type": "Artboard", "width": 10, "height": 10, "children": [ {{ "type": "{ty}", "asset": "Outfit", "text": "hi", "size": 10 }} ] }} ] }}"#
+        )
+    };
+    let size = |ty: &str| zuri_import::build(&source(ty), &assets()).unwrap().len();
+    assert!(size("TextInput") > 100_000 && size("Text") < 30_000, "{} {}", size("TextInput"), size("Text"));
+}
