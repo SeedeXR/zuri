@@ -32,7 +32,9 @@ fn import_bytes(name: &str, bytes: &[u8]) -> Result<(String, Vec<String>), Strin
 }
 
 fn import_bytes_with(name: &str, bytes: &[u8], options: zuri_import::Options) -> Result<(String, Vec<String>), String> {
-    let path = std::env::temp_dir().join("zuri-import-test").join(name);
+    // (A folder for each test's thread: tests run side by side, several with the same name.)
+    let thread = format!("{:?}", std::thread::current().id()).replace(|c: char| !c.is_ascii_alphanumeric(), "");
+    let path = std::env::temp_dir().join("zuri-import-test").join(thread).join(name);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, bytes).unwrap();
     zuri_import::import_with(&path, options).map_err(|e| e.to_string())
@@ -3465,7 +3467,7 @@ fn a_rive_file_comes_in_with_its_text() {
     assert_eq!(said(vec![(366, F(0.5))], 1, worded("I\u{0238}")), [near]);
     let wide = |glyph: ttf_parser::GlyphId| round(f64::from(face.glyph_hor_advance(glyph).unwrap()) / em * 40.0);
     // (Of a mark, where the web's default player, which does not shape, would set it apart: said.)
-    let shaper = "text placed by a point in letters a shaper sets (Arabic, Hebrew, the Indic scripts, marks): where Rive has it in zuri-shaped.wasm and the engines' libraries, near in zuri.wasm";
+    let shaper = "text placed by a point in letters other than Latin's or that a shaper sets (Greek, Cyrillic, Arabic, the Indic scripts, marks): where Rive has it in zuri-shaped.wasm and the engines' libraries, near in zuri.wasm";
     for (words, glyph, said) in [("fi", ttf_parser::GlyphId(261), vec![]), ("e\u{0301}", face.glyph_index('e').unwrap(), vec![shaper.to_string()])] {
         let (group, notes, _) = scene(1, vec![(366, F(0.5))], worded(words));
         assert_eq!((group["children"][0]["width"].as_f64().map(round), notes), (Some(wide(glyph)), said), "{words}");

@@ -2160,6 +2160,25 @@ impl Instance {
         self.world.get(ab.nodes[n as usize].parent as usize).map_or(Mat::IDENTITY, |up| up.mul(&Mat { tx: dx, ty: dy, ..Mat::IDENTITY }))
     }
 
+    /// Node `i` placed, its Constraints before `c` but `ik` applied, then turned by `turned[i]`
+    /// in its parent's space: an `ik` chain on top of the rest, as Rive's.
+    fn stand(&mut self, ab: &Artboard, i: usize, c: u32, turned: &[f32]) {
+        let mut w = self.placed(ab, i, &[]);
+        for &other in ab.nodes[i].children.iter().take_while(|o| **o != c) {
+            if ab.nodes[other as usize].ty == t::CONSTRAINT && self.u(other, p::CONSTRAIN) != 6 {
+                w = self.constrained(other, w);
+            }
+        }
+        // (In a space squashed flat there is no turning.)
+        let frame = self.frame(ab, i as u32);
+        if let (Some(&turn), Some(back)) = (turned.get(i).filter(|turn| **turn != 0.0), frame.invert()) {
+            let local = back.mul(&w);
+            let spun = Mat::trs(0.0, 0.0, turn, 1.0, 1.0).mul(&Mat { tx: 0.0, ty: 0.0, ..local });
+            w = frame.mul(&Mat { tx: local.tx, ty: local.ty, ..spun });
+        }
+        self.world[i] = w;
+    }
+
     /// The `ik` Constraint `c` on bone `tip`: turn it and its parent bones (`bones` of them
     /// in all) so that its far end reaches the target, as far as the chain can stretch.
     ///
@@ -2168,9 +2187,6 @@ impl Instance {
     /// piece's length and the distance to the target give both angles exactly. The elbow
     /// keeps bending the way it bends in the animated pose. There is nothing to iterate, so
     /// the same pose and target always give the same answer.
-    // ponytail: while solving, the chain's bones are placed without the other Constraints
-    // on them; those are applied again once the chain is posed. Order by dependency if a
-    // chain has to be solved on top of another Constraint's result.
     fn reach(&mut self, ab: &Artboard, c: u32, tip: usize, turned: &mut [f32]) {
         let strength = self.f(c, p::STRENGTH).clamp(0.0, 1.0);
         let Some(target) = self.node_ref(c, p::TARGET).filter(|_| strength > 0.0) else { return };
@@ -2188,7 +2204,7 @@ impl Instance {
         let short = |degrees: f32| geom::wrap(degrees + 180.0, 360.0) - 180.0;
         for k in 0..chain.len() {
             for &(bone, _) in &chain {
-                self.world[bone] = self.placed(ab, bone, turned);
+                self.stand(ab, bone, c, turned);
             }
             // This bone's start, the rest's start (or the far end, for the last bone), the far end.
             let bone = chain[k].0;
@@ -2233,12 +2249,7 @@ impl Instance {
             if up != chain[0].0 {
                 continue;
             }
-            self.world[i] = self.placed(ab, i, turned);
-            for &other in ab.nodes[i].children.iter().take_while(|o| **o != c) {
-                if ab.nodes[other as usize].ty == t::CONSTRAINT && self.u(other, p::CONSTRAIN) != 6 {
-                    self.world[i] = self.constrained(other, self.world[i]);
-                }
-            }
+            self.stand(ab, i, c, turned);
         }
     }
 

@@ -2214,10 +2214,13 @@ impl<'a> Riv<'a> {
             self.leave("text placed by a point that depends on how its lines are set (in several fonts or another weight than its font's, with letters it has not, broken into lines, or with runs of several sizes, it is measured near)");
         }
         // (Measured shaped, it is where Rive has it in a runtime that shapes; not in the web's
-        // players that do not, which set such letters one by one.)
+        // players that do not, which set such letters one by one, and kern by Latin's tables.)
+        // ponytail: told by their blocks; a Latin font's `calt` is not looked for.
+        let latin = ['\0'..='\u{02ff}', '\u{1e00}'..='\u{1eff}', '\u{2c60}'..='\u{2c7f}', '\u{a720}'..='\u{a7ff}', '\u{fb00}'..='\u{fb06}'];
+        let plain = |letter: char| !crate::font::shaped(letter) && (!letter.is_alphabetic() || latin.iter().any(|block| block.contains(&letter)));
         let by_width = !(sizing > 0 || [(0.0, 0), (0.5, 2), (1.0, 1)].contains(&(origin.0, align % 3)));
-        if exact && by_width && set.iter().any(|letter| crate::font::shaped(letter.0)) {
-            self.leave("text placed by a point in letters a shaper sets (Arabic, Hebrew, the Indic scripts, marks): where Rive has it in zuri-shaped.wasm and the engines' libraries, near in zuri.wasm");
+        if exact && by_width && !set.iter().all(|letter| plain(letter.0)) {
+            self.leave("text placed by a point in letters other than Latin's or that a shaper sets (Greek, Cyrillic, Arabic, the Indic scripts, marks): where Rive has it in zuri-shaped.wasm and the engines' libraries, near in zuri.wasm");
         }
         if sizing >= 2 {
             o.insert("height".into(), num(height));
@@ -3690,7 +3693,8 @@ impl<'a> Riv<'a> {
                     [j, i] if j < 0xff && i < 0xff => flat3(n, k, j, i),
                     _ => return None,
                 };
-                Some(key).filter(|key| self.model.1.contains_key(key))
+                // (A list's or a view model's, which no Property is, too: said as what it is.)
+                Some(key).filter(|key| self.model.1.contains_key(key) || self.model.2.values().any(|known| known == key))
             }
             _ => None,
         }
@@ -5969,7 +5973,8 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             });
             let binds: Vec<J> = shared.collect();
             // (Its own three levels down are four in the host's: said.)
-            deeper += usize::from(through.is_some() && theirs.keys().any(|key| key >> 48 == 0 && depth(*key) == 3));
+            // (And its own two down that no key of the host's three can say.)
+            deeper += usize::from(through.is_some() && theirs.iter().any(|(key, (into, _))| key >> 48 == 0 && depth(*key) >= 2 && from(*key, into).is_none()));
             if binds.is_empty() {
                 continue;
             }

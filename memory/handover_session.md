@@ -5,6 +5,41 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-07 19:45:44 - Session 5 (continued): an IK chain on top of other Constraints
+
+**Done.** As Rive's `IKConstraint::constrain` (rive-runtime `src/constraints/ik_constraint.cpp`,
+read 2026-12-07: it takes each chain bone's place from its world as the other Constraints left
+it, decomposed in its parent's, and puts its own rotation in): `instance.rs: stand` places a
+node, applies its Constraints before the `ik` one (all, on a bone the chain only passes
+through) but `ik`, and then the chain's turn, as a turn of the local transform's linear part in
+the parent's space. `reach` stands its bones so while it solves and again after. Lite 91,364
+brotli (91,440 turning about the bone's start in three products): `LITE_LIMIT` 91,600, the
+reason in build.mjs.
+
+**Verified.** `features.rs: constraints_are_worked_out...` (`upper` moved to `base` and turned
+as `held` by its own Constraints, the chain still reaches `goal`; before, the chain ran straight
+down where the rotation Constraint put it). Mutant: the solve with bones placed as before:
+fails. All of zuri-core's tests (45, 103, 14).
+
+**Reviews.** Code review (high), fixed: the importer's note for a Text placed by its shaped
+width covers letters outside Latin again (zuri.wasm kerns by Latin's tables: Greek, Cyrillic);
+a nested artboard's own key two down that no host key can say is counted as said; a path of
+four or five to a list or a view model said as such (not as another view model's); Georgian
+out of `shaped` (no shaping, subset as before); the lite raise in the todo's budget line.
+Declined: a bone two chains share, its own `ik` before a rotation Constraint: `stand` gives the
+rotation and then both turns, the second chain's computed from that pose, so it reaches its
+goal on top of the rotation, which is Rive's (the later chain replaces the rotation of the world
+the rest left). Ponytail: `stand`'s comment cut to two lines; declined: dropping the first form's
+size from build.mjs (the owner's rule is to write the forms measured).
+
+**Also.** `import.rs: a_rive_file_comes_in_with_its_nested_artboards` failed once in verify.sh
+and passed three times alone: every test wrote its `.riv` into one temp folder by name, and two
+tests share "nested.riv" (and "joystick.riv" ten, "deep.riv" three): fixed, a folder for each
+test's thread (`import_bytes_with`). CI's macOS job for aceb0a3 was cancelled with no steps run
+(no runner in 15 minutes): rerun.
+
+---
+
 ## 2026-12-07 19:28:44 - Session 5 (continued): view models three levels down
 
 **Done.** A `.riv`'s view model is brought in three levels down: `flat3(n, k, j, i)` keys the

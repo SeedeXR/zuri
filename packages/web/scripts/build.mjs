@@ -80,8 +80,11 @@ mkdirSync(dist, { recursive: true });
 // from the focus outwards, the first object that hears it takes it; `capture` first): 90,591,
 // 90,696 with what its review added. Raised to 91,300 for the pointer's capture phase and a
 // capture press's `stopPropagation` (on 2026-12-07): 90,833, and 91,072 with its review's
-// (outermost first, the hold ending however the press does, what is held skipped).
-const LITE_LIMIT = 91_300; // bytes, brotli: a tripwire, not the budget (100 KB)
+// (outermost first, the hold ending however the press does, what is held skipped). Raised to
+// 91,600 for an `ik` chain on top of the other Constraints of its bones (on 2026-12-07, Rive's
+// order): 91,440 turning about the bone's start in three products, 91,364 turning the linear
+// part alone in one.
+const LITE_LIMIT = 91_600; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

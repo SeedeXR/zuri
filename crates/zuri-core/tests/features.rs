@@ -2293,6 +2293,18 @@ fn constraints_are_worked_out_after_what_they_follow() {
         let m = inst.world_matrix(object(inst.file(), bone)).unwrap();
         (((m.tx + m.a * by) * 10.0).round() / 10.0, ((m.ty + m.b * by) * 10.0).round() / 10.0)
     };
+    // An `ik` chain goes on top of the other Constraints of its bones, as Rive's: `upper` is
+    // moved to `base` and copies `held`'s turn, and the chain still reaches `goal`.
+    let atop = scene(
+        r#"{ "type": "Node", "name": "held", "rotation": 90 },
+          { "type": "Node", "name": "base", "x": 50, "y": 100 },
+          { "type": "Bone", "name": "upper", "length": 40, "children": [
+            { "type": "Constraint", "constrain": "translation", "target": "base" },
+            { "type": "Constraint", "constrain": "rotation", "target": "held" },
+            { "type": "Bone", "name": "lower", "length": 40, "children": [ { "type": "Constraint", "constrain": "ik", "target": "goal" } ] } ] },
+          { "type": "Node", "name": "goal", "x": 90, "y": 60 }"#,
+    );
+    assert_eq!((at(&atop, "upper"), far(&atop, "lower", 40.0)), ((50.0, 100.0), (90.0, 60.0)));
     // Two chains that turn one bone go in the order of the document, and the bone
     // carries both arms wherever it ends up: each starts at its far end, and the arm
     // the document has last is the one that reaches its hand.
