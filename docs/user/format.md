@@ -535,6 +535,10 @@ A state machine decides which animations play, in response to data.
   with a Listener that hears it takes it (each of its Listeners hears it; nothing around
   it does, the artboard's own of no target last). With `"capture": true` a key Listener is
   heard first, outermost first; naming its key, it takes it (one of any key only watches).
+  A pointer Listener with `"capture": true` is heard before the rest, nested artboards
+  inside its target too; with `"stopPropagation": true` (on `down`) a press it hears is its
+  own till it is let go: nothing inside its target, nor in a nested artboard there, hears the
+  pointer till then (a field's own `down` and `up`, say, when its slot drags it).
   `focus` and `blur` Listeners hear the focus come onto their `target`
   and leave it; a Listener's `focus` moves it when it fires (`target`, its own target;
   `next`, `previous`, `clear`), which is how a press gives an object focus:

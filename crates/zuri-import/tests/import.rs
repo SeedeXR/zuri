@@ -6103,11 +6103,12 @@ fn a_rive_file_comes_in_with_its_focus() {
         (1038, vec![(650, U(2))]),
         (667, vec![(977, U(3))]),
         (64, vec![]),
-        // Focus into the group, which would move it on (Zuri's does not: left out, said).
-        listener(3, 13),
+        // Focus into the group, which would move it on (Zuri's does not: left out, said), of Rive's
+        // capture phase (not Zuri's for the focus: said).
+        (114, vec![(224, U(3)), (225, U(13)), (535, U(1))]),
         (672, vec![(1011, U(0))]),
-        // A press on a gives it focus (of Rive's capture phase, with stopPropagation: heard as any
-        // other, said); blur on a; a press on b goes right; a release on a, off.
+        // A press on a gives it focus (of Rive's capture phase, with stopPropagation: Zuri's
+        // `capture` and `stopPropagation`); blur on a; a press on b goes right; a release on a, off.
         (114, vec![(224, U(1)), (225, U(2)), (535, U(1)), (1137, U(1))]),
         (652, vec![(952, U(1))]),
         listener(1, 14),
@@ -6144,7 +6145,7 @@ fn a_rive_file_comes_in_with_its_focus() {
             "a listener for focus or blur that moves the focus itself",
             "key listeners of Rive's capture phase on the artboard (heard as any other)",
             "keys held with a modifier (Zuri's keys have none)",
-            "pointer listeners of Rive's capture phase, or that stop the pointer going on (heard as any other)",
+            "pointer listeners of Rive's capture phase on the artboard or for the focus, or that stop what is no press of it (heard as any other)",
             "transitions with a condition that is not imported"
         ],
         "{source}"
@@ -6195,6 +6196,9 @@ fn a_rive_file_comes_in_with_its_focus() {
             (json!("keyUp"), json!(null), json!(null)),
         ]
     );
+    assert!(listeners.iter().all(|l| l["event"] != "focus" || l.get("capture").is_none()), "{source}");
+    let pressed = listeners.iter().find(|l| l["event"] == "down" && l["target"] == "a").unwrap();
+    assert_eq!((&pressed["capture"], &pressed["stopPropagation"]), (&json!(true), &json!(true)), "{source}");
     let keys: Vec<_> =
         listeners.iter().filter(|l| l["event"].as_str().is_some_and(|e| e.starts_with("key"))).map(|l| (l["key"].clone(), l["capture"].clone())).collect();
     assert_eq!(

@@ -3174,15 +3174,90 @@ fn a_key_goes_from_the_focus_outwards_and_capture_goes_first() {
     assert!(inst.key("k", true) && inst.number("n") == Some(12001.0));
     // With nothing focused, Enter is the artboard's own (and the capture Listener, around no focus, is not heard).
     assert!(inst.focus(None) && inst.key("Enter", true) && inst.number("n") == Some(12101.0));
-    // `capture` is for a key Listener with a target.
-    for bad in [r#""event": "keyDown", "capture": true"#, r#""event": "down", "target": "b", "capture": true"#] {
+    // `capture` is for a key or pointer Listener with a target; `stopPropagation` for one of `down`.
+    for (bad, said) in [
+        (r#""event": "keyDown", "capture": true"#, "'capture' is for a key or pointer Listener with a 'target'"),
+        (r#""event": "focus", "target": "b", "capture": true"#, "'capture' is for a key or pointer Listener with a 'target'"),
+        (r#""event": "up", "target": "b", "capture": true, "stopPropagation": true"#, "'stopPropagation' is for a `capture` Listener of `down`"),
+        (r#""event": "down", "target": "b", "stopPropagation": true"#, "'stopPropagation' is for a `capture` Listener of `down`"),
+    ] {
         let src = format!(
             r#"{{ "children": [ {{ "type": "Artboard", "children": [ {{ "type": "Node", "name": "b", "children": [ {{ "type": "Focus" }} ] }},
               {{ "type": "StateMachine", "children": [ {{ "type": "Listener", {bad} }} ] }} ] }} ] }}"#
         );
         let err = File::from_objects(json::compile(&src, &|_| unreachable!()).unwrap()).err().unwrap().0;
-        assert!(err.contains("'capture' is for a key Listener with a 'target'"), "{bad}: {err}");
+        assert!(err.contains(said), "{bad}: {err}");
     }
+}
+
+#[test]
+fn a_capture_press_with_stop_propagation_is_its_own() {
+    // `slot` holds `field` (green) and a nested artboard (red). `slot`'s capture Listener of
+    // `down` (c) is heard first, outermost first: before field's own capture Listener (fc), which
+    // comes first in the file. With `stopPropagation`, the press is its own till it is let go:
+    // nothing inside `slot` hears it (field's enter 1, exit 10, down 100, up 1000; fc; the nested
+    // artboard's down), nor is told it left; `slot`'s own `up` (s) does. Without, it only watches.
+    let scene = |stop: &str| {
+        let counted = |name: &str| format!(r#"{{ "type": "Property", "name": "{name}", "valueType": "number" }}"#);
+        let props = ["c", "fc", "f", "s"].map(counted).join(", ");
+        let add = |event: &str, target: &str, to: &str, by: u32| {
+            format!(r#"{{ "type": "Listener", "event": "{event}", "target": "{target}", "input": "{to}", "action": "add", "value": {by} }}"#)
+        };
+        let field = [
+            add("enter", "field", "f", 1),
+            add("exit", "field", "f", 10),
+            add("down", "field", "f", 100),
+            add("up", "field", "f", 1000),
+            add("up", "slot", "s", 1),
+        ]
+        .join(", ");
+        load(&format!(
+            r##"{{ "type": "Artboard", "name": "Host", "width": 60, "height": 40, "children": [
+              {{ "type": "ViewModel", "children": [ {props} ] }},
+              {{ "type": "Shape", "name": "slot", "x": 30, "y": 20, "children": [ {{ "type": "Rectangle", "width": 60, "height": 40 }}, {{ "type": "Fill", "color": "#0000ff" }},
+                {{ "type": "Shape", "name": "field", "x": -15, "children": [ {{ "type": "Rectangle", "width": 10, "height": 10 }}, {{ "type": "Fill", "color": "#00ff00" }} ] }},
+                {{ "type": "NestedArtboard", "name": "kid", "artboard": "Kid", "x": 10, "y": -5 }} ] }},
+              {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [ {{ "type": "State", "name": "idle" }} ] }},
+                {{ "type": "Listener", "event": "down", "target": "field", "capture": true {stop}, "input": "fc", "action": "add", "value": 1 }},
+                {{ "type": "Listener", "event": "down", "target": "slot", "capture": true {stop}, "input": "c", "action": "add", "value": 1 }},
+                {field} ] }} ] }},
+            {{ "type": "Artboard", "name": "Kid", "width": 10, "height": 10, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", "valueType": "number" }} ] }},
+              {{ "type": "Shape", "x": 5, "y": 5, "children": [ {{ "type": "Rectangle", "width": 10, "height": 10 }}, {{ "type": "Fill", "color": "#ff0000" }} ] }},
+              {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [ {{ "type": "State", "name": "idle" }} ] }},
+                {{ "type": "Listener", "event": "down", "input": "n", "action": "add", "value": 1 }} ] }} ] }}"##
+        ))
+    };
+    let counts = |inst: &Instance| ["c", "fc", "f", "s", "kid/n"].map(|at| inst.number(at).unwrap() as u32);
+    let play_out = |stop: &str| {
+        let mut inst = play(&scene(stop));
+        inst.render(&mut Raster::default(), &mut vec![0; 60 * 40 * 4], 60, 40, inst.fit(Fit::None, 0.5, 0.5, 60.0, 40.0));
+        let at = pixels(&mut inst);
+        let find = |color: [u8; 4]| {
+            (0..60).flat_map(|x| (0..40).map(move |y| (x, y))).find(|(x, y)| at(*x, *y) == color).map(|(x, y)| (x as f32 + 0.5, y as f32 + 0.5)).unwrap()
+        };
+        let (field, kid, blue) = (find([0, 255, 0, 255]), find(RED), find([0, 0, 255, 255]));
+        let mut seen = Vec::new();
+        // Onto field, a press and a release there; a press on the nested artboard, the pointer gone
+        // (a cancelled press); onto the slot beside field, and onto field again.
+        inst.pointer(Pointer::Move, field.0, field.1);
+        inst.pointer(Pointer::Down, field.0, field.1);
+        inst.pointer(Pointer::Up, field.0, field.1);
+        seen.push(counts(&inst));
+        inst.pointer(Pointer::Down, kid.0, kid.1);
+        inst.pointer(Pointer::Exit, kid.0, kid.1);
+        inst.pointer(Pointer::Move, blue.0, blue.1);
+        inst.pointer(Pointer::Move, field.0, field.1);
+        seen.push(counts(&inst));
+        seen
+    };
+    // Held: field's enter (1), then nothing of field's or fc's in the press (no exit either), slot's
+    // own up (s); on the nested artboard, slot's again, the kid's not, and slot's up as the press
+    // is gone; the hold gone with it, field hears the pointer leave it and come back (1 + 10 + 1).
+    assert_eq!(play_out(r#", "stopPropagation": true"#), [[1, 0, 1, 1, 0], [2, 0, 12, 2, 0]]);
+    // Watched: field's enter, down and up too, fc's; then slot's, the kid's, field's exit as the
+    // pointer goes onto the kid, slot's up as the press is gone, and field's enter again.
+    assert_eq!(play_out(""), [[1, 1, 1101, 1, 0], [2, 1, 1112, 2, 1]]);
 }
 
 #[test]

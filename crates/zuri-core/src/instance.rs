@@ -347,6 +347,10 @@ pub struct Instance {
     focused: Option<u32>,
     /// Where `focused` is a nested artboard (the focus is inside it), which of its copies.
     focus_copy: usize,
+    /// What a `stopPropagation` press holds till it is let go: nothing in it hears the pointer.
+    // ponytail: a Layout of this artboard under it may still scroll with the press (one in a
+    // nested artboard there does not); look at `claim` in `scroll` if a slider in a list needs it.
+    claim: Option<u32>,
     /// A ShaderPaint in this artboard itself.
     shades: bool,
     /// At construction: a list here or below is shorter than its `count` says.
@@ -453,6 +457,7 @@ impl Instance {
             has_shader: false,
             focused: None,
             focus_copy: 0,
+            claim: None,
             shades: ab.nodes.iter().any(|n| n.ty == t::SHADER_PAINT),
             short: false,
             room: 0,
@@ -650,6 +655,7 @@ impl Instance {
         let seen: Vec<_> = m.listeners.iter().map(|l| l.watch.map(|s| self.vm[s].value())).collect();
         self.player = Player::Machine { idx, layers };
         self.rng = SEED; // a machine that starts over draws the same `chance` sequence again
+        self.claim = None;
         self.hover = vec![false; seen.len()];
         self.pressed = vec![false; seen.len()];
         self.let_go = vec![false; seen.len()];
@@ -2947,6 +2953,11 @@ impl Instance {
         let mut nested = std::mem::take(&mut self.nested);
         let cut = !self.open(at);
         for (node, copies) in &mut nested {
+            // (One inside what a press holds as its own hears nothing of the pointer till it is let
+            // go: see `claim`.)
+            if self.claim.is_some_and(|c| within_node(self.def(), *node, c)) {
+                continue;
+            }
             let kind = if there && !(self.shown(*node) && self.in_view(*node, at)) { Pointer::Exit } else { kind };
             // ponytail: every copy takes the event (most only to find that it is not for
             // them); pick the one under the pointer by its box when lists get long, minding
@@ -2980,71 +2991,102 @@ impl Instance {
     fn hear(&mut self, kind: Pointer, x: f32, y: f32, edge: bool) {
         let (kind, at) = self.seen(kind, x, y);
         let (within, there) = (self.within(at), self.open(at));
-        // (What is nested and out of sight there is told that the pointer has left it;
-        // not one in which a drag is open, which goes on wherever the pointer is: with
-        // nothing else of it there to be touched, if it is out of sight.)
-        self.each_nested(kind, at, true, &mut |child, told| {
-            let on = kind == Pointer::Move && child.dragging();
-            child.off |= on && told == Pointer::Exit;
-            child.hear(if on { kind } else { told }, x, y, edge)
-        });
-        self.adopt();
-        let Player::Machine { idx, .. } = self.player else { return };
         let file = self.file.clone();
         let ab = &file.artboards[self.ab];
-        for (i, l) in ab.machines[idx].listeners.iter().enumerate() {
-            let hit = kind != Pointer::Exit
-                && match l.target {
-                    Some(n) => there && self.shown(n) && self.hit_node(n, at) && self.in_view(n, at),
-                    None => there && within,
-                };
-            let fire = match (l.event, kind) {
-                (0, _) => hit && !self.hover[i],
-                (1, _) => !hit && self.hover[i],
-                (2, Pointer::Down) | (5, Pointer::Move) => hit,
-                // A release must always be heard, or a press would stick: an `up` listener
-                // without a target fires wherever the pointer is released, and any `up`
-                // listener when the pointer leaves in the middle of a press that it saw
-                // begin (it left the surface, or the press became a scroll). That was the
-                // release: if the pointer comes back and is let go, it is not told again.
-                (3, Pointer::Up) => (hit || l.target.is_none()) && !self.let_go[i],
-                (3, Pointer::Exit) => self.pressed[i],
-                (4, Pointer::Up) => hit && self.pressed[i],
-                // A drag: the pointer moves in a press that began on the target, wherever it is by now.
-                (crate::file::EVENT_DRAG, Pointer::Move) => self.pressed[i],
-                _ => false,
-            };
-            self.hover[i] = hit;
-            match kind {
-                Pointer::Down | Pointer::Up => (self.pressed[i], self.let_go[i]) = (hit && kind == Pointer::Down, false),
-                Pointer::Exit => (self.pressed[i], self.let_go[i]) = (false, self.let_go[i] || self.pressed[i]),
-                _ => {}
+        let listeners = match self.player {
+            Player::Machine { idx, .. } => &ab.machines[idx].listeners[..],
+            _ => &[],
+        };
+        // The capture Listeners first (Rive's capture phase: before what is inside their
+        // targets, nested artboards too), then what is nested, then the rest.
+        for capture in [true, false] {
+            if !capture {
+                // (What is nested and out of sight there is told that the pointer has left it;
+                // not one in which a drag is open, which goes on wherever the pointer is: with
+                // nothing else of it there to be touched, if it is out of sight.)
+                self.each_nested(kind, at, true, &mut |child, told| {
+                    let on = kind == Pointer::Move && child.dragging();
+                    child.off |= on && told == Pointer::Exit;
+                    child.hear(if on { kind } else { told }, x, y, edge)
+                });
+                self.adopt();
             }
-            self.let_go[i] &= !edge;
-            // What it moves to the pointer: where that is in the space the object's own `x` /
-            // `y` are in, and how far the object is from there if it is to keep that
-            // distance. (Not where the pointer left: it is nowhere then.)
-            let grip = l.align.filter(|_| kind != Pointer::Exit).and_then(|(node, keep)| {
-                let to = self.frame(ab, node).invert()?.apply(at);
-                Some((node, to, if keep { (self.f(node, p::X) - to.x, self.f(node, p::Y) - to.y) } else { (0.0, 0.0) }))
-            });
-            if !fire {
-                // The distance that is kept: the one at a press on the target (where a
-                // drag begins), or else the one at the first firing; it lasts for as
-                // long as the pointer stays on the target.
-                if kind == Pointer::Down && self.pressed[i] {
-                    self.held[i] = grip.map(|grip| grip.2);
-                } else if !hit {
-                    self.held[i] = None;
+            // (The capture Listeners outermost first: by their targets, a node's before what is in it.)
+            let mut order: Vec<usize> = Vec::new();
+            for (i, l) in listeners.iter().enumerate().filter(|l| l.1.capture == capture) {
+                let at = l.target.unwrap_or(NONE);
+                order.insert(if capture { order.partition_point(|o| listeners[*o].target.unwrap_or(NONE) <= at) } else { order.len() }, i);
+            }
+            for i in order {
+                let l = &listeners[i];
+                // (Inside what a press holds as its own, nothing hears the pointer, nor is told it
+                // left; the target's own Listeners do.)
+                if l.target.zip(self.claim).is_some_and(|(n, c)| n != c && within_node(ab, n, c)) {
+                    continue;
                 }
-                continue;
+                let hit = kind != Pointer::Exit
+                    && match l.target {
+                        Some(n) => there && self.shown(n) && self.hit_node(n, at) && self.in_view(n, at),
+                        None => there && within,
+                    };
+                let fire = match (l.event, kind) {
+                    (0, _) => hit && !self.hover[i],
+                    (1, _) => !hit && self.hover[i],
+                    (2, Pointer::Down) | (5, Pointer::Move) => hit,
+                    // A release must always be heard, or a press would stick: an `up` listener
+                    // without a target fires wherever the pointer is released, and any `up`
+                    // listener when the pointer leaves in the middle of a press that it saw
+                    // begin (it left the surface, or the press became a scroll). That was the
+                    // release: if the pointer comes back and is let go, it is not told again.
+                    (3, Pointer::Up) => (hit || l.target.is_none()) && !self.let_go[i],
+                    (3, Pointer::Exit) => self.pressed[i],
+                    (4, Pointer::Up) => hit && self.pressed[i],
+                    // A drag: the pointer moves in a press that began on the target, wherever it is by now.
+                    (crate::file::EVENT_DRAG, Pointer::Move) => self.pressed[i],
+                    _ => false,
+                };
+                self.hover[i] = hit;
+                match kind {
+                    Pointer::Down | Pointer::Up => (self.pressed[i], self.let_go[i]) = (hit && kind == Pointer::Down, false),
+                    Pointer::Exit => (self.pressed[i], self.let_go[i]) = (false, self.let_go[i] || self.pressed[i]),
+                    _ => {}
+                }
+                self.let_go[i] &= !edge;
+                // What it moves to the pointer: where that is in the space the object's own `x` /
+                // `y` are in, and how far the object is from there if it is to keep that
+                // distance. (Not where the pointer left: it is nowhere then.)
+                let grip = l.align.filter(|_| kind != Pointer::Exit).and_then(|(node, keep)| {
+                    let to = self.frame(ab, node).invert()?.apply(at);
+                    Some((node, to, if keep { (self.f(node, p::X) - to.x, self.f(node, p::Y) - to.y) } else { (0.0, 0.0) }))
+                });
+                if !fire {
+                    // The distance that is kept: the one at a press on the target (where a
+                    // drag begins), or else the one at the first firing; it lasts for as
+                    // long as the pointer stays on the target.
+                    if kind == Pointer::Down && self.pressed[i] {
+                        self.held[i] = grip.map(|grip| grip.2);
+                    } else if !hit {
+                        self.held[i] = None;
+                    }
+                    continue;
+                }
+                if let Some((node, to, apart)) = grip {
+                    let off = *self.held[i].get_or_insert(apart);
+                    self.set(node, p::X, PVal::F(to.x + off.0));
+                    self.set(node, p::Y, PVal::F(to.y + off.1));
+                }
+                // (A press that a `stopPropagation` one hears is its own, from here on: the
+                // outermost's, for one inside it does not hear it.)
+                if l.stop {
+                    self.claim = l.target;
+                }
+                self.react(l);
             }
-            if let Some((node, to, apart)) = grip {
-                let off = *self.held[i].get_or_insert(apart);
-                self.set(node, p::X, PVal::F(to.x + off.0));
-                self.set(node, p::Y, PVal::F(to.y + off.1));
-            }
-            self.react(l);
+        }
+        // (The press over, its hold is: let go of (also where a scroll took it), cancelled, or
+        // the pointer gone.)
+        if kind == Pointer::Exit || edge && kind != Pointer::Down {
+            self.claim = None;
         }
     }
 

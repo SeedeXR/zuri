@@ -1427,20 +1427,35 @@ impl<'a> Riv<'a> {
             if !changes.is_empty() && o.contains_key("alignTarget") {
                 self.leave("what a listener for a change of the view model brings to the pointer (it has no pointer)");
             }
+            // (Rive's capture phase (`phaseValue` 1) on a target is Zuri's `capture`, a key's or a
+            // pointer's; and a press of it that stops the pointer going on (`listenerFlags` 1),
+            // `stopPropagation`. On the artboard, or stopping what is no press of the capture phase,
+            // it is heard as any other, said.)
+            let capture = from.u("phaseValue", 0) == 1;
+            let stops = from.u("listenerFlags", 0) & 1 != 0;
+            let has_target = target.as_ref().is_some_and(|target| target.is_some());
+            let captured = capture && has_target;
+            // (Of the pointer: not a focus or a blur, which Zuri's `capture` is not for.)
+            let pointer = |event: &&str| !matches!(*event, "focus" | "blur");
+            let on_artboard = matches!(target, Some(None));
+            if (capture && on_artboard && kinds.iter().any(pointer))
+                || (capture && kinds.iter().any(|event| !pointer(event)))
+                || (stops && kinds.iter().any(|event| !(captured && *event == "down")))
+            {
+                self.leave(
+                    "pointer listeners of Rive's capture phase on the artboard or for the focus, or that stop what is no press of it (heard as any other)",
+                );
+            }
             let pointed = target.into_iter().flat_map(|target| {
                 kinds.iter().map(move |event| {
                     let mut said = vec![("event", json!(event))];
                     said.extend(target.clone().map(|target| ("target", json!(target))));
+                    said.extend((captured && pointer(event)).then_some(("capture", json!(true))));
+                    said.extend((captured && stops && *event == "down").then_some(("stopPropagation", json!(true))));
                     said
                 })
             });
             let changed = changes.into_iter().map(|with| vec![("event", json!("change")), ("with", json!(with))]);
-            // (Rive's capture phase (`phaseValue` 1): a key Listener's on its target is Zuri's
-            // `capture`; a pointer's, or one that stops a pointer going on, is heard as any other.)
-            let capture = from.u("phaseValue", 0) == 1;
-            if !kinds.is_empty() && (capture || from.u("listenerFlags", 0) & 1 != 0) {
-                self.leave("pointer listeners of Rive's capture phase, or that stop the pointer going on (heard as any other)");
-            }
             if capture && keys_on.is_none() && !keyed.is_empty() {
                 self.leave("key listeners of Rive's capture phase on the artboard (heard as any other)");
             }

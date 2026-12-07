@@ -5,6 +5,47 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-07 15:34:50 - Session 5: the pointer's capture phase and `stopPropagation`
+
+**Found at the start.** The previous session ended with 9293538's waiter running; `target/` had
+been wiped (the waiter, its log, the scratch tools). CI had passed; the waiter, written again
+(it now logs `MAIN` before deleting `ci`, which was slow once), ran the engines and landed it.
+
+**Done.** As rive-runtime has it (`listener_phase.hpp`, `listener_flags.hpp`, the capture listener
+tests, read 2026-12-06): a pointer Listener of the capture phase is heard before every normal one,
+nested artboards inside its target too; with `stopPropagation`, a press it hears is its own:
+normal handling inside its target misses the pointer till the release. Zuri: `capture` now also on
+a pointer Listener with a target; `stopPropagation` (215) on a capture `down`; `hear` goes over the
+capture Listeners first, then what is nested, then the rest; `claim` holds the target of a press
+that a `stopPropagation` one heard, till `up`: a Listener whose target is inside it gets no hit,
+and a nested artboard inside it is told the pointer left (`each_nested`). The `.riv` importer gives
+a pointer listener of Rive's capture phase on a target `capture`, and a press of it with
+`listenerFlags` 1 `stopPropagation`; on the artboard, or a stop of what is no press, said.
+Left: a capture drag that takes a gesture once it drags (Rive's), the todo.
+
+**Verified.** `features.rs: a_capture_press_with_stop_propagation_is_its_own` (slot's capture
+`down` with `stopPropagation`: field's down and up, and a nested artboard's down, do not hear a
+press; after the release the pointer onto field is heard; without it they all do); the capture
+test's refusals (`capture` off a key or pointer Listener with a target, `stopPropagation` off a
+capture `down`); `import.rs: ..._focus` (both flags from Rive's). Mutants (no claim; a nested
+artboard not held; a Listener not held; the hold never ending; capture after the rest) each fail
+it. Lite 90,833: LITE_LIMIT 91,100.
+
+**Reviews.** Ponytail: the compiler's check of a key or pointer event in one, the importer's
+target test once (taken). Code review, taken: the hold ends with the press however it ends (let
+go of where a scroll took it, cancelled, the pointer gone) and with a new machine; the capture
+Listeners outermost first (by their targets, without a sort: 2 KB) and one strictly inside a hold
+does not hear it; what is held is skipped (no false `exit` and `enter`), a nested artboard in it
+too, not told it left; the target's own Listeners still hear (only what is strictly inside is
+held, as the docs say); the importer writes no `capture` on a focus or blur (Zuri's refuses it:
+said), says a stop on other kinds than `down`, and says "on the artboard" only where there is none.
+The test redone with a counter for each (fc, field's enter/exit/down/up, slot's own up, a cancelled
+press, the pointer leaving field after the hold). Declined, left with a `ponytail:`: a Layout of
+this artboard under a hold may still scroll. The guard keeping a hold from shrinking went (with the
+order, nothing inside one can claim: its mutant lived). Lite 91,072: LITE_LIMIT 91,300.
+
+---
+
 ## 2026-12-06 11:42:46 - Session 4 (continued): several ranges of a text modifier, with Rive's modes
 
 **Done.** As rive-runtime's `TextModifierRange::computeCoverage` (read that day): a group's coverage

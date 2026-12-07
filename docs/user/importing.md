@@ -584,7 +584,8 @@ What is not imported: the command says which of these a file has ("not imported:
   is not the first, keys held with a modifier and their repeats (Zuri's keys have neither),
   keys on what cannot have focus (they hear nothing in Rive), keys on a layout or a
   nested artboard (Zuri's key Listeners cannot target them), pointer listeners of Rive's capture
-  phase or that stop the pointer going on (heard as any other), a listener for focus or blur that moves the focus (Zuri's does not), focus
+  phase on the artboard, or that stop what is no press of it (heard as any other: one of a target
+  is `capture`, a press of it that stops `stopPropagation`, since 2026-12-07), a listener for focus or blur that moves the focus (Zuri's does not), focus
   given to another object than the listener's target, a condition that the focus is in what has
   no FocusData, or another test of it than `eq` and `ne` (its transition left out, as for
   other conditions not imported), and what a listener does to a view model's string,

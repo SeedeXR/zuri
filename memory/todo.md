@@ -25,9 +25,9 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   one of none reading by name takes its hosts', the same day; a view model as a property, one
   level down, and a host's properties read by name, the same day; two levels down on 2026-12-06).
   Left: three levels down (said).
-- Keyboard: Rive's capture and `stopPropagation` for the pointer (focus through nested artboards
-  came in on 2026-12-06, and the capture and bubbling of keys: a key goes from the focus outwards,
-  the first object that hears it takes it, `capture` first); gamepad and text
+- Keyboard: a capture Listener's press of the pointer that a drag takes over (capture and
+  `stopPropagation` for the pointer came in on 2026-12-07; focus through nested artboards on
+  2026-12-06, and the capture and bubbling of keys); gamepad and text
   input (an outside press blurs in Rive only a text input's focus, `FocusData::blursOnOutsidePress`
   and `FocusManager::pressEnded`, read 2026-12-05: with no text input, Zuri's keeping it is Rive's).
 - Constraints: an IK chain on top of another constraint; overlapping chains in Rive's order.

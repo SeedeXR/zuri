@@ -180,8 +180,10 @@ pub struct Listener {
     pub align: Option<(u32, bool)>,
     /// What it does to the keyboard's focus (`FOCUS_*`; 0 nothing).
     pub focus: u32,
-    /// A key Listener heard before what is inside its target (Rive's capture phase).
+    /// A key or pointer Listener heard before what is inside its target (Rive's capture phase).
     pub capture: bool,
+    /// A capture `down` Listener whose press is its own till it is let go.
+    pub stop: bool,
 }
 pub struct Machine {
     pub name: String,
@@ -1101,10 +1103,15 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                 },
             };
             let capture = u(o(l), p::CAPTURE) != 0;
-            if capture && !(keyed && target.is_some()) {
-                bail!("{}: 'capture' is for a key Listener with a 'target'", describe(objects, l as usize));
+            // (Keys and the pointer: every event up to a drag but a change.)
+            if capture && !(event <= EVENT_DRAG && event != EVENT_CHANGE && target.is_some()) {
+                bail!("{}: 'capture' is for a key or pointer Listener with a 'target'", describe(objects, l as usize));
             }
-            listeners.push(Listener { target, watch, hears, key: key.map(Arc::from), event, acts: acts(l)?, align, focus, capture });
+            let stop = u(o(l), p::STOP_PROPAGATION) != 0;
+            if stop && !(capture && event == 2) {
+                bail!("{}: 'stopPropagation' is for a `capture` Listener of `down`", describe(objects, l as usize));
+            }
+            listeners.push(Listener { target, watch, hears, key: key.map(Arc::from), event, acts: acts(l)?, align, focus, capture, stop });
         }
         out.machines.push(Machine { name: o(m).str(p::NAME).unwrap_or("").to_string(), layers, listeners });
     }

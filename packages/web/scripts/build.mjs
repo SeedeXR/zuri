@@ -76,8 +76,10 @@ mkdirSync(dist, { recursive: true });
 // 90,270 with what its review added; with a sort of the stops in place of inserting the nests
 // where they go, 91,953. Raised to 90,900 for Rive's capture and bubbling of keys (a key goes
 // from the focus outwards, the first object that hears it takes it; `capture` first): 90,591,
-// 90,696 with what its review added.
-const LITE_LIMIT = 90_900; // bytes, brotli: a tripwire, not the budget (100 KB)
+// 90,696 with what its review added. Raised to 91,300 for the pointer's capture phase and a
+// capture press's `stopPropagation` (on 2026-12-07): 90,833, and 91,072 with its review's
+// (outermost first, the hold ending however the press does, what is held skipped).
+const LITE_LIMIT = 91_300; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],
