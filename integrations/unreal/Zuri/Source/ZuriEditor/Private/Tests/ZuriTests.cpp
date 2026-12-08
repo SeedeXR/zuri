@@ -452,6 +452,12 @@ bool FZuriSoundTest::RunTest(const FString& Parameters)
 	Humming->GetInstance()->FireTrigger(TEXT("hum"));
 	Run(1.0f);
 	TestTrue(TEXT("a sound over and over plays on past its length"), Hum->IsGeneratingAudio());
+	Humming->GetInstance()->bMuted = true;
+	Run(0.5f);
+	TestFalse(TEXT("muted, it stops"), Hum->IsGeneratingAudio());
+	Humming->GetInstance()->bMuted = false;
+	Run(0.5f);
+	TestTrue(TEXT("unmuted, it plays again"), Hum->IsGeneratingAudio());
 	Humming->GetInstance()->FireTrigger(TEXT("hush"));
 	Run(0.5f);
 	TestFalse(TEXT("an event that stops it stops it"), Hum->IsGeneratingAudio());

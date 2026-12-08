@@ -31,7 +31,7 @@ host_plugin() {
     local out="$PACKAGE/Plugins/$1/x86_64/$2"
     # The explicit target keeps this build apart from target/release, which other steps build
     # without cargo-ship.sh's flags.
-    bash scripts/cargo-ship.sh build -p zuri-ffi --release --features scripting,shaping --target "$3"
+    bash scripts/cargo-ship.sh build -p zuri-ffi --release --features scripting,shaping,flac --target "$3"
     cp -R "$PACKAGE/PluginMeta~/$1" "$PACKAGE/PluginMeta~/$1.meta" "$PACKAGE/Plugins/"
     cp "target/$3/release/$2" "$out"
     bash scripts/cargo-ship.sh --check "$out"
@@ -43,7 +43,7 @@ mac_plugin() {
     local target slices=()
     for target in aarch64-apple-darwin x86_64-apple-darwin; do
         # cargo-ship.sh keeps this machine's paths out of the binary (checked below).
-        if bash scripts/cargo-ship.sh build -p zuri-ffi --release --features scripting,shaping --target "$target"; then
+        if bash scripts/cargo-ship.sh build -p zuri-ffi --release --features scripting,shaping,flac --target "$target"; then
             slices+=("target/$target/release/libzuri.dylib")
         else
             echo "warning: the $target slice did not build (try: rustup target add $target)" >&2
@@ -85,16 +85,16 @@ bash scripts/build-engine-scenes.sh
 # Android (any host, with the NDK and `cargo install cargo-ndk`):
 #   rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 #   cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o integrations/unity/Plugins/Android/libs \
-#       build -p zuri-ffi --release --features shaping
+#       build -p zuri-ffi --release --features shaping,flac
 #   (writes Plugins/Android/libs/<abi>/libzuri.so; set each .meta to Android + its CPU)
 #
 # iOS (on macOS with Xcode; a static library, linked as "__Internal"):
 #   rustup target add aarch64-apple-ios
-#   cargo build -p zuri-ffi --release --features shaping --target aarch64-apple-ios
+#   cargo build -p zuri-ffi --release --features shaping,flac --target aarch64-apple-ios
 #   cp target/aarch64-apple-ios/release/libzuri.a integrations/unity/Plugins/iOS/libzuri.a
 #
 # WebGL: Unity links with Emscripten, so this needs the wasm32-unknown-emscripten target
 # (not wasm32-unknown-unknown). Not attempted yet:
 #   rustup target add wasm32-unknown-emscripten
-#   cargo build -p zuri-ffi --release --features shaping --target wasm32-unknown-emscripten
+#   cargo build -p zuri-ffi --release --features shaping,flac --target wasm32-unknown-emscripten
 #   cp target/wasm32-unknown-emscripten/release/libzuri.a integrations/unity/Plugins/WebGL/libzuri.a

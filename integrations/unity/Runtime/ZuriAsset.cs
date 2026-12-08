@@ -173,9 +173,9 @@ namespace Zuri
         /// <summary>
         /// The clip for the audio asset with this id (what <see cref="ZuriInstance.TryGetEventSound"/>
         /// reports), decoded on first use and shared by every player of this asset. An
-        /// uncompressed WAV is decoded at once; an MP3 or an Ogg Vorbis in the background, by
-        /// Unity (null until it is ready: <see cref="PrepareSounds"/> starts them early). Null
-        /// for a sound Unity cannot decode at run time (a FLAC, a compressed WAV).
+        /// uncompressed WAV is decoded at once, and a FLAC (by Zuri's library); an MP3 or an Ogg
+        /// Vorbis in the background, by Unity (null until it is ready: <see cref="PrepareSounds"/>
+        /// starts them early). Null for a sound neither decodes at run time (a compressed WAV).
         /// </summary>
         public AudioClip GetSound(uint id)
         {
@@ -186,7 +186,7 @@ namespace Zuri
             }
             ReadOnlySpan<byte> encoded = file.GetEncodedSound(id);
             string compressed = ZuriWav.Compressed(encoded);
-            if (ZuriWav.TryDecode(encoded, out float[] samples, out int channels, out int sampleRate))
+            if (ZuriWav.TryDecode(encoded, out float[] samples, out int channels, out int sampleRate) || file.TryDecodeFlac(id, out samples, out channels, out sampleRate))
             {
                 clip = AudioClip.Create(name + " sound " + id, samples.Length / channels, channels, sampleRate, false);
                 clip.hideFlags = HideFlags.HideAndDontSave;
@@ -201,7 +201,7 @@ namespace Zuri
             }
             else
             {
-                Debug.LogWarning("Zuri: sound " + id + " of '" + name + "' is none Unity decodes at run time here (uncompressed WAV; MP3 and Ogg Vorbis but on WebGL), and will not be played.", this);
+                Debug.LogWarning("Zuri: sound " + id + " of '" + name + "' is none Unity decodes at run time here (uncompressed WAV and FLAC; MP3 and Ogg Vorbis but on WebGL), and will not be played.", this);
             }
             _sounds[id] = clip;
             return clip;

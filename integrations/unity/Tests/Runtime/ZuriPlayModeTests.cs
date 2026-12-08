@@ -308,6 +308,10 @@ namespace Zuri.Tests
             yield return null;
             Own();
             Assert.AreEqual(0, own.Count, "muted");
+            player.Muted = false;
+            yield return null;
+            Own();
+            Assert.IsTrue(own.Count == 1 && own[0].loop, "back when unmuted");
         }
 
         // Finds the view with the scene's raycasters and sends it what an input module sends

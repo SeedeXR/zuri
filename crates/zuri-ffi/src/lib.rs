@@ -203,6 +203,42 @@ pub unsafe extern "C" fn zuri_file_sound_bytes(file: *const ZuriFile, id: u32, o
     asset_bytes(file, id, t::AUDIO_ASSET, out_len)
 }
 
+/// The FLAC sound `id` of the file, decoded: its samples, the channels of each frame one after
+/// another, from -1 to 1, written to `out` (up to `cap` of them; NULL to ask how many), its
+/// sample rate in `*out_rate` and channels in `*out_channels` (either may be NULL). Returns how
+/// many samples it has: 0 for a sound that is no FLAC, or that does not decode.
+#[cfg(feature = "flac")]
+#[no_mangle]
+pub unsafe extern "C" fn zuri_file_sound_flac(file: *const ZuriFile, id: u32, out: *mut f32, cap: usize, out_rate: *mut u32, out_channels: *mut u32) -> usize {
+    guard(0, || {
+        let mut len = 0;
+        let bytes = asset_bytes(file, id, t::AUDIO_ASSET, &mut len);
+        let Ok(mut reader) = claxon::FlacReader::new(bytes_in(bytes, len)) else { return 0 };
+        let info = reader.streaminfo();
+        if !out_rate.is_null() {
+            *out_rate = info.sample_rate;
+        }
+        if !out_channels.is_null() {
+            *out_channels = info.channels;
+        }
+        // (Asked how many, where its header says: nothing decoded.)
+        if let Some(frames) = info.samples.filter(|_| out.is_null()) {
+            return frames as usize * info.channels as usize;
+        }
+        // (Each is a whole number of its bits: a sample of 16 bits is over 32768.)
+        let (scale, mut n) = (1.0 / (1u64 << (info.bits_per_sample - 1)) as f32, 0);
+        let out = if out.is_null() { &mut [][..] } else { std::slice::from_raw_parts_mut(out, cap) };
+        for sample in reader.samples() {
+            let Ok(sample) = sample else { return 0 };
+            if let Some(to) = out.get_mut(n) {
+                *to = sample as f32 * scale;
+            }
+            n += 1;
+        }
+        n
+    })
+}
+
 unsafe fn asset_bytes(file: *const ZuriFile, id: u32, ty: u16, out_len: *mut usize) -> *const u8 {
     let bytes = file.as_ref().and_then(|f| f.0.objects.get(id as usize)).filter(|o| o.type_key == ty).and_then(|o| o.bytes(p::BYTES)).unwrap_or(&[]);
     if !out_len.is_null() {

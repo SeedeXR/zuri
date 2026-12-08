@@ -88,6 +88,9 @@ namespace Zuri
         public static extern byte* zuri_file_sound_bytes(IntPtr file, uint id, nuint* outLen);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern nuint zuri_file_sound_flac(IntPtr file, uint id, float* outSamples, nuint cap, uint* outRate, uint* outChannels);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         [return: MarshalAs(UnmanagedType.U1)]
         public static extern bool zuri_file_set_image(IntPtr file, uint id, uint width, uint height, byte* rgba);
 

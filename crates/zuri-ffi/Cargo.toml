@@ -19,6 +19,9 @@ json = ["zuri-core/json"]
 # libraries, the web's `zuri-shaped.wasm` and the editor's build; not the players' other web
 # builds (about 125 KB brotli).
 shaping = ["text", "zuri-core/shaping"]
+# FLAC sounds decoded for a host (zuri_file_sound_flac): the engines' libraries (Unity has no
+# decoder of FLAC); not the web's builds (a browser decodes it).
+flac = ["dep:claxon"]
 # Luau scripts (docs/dev/scripting.md): native builds only; never the lite wasm.
 scripting = ["zuri-core/scripting"]
 # The same, with Luau in a WebAssembly sandbox (docs/dev/scripting.md, "Isolated").
@@ -26,6 +29,7 @@ scripting-isolated = ["zuri-core/scripting-isolated"]
 
 [dependencies]
 zuri-core = { workspace = true }
+claxon = { workspace = true, optional = true }
 
 [dev-dependencies]
 zuri-core = { workspace = true, features = ["json"] }

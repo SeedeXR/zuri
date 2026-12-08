@@ -138,6 +138,38 @@ namespace Zuri
         }
 
         /// <summary>
+        /// Decodes sound <paramref name="id"/> where it is a FLAC (Unity decodes none): its samples,
+        /// the channels of each frame one after another, from -1 to 1. False for any other sound.
+        /// </summary>
+        public bool TryDecodeFlac(uint id, out float[] samples, out int channels, out int sampleRate)
+        {
+            (samples, channels, sampleRate) = (null, 0, 0);
+            // (Only a FLAC asks the library, which a build without its `flac` feature (a phone's, WebGL's) lacks.)
+            ReadOnlySpan<byte> encoded = GetEncodedSound(id);
+            if (encoded.Length < 4 || encoded[0] != 'f' || encoded[1] != 'L' || encoded[2] != 'a' || encoded[3] != 'C')
+            {
+                return false;
+            }
+            uint rate, count;
+            nuint n = ZuriNative.zuri_file_sound_flac(Ptr, id, null, 0, &rate, &count);
+            if (n > int.MaxValue)
+            {
+                return false;
+            }
+            samples = new float[(int)n];
+            fixed (float* to = samples)
+            {
+                if (n > 0)
+                {
+                    ZuriNative.zuri_file_sound_flac(Ptr, id, to, n, null, null);
+                }
+            }
+            GC.KeepAlive(this);
+            (channels, sampleRate) = ((int)count, (int)rate);
+            return n > 0 && count > 0;
+        }
+
+        /// <summary>
         /// Supplies the decoded pixels of image asset <paramref name="index"/>: straight-alpha RGBA8,
         /// rows top to bottom, exactly <c>width * height * 4</c> bytes. Affects every instance of this file.
         /// </summary>

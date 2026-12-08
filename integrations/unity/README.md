@@ -300,8 +300,8 @@ an event that stops its sound too: `GetEventSoundHow` says which.) Assign an
 set `Muted` to play none. An uncompressed WAV file (PCM of 8, 16, 24 or 32 bits, or 32-bit
 float) is decoded from its bytes at once; an MP3 or an Ogg Vorbis is decoded by Unity in the
 background, from a file in `Application.temporaryCachePath`, which the player starts as it
-begins (`ZuriAsset.PrepareSounds`; until it is ready the sound is skipped). Any other format
-(FLAC, a compressed WAV) is skipped, with a warning when the file is imported and when the
+begins (`ZuriAsset.PrepareSounds`; until it is ready the sound is skipped); a FLAC is decoded
+at once by Zuri's library (`ZuriFile.TryDecodeFlac`). Any other format (a compressed WAV) is skipped, with a warning when the file is imported and when the
 sound is first due. On WebGL only WAV plays. With the wrappers, `ZuriInstance.TryGetEventSound(index, out
 sound, out volume)` gives the id of the sound of an event from the last `PollEvents`,
 `ZuriFile.SoundId(index)` lists the ids, `ZuriFile.GetEncodedSound(id)` gives a sound's bytes

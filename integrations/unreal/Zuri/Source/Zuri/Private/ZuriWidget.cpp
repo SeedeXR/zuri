@@ -90,11 +90,6 @@ void UZuriWidget::ReleaseSlateResources(bool bReleaseChildren)
 {
 	Super::ReleaseSlateResources(bReleaseChildren);
 	MyWidget.Reset();
-	// (Gone from the screen, its sounds over and over go too: an Advance from a new widget plays them again.)
-	if (Instance)
-	{
-		Instance->StopLoops();
-	}
 }
 
 #if WITH_EDITOR

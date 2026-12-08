@@ -28,6 +28,7 @@ scenes=(
   "$unreal/fixtures/typing.json $unity/Tests/Editor/typing.zur"
   "examples/gamepad.json $unity/Tests/Editor/gamepad.zur"
   "$unity/Tests~/Fixtures/hum.json $unity/Tests/Editor/hum.zur"
+  "$unity/Tests~/Fixtures/flac.json $unity/Tests/Editor/flac.zur"
   "examples/button.json $unreal/Zuri/Resources/button.zur"
   "examples/sound.json $unreal/Zuri/Resources/sound.zur"
   "$unity/Tests~/Fixtures/sounds.json $unreal/Zuri/Resources/sounds.zur"

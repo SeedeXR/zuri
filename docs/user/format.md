@@ -758,13 +758,13 @@ The **view model** is the contract between a scene and the app that hosts it.
 0..1, 1 by default). `"pitch": 2` plays it twice as fast, an octave up (0.25 to 4);
 `"loop": "loop"` plays it over and over; an Event with `"stops": true` and the same `asset`
 stops it wherever it plays (each time it was started), instead of starting it (every host does all three since 2026-12-08, and stops what plays over and over when it is
-muted or gone, the web player when it is paused too: it comes back when its event is reported
-again; Unreal's pitch goes as far as the project's audio settings let it, 0.4 to 2 by default). The runtime makes no sound itself: it tells the host which sound and
+muted, the web player when it is paused too, and plays it again when it is unmuted (or plays
+again); gone, it is gone; Unreal's pitch goes as far as the project's audio settings let it, 0.4 to 2 by default). The runtime makes no sound itself: it tells the host which sound and
 how loud, and the host decodes and plays it. The web player does (any format the browser
 decodes: WAV, MP3, OGG, AAC; a browser plays nothing until the person has touched the
 page or pressed a key). In Unity the player plays it through an `AudioSource`: an
-uncompressed WAV, or an MP3 or Ogg Vorbis that Unity decodes in the background as the player
-starts (not FLAC; not on WebGL). In Unreal, importing the file makes a Sound Wave of each
+uncompressed WAV or FLAC, or an MP3 or Ogg
+Vorbis that Unity decodes in the background as the player starts (not on WebGL). In Unreal, importing the file makes a Sound Wave of each
 sound and the instance plays it in a game world (WAV, MP3 and Ogg Vorbis are tested, in
 the macOS editor; the importer's converter takes others too). Each host can be muted. WAV, MP3 and Ogg Vorbis are
 the formats all three play (Unity on WebGL WAV only; the web player as far as the browser

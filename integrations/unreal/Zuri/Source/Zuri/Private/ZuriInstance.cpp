@@ -70,6 +70,20 @@ void UZuriInstance::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+void UZuriInstance::Spawn(const UWorld* World, USoundWave* Sound, float Volume, float Pitch, bool bLoop)
+{
+	// (One that plays over and over is kept to play again, and stops when told to.)
+	if (UAudioComponent* Component = UGameplayStatics::SpawnSound2D(World, Sound, Volume, Pitch, 0.0f, nullptr, false, !bLoop))
+	{
+		if (bLoop)
+		{
+			Component->OnAudioFinishedNative.AddUObject(this, &UZuriInstance::Again);
+			Loops.Add(Component);
+		}
+		Playing.Emplace(Sound, Component, bLoop);
+	}
+}
+
 // ponytail: played again when it ends, which the game thread hears a moment late: a small gap at each time round, and
 // one the engine stopped (its concurrency rules) starts again; a transient copy of the wave with bLooping, if it matters.
 void UZuriInstance::Again(UAudioComponent* Component)
@@ -215,10 +229,26 @@ bool UZuriInstance::Advance(float DeltaSeconds)
 
 	// Sounds first, so that a handler which ends the instance does not cut off the sound of its own event.
 	const UWorld* World = GetWorld();
-	// (Muted, what plays over and over stops; what plays once ends by itself.)
+	// (Muted, what plays over and over is held and stops, to play again unmuted; what plays once ends by itself.)
+	const bool bSounds = !bMuted && World && World->IsGameWorld();
 	if (bMuted)
 	{
+		for (const auto& [Of, Weak, bLoop] : Playing)
+		{
+			if (const UAudioComponent* Component = Weak.Get(); bLoop && IsValid(Component))
+			{
+				Held.Emplace(Of, Component->VolumeMultiplier, Component->PitchMultiplier);
+			}
+		}
 		StopSounds(nullptr, true);
+	}
+	else if (bSounds)
+	{
+		for (const auto& [Of, Volume, Pitch] : Held)
+		{
+			Spawn(World, Of, Volume, Pitch, true);
+		}
+		Held.Reset();
 	}
 	for (const FPlayed& Sound : Played)
 	{
@@ -229,18 +259,9 @@ bool UZuriInstance::Advance(float DeltaSeconds)
 			StopSounds(Sound.Sound, false);
 			continue;
 		}
-		if (!bMuted && World && World->IsGameWorld())
+		if (bSounds)
 		{
-			// (One that plays over and over is kept to play again, and stops when told to.)
-			if (UAudioComponent* Component = UGameplayStatics::SpawnSound2D(World, Sound.Sound, Sound.Volume, Sound.Pitch, 0.0f, nullptr, false, !Sound.bLoop))
-			{
-				if (Sound.bLoop)
-				{
-					Component->OnAudioFinishedNative.AddUObject(this, &UZuriInstance::Again);
-					Loops.Add(Component);
-				}
-				Playing.Emplace(Sound.Sound, Component, Sound.bLoop);
-			}
+			Spawn(World, Sound.Sound, Sound.Volume, Sound.Pitch, Sound.bLoop);
 		}
 		OnZuriSound.Broadcast(Sound.Sound, Sound.Volume);
 	}

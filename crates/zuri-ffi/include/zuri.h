@@ -104,6 +104,13 @@ bool zuri_file_set_script_limits(const ZuriFile *file, uint32_t call_ms, uint32_
 uint32_t zuri_file_sound_count(const ZuriFile *file);
 uint32_t zuri_file_sound_id(const ZuriFile *file, uint32_t index);
 const uint8_t *zuri_file_sound_bytes(const ZuriFile *file, uint32_t id, size_t *out_len);
+/* A FLAC sound of the file, decoded, for a host that has no decoder of it (Unity's libraries are
+ * built with the `flac` feature; the web's and Unreal's are not: a browser and Unreal's importer
+ * decode it): its samples, the
+ * channels of each frame one after another, from -1 to 1, into out (up to cap; NULL to ask how
+ * many), its rate in *out_rate and channels in *out_channels (either may be NULL). Returns the
+ * number of samples: 0 for a sound that is no FLAC or does not decode. */
+size_t zuri_file_sound_flac(const ZuriFile *file, uint32_t id, float *out, size_t cap, uint32_t *out_rate, uint32_t *out_channels);
 
 size_t zuri_file_shader_source(const ZuriFile *file, uint32_t asset, uint32_t language, char *buf, size_t cap);
 

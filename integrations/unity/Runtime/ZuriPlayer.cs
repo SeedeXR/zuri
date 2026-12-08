@@ -134,11 +134,11 @@ namespace Zuri
         }
 
         /// <summary>
-        /// Keeps the sounds of the artboard's events quiet (what plays over and over stops). An event that
-        /// names a sound plays it in play mode, through <see cref="AudioSource"/>: once at its own speed by
-        /// <c>PlayOneShot</c>; over and over, or at another pitch, by an AudioSource of its own on this object
-        /// (routed as that one is), which an event that stops the sound stops. Sounds may be uncompressed WAV,
-        /// MP3 or Ogg Vorbis (see <see cref="ZuriAsset.GetSound"/>).
+        /// Keeps the sounds of the artboard's events quiet: what plays over and over stops, and comes back
+        /// when it is unmuted. An event that names a sound plays it in play mode, as <see cref="AudioSource"/>
+        /// would (each on an AudioSource of its own beside it, set as it is), at its pitch and over and over
+        /// where it says; an event that stops the sound stops it. Sounds may be uncompressed WAV, FLAC, MP3
+        /// or Ogg Vorbis (see <see cref="ZuriAsset.GetSound"/>).
         /// </summary>
         public bool Muted
         {
@@ -146,10 +146,42 @@ namespace Zuri
             set
             {
                 muted = value;
-                if (value)
+                Hush();
+            }
+        }
+
+        /// <summary>What muting left off: played again on unmuting.</summary>
+        readonly List<(uint sound, float volume, float pitch)> _held = new List<(uint, float, float)>();
+
+        // (The Inspector's box sets the field itself.)
+        void OnValidate()
+        {
+            if (Application.isPlaying)
+            {
+                Hush();
+            }
+        }
+
+        /// <summary>Muted, what plays over and over is held; unmuted, it plays again.</summary>
+        void Hush()
+        {
+            if (muted)
+            {
+                foreach (var (sound, source) in _playing)
                 {
-                    StopSounds(null, true);
+                    if (source != null && source.loop)
+                    {
+                        _held.Add((sound, source.volume, source.pitch));
+                    }
                 }
+                StopSounds(null, true);
+                return;
+            }
+            var held = _held.ToArray();
+            _held.Clear();
+            foreach (var (sound, volume, pitch) in held)
+            {
+                PlaySound(sound, volume, pitch, true);
             }
         }
 
@@ -564,7 +596,7 @@ namespace Zuri
             if (clip == null)
             {
                 // (Still decoding: one that plays over and over is kept to play when it is; once, it is let go.)
-                if (loop)
+                if (loop && !_waiting.Exists(of => of.sound == sound))
                 {
                     _waiting.Add((sound, volume, pitch));
                 }
@@ -575,12 +607,14 @@ namespace Zuri
                 audioSource = gameObject.AddComponent<AudioSource>();
                 audioSource.playOnAwake = false;
             }
-            // Each on an AudioSource of its own, routed as that one is, so that an event can stop it
-            // (what has ended is let go of first).
+            // Each on an AudioSource of its own beside that one, set as it is (where it is, how loud,
+            // where it goes), so that an event can stop it (what has ended is let go of first).
             StopSounds(null, false, true);
-            var source = gameObject.AddComponent<AudioSource>();
-            (source.playOnAwake, source.outputAudioMixerGroup, source.spatialBlend) = (false, audioSource.outputAudioMixerGroup, audioSource.spatialBlend);
-            (source.clip, source.volume, source.pitch, source.loop) = (clip, volume, pitch, loop);
+            var source = audioSource.gameObject.AddComponent<AudioSource>();
+            (source.playOnAwake, source.outputAudioMixerGroup, source.mute, source.priority) = (false, audioSource.outputAudioMixerGroup, audioSource.mute, audioSource.priority);
+            (source.spatialBlend, source.panStereo, source.rolloffMode, source.minDistance, source.maxDistance) = (audioSource.spatialBlend, audioSource.panStereo, audioSource.rolloffMode, audioSource.minDistance, audioSource.maxDistance);
+            (source.dopplerLevel, source.spread, source.bypassEffects) = (audioSource.dopplerLevel, audioSource.spread, audioSource.bypassEffects);
+            (source.clip, source.volume, source.pitch, source.loop) = (clip, volume * audioSource.volume, pitch, loop);
             source.Play();
             _playing.Add((sound, source));
         }

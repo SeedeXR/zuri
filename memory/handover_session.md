@@ -5,6 +5,34 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 15:10:44 - Session 5 (continued): audio gaps, stage 2 (FLAC in Unity), and 1b's review fixes
+
+**Done.** `zuri_file_sound_flac` (zuri-ffi's `flac` feature: claxon 0.4.3, Apache-2.0, a new
+dependency in the workspace, for Unity's libraries only: the web's builds and Unreal's leave it
+out, a browser and Unreal's importer decode FLAC): a FLAC sound's samples (-1 to 1, interleaved),
+rate and channels, into a caller's buffer (NULL asks how many: its header says, nothing decoded).
+Unity: `ZuriFile.TryDecodeFlac` (only bytes that begin `fLaC` ask the library, which a phone's or
+WebGL's build may lack; one too long for an array is refused), used by `GetSound` beside the WAV
+decoder; `build-unity-plugins.sh` builds with `flac` (and its notes for iOS, Android, WebGL say
+so); `verify.sh` tests it. Fixture `click.flac` (examples/assets/click.wav by `flac --best`).
+
+**Reviews.** Ponytail, taken: the docs say FLAC plainly; two `if`s for a loop of two; the count
+from the header. Code review (high), taken, with 1b's (committed, not yet pushed): Unity's sounds
+went on the player's object and lost an assigned `AudioSource`'s place, volume, mute and
+distances (each goes beside that source now, set as it is, its volume times the event's); a
+phone's or WebGL's library without `flac` would throw for every MP3 (the `fLaC` check); a loop
+stopped by a pause or a mute never came back (web `pause`/`play` and `muted`, Unity's `Muted`
+and the Inspector's box, Unreal's `bMuted`: held and played again; Unreal's widget no longer stops
+them when only its Slate widget goes); `_waiting` grew with each event (one each); the `Muted`
+doc; a FLAC decoded twice (the header's count). Not tested: the web player's own pause and
+unmute (its `Sounds.stopLoops` returns what it stopped, which `browser.mjs` checks).
+
+**Verified.** `zuri-ffi/tests/flac.rs` (the FLAC decodes to the WAV's very samples; a WAV and a
+missing id are none); Unity `Asset_DecodesFlac`, `Player_LoopsAndStopsASound` (back when
+unmuted); Unreal `Zuri.Sound` (muted it stops, unmuted it plays again); web `browser.mjs`.
+
+---
+
 ## 2026-12-08 14:55:05 - Session 5 (continued): audio gaps, stage 1b (Unity and Unreal play loop, pitch, stops)
 
 **Done.** Unity: every sound of an event plays on an `AudioSource` of its own on the player's

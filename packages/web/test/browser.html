@@ -274,7 +274,8 @@
       const looping = started.length;
       playing.play(id, 0.5, 1, true);
       await settle('the second looped sound', () => started.length > looping);
-      playing.stopLoops();
+      // (What it stopped is said, to be played again: by a player paused or muted and then not.)
+      out.held = playing.stopLoops().map((held) => [held.id === id, held.volume, held.pitch]);
       AudioBufferSourceNode.prototype.stop = stop;
       out.looped = [last.playbackRate.value, last.loop, stopped];
       // Stopped before it could start (in the same turn, as one event plays it and the next

@@ -32,6 +32,20 @@ namespace Zuri.Tests
             _created.Clear();
         }
 
+        // Tests~/Fixtures/flac.json: examples/assets/click.wav made FLAC (1,323 samples of 16-bit
+        // mono at 22,050 Hz): Zuri's library decodes it, at once.
+        [Test]
+        public void Asset_DecodesFlac()
+        {
+            ZuriAsset asset = Load("flac.zur");
+            AudioClip clip = asset.GetSound(asset.File.SoundId(0));
+            Assert.IsNotNull(clip, "the FLAC was decoded");
+            Assert.AreEqual((1323, 1, 22050), (clip.samples, clip.channels, clip.frequency));
+            var samples = new float[clip.samples];
+            Assert.IsTrue(clip.GetData(samples, 0));
+            Assert.That(System.Linq.Enumerable.Max(samples) > 0.1f, "a click, not silence");
+        }
+
         [Test]
         public void Importer_DescribesTheArtboards()
         {

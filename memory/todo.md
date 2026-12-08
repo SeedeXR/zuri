@@ -110,7 +110,9 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   scripts', looping and pitch are none of Rive's): (1a, in since 2026-12-08: `features.rs:
   an_event_names_the_sound_the_host_plays`, `smoke.c`, web `browser.mjs`) an Event's `loop`,
   `pitch` and `stops`, `zuri_instance_event_sound_how`, the web player's `Sounds`; (1b, in since
-  2026-12-08: `Player_LoopsAndStopsASound`, `Zuri.Sound`) Unity's and Unreal's players; (2) FLAC in Unity (MP3 and Ogg Vorbis came in on 2026-12-05); (3) a
+  2026-12-08: `Player_LoopsAndStopsASound`, `Zuri.Sound`) Unity's and Unreal's players; (2, in since 2026-12-08: `zuri-ffi/tests/flac.rs`, `Asset_DecodesFlac`) FLAC in Unity
+  (`zuri_file_sound_flac`, the `flac` feature: claxon 0.4.3, Apache-2.0, in the engines'
+  libraries only; MP3 and Ogg Vorbis came in on 2026-12-05); (3) a
   cooked Unreal game.
 - Not started or open: skinning's rest (weights in the editor; the bone overlay came in on 2026-12-05); scripting
   past converters (the other script kinds, the plugins' mobile and web builds); the editor's

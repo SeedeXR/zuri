@@ -374,8 +374,8 @@ public:
 	 * Whether Advance leaves the sounds of events unplayed. They are played as 2D sounds, in a game world
 	 * only (not in the UMG designer), so mute the instance to play them your own way from OnZuriSound. At
 	 * their pitch (as far as the project's audio settings let it go, 0.4 to 2 by default), over and over where
-	 * the event says (until an event that stops it, the next Advance while muted, or StopLoops), and an event that
-	 * stops a sound stops it.
+	 * the event says (until an event that stops it, or StopLoops; muted, it stops at the next Advance and plays again
+	 * at the first unmuted one), and an event that stops a sound stops it.
 	 */
 	UPROPERTY(BlueprintReadWrite, Category = "Zuri")
 	bool bMuted = false;
@@ -397,7 +397,11 @@ public:
 
 	/** Stops what this instance plays over and over. The component and the widget call it as they let go of the instance. */
 	UFUNCTION(BlueprintCallable, Category = "Zuri")
-	void StopLoops() { StopSounds(nullptr, true); }
+	void StopLoops()
+	{
+		Held.Reset();
+		StopSounds(nullptr, true);
+	}
 
 	/**
 	 * Whether Advance opens the address of an event that has one (an Event with a `url`) in the system's
@@ -443,7 +447,13 @@ private:
 	TMap<uint32, TObjectPtr<USoundWave>> Sounds;
 
 	/** What plays the sounds of its events, each with its wave and whether it plays over and over: an event that stops a sound stops these. */
-	TArray<TTuple<const USoundWave*, TWeakObjectPtr<UAudioComponent>, bool>> Playing;
+	TArray<TTuple<USoundWave*, TWeakObjectPtr<UAudioComponent>, bool>> Playing;
+
+	/** What plays over and over that muting stopped, with its volume and pitch: played again unmuted. */
+	TArray<TTuple<USoundWave*, float, float>> Held;
+
+	/** Plays Sound as a 2D sound, kept in Playing (and, over and over, in Loops). */
+	void Spawn(const UWorld* World, USoundWave* Sound, float Volume, float Pitch, bool bLoop);
 
 	/** What plays over and over, held while it does (nothing else holds a spawned sound that does not end by itself). */
 	UPROPERTY(Transient)

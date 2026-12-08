@@ -1,0 +1,7 @@
+{
+  "zuri": 1,
+  "children": [
+    { "type": "AudioAsset", "name": "flac", "bytes": "@click.flac" },
+    { "type": "Artboard", "name": "F", "width": 10, "height": 10, "children": [ { "type": "Event", "name": "click", "asset": "flac" } ] }
+  ]
+}
