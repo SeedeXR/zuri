@@ -359,6 +359,14 @@
       field.instance.focus('field');
       await frames(2);
       out.byCode = document.activeElement === box;
+      // Not from a field of the page's own that the person is typing in.
+      const other = document.createElement('input');
+      document.body.append(other);
+      other.focus();
+      field.instance.focus('field');
+      await frames(2);
+      out.kept = document.activeElement === other;
+      other.remove();
       field.destroy();
     }
 

@@ -1192,20 +1192,31 @@ export class ZuriPlayer {
     let leaving = false;
     // (At the caret, as tall as its line: where an input method shows what it composes. At the
     // canvas's corner where the caret's place is not known yet.)
+    let placed = '';
     const place = () => {
       const [r, at] = [canvas.getBoundingClientRect(), instance.caret() ?? [0, 0, 0]];
-      const k = r.width / canvas.width;
-      Object.assign(typist.style, { left: `${r.left + at[0] * k}px`, top: `${r.top + at[1] * k}px`, height: `${Math.max(1, at[2] * k)}px` });
+      const [kx, ky] = [r.width / canvas.width, r.height / canvas.height];
+      const now = `${r.left + at[0] * kx} ${r.top + at[1] * ky} ${Math.max(1, at[2] * ky)}`;
+      // (Written only where it moved: each write lays the page out again.)
+      if (now === placed) return;
+      placed = now;
+      const [left, top, height] = now.split(' ');
+      Object.assign(typist.style, { left: `${left}px`, top: `${top}px`, height: `${height}px` });
     };
     // (At each frame drawn the page's focus follows the scene's too: one that code, a Listener or
-    // the machine moved; and the box, the caret.)
+    // the machine moved; and the box, the caret. Into the box only from the player, or from
+    // nothing: not from a field of the page's own the person is typing in.)
     this.atCaret = () => {
-      sync();
+      const active = document.activeElement;
+      sync(!active || active === document.body || active === focused || active === typist);
       if (typist.matches(':focus')) place();
     };
-    const sync = () => {
+    // (And as the page scrolls or its view changes size, as a phone's does for its keyboard.)
+    const follow = () => typist.matches(':focus') && place();
+    for (const at of [window, window.visualViewport]) for (const type of ['scroll', 'resize']) at?.addEventListener(type, follow, { signal, capture: true, passive: true });
+    const sync = (into = true) => {
       const [on, here] = [instance.typing(), typist.matches(':focus')];
-      if (on && !here) {
+      if (on && !here && into) {
         place();
         typist.focus({ preventScroll: true });
       } else if (!on && here) {

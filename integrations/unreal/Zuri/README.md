@@ -172,7 +172,17 @@ listener with a target hears keys only while the focus is on that target.
 A TextInput the scene's focus is on is typed into: the widget sends it the characters typed
 (`TypeText`), the keys it edits with and the keys held (`EditKey`; the system key is Cmd on a Mac
 and Ctrl elsewhere), and copy, cut and paste through the clipboard (`GetSelectedText`).
-`IsTyping()` says one has the focus (a keyboard on the screen should show then).
+`IsTyping()` says one has the focus.
+
+On a phone, and with an input method (Chinese, Japanese, Korean...), let Slate's own text
+widget take the text: a recipe (written from the APIs, not tried on a device). Keep a `UEditableText` over the Zuri widget, see-through
+(`RenderOpacity` 0, still Visible: Slate gives no focus to a hidden one), and give it the keyboard's focus while the instance
+`IsTyping()`; Slate shows the screen's keyboard for it and runs the input method in it. On its
+`OnTextChanged`, compare its text with what you had sent: `EditKey("Backspace", 0, ...)` for each
+character it lost from its end, `TypeText` for what it gained (an edit inside the text, by an
+autocorrection or the keyboard's own cursor, is more than that compare can follow). Put it at
+`GetCaret(Position, Height)` (the caret on the instance's texture, in its pixels) mapped to the
+widget's geometry, so an input method shows its window there.
 
 Gamepads reach the scene's gamepad listeners (heard while its focus is on their target): the
 widget reports Slate's controllers as the standard gamepad's buttons and axes (the face buttons,

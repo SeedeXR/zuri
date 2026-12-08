@@ -268,7 +268,24 @@ with `player.TypeText(text)` (from `Keyboard.onTextInput`, say, and a paste) and
 edits with by `player.EditKey(key, mods)` (`mods`: Shift 1, Ctrl 2, Alt 4, Cmd 8; the
 system key is Cmd on Apple's systems and Ctrl elsewhere, for its select-all; a key it does not
 take, true or false, goes to `Key` as before); `player.SelectedText()`
-is what to copy. Show a keyboard on the screen while `Typing` is true.
+is what to copy.
+
+On a phone, and with an input method (Chinese, Japanese, Korean...), the keyboard is yours; `player.TryGetCaret(out x, out y, out height)` says where the
+caret is on the texture, in its pixels (y down), for what follows. A recipe (written from the
+APIs, not tried on a device):
+
+- The screen's keyboard: while `Typing` is true keep one open
+  (`TouchScreenKeyboard.hideInput = true; keyboard = TouchScreenKeyboard.Open("", autocorrection:
+  false)`), and each frame compare `keyboard.text` with what you had sent: `player.EditKey("Backspace",
+  0)` for each character it lost from its end, `player.TypeText` for what it gained (an edit inside
+  the text, by the keyboard's own cursor or a suggestion, is more than that compare can follow). Close it
+  (`keyboard.active = false`) when `Typing` turns false.
+- An input method, with the Input System: `Keyboard.current.SetIMEEnabled(player.Typing)`, and
+  `Keyboard.current.SetIMECursorPosition(screen)` where `screen` is the caret's place mapped from
+  the texture to the screen through the view that shows it (a `ZuriRawImage`'s rect, a
+  `ZuriQuad`'s mesh; the texture's y runs down, the screen's up). Composed text arrives, once
+  finished, through `Keyboard.current.onTextInput` (already sent to `TypeText`); the scene does not
+  show it mid-composition.
 
 Gamepads reach the artboard's gamepad listeners (heard while its focus is on their target) as
 you report them: `player.GamepadConnected(id, standard, buttons, axes)` when one comes (W3C's standard

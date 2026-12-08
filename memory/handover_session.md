@@ -5,6 +5,33 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 17:44:18 - Session 5 (continued): text input on phones and IME, stages 3 and 4 (the engines: recipes)
+
+**Owner's choice** (2026-12-08): the engines' own screen keyboard and input method are documented,
+not built, as neither can be tried here (no phone, no input method's session). Unity's README:
+`TouchScreenKeyboard` (hidden input, no autocorrection) compared at its end each frame into
+`TypeText` / Backspace; the Input System's `SetIMEEnabled` and `SetIMECursorPosition` at
+`TryGetCaret` (the texture's y runs down, the screen's up). Unreal's README: a see-through but
+Visible `UEditableText` (Slate gives no focus to a hidden one) focused while `IsTyping()`, its
+`OnTextChanged` compared the same way, placed at `GetCaret`. Both say an edit inside the text is
+more than that compare follows. All four stages of the item are in.
+
+**Reviews.** Ponytail, taken: two sentences the recipes repeated; its notes on the APIs (the
+focus of a hidden widget, `Keyboard.current.onTextInput`, the y flip) in. Code review (high),
+taken, of stage 2's code too (a7f6519, in CI): the per-frame step took the page's focus from a
+field of the page's own (into the box only from the player or nothing now); the box stayed put
+as the page scrolled or a phone's keyboard resized the view (it follows `scroll` and `resize`,
+the visual viewport's too); the box's top and height were scaled by the width; it was written at
+each frame (only when it moves now); a caret of a TextInput that is not shown is none;
+`caret_place` before any frame is in the artboard's units (said; Unreal's test draws first, at
+twice the size); the recipes' end-only compare said.
+
+**Verified.** `runtime.rs: a_text_input_is_typed_into`, web `browser.mjs` (the page's own field
+keeps its focus), `verify-engines.sh` exit 0 (Unity 27, 8 + 8; Unreal 15 with `Zuri.Typing` drawn
+first), `verify.sh` exit 0 (lite 95,949).
+
+---
+
 ## 2026-12-08 16:27:18 - Session 5 (continued): text input on phones and IME, stage 2 (the box at the caret)
 
 **Done.** `Instance::caret_place()` (the TextInput that has the focus, a nested one's too: its

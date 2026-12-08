@@ -2910,12 +2910,16 @@ impl Instance {
     }
 
     /// Where the caret of the TextInput that has the focus is on the surface, as last laid out
-    /// and drawn: its top's x and y and its height, in the surface's pixels (a host puts an input
-    /// method's window there). None where none has the focus.
+    /// and drawn (the surface's view is the last frame's: none drawn yet, the artboard's units):
+    /// its top's x and y and its height, in the surface's pixels (a host puts an input method's
+    /// window there). None where none has the focus, or it is not shown.
     pub fn caret_place(&mut self) -> Option<[f32; 3]> {
         #[cfg(feature = "text")]
         if let Some(inst) = self.editor() {
             let n = inst.editing.as_ref().expect("an editor edits").0;
+            if !inst.shown(n) {
+                return None;
+            }
             // (One focused since it was last laid out is laid out now: its caret is where it is.)
             if inst.geo[n as usize].is_none() {
                 inst.lay_input(n);

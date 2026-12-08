@@ -803,8 +803,10 @@ bool FZuriTypingTest::RunTest(const FString& Parameters)
 	FVector2D Caret;
 	float Height = 0.0f;
 	Instance->Advance(0.0f);
+	// (Drawn, at twice the artboard's size: the caret is on the texture, in its pixels.)
+	Instance->Render(200, 80);
 	// (The field's font is a Devanagari subset: "hi" has no glyphs there and takes no room.)
-	TestTrue(TEXT("the caret, in the field"), Instance->GetCaret(Caret, Height) && Caret.X >= 5.0f && Caret.Y >= 5.0f && Height > 10.0f);
+	TestTrue(TEXT("the caret, in the field"), Instance->GetCaret(Caret, Height) && Caret.X >= 10.0f && Caret.Y >= 10.0f && Height > 20.0f);
 	TestTrue(TEXT("Shift and an arrow"), Instance->EditKey(TEXT("ArrowLeft"), 1, 8));
 	TestFalse(TEXT("Tab is not the input's"), Instance->EditKey(TEXT("Tab"), 0, 8));
 	TestEqual(TEXT("the selection"), Instance->GetSelectedText(), FString(TEXT("i")));

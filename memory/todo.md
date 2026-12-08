@@ -39,9 +39,10 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   (a `<textarea>` that has the page's focus while a TextInput has the scene's: `input`, a
   composition's end, keys; Safari's after-the-fact repeat left out); (2, in since 2026-12-08: `runtime.rs:
   a_text_input_is_typed_into`, `smoke.c`, web `browser.mjs`) the box at the caret
-  (`Instance::caret_place`, `zuri_instance_caret`, web `instance.caret()`); (3) Unity
-  (TouchScreenKeyboard, `Input.imeCompositionMode` / `compositionString`); (4) Unreal (the
-  virtual keyboard, the text input method system).
+  (`Instance::caret_place`, `zuri_instance_caret`, web `instance.caret()`); (3, 4: the owner's
+  choice, 2026-12-08, documented only: neither can be tried on this Mac, no phone, no input
+  method's session) Unity's and Unreal's READMEs give recipes (TouchScreenKeyboard and the Input
+  System's IME calls at `TryGetCaret`; a hidden `UEditableText` at `GetCaret`). All stages in.
 - Gamepad listeners, all four stages in (the owner's choice, 2026-12-08; Rive's read that day: rive-runtime
   `gamepad_listener_group.cpp`, `listener_input_type_gamepad.cpp`, `gamepad_batch.cpp`,
   `standard_gamepad.hpp`; copies in `target/scratch/rive-src/gamepad/`): (1, in since 2026-12-08) the runtime: a
