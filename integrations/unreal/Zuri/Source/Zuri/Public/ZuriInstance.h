@@ -309,6 +309,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Zuri|Input")
 	bool IsTyping() const;
 
+	/**
+	 * Where the caret of the TextInput that has the focus is on the texture, as last drawn: its top's x and y and its
+	 * height, in the texture's pixels (where an input method's window goes). False where none has the focus.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Zuri|Input")
+	bool GetCaret(FVector2D& Position, float& Height);
+
 	/** Text typed, or pasted, into the TextInput that has the focus, in place of what is selected there. False where none has it, or none of it fits. The widget does this. */
 	UFUNCTION(BlueprintCallable, Category = "Zuri|Input")
 	bool TypeText(const FString& Text);

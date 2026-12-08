@@ -1120,6 +1120,7 @@ fn a_text_input_is_typed_into() {
     let count = |px: &[u8], rgb: [u8; 3]| px.chunks(4).filter(|p| p[3] > 60 && (0..3).all(|c| (p[c] > 150) == (rgb[c] > 150))).count();
     // A press on it (before any frame is drawn): the focus, and what is typed is its text, and
     // the view model's.
+    assert_eq!(inst.caret_place(), None, "no focus, no caret");
     inst.pointer(Pointer::Down, 15.0, 20.0);
     inst.pointer(Pointer::Up, 15.0, 20.0);
     assert_eq!(inst.focused(), Some("field"));
@@ -1128,6 +1129,10 @@ fn a_text_input_is_typed_into() {
     assert_eq!(inst.string("name"), Some("hello"));
     let px = frame(&mut inst, 200, 60);
     assert!(count(&px, [255, 0, 0]) > 0 && count(&px, [255, 255, 255]) > 0, "a caret and the letters");
+    // Where its caret is on the surface (drawn at the artboard's size): after the letters, in the
+    // field's line, as tall as it.
+    let [x, y, h] = inst.caret_place().unwrap();
+    assert!(x > 40.0 && x < 160.0 && (8.0..20.0).contains(&y) && (15.0..30.0).contains(&h), "{x} {y} {h}");
     // Shift and the arrows select (drawn behind the letters); a copy has what is selected.
     assert!(inst.key_with("ArrowLeft", true, SHIFT, META) && inst.key_with("ArrowLeft", true, SHIFT, META));
     assert_eq!(inst.selected_text(), "lo");
@@ -1136,6 +1141,8 @@ fn a_text_input_is_typed_into() {
     assert!(inst.key_with("Backspace", true, 0, META) && !inst.key_with("Enter", true, 0, META));
     inst.advance(0.0);
     assert_eq!(inst.string("name"), Some("hel"));
+    drop(frame(&mut inst, 200, 60));
+    assert!(inst.caret_place().unwrap()[0] < x, "back with the letters");
     // Set from outside, it is typed into afresh, from its start.
     assert!(inst.set_string("name", "abc"));
     inst.advance(0.0);

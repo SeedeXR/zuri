@@ -558,6 +558,22 @@ pub unsafe extern "C" fn zuri_instance_selected_text(inst: *mut ZuriInstance, bu
     guard(0, || inst.as_mut().map_or(0, |i| str_out(&i.inst.selected_text(), buf, cap)))
 }
 
+/// Where the caret of the TextInput that has the focus is on the surface (as last drawn): its
+/// top's x and y and its height, in the surface's pixels, where a host puts an input method's
+/// window. False where none has the focus (any of the three may be NULL).
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_caret(inst: *mut ZuriInstance, out_x: *mut f32, out_y: *mut f32, out_height: *mut f32) -> bool {
+    guard(false, || {
+        let Some(place) = inst.as_mut().and_then(|i| i.inst.caret_place()) else { return false };
+        for (to, value) in [(out_x, place[0]), (out_y, place[1]), (out_height, place[2])] {
+            if !to.is_null() {
+                *to = value;
+            }
+        }
+        true
+    })
+}
+
 /// A gamepad came: the host's number for it (`id`), whether it is laid out as the standard
 /// gamepad (W3C's), its `button_count` buttons' values (0 to 1) and `axis_count` axes' (-1 to 1).
 /// `gamepad` Listeners of one connected hear it (while the focus is on their target).

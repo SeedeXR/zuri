@@ -270,9 +270,12 @@ namespace Zuri.Tests
         {
             // typing.zur: `field`, a TextInput with a Focus.
             ZuriPlayer player = Play("typing.zur");
-            Assert.IsFalse(player.Typing || player.TypeText("x"));
+            Assert.IsFalse(player.Typing || player.TypeText("x") || player.TryGetCaret(out _, out _, out _));
             Assert.IsTrue(player.Focus("field") && player.Typing);
             Assert.IsTrue(player.TypeText("hi"));
+            player.Tick(0f);
+            // (The field's font is a Devanagari subset: "hi" has no glyphs there and takes no room.)
+            Assert.IsTrue(player.TryGetCaret(out float x, out float y, out float height) && x >= 5f && y >= 5f && height > 10f, "the caret, in the field: " + x + ", " + y + ", " + height);
             Assert.IsTrue(player.EditKey("ArrowLeft", 1), "Shift and an arrow select");
             Assert.IsFalse(player.EditKey("Tab", 0), "Tab is not the input's");
             Assert.AreEqual("i", player.SelectedText());

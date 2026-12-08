@@ -408,6 +408,13 @@ namespace Zuri
         /// <summary>Whether a TextInput in the scene has the focus: send it what is typed with <see cref="TypeText"/> (for example from <c>Keyboard.onTextInput</c>), and show a keyboard on the screen.</summary>
         public bool Typing => _instance != null && _instance.Typing();
 
+        /// <summary>Where the caret of the TextInput that has the focus is on <see cref="Texture"/> (see <see cref="ZuriInstance.TryGetCaret"/>).</summary>
+        public bool TryGetCaret(out float x, out float y, out float height)
+        {
+            (x, y, height) = (0f, 0f, 0f);
+            return _instance != null && _instance.TryGetCaret(out x, out y, out height);
+        }
+
         /// <summary>Text typed or pasted into the TextInput that has the focus. False where none has it.</summary>
         public bool TypeText(string text)
         {

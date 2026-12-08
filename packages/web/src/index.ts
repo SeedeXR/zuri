@@ -569,6 +569,13 @@ export class Instance {
     return this.runtime.string((b, c) => this.x.zuri_instance_selected_text(this.handle, b, c));
   }
 
+  /** Where the caret of the TextInput that has the focus is on the canvas, as last drawn: its top's x and y and its height, in the canvas's pixels; null where none has the focus. */
+  caret(): [number, number, number] | null {
+    const [x, s] = [this.x, this.scratch];
+    if (!x.zuri_instance_caret?.(this.handle, s, s + 4, s + 8)) return null;
+    return [...this.f32().slice(0, 3)] as [number, number, number];
+  }
+
   /**
    * A gamepad came, for the scene's `gamepad` Listeners: your number for it, whether it is the
    * standard gamepad (the Gamepad API's `mapping === 'standard'`), its buttons' values (0 to 1)
@@ -1051,6 +1058,9 @@ export class ZuriPlayer {
    * while the player plays and is not muted; and whether a pause or muting has stopped them. */
   private loops = new Map<number, { volume: number; pitch: number }>();
   private silenced = false;
+  private paused = false;
+  /** The page's focus follows the scene's, and the hidden text box the caret, at each frame drawn. */
+  private atCaret?: () => void;
   /** Keep the sounds of the file's events quiet (what plays over and over stops, and plays again when unmuted). */
   get muted(): boolean {
     return this.quiet;
@@ -1058,7 +1068,7 @@ export class ZuriPlayer {
   set muted(on: boolean) {
     this.quiet = on;
     if (on) this.hush();
-    else if (this.running) this.resound();
+    else if (!this.paused) this.resound();
   }
   /** What the scene plays over and over stops, to sound again. */
   private hush(): void {
@@ -1178,14 +1188,25 @@ export class ZuriPlayer {
     canvas.addEventListener('mousedown', (e) => instance.typing() && e.preventDefault(), { signal });
     signal.addEventListener('abort', () => typist.remove());
     // The page's focus follows the scene's: into the box for a TextInput, back to the element
-    // when it has gone (a press elsewhere, Tab). The box stands at the canvas, where an input
-    // method shows what it composes.
+    // when it has gone (a press elsewhere, Tab).
     let leaving = false;
+    // (At the caret, as tall as its line: where an input method shows what it composes. At the
+    // canvas's corner where the caret's place is not known yet.)
+    const place = () => {
+      const [r, at] = [canvas.getBoundingClientRect(), instance.caret() ?? [0, 0, 0]];
+      const k = r.width / canvas.width;
+      Object.assign(typist.style, { left: `${r.left + at[0] * k}px`, top: `${r.top + at[1] * k}px`, height: `${Math.max(1, at[2] * k)}px` });
+    };
+    // (At each frame drawn the page's focus follows the scene's too: one that code, a Listener or
+    // the machine moved; and the box, the caret.)
+    this.atCaret = () => {
+      sync();
+      if (typist.matches(':focus')) place();
+    };
     const sync = () => {
       const [on, here] = [instance.typing(), typist.matches(':focus')];
       if (on && !here) {
-        const r = canvas.getBoundingClientRect();
-        Object.assign(typist.style, { left: `${r.left}px`, top: `${r.top}px` });
+        place();
         typist.focus({ preventScroll: true });
       } else if (!on && here) {
         // (Back to the element, where it can have the page's focus: from one without `tabindex`,
@@ -1292,7 +1313,8 @@ export class ZuriPlayer {
     // tells the keyboard from it): Listeners give focus then.
     const enter = (e: Event) => {
       const from = (e as FocusEvent).relatedTarget;
-      if (from instanceof Node && focused.matches(':focus-visible') && !instance.focused()) {
+      // (Not from its own text box: Tab out of the scene from a TextInput leaves it.)
+      if (from instanceof Node && from !== typist && focused.matches(':focus-visible') && !instance.focused()) {
         instance.focusNext(!!(focused.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING));
       }
     };
@@ -1333,6 +1355,8 @@ export class ZuriPlayer {
     this.stale = false;
     const pixels = instance.render(canvas.width, canvas.height, { fit: options.fit, align: options.align, background: options.background });
     this.ctx.putImageData(new ImageData(pixels as Uint8ClampedArray<ArrayBuffer>, canvas.width, canvas.height), 0, 0);
+    // (The hidden text box follows the caret as it is drawn.)
+    this.atCaret?.();
     if (instance.shaderRequests().length) {
       this.shaders ??= new ShaderHost(this.file);
       this.shaders.update(instance);
@@ -1402,6 +1426,7 @@ export class ZuriPlayer {
     if (this.running) return;
     this.running = true;
     this.last = 0;
+    this.paused = false;
     if (!this.quiet) this.resound();
     const tick = (now: number) => {
       // Clamp so a background tab does not resume with one enormous step.
@@ -1417,6 +1442,7 @@ export class ZuriPlayer {
   pause(): void {
     this.running = false;
     cancelAnimationFrame(this.frame);
+    this.paused = true;
     this.hush();
   }
 

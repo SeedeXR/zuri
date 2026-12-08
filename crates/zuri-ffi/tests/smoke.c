@@ -155,9 +155,10 @@ int main(int argc, char **argv) {
         zuri_instance_gamepad_disconnected(inst, 7);
         CHECK(!zuri_instance_gamepad_update(inst, 7, &axis, &at, &value, 1));
     }
-    /* No TextInput here: nothing is typed into, no key is taken, nothing is selected. */
+    /* No TextInput here: nothing is typed into, no key is taken, nothing is selected, no caret. */
     CHECK(!zuri_instance_typing(inst) && !zuri_instance_type_text(inst, "x", 1) && zuri_instance_selected_text(inst, NULL, 0) == 0);
     CHECK(!zuri_instance_edit_key(inst, "ArrowLeft", 9, 1, 8) && !zuri_instance_typing(NULL) && !zuri_instance_type_text(NULL, "x", 1));
+    CHECK(!zuri_instance_caret(inst, NULL, NULL, NULL) && !zuri_instance_caret(NULL, NULL, NULL, NULL));
     /* Fit and alignment travel in one argument; values this runtime does not know fall back. */
     CHECK(zuri_instance_render(inst, px, W, H, ZURI_FIT_SCALE_DOWN | ZURI_ALIGN_BOTTOM_RIGHT, 0, false));
     CHECK(zuri_instance_render(inst, px, W, H, 0xffffu, 0, false));

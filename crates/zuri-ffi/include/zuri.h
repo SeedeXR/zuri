@@ -229,6 +229,10 @@ bool zuri_instance_typing(const ZuriInstance *inst);
 bool zuri_instance_edit_key(ZuriInstance *inst, const char *key, size_t key_len, uint8_t mods, uint8_t system);
 bool zuri_instance_type_text(ZuriInstance *inst, const char *text, size_t text_len);
 size_t zuri_instance_selected_text(ZuriInstance *inst, char *buf, size_t cap);
+/* Where the caret of the TextInput that has the focus is on the surface, as last drawn: its top's
+ * x and y and its height, in the surface's pixels (where a host puts an input method's window).
+ * False where none has the focus; any of the three may be NULL. */
+bool zuri_instance_caret(ZuriInstance *inst, float *out_x, float *out_y, float *out_height);
 /* Gamepads, for the scene's `gamepad` Listeners (heard from the focus outwards, as Rive's).
  * gamepad_connected: one came, by the host's number for it (id), whether it is laid out as the
  * standard gamepad (W3C's), its buttons' values (0 to 1) and axes' (-1 to 1). gamepad_update:

@@ -5,6 +5,33 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 16:27:18 - Session 5 (continued): text input on phones and IME, stage 2 (the box at the caret)
+
+**Done.** `Instance::caret_place()` (the TextInput that has the focus, a nested one's too: its
+caret's top x and y and its height on the surface, through the editor's view; laid out first
+where it was focused since), kept as `caret` by `lay_input` (the caret outline's corners);
+`zuri_instance_caret`; web `instance.caret()` (into the scratch memory), Unity
+`ZuriInstance.TryGetCaret` / `ZuriPlayer.TryGetCaret`, Unreal `UZuriInstance::GetCaret`. The web
+player puts its hidden box at the caret, as tall as its line, at each frame drawn, where an input
+method shows what it composes; at each frame too the page's focus follows the scene's (code, a
+Listener, the machine).
+
+**Reviews.** Ponytail, taken: the caret read into the scratch memory, a stale comment, the caret's
+place from its outline. Code review (high), taken: the box followed only presses and keys (now
+each frame); Tab out of the scene from a TextInput pulled the focus back in (the element's
+`focus` handler ignores its own box); a TextInput just focused had another's caret (laid out
+first); Unity and Unreal had no wrapper (they have); and, from stage 3's sound loops, unmuting a
+player driven by `tick` alone never brought its loops back (only `pause` holds them now).
+
+**Verified.** `runtime.rs: a_text_input_is_typed_into` (none without the focus; after the letters,
+in the line, as tall; back with Backspace), `smoke.c`, web `browser.mjs` (the box at the caret
+and following it; focused from code), Unity `Player_TypesIntoATextInput`'s caret, Unreal
+`Zuri.Typing`'s (in the field: their font is a Devanagari subset, so "hi" takes no room, which the
+first run's "after the letters" missed); `verify-engines.sh` exit 0 (Unity 27, 8 + 8; Unreal 15),
+`verify.sh` exit 0 (lite 95,949).
+
+---
+
 ## 2026-12-08 16:13:51 - Session 5 (continued): text input on phones and IME, stage 1 (the web's hidden text box)
 
 **Owner's choice** after the audio gaps (stage 3, f5ec002, in CI): text input on phones and with

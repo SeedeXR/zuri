@@ -518,6 +518,20 @@ namespace Zuri
             return typing;
         }
 
+        /// <summary>
+        /// Where the caret of the TextInput that has the focus is on the texture, as last drawn: its
+        /// top's x and y and its height, in the texture's pixels (where an input method's window
+        /// goes). False where none has the focus.
+        /// </summary>
+        public bool TryGetCaret(out float x, out float y, out float height)
+        {
+            float a = 0, b = 0, h = 0;
+            bool found = ZuriNative.zuri_instance_caret(Ptr, &a, &b, &h);
+            GC.KeepAlive(this);
+            (x, y, height) = (a, b, h);
+            return found;
+        }
+
         /// <summary>Text typed, or pasted, into the TextInput that has the focus, in place of what is selected there. False where none has it, or none of it fits.</summary>
         public bool TypeText(string text)
         {

@@ -37,8 +37,9 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
 - Text input on phones and with input methods (the owner's choice, 2026-12-08), in stages: (1, in
   since 2026-12-08: web `browser.mjs`, `examples/field.json`) the web player's hidden text box
   (a `<textarea>` that has the page's focus while a TextInput has the scene's: `input`, a
-  composition's end, keys; Safari's after-the-fact repeat left out); (2) the box at the caret
-  (an input method's window beside it: the caret's place from the runtime); (3) Unity
+  composition's end, keys; Safari's after-the-fact repeat left out); (2, in since 2026-12-08: `runtime.rs:
+  a_text_input_is_typed_into`, `smoke.c`, web `browser.mjs`) the box at the caret
+  (`Instance::caret_place`, `zuri_instance_caret`, web `instance.caret()`); (3) Unity
   (TouchScreenKeyboard, `Input.imeCompositionMode` / `compositionString`); (4) Unreal (the
   virtual keyboard, the text input method system).
 - Gamepad listeners, all four stages in (the owner's choice, 2026-12-08; Rive's read that day: rive-runtime

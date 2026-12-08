@@ -523,6 +523,15 @@ bool UZuriInstance::IsTyping() const
 	return zuri_instance_typing(Handle.Get());
 }
 
+bool UZuriInstance::GetCaret(FVector2D& Position, float& Height)
+{
+	float X = 0.0f, Y = 0.0f;
+	Height = 0.0f;
+	const bool bFound = zuri_instance_caret(Handle.Get(), &X, &Y, &Height);
+	Position = FVector2D(X, Y);
+	return bFound;
+}
+
 bool UZuriInstance::TypeText(const FString& Text)
 {
 	const FTCHARToUTF8 Utf8Text(*Text);

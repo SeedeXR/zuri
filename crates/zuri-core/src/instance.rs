@@ -362,6 +362,9 @@ pub struct Instance {
     /// where it is (it blinks from then).
     #[cfg(feature = "text")]
     editing: Option<(u32, crate::edit::Editing, f64)>,
+    /// Where its caret was laid out, in its own space: across, its top and its bottom.
+    #[cfg(feature = "text")]
+    caret: [f32; 3],
     /// What a `stopPropagation` press holds till it is let go: nothing in it hears the pointer.
     // ponytail: a Layout under it may still scroll with the press (of this artboard, or of a
     // nested one that took the press before the hold: it follows the drag till the release);
@@ -478,6 +481,8 @@ impl Instance {
             focus_copy: 0,
             #[cfg(feature = "text")]
             editing: None,
+            #[cfg(feature = "text")]
+            caret: [0.0; 3],
             claim: None,
             shades: ab.nodes.iter().any(|n| n.ty == t::SHADER_PAINT),
             short: false,
@@ -2904,6 +2909,25 @@ impl Instance {
         nest.and_then(|nest| nest.1.get(self.focus_copy)).is_some_and(Instance::typing)
     }
 
+    /// Where the caret of the TextInput that has the focus is on the surface, as last laid out
+    /// and drawn: its top's x and y and its height, in the surface's pixels (a host puts an input
+    /// method's window there). None where none has the focus.
+    pub fn caret_place(&mut self) -> Option<[f32; 3]> {
+        #[cfg(feature = "text")]
+        if let Some(inst) = self.editor() {
+            let n = inst.editing.as_ref().expect("an editor edits").0;
+            // (One focused since it was last laid out is laid out now: its caret is where it is.)
+            if inst.geo[n as usize].is_none() {
+                inst.lay_input(n);
+            }
+            let m = inst.view.mul(&inst.world[n as usize]);
+            let [x, top, bottom] = inst.caret;
+            let (a, b) = (m.apply(pt(x, top)), m.apply(pt(x, bottom)));
+            return Some([a.x, a.y, ((b.x - a.x).powi(2) + (b.y - a.y).powi(2)).sqrt()]);
+        }
+        None
+    }
+
     /// What is selected in the TextInput that has the focus, for a copy (none where it is
     /// `obscured`, as Rive's).
     pub fn selected_text(&mut self) -> String {
@@ -3083,6 +3107,10 @@ impl Instance {
                 selection.extend(bar(places.stops[from].0, end, line));
                 from = to.max(from + 1);
             }
+        }
+        // (Where its caret is, for a host: its outline's first corner and the one below it.)
+        if let [geom::El::M(a), _, geom::El::L(b), ..] = caret[..] {
+            self.caret = [a.x, a.y, b.y];
         }
         let ab = self.def();
         let kids: Vec<(u32, u16)> = ab.nodes[n as usize].children.iter().map(|c| (*c, ab.nodes[*c as usize].ty)).collect();
