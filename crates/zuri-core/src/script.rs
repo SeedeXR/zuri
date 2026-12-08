@@ -2,7 +2,8 @@
 //! is loaded, and an instance runs it in a VM of its own, every call within a time limit
 //! and the VM within a memory limit. What crosses between Zuri and a script is a `Value`,
 //! copied in and out: a script never holds a reference into the scene. With
-//! `scripting-isolated`, Luau runs inside a WebAssembly sandbox instead (`isolated`).
+//! `scripting-isolated`, Luau runs inside a WebAssembly sandbox instead (`isolated`); with
+//! `scripting-hosted` (the web), in one the host gives.
 
 #[cfg(feature = "scripting")]
 use std::sync::atomic::Ordering;
@@ -15,12 +16,12 @@ use std::{collections::HashMap, time::Instant};
 #[cfg(feature = "scripting")]
 use mlua::{Function, Lua, LuaOptions, StdLib, Table, VmState};
 
-#[cfg(feature = "scripting-isolated")]
+#[cfg(guest)]
 mod isolated;
 /// What runs an instance's scripts: Luau in the sandbox, where the build has it, or Luau.
-#[cfg(feature = "scripting-isolated")]
+#[cfg(guest)]
 pub(crate) use isolated::Vm as Scripts;
-#[cfg(not(feature = "scripting-isolated"))]
+#[cfg(not(guest))]
 pub(crate) use Vm as Scripts;
 
 /// What a script is given and gives back.
@@ -102,11 +103,11 @@ pub fn signed(name: &str, code: &str) -> Vec<u8> {
 }
 
 /// Bytecode of `source`, or Luau's word on why it does not compile.
-#[cfg(not(feature = "scripting-isolated"))]
+#[cfg(not(guest))]
 pub fn compile(source: &str) -> Result<Vec<u8>, String> {
     luau_compile(source)
 }
-#[cfg(feature = "scripting-isolated")]
+#[cfg(guest)]
 pub use isolated::compile;
 
 #[cfg(feature = "scripting")]
@@ -407,11 +408,19 @@ impl Vm {
             state.set("live", true)
         })();
         self.counted();
+        // (Outside an action, the view model is none: so whatever comes of this one.)
+        let rest = |lua: &Lua| {
+            let _ = (state.set("live", false), state.set("kinds", lua.create_table().ok()));
+        };
         if let Err(e) = laid {
+            rest(&self.lua);
             self.said(format!("{name}: {method}: {e}"));
             return;
         }
-        let Some(this) = self.this(user, name, bytecode, inputs, allowed) else { return };
+        let Some(this) = self.this(user, name, bytecode, inputs, allowed) else {
+            rest(&self.lua);
+            return;
+        };
         self.timed();
         let out = (|| {
             let called = match this.get::<Option<Function>>(method)? {
@@ -428,8 +437,7 @@ impl Vm {
             }
             called
         })();
-        // (Outside an action, the view model is none.)
-        let _ = (state.set("live", false), state.set("kinds", self.lua.create_table().ok()));
+        rest(&self.lua);
         self.counted();
         if let Err(e) = out {
             let off = self.timed_out(user);
@@ -518,7 +526,7 @@ pub fn serve(request: &[u8]) -> Vec<u8> {
 /// feed it; to call it with the view model (an action: `Board`).
 const COMPILE: u8 = 0;
 const CALL: u8 = 1;
-#[cfg(feature = "scripting-isolated")]
+#[cfg(guest)]
 const FEED: u8 = 2;
 const ACT: u8 = 3;
 
@@ -552,7 +560,7 @@ impl Out {
             Some(Value::Text(text)) => (self.u8(3), self.str(text)).1,
         }
     }
-    #[cfg(feature = "scripting-isolated")]
+    #[cfg(guest)]
     fn inputs(&mut self, inputs: &[(Arc<str>, Value)]) {
         self.u32(inputs.len() as u32);
         for (field, value) in inputs {
@@ -560,7 +568,7 @@ impl Out {
             self.value(Some(value));
         }
     }
-    #[cfg(feature = "scripting-isolated")]
+    #[cfg(guest)]
     fn board(&mut self, values: &[(Arc<str>, u8, Value)]) {
         self.u32(values.len() as u32);
         for (field, kind, value) in values {

@@ -22,6 +22,9 @@ scripting = ["dep:mlua", "dep:ed25519-compact"]
 # in place of native Luau: a bug in Luau stays inside. Larger and slower; off by default.
 # (docs/dev/scripting.md, "Isolated".) With `scripting` as well, this one runs them.
 scripting-isolated = ["dep:wasmtime", "dep:ed25519-compact"]
+# The same guest, in a sandbox the host gives (the web: the page runs luau-guest.wasm), reached
+# through imports from `zuri` (docs/dev/scripting.md, "On the web"). For wasm32-unknown-unknown.
+scripting-hosted = ["dep:ed25519-compact"]
 
 [dependencies]
 # (`unbounded_depth`: a source nests as deep as a file may; `json::shallow` bounds it.)

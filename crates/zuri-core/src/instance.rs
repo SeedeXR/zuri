@@ -1701,8 +1701,9 @@ impl Instance {
         let Some((used, bytecode)) = ab.uses.get(i).and_then(|used| Some((used, file.scripts.get(&used.script)?))) else { return t };
         let (name, user, inputs) = (file.objects[used.script as usize].str(p::NAME).unwrap_or("script"), ab.binds.len() + i, self.script_inputs(&used.inputs));
         let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
-        if vm.out_of_frame() {
-            self.dirty = true;
+        // (One that waited a frame is asked the next whatever is spent: none is starved.)
+        if let Some((.., waited)) = self.judged.get_mut(&user).filter(|last| vm.out_of_frame() && !last.2) {
+            (*waited, self.dirty) = (true, true);
             return t;
         }
         if self.judged.get(&user).is_some_and(|(seen, ..)| *seen != inputs) {
@@ -2051,7 +2052,12 @@ impl Instance {
             l = ab.nodes[l as usize].parent;
         }
         let tall = l != NONE && self.tall(l);
-        if l == NONE || tall != (self.u(n, p::MULTILINE) != 0) || self.driven(l) || self.editing.as_ref().is_none_or(|e| e.0 != n) {
+        if l == NONE
+            || tall != (self.u(n, p::MULTILINE) != 0)
+            || self.driven(l)
+            || self.u(l, p::INTERACTIVE) == 0
+            || self.editing.as_ref().is_none_or(|e| e.0 != n)
+        {
             return false;
         }
         if self.geo[n as usize].is_none() {

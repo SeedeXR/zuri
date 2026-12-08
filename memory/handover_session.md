@@ -5,6 +5,36 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 00:37:41 - Session 5 (continued): scripting past converters, stage 6 (the web)
+
+**Done.** Every web build but the lite runs a file's scripts in a sandbox of the page's
+(`scripting-hosted`): the same `luau-guest.wasm` as the isolated build, reached through imports
+from `zuri` (`script_guest`, `script_ask`, `script_answer`, `script_drop`, `script_clock`), its
+host side `packages/web`'s `Sandbox` (the guest compiled the first time a file needs it, each
+instance's scripts in a guest of their own with WASI's clock, zeros for random bytes, nothing
+else). `isolated.rs` is two guests behind one `Vm`: wasmtime's (`mod sandbox`) and the host's
+(`mod hosted`), and `now()` for each (wasm32-unknown-unknown has no clock); `cfg(guest)` for
+either. `Runtime.open(bytes)` loads a file, readying the sandbox where the load says it has none
+yet; `Runtime.scripts()` readies it at once (for the synchronous `load` and `compile`). The
+player opens so; the editor readies it at startup (a failure leaves the editor working).
+`luau-guest.wasm` is copied into `dist/` and exported. Stage 5 (the hosts' builds) was found
+done for the desktop libraries; what is left of it needs toolchains not on this Mac. Stage 4 (a
+node that draws, a layout, a path effect) is next.
+
+**Reviews.** Ponytail, taken: no deadline in the import (a page cannot keep one), `instantiate`
+inlined, the editor test's default guest, `cfg(guest)`. Code review (high), taken: an Action's
+view model reset on every path (an early return left it live); the lite gets no sandbox (none
+fetched); the editor starts without one where it will not load; a scripted ease that waited a
+frame is asked the next (none starved); a guest that would not start says so (not "not yet");
+`keep_caret` leaves a Layout that is not `interactive`. Documented, not changed: the editor
+build's `compile` needs `scripts()` first for a script (its error says so); compiling a script on
+the web is not bounded (Luau's compiler has no interrupt: a page may use a Worker).
+
+**Verified.** `runtime.test.mjs` (Node: refused before the sandbox, then a converter with an
+input and a `print` run in it; the lite refuses and fetches nothing), `browser.mjs` (Chrome, a
+player on the main thread: the converter's value), native and isolated suites; the guest rebuilt
+and checked. Untested: the starved ease's next-frame turn.
+
 ## 2026-12-09 00:16:11 - Session 5 (continued): scripting past converters, stage 3 (an interpolator)
 
 **Done.** A Key or a Transition may name a `script` (Rive's interpolator): its `transform(t)`

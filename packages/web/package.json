@@ -17,7 +17,8 @@
     "./zuri.wasm": "./dist/zuri.wasm",
     "./zuri-lite.wasm": "./dist/zuri-lite.wasm",
     "./zuri-editor.wasm": "./dist/zuri-editor.wasm",
-    "./zuri-shaped.wasm": "./dist/zuri-shaped.wasm"
+    "./zuri-shaped.wasm": "./dist/zuri-shaped.wasm",
+    "./luau-guest.wasm": "./dist/luau-guest.wasm"
   },
   "files": ["dist", "README.md"],
   "publishConfig": { "access": "public" },

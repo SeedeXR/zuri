@@ -729,10 +729,10 @@ The **view model** is the contract between a scene and the app that hosts it.
   Actions and `emit` an Event. That is how a scene tells the host that its data changed.
   It runs once a frame, before the layers; a trigger it fires is heard on the next frame.
 - A Bind's value can go through a **script**, a converter written in Luau (a build of
-  Zuri with scripting: the `zuri` command, the desktop editor's build and the engine
-  plugins' desktop libraries; not the lite build or the web packages' players yet, which
-  refuse a file with a script; the web package's editor build (`zuri-editor.wasm`) and the editor's preview
-  load it and run none, showing the value unconverted;
+  Zuri with scripting: the `zuri` command, the desktop editor's build, the engine
+  plugins' desktop libraries and every web build but the lite (in the page's sandbox,
+  since 2026-12-09: see the web package's Scripts); the lite build refuses a file with a
+  script;
   [the design](../dev/scripting.md)):
   ```json
   { "type": "ScriptAsset", "name": "lives", "code": "return function(context) return { convert = function(self, n) return tostring(n) .. ' lives' end } end" },

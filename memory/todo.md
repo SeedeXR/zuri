@@ -70,8 +70,13 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   name; paths into nested view models, lists, images: later); (3, in since 2026-12-08:
   `a_script_eases_a_key_and_a_fade`) an interpolator (`transform`) of a Key or a
   Transition's fade (Rive's `transformValue(from, to, t)`: later, if a file needs it); (4) a node that draws, a layout, a path effect, each with
-  what it needs of the scene; (5) the hosts' builds with scripting (the engine plugins'
-  others, mobile); (6) the web's WASI build, and the editor's preview.
+  what it needs of the scene (after 6); (5) the hosts' builds with scripting: the desktop
+  libraries have it (Unity's three, Unreal's Mac and Win64, since 2026-12-02); left: Unreal's
+  Linux (Luau against libstdc++ in Unreal's libc++ link), the mobile and WebGL builds, whose
+  toolchains are not on this Mac (not verifiable here); (6, in since 2026-12-09:
+  `runtime.test.mjs`, `browser.mjs`) the web: every build but the lite runs scripts in the
+  page's sandbox (`scripting-hosted`: the same `luau-guest.wasm`, through imports from `zuri`;
+  `Runtime.open` / `Runtime.scripts()`), the editor's preview too.
 - Text input on phones and with input methods (the owner's choice, 2026-12-08), in stages: (1, in
   since 2026-12-08: web `browser.mjs`, `examples/field.json`) the web player's hidden text box
   (a `<textarea>` that has the page's focus while a TextInput has the scene's: `input`, a

@@ -26,6 +26,8 @@ flac = ["dep:claxon"]
 scripting = ["zuri-core/scripting"]
 # The same, with Luau in a WebAssembly sandbox (docs/dev/scripting.md, "Isolated").
 scripting-isolated = ["zuri-core/scripting-isolated"]
+# The same, in the host's sandbox: the web's builds (docs/dev/scripting.md, "On the web").
+scripting-hosted = ["zuri-core/scripting-hosted"]
 
 [dependencies]
 zuri-core = { workspace = true }

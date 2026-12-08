@@ -1,10 +1,17 @@
-//! `cfg(scripts)` where a build runs scripts, natively or isolated; and with
+//! `cfg(scripts)` where a build runs scripts, natively or in a guest (`cfg(guest)`: isolated, or
+//! the host's); and with
 //! `scripting-isolated`, the Luau guest precompiled for Pulley (docs/dev/scripting.md, "Isolated").
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rustc-check-cfg=cfg(scripts)");
-    if ["CARGO_FEATURE_SCRIPTING", "CARGO_FEATURE_SCRIPTING_ISOLATED"].iter().any(|f| std::env::var_os(f).is_some()) {
+    println!("cargo::rustc-check-cfg=cfg(guest)");
+    let on = |feature: &str| std::env::var_os(feature).is_some();
+    if ["CARGO_FEATURE_SCRIPTING", "CARGO_FEATURE_SCRIPTING_ISOLATED", "CARGO_FEATURE_SCRIPTING_HOSTED"].iter().any(|f| on(f)) {
         println!("cargo::rustc-cfg=scripts");
+    }
+    // (`guest`: the scripts run in a guest, wasmtime's or the host's.)
+    if on("CARGO_FEATURE_SCRIPTING_ISOLATED") || on("CARGO_FEATURE_SCRIPTING_HOSTED") {
+        println!("cargo::rustc-cfg=guest");
     }
     #[cfg(feature = "scripting-isolated")]
     isolated();

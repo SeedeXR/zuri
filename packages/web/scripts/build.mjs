@@ -118,11 +118,13 @@ mkdirSync(dist, { recursive: true });
 // its fields and checks compiled out: 97,323) and Rive's order of asking (the wait and a plain
 // Condition's test shared by the two passes over a step's transitions): 97,510.
 const LITE_LIMIT = 97_900; // bytes, brotli: a tripwire, not the budget (100 KB)
+// Every build but the lite runs scripts in the page's sandbox (`scripting-hosted`:
+// luau-guest.wasm, copied beside them, fetched when a file first has a script).
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
-  ['zuri.wasm', []],
-  ['zuri-editor.wasm', ['--features', 'json,shaping']],
-  ['zuri-shaped.wasm', ['--features', 'shaping']],
+  ['zuri.wasm', ['--features', 'scripting-hosted']],
+  ['zuri-editor.wasm', ['--features', 'json,shaping,scripting-hosted']],
+  ['zuri-shaped.wasm', ['--features', 'shaping,scripting-hosted']],
 ];
 // The wasm goes to npm: cargo-ship.sh keeps the build machine's paths out of it, and checks.
 const ship = join(repo, 'scripts', 'cargo-ship.sh');
@@ -159,6 +161,8 @@ for (const [name, flags] of variants) {
     process.exit(1);
   }
 }
+// The scripts' sandbox, beside the builds that use it (as committed: scripts/build-luau-guest.sh).
+copyFileSync(join(repo, 'crates', 'zuri-core', 'luau-guest.wasm'), join(dist, 'luau-guest.wasm'));
 // Through node, not node_modules/.bin/tsc: that is a shell script, which Windows cannot spawn.
 execFileSync(process.execPath, [join(pkg, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', pkg], { cwd: pkg, stdio: 'inherit' });
 console.log('built dist/');

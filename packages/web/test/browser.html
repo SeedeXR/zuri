@@ -374,6 +374,28 @@
       field.destroy();
     }
 
+    // A file with a script plays, its script run in the page's sandbox (luau-guest.wasm, which the
+    // player's runtime fetches as the file first needs it), here on the main thread.
+    {
+      const { loadRuntime } = await import('../dist/index.js');
+      const editor = await loadRuntime(new URL('../dist/zuri-editor.wasm', import.meta.url));
+      await editor.scripts();
+      const code = JSON.stringify('return function(context) return { convert = function(self, n) return n * 2 end } end');
+      const zur = editor.compile(`{ "zuri": 1, "children": [ { "type": "ScriptAsset", "name": "twice", "code": ${code} },
+        { "type": "Artboard", "width": 10, "height": 10, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "n", "valueType": "number", "value": 3 },
+            { "type": "Property", "name": "out", "valueType": "string" } ] },
+          { "type": "Text", "children": [ { "type": "Bind", "source": "n", "property": "text", "script": "twice" },
+            { "type": "Bind", "source": "out", "property": "text", "direction": "toSource" } ] } ] } ] }`);
+      const canvas = document.createElement('canvas');
+      document.body.append(canvas);
+      const scripted = await ZuriPlayer.create(canvas, { src: zur, autoplay: false });
+      scripted.instance.advance(0);
+      out.scripted = [scripted.instance.getString('out'), scripted.instance.scriptMessages()];
+      scripted.destroy();
+      canvas.remove();
+    }
+
     // A sound outlives the player that started it: destroying one does not close the output.
     sound.destroy();
     players.splice(players.indexOf(sound), 1);

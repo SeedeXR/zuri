@@ -13,6 +13,7 @@ import { ensureName, removeWithDependents, rename, uniqueName } from './refs.ts'
 import { GEOMETRY_TYPES, canParent, classOf, isAsset, isGlobal, makeSchema, playChoices, propDef, refCandidates, resolveRef } from './schema.ts';
 
 const runtime = await loadRuntime(new URL(import.meta.resolve('@seedexr/zuri/zuri-editor.wasm')));
+await runtime.scripts();
 const schema = makeSchema(runtime.schema());
 const example = (name: string): Node[] => fromSource(readFileSync(new URL(`../../../../examples/${name}.json`, import.meta.url), 'utf8'));
 const compiles = (roots: readonly Node[]) => runtime.compile(toSource(roots));

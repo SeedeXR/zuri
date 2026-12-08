@@ -162,7 +162,7 @@ Where a host says it:
 | Rust | `File::set_scripts(SCRIPTS_*)` | `File::trust_script_key([u8; 32])` |
 | Unity | the `ZuriAsset`'s Scripts field, or `ZuriFile.SetScripts(ZuriScripts)` | its Trusted Script Keys, or `ZuriFile.TrustScriptKey(hex)` |
 | Unreal | the `UZuriFile`'s Scripts property, or `SetScripts(EZuriScripts)` | its Trusted Script Keys, or `TrustScriptKey(hex)` |
-| Web | `file.setScripts('off' \| 'source' \| 'signed')` | `file.trustScriptKey(hex)` (the web builds have no scripting yet: none runs) |
+| Web | `file.setScripts('off' \| 'source' \| 'signed')` | `file.trustScriptKey(hex)` |
 
 Tests: `features.rs: a_host_says_which_scripts_run` (each choice; another key; a change
 after signing), `render.rs: a_key_signs_scripts_that_a_host_then_runs_alone` (`keygen`,
@@ -192,7 +192,7 @@ frame late than a frame be late (a game at 60 fps might give scripts 4 ms).
 | C ABI | `zuri_file_set_script_limits(file, call_ms, frame_ms, memory_mb)` | |
 | Unity | `ZuriFile.SetScriptLimits(callMs, frameMs, memoryMb)` | the `ZuriAsset`'s Script Call Ms, Script Frame Ms, Script Memory Mb |
 | Unreal | `UZuriFile::SetScriptLimits` | `ScriptCallMs`, `ScriptFrameMs`, `ScriptMemoryMb` |
-| Web | `file.setScriptLimits({ callMs, frameMs, memoryMb })` | (no scripting yet) |
+| Web | `file.setScriptLimits({ callMs, frameMs, memoryMb })` | (a call past its time limit ends in the guest, by Luau: the page cannot stop one) |
 
 Tests: `features.rs: a_host_sets_how_long_and_how_much_scripts_may_take` (a call of 20 ms;
 a frame of 1 ms in which one of two Binds converts and the other the next frame, and, its
@@ -295,7 +295,20 @@ Then an interpolator (built 2026-12-08): a Key's or a Transition's `script`, who
 frame's time for scripts, at a constant rate): `features.rs: a_script_eases_a_key_and_a_fade`.
 Keys and Transitions are `uses` too.
 
+## On the web (built 2026-12-09)
+
+`scripting-hosted`: the web's builds but the lite run the same guest the isolated build does,
+`luau-guest.wasm`, in a sandbox the page gives (`packages/web`: `Sandbox`), reached through what
+`zuri-core` imports from `zuri` (`script_guest`, `script_ask`, `script_answer`, `script_drop`,
+`script_clock`: `script/isolated.rs`, `hosted`). The page compiles the guest the first time a
+file needs it (`Runtime.open`, or `Runtime.scripts()`), each instance's scripts in a guest of
+their own with WASI's clock, zeros for random bytes and nothing else. What wasmtime's epochs do
+in the isolated build (a deadline past Luau's own) a page cannot: a guest runs to the end of a
+call, and Luau's interrupt, in the guest, is what ends a script past its time limit (code that
+Luau does not interrupt, a long `string.rep`, or compiling a source, runs on). `runtime.test.mjs` (Node) and
+`browser.mjs` (Chrome, on the main thread) run a converter so. The editor readies its sandbox
+at startup (`apps/editor/src/runtime.ts`).
+
 Not yet: a script `into` a nested artboard or on a list's `count`, the host's own time
-limit, the hosts (the engine plugins and the web packages are built without scripting:
-a native library grows by about 940 KB with it, and links the system C++ runtime), the editor's preview (its wasm has none), then a node that draws, a layout, a path effect, the web build, and
-the importer's answer for a `.riv`'s scripts.
+limit, the hosts that run none (Unreal's Linux library, the mobile and WebGL builds), a node
+that draws, a layout, a path effect, and the importer's answer for a `.riv`'s scripts.

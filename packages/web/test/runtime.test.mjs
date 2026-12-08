@@ -469,3 +469,28 @@ test('a gamepad is heard by gamepad Listeners: gamepadConnected, gamepadUpdate, 
     assert.equal(inst.gamepadUpdate(3, [{ axis: true, index: 0, value: 0.5 }]), false);
   }
 });
+
+test('a script runs in the page\'s sandbox, fetched when a file first has one', async () => {
+  // A converter doubles `n` (3) on its way to a text, which `out` reads back; its input `k` adds.
+  const code = JSON.stringify('return function(context) return { convert = function(self, n) print("hi") return n * 2 + self.k end } end');
+  // (The editor's build checks what it compiles: its sandbox readied first.)
+  await editor.scripts();
+  const zur = editor.compile(`{ "zuri": 1, "children": [ { "type": "ScriptAsset", "name": "twice", "code": ${code} },
+    { "type": "Artboard", "width": 10, "height": 10, "children": [
+      { "type": "ViewModel", "children": [ { "type": "Property", "name": "n", "valueType": "number", "value": 3 },
+        { "type": "Property", "name": "out", "valueType": "string" } ] },
+      { "type": "Text", "name": "t", "children": [
+        { "type": "Bind", "source": "n", "property": "text", "script": "twice", "children": [ { "type": "ScriptInput", "name": "k", "value": 1 } ] },
+        { "type": "Bind", "source": "out", "property": "text", "direction": "toSource" } ] } ] } ] }`);
+  const runtime = await loadRuntime(new URL('../dist/zuri.wasm', import.meta.url));
+  // (Loaded as it is, before the sandbox: refused, saying so.)
+  assert.throws(() => runtime.load(zur), /no script sandbox/);
+  const instance = (await runtime.open(zur)).instantiate();
+  instance.advance(0);
+  assert.equal(instance.getString('out'), '7');
+  assert.deepEqual(instance.scriptMessages(), ['print: hi']);
+  // The lite runs none: it refuses such a file, and has no sandbox to ready (none is fetched).
+  const lite = await loadRuntime(new URL('../dist/zuri-lite.wasm', import.meta.url), new URL('./nowhere.wasm', import.meta.url));
+  await lite.scripts();
+  await assert.rejects(lite.open(zur));
+});

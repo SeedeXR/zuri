@@ -91,10 +91,10 @@ function view(bytes: Bytes): Uint8Array {
   return ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : new Uint8Array(bytes);
 }
 
-async function instantiate(source: WasmSource): Promise<Exports> {
-  const exportsOf = (r: WebAssembly.Instance | WebAssembly.WebAssemblyInstantiatedSource) => ('instance' in r ? r.instance : r).exports as unknown as Exports;
-  if (source instanceof WebAssembly.Module) return exportsOf(await WebAssembly.instantiate(source, {}));
-  if (isBytes(source)) return exportsOf(await WebAssembly.instantiate(view(source) as BufferSource, {}));
+/** A wasm module, from where `source` says. */
+async function compile(source: WasmSource): Promise<WebAssembly.Module> {
+  if (source instanceof WebAssembly.Module) return source;
+  if (isBytes(source)) return WebAssembly.compile(view(source) as BufferSource);
   let pending: Response | Promise<Response>;
   if (typeof source === 'string' || source instanceof URL) {
     const url = new URL(source, typeof location === 'undefined' ? import.meta.url : location.href);
@@ -103,7 +103,7 @@ async function instantiate(source: WasmSource): Promise<Exports> {
       // variable so bundlers targeting the browser do not try to resolve it.
       const fs = 'node:fs/promises';
       const { readFile } = await import(/* @vite-ignore */ /* webpackIgnore: true */ fs);
-      return exportsOf(await WebAssembly.instantiate(await readFile(url), {}));
+      return WebAssembly.compile(await readFile(url));
     }
     pending = fetch(url);
   } else {
@@ -112,10 +112,106 @@ async function instantiate(source: WasmSource): Promise<Exports> {
   const response = await pending;
   if (!response.ok) throw new Error(`Zuri: could not fetch the wasm runtime (${response.status} ${response.url})`);
   try {
-    return exportsOf(await WebAssembly.instantiateStreaming(response.clone(), {}));
+    return await WebAssembly.compileStreaming(response.clone());
   } catch {
     // Servers that do not send application/wasm cannot stream-compile.
-    return exportsOf(await WebAssembly.instantiate(await response.arrayBuffer(), {}));
+    return WebAssembly.compile(await response.arrayBuffer());
+  }
+}
+
+type GuestExports = { memory: WebAssembly.Memory; _initialize(): void; zuri_buffer(n: number): number; zuri_serve(): bigint };
+
+/**
+ * The scripts' sandbox, for a build that runs them (it imports `zuri.script_*`): Luau in
+ * `luau-guest.wasm`, a module of its own, compiled the first time a file needs it; each
+ * instance's scripts in a guest of their own, given the time, zeros for random bytes and
+ * nothing else of the page (docs/dev/scripting.md, "On the web"). A page cannot stop a guest
+ * mid-call: Luau's own time limit, in the guest, ends a script that runs on.
+ */
+class Sandbox {
+  /** The runtime's memory, where requests are read from and answers written to. */
+  memory?: WebAssembly.Memory;
+  module?: WebAssembly.Module;
+  private guests = new Map<number, { x: GuestExports; answer?: Uint8Array }>();
+  private next = 1;
+  private loading?: Promise<void>;
+  constructor(private readonly source: WasmSource) {}
+
+  /** Compiled, once (a failed fetch is tried again by the next file that needs it). */
+  ready(): Promise<void> {
+    const loading = (this.loading ??= compile(this.source).then((module) => void (this.module = module)));
+    loading.catch(() => {
+      if (this.loading === loading) this.loading = undefined;
+    });
+    return loading;
+  }
+
+  imports(): WebAssembly.Imports {
+    return {
+      zuri: {
+        script_guest: () => this.make(),
+        script_ask: (guest: number, at: number, len: number) => this.ask(guest, at, len),
+        script_answer: (guest: number, to: number) => this.answer(guest, to),
+        script_drop: (guest: number) => void this.guests.delete(guest),
+        script_clock: () => performance.now(),
+      },
+    };
+  }
+
+  /** A new guest's number; 0 where there is no module yet, -1 where one would not start. */
+  private make(): number {
+    if (!this.module) return 0;
+    let memory: WebAssembly.Memory | undefined;
+    const at = () => new DataView((memory as WebAssembly.Memory).buffer);
+    // WASI's, as for a process given no files and no environment: anything else fails as for
+    // a file that is not there (8); an exit throws.
+    const imports: Record<string, Record<string, (...args: number[]) => number>> = {};
+    for (const { module, name, kind } of WebAssembly.Module.imports(this.module)) {
+      if (kind === 'function') (imports[module] ??= {})[name] = () => 8;
+    }
+    const wasi = (imports.wasi_snapshot_preview1 ??= {});
+    const start = performance.now();
+    Object.assign(wasi, {
+      clock_time_get: (_clock: number, _precision: number, to: number) => (at().setBigUint64(to, BigInt(Math.round((performance.now() - start) * 1e6)), true), 0),
+      environ_sizes_get: (count: number, size: number) => (at().setUint32(count, 0, true), at().setUint32(size, 0, true), 0),
+      random_get: (to: number, len: number) => (new Uint8Array((memory as WebAssembly.Memory).buffer, to, len).fill(0), 0),
+      proc_exit: (code: number) => {
+        throw new Error(`the guest exited (${code})`);
+      },
+    });
+    try {
+      const x = new WebAssembly.Instance(this.module, imports).exports as unknown as GuestExports;
+      memory = x.memory;
+      x._initialize();
+      const guest = this.next++;
+      this.guests.set(guest, { x });
+      return guest;
+    } catch {
+      return -1;
+    }
+  }
+
+  /** Asks `guest` the `len` bytes at `at`: the answer's length, or -1 (it is done with) where it throws. */
+  private ask(guest: number, at: number, len: number): number {
+    const held = this.guests.get(guest);
+    if (!held || !this.memory) return -1;
+    try {
+      const to = held.x.zuri_buffer(len) >>> 0;
+      new Uint8Array(held.x.memory.buffer, to, len).set(new Uint8Array(this.memory.buffer, at >>> 0, len));
+      const back = BigInt.asUintN(64, held.x.zuri_serve());
+      const answer = new Uint8Array(held.x.memory.buffer, Number(back >> 32n), Number(back & 0xffffffffn)).slice();
+      held.answer = answer;
+      return answer.length;
+    } catch {
+      this.guests.delete(guest);
+      return -1;
+    }
+  }
+
+  private answer(guest: number, to: number): void {
+    const held = this.guests.get(guest);
+    if (held?.answer && this.memory) new Uint8Array(this.memory.buffer, to >>> 0, held.answer.length).set(held.answer);
+    if (held) held.answer = undefined;
   }
 }
 
@@ -126,10 +222,18 @@ let shared: Promise<Runtime> | undefined;
  * loaded once and shared. Pass a URL, bytes, a `Response` or a compiled module to choose
  * another build (`zuri-lite.wasm`, `zuri-editor.wasm`, `zuri-shaped.wasm`) or to control hosting.
  */
-export function loadRuntime(wasm?: WasmSource): Promise<Runtime> {
-  if (wasm !== undefined) return instantiate(wasm).then((x) => new Runtime(x));
+export function loadRuntime(wasm?: WasmSource, sandbox: WasmSource = new URL('./luau-guest.wasm', import.meta.url)): Promise<Runtime> {
+  const made = async (source: WasmSource) => {
+    // (A sandbox for a build that runs scripts: the lite asks for none.)
+    const module = await compile(source);
+    const scripts = WebAssembly.Module.imports(module).some((i) => i.module === 'zuri') ? new Sandbox(sandbox) : undefined;
+    const x = (await WebAssembly.instantiate(module, scripts?.imports() ?? {})).exports as unknown as Exports;
+    if (scripts) scripts.memory = x.memory;
+    return new Runtime(x, scripts);
+  };
+  if (wasm !== undefined) return made(wasm);
   if (!shared) {
-    const loading = (shared = instantiate(new URL('./zuri.wasm', import.meta.url)).then((x) => new Runtime(x)));
+    const loading = (shared = made(new URL('./zuri.wasm', import.meta.url)));
     // A failed load (network blip) must not be what every later call gets.
     loading.catch(() => {
       if (shared === loading) shared = undefined;
@@ -140,7 +244,10 @@ export function loadRuntime(wasm?: WasmSource): Promise<Runtime> {
 
 export class Runtime {
   /** @internal */
-  constructor(readonly x: Exports) {
+  constructor(
+    readonly x: Exports,
+    private readonly sandbox?: Sandbox,
+  ) {
     if (x.zuri_abi_version() !== 3) throw new Error('Zuri: the wasm runtime does not match this version of the package');
   }
 
@@ -192,6 +299,29 @@ export class Runtime {
       return copy;
     } finally {
       this.x.zuri_free(outLen, 4);
+    }
+  }
+
+  /**
+   * Ready the scripts' sandbox (`luau-guest.wasm`, fetched and compiled once), so that `load`
+   * and `compile` take a file with scripts as they are: what `open` does where a file needs it.
+   * A build that runs no scripts (the lite) has nothing to ready.
+   */
+  scripts(): Promise<void> {
+    return this.sandbox?.ready() ?? Promise.resolve();
+  }
+
+  /**
+   * Parse a `.zur` file, as `load` does, readying the scripts' sandbox first where the file
+   * has scripts and the build runs them (`luau-guest.wasm`, fetched the first time).
+   */
+  async open(bytes: Bytes): Promise<ZuriFile> {
+    try {
+      return this.load(bytes);
+    } catch (e) {
+      if (!this.sandbox || this.sandbox.module || !String(e).includes('no script sandbox (yet)')) throw e;
+      await this.sandbox.ready();
+      return this.load(bytes);
     }
   }
 
@@ -263,9 +393,7 @@ export class ZuriFile {
 
   /**
    * Which of this file's scripts may run: none, those from source (the default), or only
-   * those signed (`zuri sign`) by a key trusted with `trustScriptKey`. The web builds have
-   * no scripting yet, so none runs whatever this says; it is here so that a page says the
-   * same as a native host.
+   * those signed (`zuri sign`) by a key trusted with `trustScriptKey`. (The lite runs none.)
    */
   setScripts(scripts: 'off' | 'source' | 'signed'): void {
     if (!SCRIPTS.includes(scripts)) throw new Error(`no such choice of scripts: ${scripts}`);
@@ -711,7 +839,7 @@ export class Instance {
 
   /**
    * What the instance's scripts said since the last call (an error, a call past its time
-   * limit, what one printed), oldest first. The web builds have no scripting yet: none.
+   * limit, what one printed), oldest first. (The lite runs none: none.)
    */
   scriptMessages(): string[] {
     const { x } = this;
@@ -1096,7 +1224,7 @@ export class ZuriPlayer {
           return r.arrayBuffer();
         })
       : src;
-    const file = (await runtime).load(await bytes);
+    const file = await (await runtime).open(await bytes);
     await file.decodeImages();
     const instance = file.instantiate(options.artboard);
     instance.play(options.play);

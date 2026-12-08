@@ -70,6 +70,7 @@ check(same(r.kept, [true, false, true]), `nor does it take the page's focus from
 check(r.typedAway === true, 'a press off the field takes the focus from the text box');
 check(r.cancelled === 0, `a sound stopped before it could start does not start: ${r.cancelled}`);
 check(same(r.looped, [2, true, [true, false]]), `a sound played twice as fast, over and over, and stopped by its id (not by another's): ${JSON.stringify(r.looped)}`);
+check(r.scripted?.[0] === '6', `a file with a script plays, the script run in the page's sandbox: ${JSON.stringify(r.scripted)}`);
 check(r.elementBackground[3] === 255, '<zuri-player> loads and renders');
 check(r.destroyed, 'pause() stops the loop and destroy() releases without error');
 console.log('browser checks passed');

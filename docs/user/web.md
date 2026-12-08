@@ -227,9 +227,17 @@ bytes as base64.
 
 ## Scripts
 
-The web builds have no scripting yet: a file with a script is refused by the players and
-loaded, without running it, by the editor build. A page can still say what it would let
-run, as a native host does: `file.setScripts('off' | 'source' | 'signed')` and
+Every web build but the lite runs a file's Luau scripts (2026-12-09), in a sandbox of the page's:
+`luau-guest.wasm`, beside the builds, which the runtime fetches and compiles the first time a
+file has a script (`runtime.open(bytes)` loads a file so, readying the sandbox where it needs
+one; `runtime.scripts()` readies it at once, for `load` and `compile`, which are synchronous and
+refuse a file with a script before it is ready, saying so). Each instance's scripts run in a
+guest of their own, given the time and nothing else of the page; a page cannot stop a guest in
+the middle of a call, so Luau's own time limit, in the guest, ends a script that runs on (and
+compiling a script, which Luau does not interrupt, takes as long as it takes: a page that opens
+files it does not trust may want them in a Worker). The editor build's `compile`, synchronous,
+needs `await runtime.scripts()` first for source with a script, and says so. The lite runs
+none, and refuses such a file. A page says what it lets run, as a native host does: `file.setScripts('off' | 'source' | 'signed')` and
 `file.trustScriptKey(publicKeyHex)` (see [the design](../dev/scripting.md#a-hosts-policy)),
 and its limits, `file.setScriptLimits({ callMs, frameMs, memoryMb })`
 ([budgets](../dev/scripting.md#time-and-memory-budgets)).
