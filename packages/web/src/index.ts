@@ -221,17 +221,21 @@ let shared: Promise<Runtime> | undefined;
  * Load the wasm runtime. With no argument the default player build next to this module is
  * loaded once and shared. Pass a URL, bytes, a `Response` or a compiled module to choose
  * another build (`zuri-lite.wasm`, `zuri-editor.wasm`, `zuri-shaped.wasm`) or to control hosting.
+ * `sandbox` is where `luau-guest.wasm` is (default: beside this module); given, the runtime is
+ * one of its own, not the shared one.
  */
-export function loadRuntime(wasm?: WasmSource, sandbox: WasmSource = new URL('./luau-guest.wasm', import.meta.url)): Promise<Runtime> {
+export function loadRuntime(wasm?: WasmSource, sandbox?: WasmSource): Promise<Runtime> {
   const made = async (source: WasmSource) => {
     // (A sandbox for a build that runs scripts: the lite asks for none.)
     const module = await compile(source);
-    const scripts = WebAssembly.Module.imports(module).some((i) => i.module === 'zuri') ? new Sandbox(sandbox) : undefined;
+    const guest = sandbox ?? new URL('./luau-guest.wasm', import.meta.url);
+    const scripts = WebAssembly.Module.imports(module).some((i) => i.module === 'zuri') ? new Sandbox(guest) : undefined;
     const x = (await WebAssembly.instantiate(module, scripts?.imports() ?? {})).exports as unknown as Exports;
     if (scripts) scripts.memory = x.memory;
     return new Runtime(x, scripts);
   };
-  if (wasm !== undefined) return made(wasm);
+  // (A sandbox of its own is a runtime of its own: the shared one has the default.)
+  if (wasm !== undefined || sandbox !== undefined) return made(wasm ?? new URL('./zuri.wasm', import.meta.url));
   if (!shared) {
     const loading = (shared = made(new URL('./zuri.wasm', import.meta.url)));
     // A failed load (network blip) must not be what every later call gets.

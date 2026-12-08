@@ -501,4 +501,9 @@ test('a script runs in the page\'s sandbox, fetched when a file first has one', 
   const lite = await loadRuntime(new URL('../dist/zuri-lite.wasm', import.meta.url), new URL('./nowhere.wasm', import.meta.url));
   await lite.scripts();
   await assert.rejects(lite.open(zur));
+  // A sandbox given is a runtime's own: not the shared one, which keeps the default.
+  const shared = await loadRuntime();
+  const own = await loadRuntime(undefined, new URL('../dist/luau-guest.wasm', import.meta.url));
+  assert.ok(own !== shared && (await loadRuntime()) === shared);
+  await own.scripts();
 });

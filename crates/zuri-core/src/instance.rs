@@ -210,7 +210,19 @@ struct Measured {
     size: (f32, f32),
     told: Option<(f32, f32)>,
     inputs: crate::script::Inputs,
-    waited: bool,
+    waited: u64,
+}
+
+/// Whether a script's call is put off, with the frame's time for scripts spent: yes, but for
+/// one put off in a frame before `now` (none is starved); `waited` is the frame it was first
+/// put off in (0: none), so within a frame it is put off alike.
+#[cfg(scripts)]
+fn put_off(waited: &mut u64, now: u64) -> bool {
+    let off = *waited == 0 || *waited == now;
+    if off {
+        *waited = now;
+    }
+    off
 }
 
 pub struct Instance {
@@ -358,10 +370,13 @@ pub struct Instance {
     #[cfg(scripts)]
     fed: Vec<Option<Vec<Held>>>,
     /// Per script use (a Condition's or an Action's, by its `self`'s number): its inputs as
-    /// they were last set on its `self`; for a Condition, what it last said, and whether it was
-    /// not asked in the frame before (a frame's time for scripts spent).
+    /// they were last set on its `self`; for a Condition, what it last said; and the frame its
+    /// call was put off in, a frame's time for scripts spent (0: none; see `put_off`).
     #[cfg(scripts)]
-    judged: std::collections::HashMap<usize, (crate::script::Inputs, bool, bool)>,
+    judged: std::collections::HashMap<usize, (crate::script::Inputs, bool, u64)>,
+    /// The frames advanced: when a script's call was put off (`put_off`).
+    #[cfg(scripts)]
+    frame: u64,
     /// What each ScriptedNode's script drew this frame, by node.
     #[cfg(scripts)]
     pub(crate) drawn: std::collections::HashMap<u32, Vec<crate::script::Drawn>>,
@@ -520,6 +535,8 @@ impl Instance {
             fed: ab.binds.iter().map(|_| None).collect(),
             #[cfg(scripts)]
             judged: std::collections::HashMap::new(),
+            #[cfg(scripts)]
+            frame: 0,
             #[cfg(scripts)]
             drawn: std::collections::HashMap::new(),
             #[cfg(scripts)]
@@ -905,8 +922,11 @@ impl Instance {
         // file needs it.
         self.reported = self.events.len();
         #[cfg(scripts)]
-        if let Some(vm) = self.scripts.as_mut() {
-            vm.new_frame();
+        {
+            self.frame += 1;
+            if let Some(vm) = self.scripts.as_mut() {
+                vm.new_frame();
+            }
         }
         let image_gen = self.file.image_gen.load(std::sync::atomic::Ordering::Relaxed);
         // (An Image of no size of its own is as large as its pixels, which a Layout measures.)
@@ -1712,16 +1732,17 @@ impl Instance {
         let (script, user) = (used.script, ab.binds.len() + c.slot);
         let (name, inputs) = (file.objects[script as usize].str(p::NAME).unwrap_or("script"), self.script_inputs(&used.inputs));
         let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
-        let last = self.judged.get_mut(&user);
-        if let Some((_, said, waited)) = last.filter(|last| vm.out_of_frame() && !last.2) {
-            (*waited, self.dirty) = (true, true);
-            return *said;
+        if let Some((_, said, waited)) = self.judged.get_mut(&user).filter(|_| vm.out_of_frame()) {
+            if put_off(waited, self.frame) {
+                self.dirty = true;
+                return *said;
+            }
         }
         if self.judged.get(&user).is_some_and(|(seen, ..)| *seen != inputs) {
             vm.feed(user, name, &inputs);
         }
         let holds = vm.call(user, name, bytecode, &inputs, "evaluate", Value::Bool(false), &|| file.may_run(script)) == Some(Value::Bool(true));
-        self.judged.insert(user, (inputs, holds, false));
+        self.judged.insert(user, (inputs, holds, 0));
         holds
     }
 
@@ -1740,22 +1761,24 @@ impl Instance {
                 self.drawn.remove(&n);
                 continue;
             }
-            // (Active while it may run: one the host keeps off draws nothing and settles.)
-            any |= file.may_run(used.script).is_ok();
             let (name, user, inputs) =
                 (file.objects[used.script as usize].str(p::NAME).unwrap_or("script"), ab.binds.len() + i, self.script_inputs(&used.inputs));
             let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
             // (With the frame's time for scripts spent, it shows what it drew last, and draws
             // the next frame whatever is spent: none is starved.)
-            if let Some((.., waited)) = self.judged.get_mut(&user).filter(|last| vm.out_of_frame() && !last.2) {
-                *waited = true;
-                continue;
+            if let Some((.., waited)) = self.judged.get_mut(&user).filter(|_| vm.out_of_frame()) {
+                if put_off(waited, self.frame) {
+                    any = true;
+                    continue;
+                }
             }
             if self.judged.get(&user).is_some_and(|(seen, ..)| *seen != inputs) {
                 vm.feed(user, name, &inputs);
             }
             let drawn = vm.draw(user, name, bytecode, &inputs, dt, &|| file.may_run(used.script));
-            self.judged.insert(user, (inputs, false, false));
+            // (Active while it runs: one the host keeps off draws nothing and settles.)
+            any |= !vm.off(user);
+            self.judged.insert(user, (inputs, false, 0));
             self.drawn.insert(n, drawn);
         }
         any
@@ -1773,9 +1796,11 @@ impl Instance {
         let (used, bytecode) = ab.uses.get(i).and_then(|used| Some((used, file.scripts.get(&used.script)?)))?;
         let (name, user, inputs) = (file.objects[used.script as usize].str(p::NAME).unwrap_or("script"), ab.binds.len() + i, self.script_inputs(&used.inputs));
         let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
-        if let Some(m) = self.measured.get_mut(&n).filter(|m| resize.is_none() && vm.out_of_frame() && !m.waited) {
-            (m.waited, self.moved) = (true, true);
-            return Some(m.size);
+        if let Some(m) = self.measured.get_mut(&n).filter(|_| resize.is_none() && vm.out_of_frame()) {
+            if put_off(&mut m.waited, self.frame) {
+                self.moved = true;
+                return Some(m.size);
+            }
         }
         if self.judged.get(&user).is_some_and(|(seen, ..)| *seen != inputs) {
             vm.feed(user, name, &inputs);
@@ -1783,9 +1808,9 @@ impl Instance {
         let size = vm.size(user, name, bytecode, &inputs, resize, &|| file.may_run(used.script));
         if resize.is_none() {
             let m = self.measured.entry(n).or_default();
-            (m.size, m.inputs, m.waited) = (size.unwrap_or_default(), inputs.clone(), false);
+            (m.size, m.inputs, m.waited) = (size.unwrap_or_default(), inputs.clone(), 0);
         }
-        self.judged.insert(user, (inputs, false, false));
+        self.judged.insert(user, (inputs, false, 0));
         size
     }
 
@@ -1808,13 +1833,13 @@ impl Instance {
         }
         let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
         if let (Some((_, made)), Some((.., waited))) = (kept, self.judged.get_mut(&user)) {
-            if vm.out_of_frame() && !*waited {
-                (*waited, self.dirty) = (true, true);
+            if vm.out_of_frame() && put_off(waited, self.frame) {
+                self.dirty = true;
                 return made.clone();
             }
         }
         let made = vm.effect(user, name, bytecode, &inputs, &verbs, &|| file.may_run(used.script));
-        self.judged.insert(user, (inputs, false, false));
+        self.judged.insert(user, (inputs, false, 0));
         self.effected.insert(c, (verbs, made.clone()));
         made
     }
@@ -1832,15 +1857,17 @@ impl Instance {
         let (name, user, inputs) = (file.objects[used.script as usize].str(p::NAME).unwrap_or("script"), ab.binds.len() + i, self.script_inputs(&used.inputs));
         let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
         // (One that waited a frame is asked the next whatever is spent: none is starved.)
-        if let Some((.., waited)) = self.judged.get_mut(&user).filter(|last| vm.out_of_frame() && !last.2) {
-            (*waited, self.dirty) = (true, true);
-            return t;
+        if let Some((.., waited)) = self.judged.get_mut(&user).filter(|_| vm.out_of_frame()) {
+            if put_off(waited, self.frame) {
+                self.dirty = true;
+                return t;
+            }
         }
         if self.judged.get(&user).is_some_and(|(seen, ..)| *seen != inputs) {
             vm.feed(user, name, &inputs);
         }
         let eased = vm.call(user, name, bytecode, &inputs, "transform", Value::Number(f64::from(t)), &|| file.may_run(used.script));
-        self.judged.insert(user, (inputs, false, false));
+        self.judged.insert(user, (inputs, false, 0));
         match eased {
             Some(Value::Number(n)) if n.is_finite() => n as f32,
             _ => t,
@@ -1867,7 +1894,7 @@ impl Instance {
             vm.feed(user, name, &inputs);
         }
         vm.act(user, name, bytecode, &inputs, &mut board, &|| file.may_run(used.script));
-        self.judged.insert(user, (inputs, false, false));
+        self.judged.insert(user, (inputs, false, 0));
         for (field, value) in board.writes {
             let Some(k) = ab.vm.iter().position(|def| *def.name == *field) else { continue };
             let (def, now) = (&ab.vm[k], &mut self.vm[k]);

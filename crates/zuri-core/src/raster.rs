@@ -82,6 +82,9 @@ pub struct Raster {
     h: usize,
     scissor: [i32; 4],
     acc: Vec<f32>,
+    /// Per row of the last coverage, a byte per `TILE` pixels: 1 where an edge crossed it
+    /// (elsewhere the coverage is that of the tile's first pixel, all across).
+    touched: Vec<u8>,
     mask: Vec<u8>,
     tmp: Vec<u8>,
     /// Each clip's mask (of its box), and the scissor as it was before the clip narrowed it.
@@ -114,6 +117,8 @@ impl Mask {
 
 /// How many rows a fill covers at a time (see `fill`).
 const BAND: usize = 64;
+/// The width of a row's tiles that coverage marks where an edge crosses (`Raster::touched`).
+const TILE: usize = 16;
 
 #[inline]
 fn div255(x: u32) -> u32 {
@@ -197,38 +202,51 @@ impl Raster {
     /// wound the other way is a hole, or nothing), 3 the same counter-clockwise (clockwise
     /// under a mirror: see `Instance::rule`).
     fn coverage(&mut self, cs: &[Contour], ox: f32, oy: f32, rw: usize, rh: usize, rule: u32) {
-        let stride = rw + 2;
+        let (stride, tiles) = (rw + 2, rw / TILE + 1);
         self.acc.clear();
         self.acc.resize(stride * rh, 0.0);
+        self.touched.clear();
+        self.touched.resize(tiles * rh, 0);
         for c in cs {
             let n = c.pts.len();
             for i in 0..n {
                 let (a, b) = (c.pts[i], c.pts[(i + 1) % n]);
-                edge(&mut self.acc, rw, rh, P { x: a.x - ox, y: a.y - oy }, P { x: b.x - ox, y: b.y - oy });
+                edge(&mut self.acc, &mut self.touched, rw, rh, P { x: a.x - ox, y: a.y - oy }, P { x: b.x - ox, y: b.y - oy });
             }
         }
         self.mask.clear();
         self.mask.resize(rw * rh, 0);
+        let cover = |sum: f32| {
+            let cov = match rule {
+                1 => {
+                    let t = crate::geom::wrap(sum.abs(), 2.0);
+                    if t > 1.0 {
+                        2.0 - t
+                    } else {
+                        t
+                    }
+                }
+                // (Wound clockwise on the screen, down being down, the sum is below 0.)
+                2 => (-sum).clamp(0.0, 1.0),
+                3 => sum.clamp(0.0, 1.0),
+                _ => sum.abs().min(1.0),
+            };
+            (cov * 255.0 + 0.5) as u8
+        };
+        // A row's tiles an edge crossed are summed pixel by pixel; the rest are what the sum
+        // is there (no edge adds to it), all across.
         for y in 0..rh {
             let mut sum = 0.0f32;
             let (row, out) = (&self.acc[y * stride..y * stride + rw], &mut self.mask[y * rw..(y + 1) * rw]);
-            for (a, m) in row.iter().zip(out) {
-                sum += a;
-                let cov = match rule {
-                    1 => {
-                        let t = crate::geom::wrap(sum.abs(), 2.0);
-                        if t > 1.0 {
-                            2.0 - t
-                        } else {
-                            t
-                        }
-                    }
-                    // (Wound clockwise on the screen, down being down, the sum is below 0.)
-                    2 => (-sum).clamp(0.0, 1.0),
-                    3 => sum.clamp(0.0, 1.0),
-                    _ => sum.abs().min(1.0),
-                };
-                *m = (cov * 255.0 + 0.5) as u8;
+            for (t, (cells, out)) in row.chunks(TILE).zip(out.chunks_mut(TILE)).enumerate() {
+                if self.touched[y * tiles + t] == 0 {
+                    out.fill(cover(sum));
+                    continue;
+                }
+                for (a, m) in cells.iter().zip(out) {
+                    sum += a;
+                    *m = cover(sum);
+                }
             }
         }
     }
@@ -303,6 +321,10 @@ impl Raster {
             }
             let clip = self.clips.last().map(|clip| &clip.0);
             let w = self.w;
+            // Where coverage is as it came (no blur), a tile no edge crossed is one value all
+            // across: none is passed over, and all of an opaque color, over, is copied in.
+            let (sparse, tiles) = (r == 0 && inner.is_none(), rw / TILE + 1);
+            let whole = solid.filter(|c| c[3] == 255 && blend == 0 && clip.is_none());
             for y in band..end {
                 let mrow = &self.mask[(y - ry0) as usize * rw + (x0 - rx0) as usize..][..(x1 - x0) as usize];
                 let drow = y as usize * w + x0 as usize;
@@ -316,63 +338,83 @@ impl Raster {
                     }
                     Paint::Solid(_) => (0.0, 0.0, 0.0, 0.0),
                 };
-                for (i, m) in mrow.iter().enumerate() {
-                    let mut m = *m as u32;
-                    if let Some(u) = under {
-                        m = div255(m * u[i] as u32);
+                let touched = &self.touched[(y - ry0) as usize * tiles..][..tiles];
+                for at in (0..mrow.len()).step_by(TILE) {
+                    let end = (at + TILE).min(mrow.len());
+                    if sparse && touched[at / TILE] == 0 && (mrow[at] == 0 || mrow[at] == 255 && whole.is_some()) {
+                        if let (255, Some(c)) = (mrow[at], whole) {
+                            px[(drow + at) * 4..(drow + end) * 4].as_chunks_mut::<4>().0.fill(c);
+                        }
+                        // (Stepped as the pixels it passes over would be: the same sums.)
+                        for _ in at..end {
+                            lx += dx;
+                            ly += dy;
+                        }
+                        continue;
                     }
-                    if m != 0 {
-                        let src = match (solid, paint) {
-                            (Some(c), _) => c,
-                            (_, Paint::Gradient { p0, p1, radius, .. }) => {
-                                let t = match radius {
-                                    Some(r) => ((lx - p0.x).powi(2) + (ly - p0.y).powi(2)).sqrt() / r.max(1e-6),
-                                    None => {
-                                        let (gx, gy) = (p1.x - p0.x, p1.y - p0.y);
-                                        ((lx - p0.x) * gx + (ly - p0.y) * gy) / (gx * gx + gy * gy).max(1e-12)
-                                    }
-                                };
-                                // Dither: the ramp keeps 8 fractional bits, and where a pixel sits
-                                // decides which way it rounds; without it a slow ramp shows as
-                                // bands. The threshold steps by an irrational-like amount along
-                                // both axes (as interleaved gradient noise does), so every row and
-                                // column of an axis-aligned gradient averages right; a Bayer matrix
-                                // does not, and draws lines. Both steps are odd, so a row or a
-                                // column meets all 256 thresholds. One threshold for all four
-                                // channels keeps color <= alpha; a whole value never changes.
-                                let d = ((x0 as u32 + i as u32) * 143 + y as u32 * 79) as u16 & 255;
-                                self.lut[(t.clamp(0.0, 1.0) * 255.0 + 0.5) as usize].map(|c| ((c + d) >> 8) as u8)
-                            }
-                            (_, Paint::Image { px: img, w: iw, h: ih, slice, .. }) => {
-                                // ponytail: two `stretch` calls per pixel. Work out a row's y once
-                                // (when the box is not rotated) if large sliced panels show up in a profile.
-                                let (sx, sy) = match slice {
-                                    Some([x, y]) => (stretch(lx, *x, *iw as f32), stretch(ly, *y, *ih as f32)),
-                                    None => (lx, ly),
-                                };
-                                let c = sample(img, *iw as usize, *ih as usize, sx, sy);
-                                [div255(c[0] as u32 * op) as u8, div255(c[1] as u32 * op) as u8, div255(c[2] as u32 * op) as u8, div255(c[3] as u32 * op) as u8]
-                            }
-                            (None, Paint::Solid(_)) => unreachable!(),
-                        };
-                        let d = &mut px[(drow + i) * 4..(drow + i) * 4 + 4];
-                        // (Covered wholly by what is opaque, over: it is what is there.)
-                        if m == 255 && src[3] == 255 && blend == 0 {
-                            d.copy_from_slice(&src);
-                        } else {
-                            let s = [div255(src[0] as u32 * m), div255(src[1] as u32 * m), div255(src[2] as u32 * m), div255(src[3] as u32 * m)];
-                            if blend == 0 {
-                                let inv = 255 - s[3];
-                                for ch in 0..4 {
-                                    d[ch] = (s[ch] + div255(d[ch] as u32 * inv)) as u8;
+                    for (i, m) in mrow.iter().enumerate().take(end).skip(at) {
+                        let mut m = *m as u32;
+                        if let Some(u) = under {
+                            m = div255(m * u[i] as u32);
+                        }
+                        if m != 0 {
+                            let src = match (solid, paint) {
+                                (Some(c), _) => c,
+                                (_, Paint::Gradient { p0, p1, radius, .. }) => {
+                                    let t = match radius {
+                                        Some(r) => ((lx - p0.x).powi(2) + (ly - p0.y).powi(2)).sqrt() / r.max(1e-6),
+                                        None => {
+                                            let (gx, gy) = (p1.x - p0.x, p1.y - p0.y);
+                                            ((lx - p0.x) * gx + (ly - p0.y) * gy) / (gx * gx + gy * gy).max(1e-12)
+                                        }
+                                    };
+                                    // Dither: the ramp keeps 8 fractional bits, and where a pixel sits
+                                    // decides which way it rounds; without it a slow ramp shows as
+                                    // bands. The threshold steps by an irrational-like amount along
+                                    // both axes (as interleaved gradient noise does), so every row and
+                                    // column of an axis-aligned gradient averages right; a Bayer matrix
+                                    // does not, and draws lines. Both steps are odd, so a row or a
+                                    // column meets all 256 thresholds. One threshold for all four
+                                    // channels keeps color <= alpha; a whole value never changes.
+                                    let d = ((x0 as u32 + i as u32) * 143 + y as u32 * 79) as u16 & 255;
+                                    self.lut[(t.clamp(0.0, 1.0) * 255.0 + 0.5) as usize].map(|c| ((c + d) >> 8) as u8)
                                 }
+                                (_, Paint::Image { px: img, w: iw, h: ih, slice, .. }) => {
+                                    // ponytail: two `stretch` calls per pixel. Work out a row's y once
+                                    // (when the box is not rotated) if large sliced panels show up in a profile.
+                                    let (sx, sy) = match slice {
+                                        Some([x, y]) => (stretch(lx, *x, *iw as f32), stretch(ly, *y, *ih as f32)),
+                                        None => (lx, ly),
+                                    };
+                                    let c = sample(img, *iw as usize, *ih as usize, sx, sy);
+                                    [
+                                        div255(c[0] as u32 * op) as u8,
+                                        div255(c[1] as u32 * op) as u8,
+                                        div255(c[2] as u32 * op) as u8,
+                                        div255(c[3] as u32 * op) as u8,
+                                    ]
+                                }
+                                (None, Paint::Solid(_)) => unreachable!(),
+                            };
+                            let d = &mut px[(drow + i) * 4..(drow + i) * 4 + 4];
+                            // (Covered wholly by what is opaque, over: it is what is there.)
+                            if m == 255 && src[3] == 255 && blend == 0 {
+                                d.copy_from_slice(&src);
                             } else {
-                                blend_px(d, s, blend);
+                                let s = [div255(src[0] as u32 * m), div255(src[1] as u32 * m), div255(src[2] as u32 * m), div255(src[3] as u32 * m)];
+                                if blend == 0 {
+                                    let inv = 255 - s[3];
+                                    for ch in 0..4 {
+                                        d[ch] = (s[ch] + div255(d[ch] as u32 * inv)) as u8;
+                                    }
+                                } else {
+                                    blend_px(d, s, blend);
+                                }
                             }
                         }
+                        lx += dx;
+                        ly += dy;
                     }
-                    lx += dx;
-                    ly += dy;
                 }
             }
         }
@@ -381,7 +423,7 @@ impl Raster {
 
 /// Deposit the signed area of edge `a -> b` into the accumulation buffer, clipped to
 /// `0..=w` horizontally. Edges left of the buffer still contribute winding from x = 0.
-fn edge(acc: &mut [f32], w: usize, h: usize, a: P, b: P) {
+fn edge(acc: &mut [f32], touched: &mut [u8], w: usize, h: usize, a: P, b: P) {
     // (One wholly above or below the rows, another band's, adds nothing: passed over first.)
     if a.y == b.y || a.y.max(b.y) <= 0.0 || a.y.min(b.y) >= h as f32 || !(a.x.is_finite() && a.y.is_finite() && b.x.is_finite() && b.y.is_finite()) {
         return;
@@ -389,7 +431,7 @@ fn edge(acc: &mut [f32], w: usize, h: usize, a: P, b: P) {
     let wf = w as f32;
     let inside = |x: f32| (0.0..=wf).contains(&x);
     if inside(a.x) && inside(b.x) {
-        return seg(acc, w, h, a, b);
+        return seg(acc, touched, w, h, a, b);
     }
     // Split where the edge crosses x = 0 and x = w; clamp each piece into range.
     let mut ts = [0.0f32, 1.0, 1.0, 1.0];
@@ -411,18 +453,18 @@ fn edge(acc: &mut [f32], w: usize, h: usize, a: P, b: P) {
         // A piece wholly outside collapses to a vertical edge on the boundary.
         let mid = a.x + (b.x - a.x) * (ts[i] + ts[i + 1]) * 0.5;
         if mid < 0.0 {
-            seg(acc, w, h, P { x: 0.0, y: p.y }, P { x: 0.0, y: q.y });
+            seg(acc, touched, w, h, P { x: 0.0, y: p.y }, P { x: 0.0, y: q.y });
         } else if mid > wf {
-            seg(acc, w, h, P { x: wf, y: p.y }, P { x: wf, y: q.y });
+            seg(acc, touched, w, h, P { x: wf, y: p.y }, P { x: wf, y: q.y });
         } else {
-            seg(acc, w, h, p, q);
+            seg(acc, touched, w, h, p, q);
         }
     }
 }
 
 /// Signed-area accumulation of one edge whose x lies within `0..=w`. Rows are `w + 2` wide.
-fn seg(acc: &mut [f32], w: usize, h: usize, p0: P, p1: P) {
-    let stride = w + 2;
+fn seg(acc: &mut [f32], touched: &mut [u8], w: usize, h: usize, p0: P, p1: P) {
+    let (stride, tiles) = (w + 2, w / TILE + 1);
     let wf = w as f32;
     let (dir, p0, p1) = if p0.y < p1.y { (1.0, p0, p1) } else { (-1.0, p1, p0) };
     let dxdy = (p1.x - p0.x) / (p1.y - p0.y);
@@ -443,6 +485,8 @@ fn seg(acc: &mut [f32], w: usize, h: usize, p0: P, p1: P) {
         let x0i = x0floor as usize;
         let x1ceil = x1.ceil();
         let x1i = x1ceil as usize;
+        // (The tiles it adds to: up to the cell after its last, which a row's sum reads.)
+        touched[y * tiles + x0i / TILE..=y * tiles + ((x1i.max(x0i + 1)) / TILE).min(tiles - 1)].fill(1);
         if x1i <= x0i + 1 {
             let xmf = 0.5 * (x0 + x1) - x0floor;
             acc[row + x0i] += d - d * xmf;
@@ -690,6 +734,24 @@ mod tests {
         let mut want = [40u8, 80, 120, 255];
         blend_px(&mut want, [0x33, 0x66, 0x99, 255], 1);
         assert!(want != [0x33, 0x66, 0x99, 255] && px.chunks(4).all(|p| p == want));
+    }
+
+    // Tiles no edge crosses are filled with what the sum is there: a box from 0.5 to 15 (its
+    // right side on the last cell of a box 15 wide, and the cell after it past the tiles) is
+    // half there in its first column, whole across the rest, and the same in a color that
+    // is not opaque, blended pixel by pixel; and one 40 wide, past two tiles, whole between.
+    #[test]
+    fn tiles_no_edge_crosses_are_what_the_sum_is() {
+        let mut r = Raster::default();
+        r.begin(48, 2);
+        for (right, color) in [(15.0, 0xffffffffu32), (15.0, 0x80ffffff), (40.0, 0xffffffff)] {
+            let mut px = vec![0u8; 48 * 2 * 4];
+            r.fill(&mut px, &square(0.5, 0.0, right, 2.0), 0, &Paint::Solid(color), 1.0, 0, 0.0, None);
+            let a = |x: usize| px[x * 4 + 3];
+            let full = (color >> 24) as u8;
+            assert_eq!((a(0), a(1), a(right as usize - 1), a(right as usize)), (full.div_ceil(2), full, full, 0), "{right} {color:x}");
+            assert!((1..right as usize).all(|x| a(x) == full && px[(48 + x) * 4 + 3] == full));
+        }
     }
 
     // A clip's mask is of its box; one within another reads the outer's where they meet: a

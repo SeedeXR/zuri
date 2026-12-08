@@ -336,6 +336,11 @@ impl Vm {
         self.spent = 0;
     }
 
+    /// Whether `user`'s script is off: the host did not let it run, or it was not made.
+    pub(crate) fn off(&self, user: usize) -> bool {
+        matches!(self.selves.get(&user), Some(None))
+    }
+
     /// Whether this frame's time for scripts, where the host gave one, is spent: a call is
     /// then put off to the next frame.
     pub(crate) fn out_of_frame(&self) -> bool {

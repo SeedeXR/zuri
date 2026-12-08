@@ -294,6 +294,11 @@ impl Vm {
     }
 
     /// Whether `user` has been seen before, if the host lets its script run.
+    /// Whether `user`'s script is off: the host did not let it run.
+    pub(crate) fn off(&self, user: usize) -> bool {
+        self.asked.get(&user) == Some(&false)
+    }
+
     fn first(&mut self, user: usize, name: &str, allowed: &dyn Fn() -> Result<(), &'static str>) -> Option<bool> {
         if let Some(&runs) = self.asked.get(&user) {
             return runs.then_some(false);

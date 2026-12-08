@@ -68,8 +68,12 @@ ramp has no bands. It is a pure function of the pixel position: the same frame e
 and the upload. Measured: 0 of 600 idle frames rendered.
 
 ## Known ceilings (each has a `ponytail:` comment in the code)
-- Coverage is computed over the whole bounding box of a paint, not just near its edges;
-  it is held 64 rows at a time, a fill's and a clip's (a feathered paint's whole box: its
+- Coverage is summed pixel by pixel only in the tiles (16 pixels of a row) an edge
+  crosses; every other tile of a paint's box is one value all across, which a fill passes
+  over where it is none and copies an opaque color into where it is whole (since
+  2026-12-09: at 2000 by 2000, `badge` 13.2 to 7.6 ms, `card` 10.5 to 5.5, `list` 17.9 to
+  10.0, `hello` 11.7 to 10.8, best of three; every example's pixels the same). The mask is
+  still of the whole box, held 64 rows at a time, a fill's and a clip's (a feathered paint's whole box: its
   blur crosses rows). Memory is about the 4 bytes of each pixel of the target, and a byte
   for each pixel of each clip's box (the lite wasm, measured 2026-12-02 at 2000 by 2000:
   `badge` 17 MB, 37 before the bands; `list`, one clip, 19 MB, 37 before; a frame takes
@@ -97,7 +101,9 @@ pipelines come for free. The plan, in order:
    own to `Instance::render_with` (`features.rs: a_host_draws_through_a_renderer_of_its_own`).
 2. **Sparse coverage.** Change the coverage stage to emit strips (coverage only near
    edges, solid spans elsewhere) instead of a full mask. This speeds up the CPU path and
-   is the input a GPU compositor wants.
+   is the input a GPU compositor wants. Begun 2026-12-09: coverage marks the tiles an edge
+   crosses (`Raster::touched`) and the CPU fill uses them; next, the strips and spans as a
+   stream a compositor takes, without the mask.
 3. **WebGL2 / WebGPU compositor** in `packages/web`: upload strips, shade and blend on the
    GPU. Shader paints then run in place (no readback).
 4. **Unity and Unreal backends** using the engine's command buffer / RDG with the same

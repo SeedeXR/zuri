@@ -5,6 +5,37 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 02:21:38 - Session 5 (continued): Milestone 2, sparse coverage begun (tiles); review fixes
+
+**Done.** Profiled first (`sample` on `zuri bench`, `list` at 2000 by 2000): `coverage` and
+`fill`'s composite took half each. Now `seg` marks the 16-pixel tiles of a row an edge adds to
+(`Raster::touched`; up to the cell after its last, which the sum reads, capped at the row's
+last tile); `coverage` sums only those pixel by pixel and fills the rest with the value the sum
+has there; the fill goes a tile at a time (a check per pixel measured slower: 12.5 ms against
+10.0), passes over an untouched tile of none and copies an opaque color, over, unclipped, into
+one that is whole. Best of three at 2000 by 2000: `badge` 13.2 to 7.6 ms, `card` 10.5 to 5.5,
+`list` 17.9 to 10.0, `hello` 11.7 to 10.8; every example at two widths byte for byte the same
+(46 renders, `cmp`). The lite: 97,900 to 98,519 brotli, `LITE_LIMIT` raised to 98,700 (the
+owner's rule: raise per feature, ask before 100 KB).
+
+**Reviews.** Ponytail, both taken: `step_by` for the tiles, no `passed` flag. Code review
+(high), all taken, three in the scripting commits not yet pushed:
+- a shown ScriptedNode asked the host's policy every frame (a signature check each frame, for
+  each, under `signed`): now the VM's own answer (`Vm::off`, both builds);
+- `loadRuntime`'s `sandbox` was used only by the call that made the shared runtime: a sandbox
+  given makes a runtime of its own (`runtime.test.mjs`);
+- `waited` was per call, so a use asked twice in a frame ran the second time: it is the frame
+  it was first put off in (`put_off`; `Measured::waited` too), put off alike all that frame and
+  asked in a later one. Untested (a spent frame with two asks of one use);
+- this entry.
+
+**Verified.** `raster.rs: tiles_no_edge_crosses_are_what_the_sum_is` (a box whose right side is
+the last cell of a box 15 wide: a mutant without the cap panics; whole, half and not opaque),
+marking only an edge's first tile fails the suite; the suites native, isolated and without
+scripting; the web tests; `verify.sh`.
+
+---
+
 ## 2026-12-09 01:52:06 - Session 5 (continued): Milestone 2 begun (the renderer trait); review fixes
 
 **Done.** Scripting past converters is in, every kind (stages 1 to 6; of 5, Unreal's Linux and

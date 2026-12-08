@@ -117,7 +117,10 @@ mkdirSync(dist, { recursive: true });
 // Raised to 97,900 for a Condition with a script (2026-12-08; in the lite, one that never holds,
 // its fields and checks compiled out: 97,323) and Rive's order of asking (the wait and a plain
 // Condition's test shared by the two passes over a step's transitions): 97,510.
-const LITE_LIMIT = 97_900; // bytes, brotli: a tripwire, not the budget (100 KB)
+// Raised to 98,700 for coverage by tiles (2026-12-09: rows' 16-pixel tiles no edge crosses are
+// one value; a fill passes over the empty and copies an opaque color into the whole; renders
+// at 2000 px about 40 % faster): 98,519, from 97,900.
+const LITE_LIMIT = 98_700; // bytes, brotli: a tripwire, not the budget (100 KB)
 // Every build but the lite runs scripts in the page's sandbox (`scripting-hosted`:
 // luau-guest.wasm, copied beside them, fetched when a file first has a script).
 const variants = [
