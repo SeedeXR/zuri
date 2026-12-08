@@ -76,6 +76,189 @@ impl Renderer for Cpu<'_> {
     }
 }
 
+/// What a frame draws, as rows of coverage and paints (`Recorder`): the input a compositor
+/// takes. Drawn in order, each fill over what is there, it gives the pixels `render` gives
+/// (`replay`).
+#[derive(Default)]
+pub struct Stream {
+    /// The surface's size.
+    pub w: u32,
+    pub h: u32,
+    pub fills: Vec<Fill>,
+    pub runs: Vec<Run>,
+    /// The coverage of runs of `Cover::Bytes`, a byte a pixel.
+    pub alpha: Vec<u8>,
+    /// The images painted with, each once: premultiplied RGBA8 pixels, width and height.
+    pub images: Vec<(Vec<u8>, u32, u32)>,
+}
+
+/// A fill of the stream: its runs, and what it paints them with (the clip that was on is in
+/// their coverage). `from` is the first x of the box it was covered in, where a gradient's or
+/// an image's place along a row is stepped from.
+pub struct Fill {
+    pub runs: std::ops::Range<usize>,
+    pub paint: Painted,
+    pub opacity: f32,
+    pub blend: u32,
+    pub from: i32,
+}
+
+/// Pixels `x0..x1` of row `y`, covered as `cover` says.
+pub struct Run {
+    pub y: i32,
+    pub x0: i32,
+    pub x1: i32,
+    pub cover: Cover,
+}
+
+pub enum Cover {
+    /// The same coverage all along (no edge crosses it).
+    Same(u8),
+    /// A byte a pixel, from this place in `Stream::alpha`.
+    Bytes(usize),
+}
+
+/// A `Paint` of the stream's own: an image's pixels are in `Stream::images`.
+pub enum Painted {
+    Solid(u32),
+    Gradient { stops: Vec<(f32, u32)>, inv: Mat, p0: P, p1: P, radius: Option<f32>, straight: bool },
+    Image { image: usize, inv: Mat, slice: Option<[(f32, f32, f32); 2]> },
+}
+
+impl Stream {
+    /// Draw it into `px`, of its size, with `raster` (begun for it here): the pixels `render`
+    /// gives.
+    pub fn replay(&self, raster: &mut Raster, px: &mut [u8]) {
+        if px.len() < (self.w as usize) * (self.h as usize) * 4 {
+            return;
+        }
+        raster.begin(self.w, self.h);
+        let mut same = Vec::new();
+        for f in &self.fills {
+            let paint = match &f.paint {
+                Painted::Solid(c) => Paint::Solid(*c),
+                Painted::Gradient { stops, inv, p0, p1, radius, straight } => {
+                    Paint::Gradient { stops, inv: *inv, p0: *p0, p1: *p1, radius: *radius, straight: *straight }
+                }
+                Painted::Image { image, inv, slice } => {
+                    let (px, w, h) = &self.images[*image];
+                    Paint::Image { px, w: *w, h: *h, inv: *inv, slice: *slice }
+                }
+            };
+            let solid = raster.prepare(&paint, f.opacity);
+            for run in &self.runs[f.runs.clone()] {
+                let len = (run.x1 - run.x0) as usize;
+                let alpha = match run.cover {
+                    Cover::Same(m) => {
+                        same.clear();
+                        same.resize(len, m);
+                        &same[..]
+                    }
+                    Cover::Bytes(at) => &self.alpha[at..at + len],
+                };
+                raster.compose(px, run.y, f.from, run.x0, alpha, None, None, &paint, solid, f.opacity, f.blend);
+            }
+        }
+    }
+}
+
+/// A `Renderer` that keeps what is drawn as a `Stream`, in place of drawing it (a `Raster` of
+/// the surface's size covers the fills and holds the clips).
+pub struct Recorder<'a> {
+    raster: &'a mut Raster,
+    pub stream: &'a mut Stream,
+    /// The images kept: where each one's pixels were, and its place in `Stream::images`.
+    seen: Vec<(usize, usize)>,
+}
+
+impl<'a> Recorder<'a> {
+    /// A stream of what is drawn on a surface `w` by `h`, emptied first.
+    pub fn new(raster: &'a mut Raster, stream: &'a mut Stream, w: u32, h: u32) -> Self {
+        raster.begin(w, h);
+        stream.fills.clear();
+        stream.runs.clear();
+        stream.alpha.clear();
+        stream.images.clear();
+        (stream.w, stream.h) = (w, h);
+        Recorder { raster, stream, seen: Vec::new() }
+    }
+}
+
+impl Renderer for Recorder<'_> {
+    fn scissor(&self) -> [i32; 4] {
+        self.raster.scissor()
+    }
+    fn set_scissor(&mut self, s: [i32; 4]) {
+        self.raster.set_scissor(s);
+    }
+    fn push_clip(&mut self, cs: &[Contour], rule: u32, invert: bool) {
+        self.raster.push_clip(cs, rule, invert);
+    }
+    fn pop_clip(&mut self) {
+        self.raster.pop_clip();
+    }
+    fn fill(&mut self, cs: &[Contour], rule: u32, paint: &Paint, opacity: f32, blend: u32, feather: f32, inner: Option<P>) {
+        if opacity <= 0.0 {
+            return;
+        }
+        let stream = &mut *self.stream;
+        let start = stream.runs.len();
+        let mut from = 0;
+        self.raster.cover_rows(cs, rule, feather, inner, |r, y, x0, alpha, touched| {
+            from = x0;
+            let under = r.clips.last().map(|clip| clip.0.row(x0, y));
+            for at in (0..alpha.len()).step_by(TILE) {
+                let end = (at + TILE).min(alpha.len());
+                let (x, to) = (x0 + at as i32, x0 + end as i32);
+                let ours = stream.runs.len() > start;
+                let last = stream.runs.last_mut().filter(|run| ours && run.y == y && run.x1 == x);
+                // A tile no edge crossed, unclipped, is one value (none: nothing); the others a
+                // byte a pixel, the clip's multiplied in.
+                if under.is_none() && touched.is_some_and(|t| t[at / TILE] == 0) {
+                    let m = alpha[at];
+                    match last {
+                        _ if m == 0 => {}
+                        Some(run) if matches!(run.cover, Cover::Same(n) if n == m) => run.x1 = to,
+                        _ => stream.runs.push(Run { y, x0: x, x1: to, cover: Cover::Same(m) }),
+                    }
+                    continue;
+                }
+                let bytes = stream.alpha.len();
+                stream.alpha.extend((at..end).map(|i| under.map_or(alpha[i], |u| div255(alpha[i] as u32 * u[i] as u32) as u8)));
+                match last {
+                    Some(run) if matches!(run.cover, Cover::Bytes(b) if b + (run.x1 - run.x0) as usize == bytes) => run.x1 = to,
+                    _ => stream.runs.push(Run { y, x0: x, x1: to, cover: Cover::Bytes(bytes) }),
+                }
+            }
+        });
+        if stream.runs.len() == start {
+            return;
+        }
+        let paint = match paint {
+            Paint::Solid(c) => Painted::Solid(*c),
+            Paint::Gradient { stops, inv, p0, p1, radius, straight } => {
+                Painted::Gradient { stops: stops.to_vec(), inv: *inv, p0: *p0, p1: *p1, radius: *radius, straight: *straight }
+            }
+            Paint::Image { px, w, h, inv, slice } => {
+                // (One seen before where it was: the same pixels, of the same size, or another
+                // in its place, a model's drawn this frame and let go.)
+                let at = px.as_ptr() as usize;
+                let same = |seen: &(usize, usize)| matches!(&stream.images[seen.1], (kept, kw, kh) if seen.0 == at && kept[..] == px[..] && (kw, kh) == (w, h));
+                let image = match self.seen.iter().find(|seen| same(seen)) {
+                    Some(seen) => seen.1,
+                    None => {
+                        stream.images.push((px.to_vec(), *w, *h));
+                        self.seen.push((at, stream.images.len() - 1));
+                        stream.images.len() - 1
+                    }
+                };
+                Painted::Image { image, inv: *inv, slice: *slice }
+            }
+        };
+        stream.fills.push(Fill { runs: start..stream.runs.len(), paint, opacity, blend, from });
+    }
+}
+
 #[derive(Default)]
 pub struct Raster {
     w: usize,
@@ -257,10 +440,35 @@ impl Raster {
     /// left of `cs` after taking away its feathered self, moved by that many pixels.
     #[allow(clippy::too_many_arguments)]
     pub fn fill(&mut self, px: &mut [u8], cs: &[Contour], rule: u32, paint: &Paint, opacity: f32, blend: u32, feather: f32, inner: Option<P>) {
-        let Some(b) = bounds(cs) else { return };
         if opacity <= 0.0 || px.len() < self.w * self.h * 4 {
             return;
         }
+        let solid = self.prepare(paint, opacity);
+        self.cover_rows(cs, rule, feather, inner, |r, y, x0, alpha, touched| {
+            let under = r.clips.last().map(|clip| clip.0.row(x0, y));
+            r.compose(px, y, x0, x0, alpha, touched, under, paint, solid, opacity, blend);
+        });
+    }
+
+    /// Ready to paint with `paint` at `opacity`: a solid one's color, premultiplied (a
+    /// gradient's ramp is made).
+    fn prepare(&mut self, paint: &Paint, opacity: f32) -> Option<[u8; 4]> {
+        match paint {
+            Paint::Solid(c) => Some(premul(*c, opacity)),
+            Paint::Gradient { stops, straight, .. } => {
+                build_lut(&mut self.lut, stops, opacity, *straight);
+                None
+            }
+            Paint::Image { .. } => None,
+        }
+    }
+
+    /// How much of each pixel of its box, within the scissor, `cs` covers (feathered, or kept
+    /// inside, as `fill` says), handed on a row at a time: `row(raster, y, the box's first x,
+    /// the row's coverage from it, which of its tiles an edge crossed)` (none where the
+    /// coverage was blurred: every pixel is its own).
+    fn cover_rows(&mut self, cs: &[Contour], rule: u32, feather: f32, inner: Option<P>, mut row: impl FnMut(&Raster, i32, i32, &[u8], Option<&[u8]>)) {
+        let Some(b) = bounds(cs) else { return };
         // Three box blurs of radius r approximate a gaussian of sigma = feather / 2.
         // ponytail: a feather is at most 256 pixels (Rive's has no limit): wider glows are
         // tighter than Rive's; blur at a lower resolution, if a file shows it.
@@ -277,15 +485,6 @@ impl Raster {
         if x0 >= x1 || y0 >= y1 {
             return;
         }
-        let solid = match paint {
-            Paint::Solid(c) => Some(premul(*c, opacity)),
-            Paint::Gradient { stops, straight, .. } => {
-                build_lut(&mut self.lut, stops, opacity, *straight);
-                None
-            }
-            Paint::Image { .. } => None,
-        };
-        let op = (opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
         // A band of rows at a time: what is held is the coverage of a band, not of the paint's
         // whole box (5 bytes a pixel: 20 MB for one 2000 by 2000). Rows are their own: each
         // sums only the edges that cross it (`seg`), so it is the same, up to the rounding of
@@ -319,103 +518,125 @@ impl Raster {
                     *m = div255(*m as u32 * (255 - *soft as u32)) as u8;
                 }
             }
-            let clip = self.clips.last().map(|clip| &clip.0);
-            let w = self.w;
-            // Where coverage is as it came (no blur), a tile no edge crossed is one value all
-            // across: none is passed over, and all of an opaque color, over, is copied in.
+            // (Where it is as it came, unblurred, a tile no edge crossed is one value all across.)
             let (sparse, tiles) = (r == 0 && inner.is_none(), rw / TILE + 1);
-            let whole = solid.filter(|c| c[3] == 255 && blend == 0 && clip.is_none());
             for y in band..end {
-                let mrow = &self.mask[(y - ry0) as usize * rw + (x0 - rx0) as usize..][..(x1 - x0) as usize];
-                let drow = y as usize * w + x0 as usize;
-                let under = clip.map(|c| c.row(x0, y));
-                // Device pixel centre of the first pixel of this row, mapped into paint space.
-                let (fx, fy) = (x0 as f32 + 0.5, y as f32 + 0.5);
-                let (mut lx, mut ly, dx, dy) = match paint {
-                    Paint::Gradient { inv, .. } | Paint::Image { inv, .. } => {
-                        let p = inv.apply(P { x: fx, y: fy });
-                        (p.x, p.y, inv.a, inv.b)
-                    }
-                    Paint::Solid(_) => (0.0, 0.0, 0.0, 0.0),
-                };
-                let touched = &self.touched[(y - ry0) as usize * tiles..][..tiles];
-                for at in (0..mrow.len()).step_by(TILE) {
-                    let end = (at + TILE).min(mrow.len());
-                    if sparse && touched[at / TILE] == 0 && (mrow[at] == 0 || mrow[at] == 255 && whole.is_some()) {
-                        if let (255, Some(c)) = (mrow[at], whole) {
-                            px[(drow + at) * 4..(drow + end) * 4].as_chunks_mut::<4>().0.fill(c);
-                        }
-                        // (Stepped as the pixels it passes over would be: the same sums.)
-                        for _ in at..end {
-                            lx += dx;
-                            ly += dy;
-                        }
-                        continue;
-                    }
-                    for (i, m) in mrow.iter().enumerate().take(end).skip(at) {
-                        let mut m = *m as u32;
-                        if let Some(u) = under {
-                            m = div255(m * u[i] as u32);
-                        }
-                        if m != 0 {
-                            let src = match (solid, paint) {
-                                (Some(c), _) => c,
-                                (_, Paint::Gradient { p0, p1, radius, .. }) => {
-                                    let t = match radius {
-                                        Some(r) => ((lx - p0.x).powi(2) + (ly - p0.y).powi(2)).sqrt() / r.max(1e-6),
-                                        None => {
-                                            let (gx, gy) = (p1.x - p0.x, p1.y - p0.y);
-                                            ((lx - p0.x) * gx + (ly - p0.y) * gy) / (gx * gx + gy * gy).max(1e-12)
-                                        }
-                                    };
-                                    // Dither: the ramp keeps 8 fractional bits, and where a pixel sits
-                                    // decides which way it rounds; without it a slow ramp shows as
-                                    // bands. The threshold steps by an irrational-like amount along
-                                    // both axes (as interleaved gradient noise does), so every row and
-                                    // column of an axis-aligned gradient averages right; a Bayer matrix
-                                    // does not, and draws lines. Both steps are odd, so a row or a
-                                    // column meets all 256 thresholds. One threshold for all four
-                                    // channels keeps color <= alpha; a whole value never changes.
-                                    let d = ((x0 as u32 + i as u32) * 143 + y as u32 * 79) as u16 & 255;
-                                    self.lut[(t.clamp(0.0, 1.0) * 255.0 + 0.5) as usize].map(|c| ((c + d) >> 8) as u8)
+                let alpha = &self.mask[(y - ry0) as usize * rw + (x0 - rx0) as usize..][..(x1 - x0) as usize];
+                let touched = sparse.then(|| &self.touched[(y - ry0) as usize * tiles..][..tiles]);
+                row(self, y, x0, alpha, touched);
+            }
+        }
+    }
+
+    /// Lay `paint` over the pixels of row `y` from `x` on, as much of each as `alpha` says (and
+    /// `under`, a clip's, from `x`). Where it is is stepped from `from`, the first x of the box
+    /// it was covered in, pixel by pixel: the same sums wherever a row is begun. `touched`:
+    /// which of the tiles (from `x`) an edge crossed; each of the rest is one value all across,
+    /// passed over where it is none, and an opaque color, over, unclipped, copied in where whole.
+    #[allow(clippy::too_many_arguments)]
+    fn compose(
+        &self,
+        px: &mut [u8],
+        y: i32,
+        from: i32,
+        x: i32,
+        alpha: &[u8],
+        touched: Option<&[u8]>,
+        under: Option<&[u8]>,
+        paint: &Paint,
+        solid: Option<[u8; 4]>,
+        opacity: f32,
+        blend: u32,
+    ) {
+        let op = (opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+        let drow = y as usize * self.w + x as usize;
+        // Device pixel centre of the first pixel of the box's row, mapped into paint space.
+        let (fx, fy) = (from as f32 + 0.5, y as f32 + 0.5);
+        let (mut lx, mut ly, dx, dy) = match paint {
+            Paint::Gradient { inv, .. } | Paint::Image { inv, .. } => {
+                let p = inv.apply(P { x: fx, y: fy });
+                (p.x, p.y, inv.a, inv.b)
+            }
+            Paint::Solid(_) => (0.0, 0.0, 0.0, 0.0),
+        };
+        // (A solid paint has no place to step: dx and dy are 0.)
+        if dx != 0.0 || dy != 0.0 {
+            for _ in from..x {
+                lx += dx;
+                ly += dy;
+            }
+        }
+        let whole = solid.filter(|c| c[3] == 255 && blend == 0 && under.is_none());
+        for at in (0..alpha.len()).step_by(TILE) {
+            let end = (at + TILE).min(alpha.len());
+            if touched.is_some_and(|t| t[at / TILE] == 0) && (alpha[at] == 0 || alpha[at] == 255 && whole.is_some()) {
+                if let (255, Some(c)) = (alpha[at], whole) {
+                    px[(drow + at) * 4..(drow + end) * 4].as_chunks_mut::<4>().0.fill(c);
+                }
+                // (Stepped as the pixels it passes over would be: the same sums.)
+                for _ in at..end {
+                    lx += dx;
+                    ly += dy;
+                }
+                continue;
+            }
+            for (i, m) in alpha.iter().enumerate().take(end).skip(at) {
+                let mut m = *m as u32;
+                if let Some(u) = under {
+                    m = div255(m * u[i] as u32);
+                }
+                if m != 0 {
+                    let src = match (solid, paint) {
+                        (Some(c), _) => c,
+                        (_, Paint::Gradient { p0, p1, radius, .. }) => {
+                            let t = match radius {
+                                Some(r) => ((lx - p0.x).powi(2) + (ly - p0.y).powi(2)).sqrt() / r.max(1e-6),
+                                None => {
+                                    let (gx, gy) = (p1.x - p0.x, p1.y - p0.y);
+                                    ((lx - p0.x) * gx + (ly - p0.y) * gy) / (gx * gx + gy * gy).max(1e-12)
                                 }
-                                (_, Paint::Image { px: img, w: iw, h: ih, slice, .. }) => {
-                                    // ponytail: two `stretch` calls per pixel. Work out a row's y once
-                                    // (when the box is not rotated) if large sliced panels show up in a profile.
-                                    let (sx, sy) = match slice {
-                                        Some([x, y]) => (stretch(lx, *x, *iw as f32), stretch(ly, *y, *ih as f32)),
-                                        None => (lx, ly),
-                                    };
-                                    let c = sample(img, *iw as usize, *ih as usize, sx, sy);
-                                    [
-                                        div255(c[0] as u32 * op) as u8,
-                                        div255(c[1] as u32 * op) as u8,
-                                        div255(c[2] as u32 * op) as u8,
-                                        div255(c[3] as u32 * op) as u8,
-                                    ]
-                                }
-                                (None, Paint::Solid(_)) => unreachable!(),
                             };
-                            let d = &mut px[(drow + i) * 4..(drow + i) * 4 + 4];
-                            // (Covered wholly by what is opaque, over: it is what is there.)
-                            if m == 255 && src[3] == 255 && blend == 0 {
-                                d.copy_from_slice(&src);
-                            } else {
-                                let s = [div255(src[0] as u32 * m), div255(src[1] as u32 * m), div255(src[2] as u32 * m), div255(src[3] as u32 * m)];
-                                if blend == 0 {
-                                    let inv = 255 - s[3];
-                                    for ch in 0..4 {
-                                        d[ch] = (s[ch] + div255(d[ch] as u32 * inv)) as u8;
-                                    }
-                                } else {
-                                    blend_px(d, s, blend);
-                                }
-                            }
+                            // Dither: the ramp keeps 8 fractional bits, and where a pixel sits
+                            // decides which way it rounds; without it a slow ramp shows as
+                            // bands. The threshold steps by an irrational-like amount along
+                            // both axes (as interleaved gradient noise does), so every row and
+                            // column of an axis-aligned gradient averages right; a Bayer matrix
+                            // does not, and draws lines. Both steps are odd, so a row or a
+                            // column meets all 256 thresholds. One threshold for all four
+                            // channels keeps color <= alpha; a whole value never changes.
+                            let d = ((x as u32 + i as u32) * 143 + y as u32 * 79) as u16 & 255;
+                            self.lut[(t.clamp(0.0, 1.0) * 255.0 + 0.5) as usize].map(|c| ((c + d) >> 8) as u8)
                         }
-                        lx += dx;
-                        ly += dy;
+                        (_, Paint::Image { px: img, w: iw, h: ih, slice, .. }) => {
+                            // ponytail: two `stretch` calls per pixel. Work out a row's y once
+                            // (when the box is not rotated) if large sliced panels show up in a profile.
+                            let (sx, sy) = match slice {
+                                Some([x, y]) => (stretch(lx, *x, *iw as f32), stretch(ly, *y, *ih as f32)),
+                                None => (lx, ly),
+                            };
+                            let c = sample(img, *iw as usize, *ih as usize, sx, sy);
+                            [div255(c[0] as u32 * op) as u8, div255(c[1] as u32 * op) as u8, div255(c[2] as u32 * op) as u8, div255(c[3] as u32 * op) as u8]
+                        }
+                        (None, Paint::Solid(_)) => unreachable!(),
+                    };
+                    let d = &mut px[(drow + i) * 4..(drow + i) * 4 + 4];
+                    // (Covered wholly by what is opaque, over: it is what is there.)
+                    if m == 255 && src[3] == 255 && blend == 0 {
+                        d.copy_from_slice(&src);
+                    } else {
+                        let s = [div255(src[0] as u32 * m), div255(src[1] as u32 * m), div255(src[2] as u32 * m), div255(src[3] as u32 * m)];
+                        if blend == 0 {
+                            let inv = 255 - s[3];
+                            for ch in 0..4 {
+                                d[ch] = (s[ch] + div255(d[ch] as u32 * inv)) as u8;
+                            }
+                        } else {
+                            blend_px(d, s, blend);
+                        }
                     }
                 }
+                lx += dx;
+                ly += dy;
             }
         }
     }

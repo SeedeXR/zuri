@@ -1268,8 +1268,9 @@ impl Instance {
                 // are: of a transition whose wait is over, where those before it hold.)
                 #[cfg(scripts)]
                 let said: Vec<*const crate::file::Cond> = {
-                    let mut said = Vec::new();
-                    // (Up to the first that holds, which fires; all of them, where it is a draw.)
+                    let (mut said, mut draw) = (Vec::new(), false);
+                    // (Up to the first that holds, which fires; all of them, where that one starts
+                    // a draw: those after it that hold with a chance take part.)
                     for tr in candidates.clone().chain(&layer.states[rt.cur].transitions).filter(|tr| waited(tr)) {
                         let mut holds = true;
                         for c in &tr.conds {
@@ -1281,9 +1282,10 @@ impl Instance {
                                 said.push(c as *const _);
                             }
                         }
-                        if holds && tr.chance <= 0.0 {
+                        if holds && tr.chance <= 0.0 && !draw {
                             break;
                         }
+                        draw |= holds;
                     }
                     said
                 };

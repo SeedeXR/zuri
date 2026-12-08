@@ -741,6 +741,7 @@ pub fn serve(request: &[u8]) -> Vec<u8> {
         let said = std::mem::take(&mut *vm.said.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         out.u32(said.len() as u32);
         said.iter().for_each(|what| out.str(what));
+        out.u8(u8::from(vm.off(user)));
     });
     out.0
 }

@@ -293,12 +293,13 @@ impl Vm {
         frame > 0 && self.spent >= frame
     }
 
-    /// Whether `user` has been seen before, if the host lets its script run.
-    /// Whether `user`'s script is off: the host did not let it run.
+    /// Whether `user`'s script is off: the host did not let it run, the guest could not make
+    /// its `self`, or there is no guest (it trapped, or was never made).
     pub(crate) fn off(&self, user: usize) -> bool {
-        self.asked.get(&user) == Some(&false)
+        self.guest.is_none() || self.asked.get(&user) == Some(&false)
     }
 
+    /// Whether `user` has been seen before, if the host lets its script run.
     fn first(&mut self, user: usize, name: &str, allowed: &dyn Fn() -> Result<(), &'static str>) -> Option<bool> {
         if let Some(&runs) = self.asked.get(&user) {
             return runs.then_some(false);
@@ -327,7 +328,7 @@ impl Vm {
     /// little), or anything else that traps, it is done with.
     /// (For an action, its board takes what the guest says the script wrote and fired: no more
     /// of them than the view model has Properties; for a draw, what it drew.)
-    fn exchange(&mut self, request: Out, more: Exchange) -> Option<Value> {
+    fn exchange(&mut self, user: usize, request: Out, more: Exchange) -> Option<Value> {
         let began = now();
         let call = Duration::from_nanos(self.limits.call.load(Relaxed));
         let answer = self.guest.as_mut()?.ask(&request.0, call * 2 + TICK * 4);
@@ -373,6 +374,10 @@ impl Vm {
             let what = r.str().to_string();
             self.said(what);
         }
+        // (A `self` the guest could not make: asked no more, as the host's refusal.)
+        if r.u8() != 0 {
+            self.asked.insert(user, false);
+        }
         value
     }
 
@@ -390,7 +395,7 @@ impl Vm {
         let mut out = self.made(CALL, user, name, bytecode, inputs, allowed)?;
         out.str(method);
         out.value(Some(&value));
-        self.exchange(out, Exchange::None)
+        self.exchange(user, out, Exchange::None)
     }
 
     pub(crate) fn act(
@@ -404,7 +409,7 @@ impl Vm {
     ) {
         let Some(mut out) = self.made(ACT, user, name, bytecode, inputs, allowed) else { return };
         out.board(&board.values);
-        self.exchange(out, Exchange::Board(board));
+        self.exchange(user, out, Exchange::Board(board));
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -420,7 +425,7 @@ impl Vm {
         let Some(mut out) = self.made(DRAW, user, name, bytecode, inputs, allowed) else { return Vec::new() };
         out.u32(seconds.to_bits());
         let mut drawn = Vec::new();
-        self.exchange(out, Exchange::Drawn(&mut drawn));
+        self.exchange(user, out, Exchange::Drawn(&mut drawn));
         drawn
     }
 
@@ -439,7 +444,7 @@ impl Vm {
         out.u32(w.to_bits());
         out.u32(h.to_bits());
         let mut drawn = Vec::new();
-        self.exchange(out, Exchange::Drawn(&mut drawn));
+        self.exchange(user, out, Exchange::Drawn(&mut drawn));
         // (Kept as the guest keeps it: the answer is not trusted.)
         let side = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
         drawn.pop().and_then(|d| Some((side(*d.verbs.first()?), side(*d.verbs.get(1)?))))
@@ -460,7 +465,7 @@ impl Vm {
         // (And its inputs each time, which it sets on its `self`.)
         out.inputs(inputs);
         let mut drawn = Vec::new();
-        self.exchange(out, Exchange::Drawn(&mut drawn));
+        self.exchange(user, out, Exchange::Drawn(&mut drawn));
         drawn.pop().map(|d| d.verbs)
     }
 
@@ -486,7 +491,7 @@ impl Vm {
         if self.asked.get(&user) == Some(&true) {
             let mut out = self.request(FEED, user, name);
             out.inputs(inputs);
-            self.exchange(out, Exchange::None);
+            self.exchange(user, out, Exchange::None);
         }
     }
 }
@@ -506,7 +511,7 @@ mod tests {
         out.u8(COMPILE);
         out.str(&"local a = { 1, 2, 3 }\n".repeat(200_000));
         let at = std::time::Instant::now();
-        assert_eq!(vm.exchange(out, Exchange::None), None);
+        assert_eq!(vm.exchange(0, out, Exchange::None), None);
         assert!(at.elapsed() < Duration::from_millis(500), "{:?}", at.elapsed());
         assert!(vm.guest.is_none() && vm.held == 0);
         let said = vm.said.lock().unwrap().clone();

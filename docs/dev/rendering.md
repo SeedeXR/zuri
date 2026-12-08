@@ -102,8 +102,15 @@ pipelines come for free. The plan, in order:
 2. **Sparse coverage.** Change the coverage stage to emit strips (coverage only near
    edges, solid spans elsewhere) instead of a full mask. This speeds up the CPU path and
    is the input a GPU compositor wants. Begun 2026-12-09: coverage marks the tiles an edge
-   crosses (`Raster::touched`) and the CPU fill uses them; next, the strips and spans as a
-   stream a compositor takes, without the mask.
+   crosses (`Raster::touched`) and the CPU fill uses them. The stream itself comes with its
+   first consumer (a mask of 64 rows is little memory on the CPU; the stream pays on the GPU),
+   in stages: (A, done 2026-12-09: `raster::Recorder`, `Stream`, `Stream::replay`;
+   `features.rs: a_frame_recorded_as_a_stream_replays_as_it_renders`, every example) a
+   `Renderer` that records it: per fill, runs of a row (x0, x1, and the alpha
+   bytes of tiles an edge crosses, or one value), the clip that is on already multiplied in, and
+   the paint (solid, gradient, image), opacity and blend; replayed on the CPU, the same pixels
+   as `render`; (B) the stream through the wasm ABI; (C) the WebGL2 compositor (step 3) draws it,
+   src-over first, the CPU for a frame it cannot.
 3. **WebGL2 / WebGPU compositor** in `packages/web`: upload strips, shade and blend on the
    GPU. Shader paints then run in place (no readback).
 4. **Unity and Unreal backends** using the engine's command buffer / RDG with the same

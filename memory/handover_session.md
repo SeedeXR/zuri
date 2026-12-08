@@ -5,6 +5,37 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 02:41:49 - Session 5 (continued): Milestone 2, the stream (stage A); review fixes
+
+**Done.** `Raster::fill` is now `cover_rows` (coverage, a row at a time, the tiles an edge
+crossed) and `compose` (a paint over a row's pixels, its place stepped from the box's first x).
+`raster::Recorder` (a `Renderer`) keeps a frame as a `Stream`: per fill, runs of rows (one value
+where no edge crosses, else a byte a pixel, the clip multiplied in) and the paint (owned:
+`Painted`; an image's pixels once, in `Stream::images`), opacity, blend; `Stream::replay` draws
+it with `compose`. Every example, at its size and twice it, replays to `render`'s bytes. The
+stream comes with its consumer next: (B) through the wasm ABI, (C) the WebGL2 compositor. The
+lite: 98,642 (the limit 98,700); renders as fast as with the tiles alone (best of three).
+
+**Reviews.** Ponytail: lean. Code review (high), all taken:
+- the Recorder told images by where their pixels were: a model's, let go after its fill, could
+  be another's in the same place: now the same place, size and bytes (untested: models need the
+  importer, which the replay test passes over);
+- the transitions' script pass stopped at a sure one that held, though a chance one before it
+  had started a draw: a later chance one's script was never asked
+  (`a_draw_asks_the_scripts_of_those_after_a_sure_transition`; the old stop fails it);
+- in the sandbox, `off` missed a `self` the guest could not make, and a guest gone: the guest's
+  answer ends with whether its user is off (`a_scripted_node...`, isolated: a node whose script
+  fails in making its `self` lets the scene settle);
+- a stream knows its size, and `replay` begins its raster at it; `first`'s doc comment back in
+  place; replay reuses one buffer and steps no place for a solid paint; this entry.
+
+**Verified.** `features.rs: a_frame_recorded_as_a_stream_replays_as_it_renders` (a mutant that
+leaves the clip out of the coverage fails it; one that steps from the run's start passes: on the
+examples it rounds the same, kept as it is right); the suites native, isolated and without
+scripting; the web tests; 46 renders the same; `verify.sh`.
+
+---
+
 ## 2026-12-09 02:21:38 - Session 5 (continued): Milestone 2, sparse coverage begun (tiles); review fixes
 
 **Done.** Profiled first (`sample` on `zuri bench`, `list` at 2000 by 2000): `coverage` and

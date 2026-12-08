@@ -75,6 +75,39 @@ fn a_host_draws_through_a_renderer_of_its_own() {
     assert!(px == rendered && px.iter().any(|b| *b != 0));
 }
 
+#[test]
+fn a_frame_recorded_as_a_stream_replays_as_it_renders() {
+    // Every example, at its size and at twice it: what a Recorder keeps of a frame (runs of
+    // rows and their paints, the clips in their coverage), replayed, is the pixels `render` gives.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let read = |name: &str| std::fs::read(dir.join(name)).map_err(|e| zuri_core::Error(e.to_string()));
+        let Ok(objects) = json::compile(&std::fs::read_to_string(&path).unwrap(), &read) else { continue };
+        // (One whose assets need the importer, a model's mesh, is passed over.)
+        let Ok(file) = File::load(&format::write(&objects, 0).unwrap()) else { continue };
+        let mut inst = play(&file);
+        inst.advance(0.5);
+        for scale in [1.0, 2.0] {
+            let (w, h) = ((inst.width() * scale) as u32, (inst.height() * scale) as u32);
+            let view = inst.fit(Fit::Contain, 0.5, 0.5, w as f32, h as f32);
+            let mut rendered = vec![0u8; (w * h * 4) as usize];
+            inst.render(&mut Raster::default(), &mut rendered, w, h, view);
+            let (mut raster, mut stream) = (Raster::default(), raster::Stream::default());
+            inst.render_with(&mut raster::Recorder::new(&mut raster, &mut stream, w, h), view);
+            let mut replayed = vec![0u8; (w * h * 4) as usize];
+            stream.replay(&mut raster, &mut replayed);
+            assert!(replayed == rendered, "{} at {scale}", path.display());
+        }
+        seen += 1;
+    }
+    assert!(seen > 20, "{seen}");
+}
+
 fn object(file: &File, name: &str) -> u32 {
     file.objects.iter().position(|o| o.str(p::NAME) == Some(name)).unwrap_or_else(|| panic!("no object named {name}")) as u32
 }
@@ -6685,6 +6718,14 @@ fn a_scripted_node_draws_what_its_script_draws() {
     off.advance(0.1);
     assert!(!off.advance(0.1));
     assert_eq!(pixels(&mut off)(20, 20), [0; 4]);
+    // And so does one whose `self` cannot be made (in the sandbox too).
+    let broken = serde_json::to_string("return function(context) error('not made') end").unwrap();
+    let mut broken = play(&load(&format!(
+        r#"{{ "type": "ScriptAsset", "name": "art", "code": {broken} }},
+        {{ "type": "Artboard", "width": 50, "height": 50, "children": [ {{ "type": "ScriptedNode", "script": "art" }} ] }}"#
+    )));
+    broken.advance(0.1);
+    assert!(!broken.advance(0.1), "{:?}", broken.script_errors());
 }
 
 #[cfg(scripts)]
@@ -6938,6 +6979,38 @@ fn an_action_runs_its_script() {
         said.iter().any(|e| e.contains("the Property 'mode' cannot hold")) && said.iter().any(|e| e.contains("performAction") && e.contains("then")),
         "{said:?}"
     );
+}
+
+#[cfg(scripts)]
+#[test]
+fn a_draw_asks_the_scripts_of_those_after_a_sure_transition() {
+    // From `a`, `b` by chance with `go`, then a sure way to `never` with `go` (not in a draw),
+    // then `c` by chance where a script says so: the first that holds starts a draw, so `c`'s
+    // script is asked too, and both `b` and `c` are drawn.
+    let yes = serde_json::to_string("return function(context) return { evaluate = function(self) return true end } end").unwrap();
+    let back = r#""children": [ { "type": "Transition", "to": "a", "children": [ { "type": "Condition", "input": "go" } ] } ]"#;
+    let file = load(&format!(
+        r##"{{ "type": "ScriptAsset", "name": "yes", "code": {yes} }},
+        {{ "type": "Artboard", "width": 100, "height": 10, "children": [ {POSES},
+          {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [
+            {{ "type": "State", "name": "entry", "kind": "entry", "children": [ {{ "type": "Transition", "to": "a" }} ] }},
+            {{ "type": "State", "name": "a", "children": [
+              {{ "type": "Transition", "to": "b", "chance": 1, "children": [ {{ "type": "Condition", "input": "go" }} ] }},
+              {{ "type": "Transition", "to": "never", "children": [ {{ "type": "Condition", "input": "go" }} ] }},
+              {{ "type": "Transition", "to": "c", "chance": 1, "children": [ {{ "type": "Condition", "input": "go" }}, {{ "type": "Condition", "script": "yes" }} ] }} ] }},
+            {{ "type": "State", "name": "b", {back} }}, {{ "type": "State", "name": "c", {back} }}, {{ "type": "State", "name": "never" }} ] }} ] }} ] }}"##
+    ));
+    let mut inst = play(&file);
+    let (b, c) = (object(inst.file(), "b"), object(inst.file(), "c"));
+    let mut picks = Vec::new();
+    for _ in 0..100 {
+        inst.fire("go");
+        inst.advance(0.0);
+        picks.push(inst.states()[0]);
+        inst.fire("go");
+        inst.advance(0.0);
+    }
+    assert!(picks.contains(&b) && picks.contains(&c) && picks.iter().all(|s| *s == b || *s == c), "{:?}", inst.script_errors());
 }
 
 #[cfg(scripts)]
