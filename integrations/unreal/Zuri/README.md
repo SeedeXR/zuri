@@ -178,9 +178,12 @@ Gamepads reach the scene's gamepad listeners (heard while its focus is on their 
 widget reports Slate's controllers as the standard gamepad's buttons and axes (the face buttons,
 shoulders, triggers, sticks, the pad, Back and Start; the sticks across and down, Unreal's up
 turned over; the triggers as buttons 6 and 7 and axes 4 and 5), each controller connected the
-first time it is heard and gone when the widget loses Slate's focus (a controller unplugged is not
-reported: it goes with the focus). On the instance:
-`GamepadConnected`, `GamepadUpdate` (what changed) and `GamepadDisconnected`.
+first time it is heard and never reported gone (Slate does not say when one is unplugged). When the
+widget loses Slate's focus, the buttons held and sticks moved go back to rest. A change no gamepad
+listener hears (that button, down or up, or that axis) stays Slate's, to move its focus with. On
+the instance: `GamepadConnected`, `GamepadUpdate` (what changed; true where a listener hears it)
+and `GamepadDisconnected` (a controller the widget reports and you disconnect stays silent till
+the widget's instance is set again: leave its controllers to it).
 
 ## Events
 

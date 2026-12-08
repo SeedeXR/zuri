@@ -560,8 +560,9 @@ namespace Zuri
 
         /// <summary>
         /// What changed on gamepad <paramref name="id"/> (changes only: a button at half or more is a press each
-        /// time, as Rive's): each an axis or a button, which, and its value now. False where the gamepad never
-        /// came, or a change names a button or an axis it has not (none is taken then).
+        /// time, as Rive's): each an axis or a button, which, and its value now. True where a gamepad listener
+        /// hears one of those buttons (down or up) or axes (as <see cref="Key"/>'s); false too where the gamepad never came, or a change names a
+        /// button or an axis it has not (none is taken then).
         /// </summary>
         public bool GamepadUpdate(int id, bool[] axis, uint[] index, float[] value)
         {

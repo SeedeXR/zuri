@@ -3085,8 +3085,10 @@ impl Instance {
     }
 
     /// What changed on gamepad `id`: each (an axis?, which, its value now). All are taken in,
-    /// then each is heard in turn, as Rive's. False where the gamepad never came, or a change
-    /// names a button or an axis it has not (none is taken then).
+    /// then each is heard in turn, as Rive's. True where a `gamepad` Listener where the focus is
+    /// hears one of those buttons or axes, as it goes down or up (as `key`'s: what none hears is
+    /// the host's, and a button whose release is heard keeps its press too); false too where the
+    /// gamepad never came, or a change names a button or an axis it has not (none is taken then).
     pub fn gamepad_update(&mut self, id: i32, changes: &[(bool, u32, f32)]) -> bool {
         let Some(at) = self.pads.iter().position(|pad| pad.0 == id) else { return false };
         let pad = &mut self.pads[at];
@@ -3098,10 +3100,11 @@ impl Instance {
             values[i as usize] = value;
         }
         let standard = pad.1;
+        let mut heard = false;
         for &(axis, i, value) in changes {
-            self.pad_heard(id, u32::from(axis), i, value, standard);
+            heard |= self.pad_heard(id, u32::from(axis), i, value, standard);
         }
-        true
+        heard
     }
 
     /// Gamepad `id` went (one that never came, too): `gamepad` Listeners that hear one
@@ -3115,10 +3118,10 @@ impl Instance {
     /// A gamepad's event (`kind`: 0 a button, 1 an axis, 2 connected, 3 disconnected; `slot`,
     /// `value` of the button or axis), heard by the `gamepad` Listeners from the focus outwards
     /// (bubbling, as Rive's: no capture, and none takes it from those around it). With no focus,
-    /// none hears it.
+    /// none hears it. True where one hears that button (down or up) or axis, or every event.
     // ponytail: not in nested artboards (Rive's sends them none either, but to scripts); pass
     // it on to the copy the focus is in, as `key_in` does, if a nested one's are wanted.
-    fn pad_heard(&mut self, id: i32, kind: u32, slot: u32, value: f32, standard: bool) {
+    fn pad_heard(&mut self, id: i32, kind: u32, slot: u32, value: f32, standard: bool) -> bool {
         let file = self.file.clone();
         let listeners = match self.player {
             Player::Machine { idx, .. } => &file.artboards[self.ab].machines[idx].listeners[..],
@@ -3126,16 +3129,17 @@ impl Instance {
         };
         // (A button by the standard gamepad's place only where the gamepad is one: up to 16, an
         // axis up to 5; by `raw` the device's own. A press is half or more, as Rive's.)
-        let matches = |&[gamepad, at, phase, raw]: &[u32; 4]| {
+        // (`now`: as it goes now; else down or up.)
+        let matches = |&[gamepad, at, phase, raw]: &[u32; 4], now: bool| {
             let known = |most: u32| raw != 0 || (standard && at <= most);
             gamepad == kind
                 && match kind {
-                    0 => known(16) && at == slot && (phase == 2 || (phase == 0) == (value >= 0.5)),
+                    0 => known(16) && at == slot && (!now || phase == 2 || (phase == 0) == (value >= 0.5)),
                     1 => known(5) && at == slot,
                     _ => true,
                 }
         };
-        let hears = |l: &Listener| l.event == EVENT_GAMEPAD && (l.pads.is_empty() || l.pads.iter().any(matches));
+        let hears = |l: &Listener, now: bool| l.event == EVENT_GAMEPAD && (l.pads.is_empty() || l.pads.iter().any(|p| matches(p, now)));
         // (What an act's `padValue` reads: of the gamepad heard, as it is now; nothing of one that
         // went. Into a bool, 1 at half or more.)
         let (buttons, axes) = self.pads.iter().find(|pad| pad.0 == id).map(|pad| (pad.2.clone(), pad.3.clone())).unwrap_or_default();
@@ -3146,10 +3150,12 @@ impl Instance {
             _ => value,
         };
         // (Those that hear it, found before any reacts: one that moves the focus moves no other.)
-        let mut heard = Vec::new();
+        let (mut heard, mut any) = (Vec::new(), false);
         let mut n = self.focused.filter(|f| self.shown(*f)).unwrap_or(NONE);
         while n != NONE {
-            heard.extend(listeners.iter().filter(|l| l.target == Some(n) && hears(l)));
+            let on = || listeners.iter().filter(|l| l.target == Some(n));
+            heard.extend(on().filter(|l| hears(l, true)));
+            any |= on().any(|l| hears(l, false));
             n = self.def().nodes[n as usize].parent;
         }
         for l in heard {
@@ -3164,6 +3170,7 @@ impl Instance {
                 .collect();
             self.react_with(l, &acts);
         }
+        any
     }
 
     /// How far, in pixels of the surface, a press may go along a Layout that scrolls

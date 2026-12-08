@@ -544,8 +544,10 @@ pub unsafe extern "C" fn zuri_instance_gamepad_connected(
 }
 
 /// What changed on gamepad `id`: `count` changes, each an axis or a button (`axis[i]`), which
-/// (`index[i]`) and its value now (`value[i]`). All are taken in, then each is heard. False where
-/// the gamepad never came, or a change names a button or an axis it has not (none is taken).
+/// (`index[i]`) and its value now (`value[i]`). All are taken in, then each is heard. True where a
+/// `gamepad` Listener hears one of those buttons (down or up) or axes, as `zuri_instance_key`'s;
+/// false too where the gamepad never came, or a change names a button or an axis it has not
+/// (none is taken).
 #[no_mangle]
 pub unsafe extern "C" fn zuri_instance_gamepad_update(
     inst: *mut ZuriInstance,

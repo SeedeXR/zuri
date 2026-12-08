@@ -139,14 +139,15 @@ int main(int argc, char **argv) {
     CHECK(!zuri_instance_focus_next(inst, false) && !zuri_instance_focus(inst, "a", 1) && zuri_instance_focus(inst, NULL, 0));
     CHECK(zuri_instance_focused(inst, NULL, 0) == 0 && !zuri_instance_focus_next(NULL, true) && zuri_instance_focused(NULL, NULL, 0) == 0);
     CHECK(!zuri_instance_focus_toward(inst, 1.0f, 0.0f) && !zuri_instance_focus_toward(NULL, 0.0f, 1.0f));
-    /* A gamepad: one that never came is refused; one that came, and a change it has not, too. */
+    /* A gamepad: one that never came is refused; one that came, and a change it has not, too;
+     * no Listener here hears the one it has (false). */
     {
         float buttons[2] = {0}, axes[1] = {0}, value = 1.0f;
         bool axis = false;
         uint32_t at = 0, past = 5;
         CHECK(!zuri_instance_gamepad_update(inst, 7, &axis, &at, &value, 1));
         zuri_instance_gamepad_connected(inst, 7, true, buttons, 2, axes, 1);
-        CHECK(zuri_instance_gamepad_update(inst, 7, &axis, &at, &value, 1) && !zuri_instance_gamepad_update(inst, 7, &axis, &past, &value, 1));
+        CHECK(!zuri_instance_gamepad_update(inst, 7, &axis, &at, &value, 1) && !zuri_instance_gamepad_update(inst, 7, &axis, &past, &value, 1));
         zuri_instance_gamepad_disconnected(inst, 7);
         CHECK(!zuri_instance_gamepad_update(inst, 7, &axis, &at, &value, 1));
     }

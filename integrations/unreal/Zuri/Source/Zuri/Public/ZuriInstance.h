@@ -325,8 +325,8 @@ public:
 
 	/**
 	 * What changed on gamepad Id (changes only: a button at half or more is a press each time, as Rive's): each an axis
-	 * or a button (Axis), which (Index) and its value now (Value). False where the gamepad never came, or a change names
-	 * a button or an axis it has not (none is taken then).
+	 * or a button (Axis), which (Index) and its value now (Value). True where a gamepad listener hears one of those buttons
+	 * (down or up) or axes (as Key's); false too where the gamepad never came, or a change names a button or an axis it has not (none is taken then).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Zuri|Input")
 	bool GamepadUpdate(int32 Id, const TArray<bool>& Axis, const TArray<int32>& Index, const TArray<float>& Value);

@@ -273,6 +273,7 @@ namespace Zuri.Tests
             Assert.IsFalse(player.GamepadUpdate(1, new[] { true }, new uint[] { 0 }, new[] { 0.5f }), "a gamepad that never came");
             player.GamepadConnected(1, true, new float[17], new float[6]);
             Assert.IsTrue(player.GamepadUpdate(1, new[] { true }, new uint[] { 0 }, new[] { -0.5f }));
+            Assert.IsFalse(player.GamepadUpdate(1, new[] { false }, new uint[] { 3 }, new[] { 1f }), "a button none hears");
             player.Tick(0f);
             Assert.AreEqual(-0.5f, player.GetNumber("x"));
             player.GamepadDisconnected(1);

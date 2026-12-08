@@ -90,7 +90,9 @@ mkdirSync(dist, { recursive: true });
 // a Listener's acts (`padValue`, each act's own): 92,205, 85 more. Raised to 93,900 for the C
 // ABI's three gamepad calls (the host's gamepads, 2026-12-08): 93,529, 1,324 more, the gamepad
 // Listeners' hearing and the gamepads' state now reached (left out of the lite till called).
-const LITE_LIMIT = 93_900; // bytes, brotli: a tripwire, not the budget (100 KB)
+// Raised to 94,100 for a gamepad change saying whether the scene hears that button or axis
+// (down or up), so a host keeps it from its own navigation (2026-12-08): 93,700, 188 more.
+const LITE_LIMIT = 94_100; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

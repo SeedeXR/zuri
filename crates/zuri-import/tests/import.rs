@@ -1815,7 +1815,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
     let said = [
         "blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix: `zuri import --rive-blend` has Rive's, and the editor asks) (2)",
         "direct blends by an input: Rive's goes to 100, Zuri's to 1 (give it a hundredth)",
-        "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported",
+        "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor a gamepad, nor an event reported",
         "transitions with a condition that is not imported",
     ];
     assert_eq!(notes, said);
@@ -1891,7 +1891,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
         "ListenerBoolChange",
         "inputs with a / in their name (it is a -)",
         "keys on what cannot have focus (they hear nothing)",
-        "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported",
+        "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor a gamepad, nor an event reported",
         "transitions with a condition that is not imported",
         "waits before a blend is left (it is left at once)",
     ];
@@ -2038,7 +2038,7 @@ fn a_rive_file_comes_in_with_its_state_machines() {
         notes,
         [
             "layers with no state to start in",
-            "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported"
+            "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor a gamepad, nor an event reported"
         ]
     );
     assert_eq!((all(&source, "StateMachine").len(), all(&source, "Layer").len(), all(&source, "Listener").len()), (1, 0, 0));
@@ -3235,7 +3235,7 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
             json!({ "type": "Listener", "event": "down", "input": "lit", "action": "set", "value": 1 })
         ]
     );
-    let some = "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported (3)";
+    let some = "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor a gamepad, nor an event reported (3)";
     let focus = "focus and blur heard on the artboard itself (Zuri's artboard has no Focus)";
     assert!(notes.contains(&some.to_string()) && notes.contains(&focus.to_string()), "{notes:?}");
     assert!(!notes.iter().any(|n| n.starts_with("ListenerBoolChange")), "{notes:?}");
@@ -5393,7 +5393,7 @@ fn a_rive_file_comes_in_with_its_view_model() {
     );
     assert!(
         said.contains(
-            &"listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported (3)"
+            &"listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor a gamepad, nor an event reported (3)"
                 .to_string()
         ),
         "{said:?}"
@@ -6886,4 +6886,61 @@ fn a_font_a_text_input_uses_stays_whole() {
     };
     let size = |ty: &str| zuri_import::build(&source(ty), &assets()).unwrap().len();
     assert!(size("TextInput") > 100_000 && size("Text") < 30_000, "{} {}", size("TextInput"), size("Text"));
+}
+
+#[test]
+fn a_rive_gamepad_listener_comes_in_as_zuris() {
+    use Rv::*;
+    // A view model (435) with a number `x` (431); the artboard of it (583); `pad` (place 1), with a
+    // FocusData (653). A listener (654) on `pad` hears the gamepad (973), its left stick across
+    // (974: an axis, 0), and sets `x` (its property 473, bound back) to that axis (487: 10, 0).
+    let objects = vec![
+        (23, vec![]),
+        (435, vec![(557, S("vm"))]),
+        (431, vec![(557, S("x"))]),
+        (1, vec![(7, F(100.0)), (8, F(100.0)), (583, U(0))]),
+        (2, vec![(5, U(0)), (4, S("pad"))]),
+        (653, vec![(5, U(1))]),
+        (53, vec![(55, S("machine"))]),
+        (57, vec![]),
+        (63, vec![]),
+        (654, vec![(224, U(1))]),
+        (973, vec![(965, U(17))]),
+        (974, vec![(1021, U(1))]),
+        (473, vec![]),
+        (447, vec![(586, U(636)), (588, D(vec![0, 0])), (587, U(1))]),
+        (487, vec![(453, U(10)), (454, U(0))]),
+    ];
+    let (source, notes) = import_bytes("pad.riv", &riv_bytes(7, &[], &objects)).unwrap();
+    zuri_import::build(&source, &assets()).unwrap();
+    let heard: Vec<_> = all(&source, "Listener").into_iter().filter(|l| l["event"] == "gamepad").collect();
+    assert_eq!(
+        heard,
+        [serde_json::json!({ "type": "Listener", "event": "gamepad", "target": "pad", "input": "x", "action": "set", "padValue": "axis", "padIndex": 0,
+            "children": [ { "type": "GamepadInput", "gamepad": "axis", "slot": 0 } ] })],
+        "{source} {notes:?}"
+    );
+    // One that hears the pointer's enter too (114), and a second gamepad type: the button 3's
+    // release (974: phase 2), and one of no phase (0, said). One gamepad Listener has both
+    // types' inputs; the pointer's sets `x` to the act's own value, said.
+    let mut more = objects.clone();
+    more[9] = (114, vec![(224, U(1))]);
+    more.splice(12..12, [(973, vec![(965, U(17))]), (974, vec![(1021, U(0)), (1019, U(3)), (1020, U(2))]), (974, vec![(1021, U(0)), (1020, U(0))])]);
+    let (source, notes) = import_bytes("pad.riv", &riv_bytes(7, &[], &more)).unwrap();
+    zuri_import::build(&source, &assets()).unwrap();
+    let heard = all(&source, "Listener");
+    assert_eq!(
+        heard,
+        [
+            serde_json::json!({ "type": "Listener", "event": "enter", "target": "pad", "input": "x", "action": "set" }),
+            serde_json::json!({ "type": "Listener", "event": "gamepad", "target": "pad", "input": "x", "action": "set", "padValue": "axis", "padIndex": 0,
+                "children": [ { "type": "GamepadInput", "gamepad": "axis", "slot": 0 }, { "type": "GamepadInput", "gamepad": "button", "slot": 3, "phase": "up" } ] }),
+        ],
+        "{source} {notes:?}"
+    );
+    for said in
+        ["a gamepad's value set by a listener that hears more than the gamepad (there, its own value)", "gamepad inputs of a kind or a phase Zuri has not"]
+    {
+        assert!(notes.iter().any(|n| n == said), "{said} {notes:?}");
+    }
 }

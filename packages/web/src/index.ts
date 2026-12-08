@@ -582,7 +582,7 @@ export class Instance {
     );
   }
 
-  /** What changed on gamepad `id` (changes only: a button at half or more is a press each time, as Rive's). False where it never came, or a change names what it has not. */
+  /** What changed on gamepad `id` (changes only: a button at half or more is a press each time, as Rive's). True where a `gamepad` Listener hears one of those buttons (down or up) or axes (as `key`'s); false too where it never came, or a change names what it has not. */
   gamepadUpdate(id: number, changes: { axis: boolean; index: number; value: number }[]): boolean {
     if (!this.x.zuri_instance_gamepad_update) return false;
     const axis = new Uint8Array(changes.map((c) => (c.axis ? 1 : 0)));

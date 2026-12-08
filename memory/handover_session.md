@@ -5,6 +5,56 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 03:29:05 - Session 5 (continued): gamepad listeners, stage 4 (the importer)
+
+**Done.** `riv.rs`: a listener's ListenerInputTypeGamepad (973) is heard (17); all of a
+listener's become one Zuri `gamepad` Listener with their GamepadInputs (974: `kind` to `gamepad`, `inputIndex` to `slot`,
+the `buttonPhase` mask 2 or 3 to `up` or `both`, `mapping` 1 to `raw`; a kind past four said), on
+the target's name where it has a FocusData (else, and on the artboard, said: Rive's registers
+none there), with the listener's acts and children after its GamepadInputs. A GamepadInput nests
+under its input type (depth 3, as a KeyboardInput). `changed`: a ListenerViewModelChange's
+`inputValue` 8 to 11, in a gamepad listener, is `padValue` pressed, button, axis or changed (with
+`inputValueIndex` as `padIndex`), on a number or a bool.
+
+**Verified.** `import.rs: a_rive_gamepad_listener_comes_in_as_zuris` (the stick set into `x`;
+mutants: no nesting, no `padValue` (does not build) fail); Rive's `gamepad_test.riv` and
+`gamepad_inputs_test.riv` (rive-runtime tests, in `target/scratch/rive-riv/`, never committed)
+import and build: four gamepad Listeners with their inputs (the stick, east, south both ways,
+south); their acts set a string to a constant, which Zuri's acts cannot (said, as before).
+
+**Reviews** (code review, high; ponytail review), all taken: a listener's gamepad types merged
+into one Listener (its acts ran once per type); a button's phase only 1 to 3 (0 heard nothing in
+Rive's; it was coming in as a press); a type whose inputs are all refused hears nothing (it was
+every event); `padValue` / `padIndex` kept off the listener's other Listeners (a pointer's set
+the gamepad's value: there it is the act's own, said); the stale comment and note that said
+gamepads are not imported. Unreal's widget: a gamepad change is handled where a listener heard
+it, else Slate's (it held every controller event while the scene had a focus, so Slate's
+navigation could not leave), so `gamepad_update` (and the C ABI's, Unity's, Unreal's, the web's)
+now says whether one heard it, as `key` does; on focus loss the buttons and sticks away from rest
+go back to it, as keys go up (it was disconnecting the controllers). `edit.rs`: the empty paste's
+early return folded into the one check. New checks: the import test's second case (a listener
+that hears the pointer too, two gamepad types, a phase 0: mutants without the strip or the phase
+filter fail), `gamepad_listeners_hear...` asserts unheard updates false (mutant: always true
+fails), `Player_HearsAGamepad` and `Zuri.Gamepad` a button none hears.
+Ponytail's trims taken (one list of inputs, an `Option` for the Listener, the phase by index,
+one strip closure, one list of what else is heard); its `if (Instance)` once outside Unreal's
+focus-loss loops declined, to read as the key loop beside it.
+Second code review (high), on the fixes: a button whose only listener hears its release had
+its press go to Slate (which could move the focus away): `gamepad_update` is true where a
+listener hears that button down or up, or that axis (`features.rs` asserts a release true and a
+button none hears false; mutant judging only the change's own phase fails). Unreal's widget sent
+a button's release twice (back to rest on a focus loss, then the real key-up) or for a press it
+never saw: a change to rest of what is already at rest is not sent. Declined: a controller the
+widget reports that a Blueprint disconnects stays silent till the instance is set again (telling
+an unknown gamepad from an unheard change needs another C ABI call; the README says to leave the
+widget's controllers to it). Docs: Unreal's README, `docs/parity.md` (gamepad listeners, and the
+importer's; key listeners were imported already), the C ABI's Rust doc comment.
+Lite 93,700 (188 more for whether a button or axis is heard either way): `LITE_LIMIT` 94,100,
+with room for CI's Windows build. `verify.sh` and `verify-engines.sh` exit 0 here (Unity EditMode
+26, PlayMode 7 + 7, Unreal's 14 with `Zuri.Gamepad`).
+
+---
+
 ## 2026-12-08 03:00:05 - Session 5 (continued): gamepad listeners, stage 3b (Unity and Unreal)
 
 **Done.** Unity: `ZuriNative`'s three imports; `ZuriInstance.GamepadConnected`, `GamepadUpdate`

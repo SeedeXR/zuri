@@ -80,11 +80,11 @@ private:
 
 	/** The key that last went down, if it is one that types a character: OnKeyChar, which follows, says which. */
 	FKey PendingKey;
-	/** A gamepad's button or axis to the instance, as the standard gamepad's (`bAxis`, `Index`): the controller is connected the first time. */
+	/** A gamepad's button or axis to the instance, as the standard gamepad's (`bAxis`, `Index`): the controller is connected the first time. Handled where a listener hears it (a button down or up). */
 	FReply Gamepad(int32 User, bool bAxis, int32 Index, float Value);
 
-	/** The controllers (Slate's user indexes) the instance has been told came. */
-	TSet<int32> Gamepads;
+	/** The controllers (Slate's user indexes) the instance has been told came, each with its buttons and axes away from rest (a button by its index, an axis by -1 - its index) and whether a listener hears each. */
+	TMap<int32, TMap<int32, bool>> Gamepads;
 
 	/** The first half of a character typed in two (past the 16-bit ones), till its second comes. */
 	TCHAR HighSurrogate = 0;

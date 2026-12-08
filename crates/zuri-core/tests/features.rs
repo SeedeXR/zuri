@@ -7879,13 +7879,14 @@ fn gamepad_listeners_hear_buttons_axes_and_connections_from_the_focus() {
     };
     // With no focus, nothing hears it.
     inst.gamepad_connected(1, true, &[0.0; 17], &[0.0; 6]);
-    assert!(inst.gamepad_update(1, &[(false, 0, 1.0)]));
+    assert!(!inst.gamepad_update(1, &[(false, 0, 1.0)]));
     assert_eq!(n(&mut inst), 0.0);
     assert!(inst.focus(Some("pad")));
     inst.gamepad_connected(2, true, &[0.0; 17], &[0.0; 6]);
     assert_eq!(n(&mut inst), 100.0);
-    // A press, not its release; an axis each change.
+    // A press, not its release (though true: its button is heard); an axis each change.
     assert!(inst.gamepad_update(2, &[(false, 0, 1.0)]) && inst.gamepad_update(2, &[(false, 0, 0.0)]));
+    assert!(!inst.gamepad_update(2, &[(false, 3, 1.0)]), "a button none hears");
     assert_eq!(n(&mut inst), 101.0);
     assert!(inst.gamepad_update(2, &[(true, 0, 0.3), (true, 0, 0.4)]));
     assert_eq!(n(&mut inst), 121.0);
@@ -7894,7 +7895,7 @@ fn gamepad_listeners_hear_buttons_axes_and_connections_from_the_focus() {
     assert_eq!(n(&mut inst), 121.0);
     // One that is not the standard gamepad has no standard south button.
     inst.gamepad_connected(3, false, &[0.0; 17], &[0.0; 6]);
-    assert!(inst.gamepad_update(3, &[(false, 0, 1.0)]));
+    assert!(!inst.gamepad_update(3, &[(false, 0, 1.0)]));
     assert_eq!(n(&mut inst), 221.0, "only its connection");
 }
 

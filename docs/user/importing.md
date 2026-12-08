@@ -304,6 +304,12 @@ What is imported:
   stands: which way the document's chain bends says which Zuri's is told. Keys of a
   constraint's strength, rate, limits, distance, place along a path and point of a
   Text's box are keys of the Constraint.
+- Gamepad listeners (since 2026-12-08): a listener's gamepad input types are one Zuri `gamepad`
+  Listener, with their GamepadInputs (a button by its standard or raw index, its phase; an
+  axis; connected, disconnected), on a target with a FocusData (Rive's hears none elsewhere, nor
+  on the artboard: said); a change of a view-model number or bool to a value of the gamepad
+  (Rive's pressed, a button's value, an axis, the value that changed) is Zuri's `padValue` (in a
+  listener that hears more than the gamepad, its other Listeners set the act's own value: said).
 - Text inputs: a TextInput is Zuri's (since 2026-12-07), in its TextStyle's font, size,
   weight and axes, with its `text`, `multiline` (Rive's is unless it says not), `obscured`,
   `maxCharacters` and alignment; its TextInputText's paints are its own, its TextInputCursor
@@ -587,7 +593,7 @@ What is not imported: the command says which of these a file has ("not imported:
   properties of different kinds, on what an object of the artboard holds, on anything
   else that is no input, or of another kind than its input (left out whole: they
   would hold always); listeners for anything but the pointer, a change of the
-  artboard's view model, the focus, keys and events reported (a gamepad, text) or for a button that
+  artboard's view model, the focus, keys, a gamepad and events reported (text) or for a button that
   is not the first, keys held with a modifier and their repeats (Zuri's keys have neither),
   keys on what cannot have focus (they hear nothing in Rive), keys on a layout or a
   nested artboard (Zuri's key Listeners cannot target them), pointer listeners of Rive's capture

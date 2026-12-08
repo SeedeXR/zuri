@@ -698,6 +698,7 @@ bool FZuriGamepadTest::RunTest(const FString& Parameters)
 	Axes.SetNumZeroed(6);
 	Instance->GamepadConnected(1, true, Buttons, Axes);
 	TestTrue(TEXT("the stick"), Instance->GamepadUpdate(1, { true }, { 0 }, { -0.5f }));
+	TestFalse(TEXT("a button none hears"), Instance->GamepadUpdate(1, { false }, { 3 }, { 1.0f }));
 	Instance->Advance(0.0f);
 	TestEqual(TEXT("x"), Instance->GetNumber(TEXT("x")), -0.5f);
 	Instance->GamepadDisconnected(1);

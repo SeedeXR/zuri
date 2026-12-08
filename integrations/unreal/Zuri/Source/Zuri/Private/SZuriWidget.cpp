@@ -234,17 +234,33 @@ FReply SZuriWidget::Gamepad(int32 User, bool bAxis, int32 Index, float Value)
 	{
 		return FReply::Unhandled();
 	}
-	if (!Gamepads.Contains(User))
+	TMap<int32, bool>* Held = Gamepads.Find(User);
+	if (!Held)
 	{
 		TArray<float> Buttons, Axes;
 		Buttons.SetNumZeroed(17);
 		Axes.SetNumZeroed(6);
 		Instance->GamepadConnected(User, true, Buttons, Axes);
-		Gamepads.Add(User);
+		Held = &Gamepads.Add(User);
 	}
-	Instance->GamepadUpdate(User, { bAxis }, { Index }, { Value });
-	// (The scene's while its focus is somewhere: its gamepad listeners hear only then.)
-	return Instance->GetFocused().IsEmpty() ? FReply::Unhandled() : FReply::Handled();
+	// (One at rest that comes to rest is not sent: a button let go after the widget sent it back to rest on a focus
+	// lost, or pressed before the widget had the focus, is not let go twice.)
+	const int32 Code = bAxis ? -1 - Index : Index;
+	if (Value == 0.0f && !Held->Contains(Code))
+	{
+		return FReply::Unhandled();
+	}
+	const bool bHeard = Instance->GamepadUpdate(User, { bAxis }, { Index }, { Value });
+	if (Value != 0.0f)
+	{
+		Held->Add(Code, bHeard);
+	}
+	else
+	{
+		Held->Remove(Code);
+	}
+	// (What a listener hears, down or up, is the scene's; the rest is Slate's, to move its focus with, as a key none hears.)
+	return bHeard ? FReply::Handled() : FReply::Unhandled();
 }
 
 FReply SZuriWidget::OnAnalogValueChanged(const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent)
@@ -265,8 +281,9 @@ FReply SZuriWidget::OnAnalogValueChanged(const FGeometry& MyGeometry, const FAna
 	{
 		// (And as axes 4 and 5, as Rive's standard gamepad has them too.)
 		const bool bLeft = Key == EKeys::Gamepad_LeftTriggerAxis;
-		Gamepad(User, true, bLeft ? 4 : 5, Value);
-		return Gamepad(User, false, bLeft ? 6 : 7, Value);
+		const bool bAxisHeard = Gamepad(User, true, bLeft ? 4 : 5, Value).IsEventHandled();
+		const FReply Button = Gamepad(User, false, bLeft ? 6 : 7, Value);
+		return bAxisHeard ? FReply::Handled() : Button;
 	}
 	return FReply::Unhandled();
 }
@@ -276,9 +293,12 @@ FReply SZuriWidget::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKe
 	// A gamepad's button: the standard gamepad's (pressed: 1), not a key.
 	if (const int32 Button = GamepadButton(InKeyEvent.GetKey()); Button >= 0)
 	{
+		// (Held down it repeats: the scene's where its press was heard.)
 		if (InKeyEvent.IsRepeat())
 		{
-			return Instance && !Instance->GetFocused().IsEmpty() ? FReply::Handled() : FReply::Unhandled();
+			const TMap<int32, bool>* Held = Gamepads.Find(InKeyEvent.GetUserIndex());
+			const bool* bHeard = Held ? Held->Find(Button) : nullptr;
+			return Instance && bHeard && *bHeard ? FReply::Handled() : FReply::Unhandled();
 		}
 		return Gamepad(InKeyEvent.GetUserIndex(), false, Button, 1.0f);
 	}
@@ -397,15 +417,19 @@ void SZuriWidget::OnFocusLost(const FFocusEvent& InFocusEvent)
 		}
 	}
 	HeldKeys.Reset();
-	// Nor its controllers' buttons and sticks, whose changes go elsewhere now: they go, and come again at rest when next heard.
-	for (const int32 User : Gamepads)
+	// Nor its controllers' buttons and sticks, whose changes go elsewhere now: those away from rest go back to it (the
+	// controllers stay), as the keys go up.
+	for (TPair<int32, TMap<int32, bool>>& Pad : Gamepads)
 	{
-		if (Instance)
+		for (const TPair<int32, bool>& Held : Pad.Value)
 		{
-			Instance->GamepadDisconnected(User);
+			if (Instance)
+			{
+				Instance->GamepadUpdate(Pad.Key, { Held.Key < 0 }, { Held.Key < 0 ? -1 - Held.Key : Held.Key }, { 0.0f });
+			}
 		}
+		Pad.Value.Reset();
 	}
-	Gamepads.Reset();
 	// Nor does the scene keep its focus when another widget has taken Slate's (it does when the window only went to the back).
 	if (Instance && InFocusEvent.GetCause() != EFocusCause::WindowActivate)
 	{

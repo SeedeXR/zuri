@@ -1225,12 +1225,13 @@ impl<'a> Riv<'a> {
                 .iter()
                 .map(|of| &objects[of.at])
                 .filter(|of| of.name().starts_with("ListenerInputType"))
-                // (Of the newer objects only a pointer's and a view model's are heard: an event, a
-                // key, a gamepad and the rest are none Zuri has.)
+                // (Of the newer objects a pointer's, a view model's, a key's and a gamepad's are heard
+                // here; an event's below; the rest are none Zuri has.)
                 .map(|of| match of.name() {
                     "ListenerInputType" | "ListenerInputTypePointerButton" => of.u("listenerTypeValue", 0) + 100 * of.u("pointerButtonValue", 0),
                     "ListenerInputTypeViewModel" => 11,
                     "ListenerInputTypeKeyboard" => 15,
+                    "ListenerInputTypeGamepad" => 17,
                     _ => u64::MAX,
                 })
                 .collect();
@@ -1312,6 +1313,44 @@ impl<'a> Riv<'a> {
                 self.leave("keys on what cannot have focus (they hear nothing)");
                 keyed.clear();
             }
+            // Gamepads (Rive's gamepad input types): Zuri's `gamepad` Listener, each with its
+            // GamepadInputs (none: every gamepad event), on a target with a FocusData (Rive's
+            // registers none on anything else, nor on the artboard).
+            // (All a listener's gamepad types are one Listener: it hears what any of them does, once;
+            // one with no inputs, every gamepad event. One whose inputs are all of what Zuri has not
+            // hears none of them.)
+            let gamepads: Vec<_> = listener.parts.iter().filter(|of| objects[of.at].name() == "ListenerInputTypeGamepad").collect();
+            let mut padded: Vec<J> = Vec::new();
+            let mut every = false;
+            for gamepad in &gamepads {
+                let inputs: Vec<&Obj> = gamepad.parts.iter().map(|of| &objects[of.at]).filter(|of| of.name() == "GamepadInput").collect();
+                every |= inputs.is_empty();
+                for input in inputs {
+                    // (Rive's phase is a mask: 1 down, 2 up, 3 both; none hears nothing.)
+                    let (kind, phase) = (["button", "axis", "connected", "disconnected"].get(input.u("kind", 0) as usize), input.u("buttonPhase", 1));
+                    let Some(kind) = kind.filter(|kind| **kind != "button" || (1..=3).contains(&phase)) else {
+                        self.leave("gamepad inputs of a kind or a phase Zuri has not");
+                        continue;
+                    };
+                    let mut o = json!({ "type": "GamepadInput", "gamepad": kind });
+                    if matches!(*kind, "button" | "axis") {
+                        o["slot"] = json!(input.u("inputIndex", 0));
+                    }
+                    if *kind == "button" && phase > 1 {
+                        o["phase"] = json!(["up", "both"][phase as usize - 2]);
+                    }
+                    if input.u("mapping", 0) == 1 {
+                        o["raw"] = json!(true);
+                    }
+                    padded.push(o);
+                }
+            }
+            let mut padded: Option<Vec<J>> = if every { Some(Vec::new()) } else { (!padded.is_empty()).then_some(padded) };
+            let pads_on = self.focusable(at).filter(|_| data.is_some());
+            if pads_on.is_none() && padded.is_some() {
+                self.leave("gamepad listeners on what cannot have focus, or on the artboard (they hear nothing)");
+                padded = None;
+            }
             // An event reported (5): by the nested artboard it targets, its event as that
             // artboard names it (Rive's resolves it there); with the artboard as its target, or
             // none, one of this artboard's. Zuri's `event` Listener, which `hears` it.
@@ -1347,14 +1386,14 @@ impl<'a> Riv<'a> {
             }
             let target = self.group(at).map(Some).or((at == Some(places[0])).then_some(None)).filter(|_| !kinds.is_empty());
             if (target.is_none() && !kinds.is_empty())
-                || kinds.len() + unfocused + changes.len() + keyboards.len() + reported.len() < heard.len()
+                || kinds.len() + unfocused + changes.len() + keyboards.len() + gamepads.len() + reported.len() < heard.len()
                 || heard.is_empty()
             {
                 self.leave(
-                    "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor an event reported",
+                    "listeners for what is not a pointer on a group or a Shape, nor a change of the artboard's view model, nor a key, nor a gamepad, nor an event reported",
                 );
             }
-            if target.is_none() && changes.is_empty() && keyed.is_empty() && reported.is_empty() {
+            if target.is_none() && changes.is_empty() && keyed.is_empty() && reported.is_empty() && padded.is_none() {
                 continue;
             }
             let mut o = Map::from_iter([("type".to_string(), json!("Listener"))]);
@@ -1375,7 +1414,7 @@ impl<'a> Riv<'a> {
                         held.1.push(does);
                         continue;
                     }
-                    "ListenerViewModelChange" => self.changed(&std::mem::take(&mut held), does),
+                    "ListenerViewModelChange" => self.changed(&std::mem::take(&mut held), does, padded.is_some()),
                     // (A change of no input, nested or its own, changes nothing, in Rive's as in Zuri's:
                     // its `inputId` is none unless written.)
                     "ListenerBoolChange" | "ListenerNumberChange" | "ListenerTriggerChange"
@@ -1471,8 +1510,22 @@ impl<'a> Riv<'a> {
                 said.extend(on.map(|on| ("target", json!(on))));
                 said
             });
-            for said in pointed.chain(changed).chain(keys).chain(events_heard) {
-                let mut o = o.clone();
+            // (A gamepad's value is the gamepad Listener's alone: what else the listener hears sets
+            // the act's own value, said.)
+            let unpadded = |o: &mut serde_json::Map<String, J>| o.remove("padValue").is_some() | o.remove("padIndex").is_some();
+            let mut plain = o.clone();
+            let mut lost = unpadded(&mut plain);
+            if let Some(J::Array(more)) = plain.get_mut("children") {
+                for action in more.iter_mut().filter_map(J::as_object_mut) {
+                    lost |= unpadded(action);
+                }
+            }
+            let heard: Vec<_> = pointed.chain(changed).chain(keys).chain(events_heard).collect();
+            if lost && !heard.is_empty() {
+                self.leave("a gamepad's value set by a listener that hears more than the gamepad (there, its own value)");
+            }
+            for said in heard {
+                let mut o = plain.clone();
                 o.extend(said.into_iter().map(|(key, value)| (key.to_string(), value)));
                 // (Bringing a group to the pointer is a pointer's: a change has none.)
                 if matches!(o["event"].as_str(), Some("change" | "keyDown" | "keyUp" | "event")) {
@@ -1488,6 +1541,22 @@ impl<'a> Riv<'a> {
                 // (Nor does Zuri's move the focus as it hears it move: Rive's does, a frame later.)
                 if (o["event"] == "focus" || o["event"] == "blur") && o.remove("focus").is_some() {
                     self.leave("a listener for focus or blur that moves the focus itself");
+                }
+                children.push(J::Object(o));
+            }
+            // (A gamepad's: its GamepadInputs, then what the listener does past its first.)
+            if let Some(inputs) = padded {
+                let mut o = o.clone();
+                o.remove("alignTarget");
+                o.remove("preserveOffset");
+                o.insert("event".into(), json!("gamepad"));
+                o.insert("target".into(), json!(pads_on.clone()));
+                let mut held = inputs;
+                if let Some(J::Array(more)) = o.remove("children") {
+                    held.extend(more);
+                }
+                if !held.is_empty() {
+                    o.insert("children".into(), J::Array(held));
                 }
                 children.push(J::Object(o));
             }
@@ -1606,7 +1675,7 @@ impl<'a> Riv<'a> {
                 },
                 (does, _) if does.starts_with("Listener") || does.starts_with("FocusAction") => {
                     let change = match does {
-                        "ListenerViewModelChange" => self.changed(&std::mem::take(&mut held), with),
+                        "ListenerViewModelChange" => self.changed(&std::mem::take(&mut held), with, false),
                         _ => changed(with, self.known(with, input(with), places)),
                     };
                     if change.is_empty() {
@@ -3967,14 +4036,20 @@ impl<'a> Riv<'a> {
     /// `held` (the property the listener holds, and that property's binds) names, set to
     /// the value it holds, or fired; or, where a bind from that same property adds to it on
     /// the way in, added to. None where it is another change.
-    fn changed(&self, held: &(Option<&Obj>, Vec<&Obj>), does: &Obj) -> Vec<(&'static str, J)> {
+    fn changed(&self, held: &(Option<&Obj>, Vec<&Obj>), does: &Obj, padded: bool) -> Vec<(&'static str, J)> {
         let (Some(bindable), binds) = held else { return Vec::new() };
         // (The bind back writes only (1): one both ways (2) writes back what it read, which
         // changes nothing, and is none.)
         let (back, into): (Vec<&&Obj>, Vec<&&Obj>) = binds.iter().partition(|bind| bind.u("flags", 0) & 3 == 1);
         let plain = |bind: &Obj| self.converted(bind) == Some(SAME);
-        // (A value from what the listener heard, a pointer's or a key's, is none.)
-        let ([back], 0) = (&back[..], does.u("inputValue", 0)) else { return Vec::new() };
+        // (A value from what the listener heard, a pointer's or a key's, is none; a gamepad's (Rive's
+        // 8 to 11), in a gamepad listener, is Zuri's `padValue`.)
+        let pad = match does.u("inputValue", 0) {
+            0 => None,
+            value @ 8..=11 if padded => Some(["pressed", "button", "axis", "changed"][(value - 8) as usize]),
+            _ => return Vec::new(),
+        };
+        let [back] = &back[..] else { return Vec::new() };
         // (A trigger through Rive's converter to a trigger, which fires as what it reads changes,
         // fires all the same.)
         let to_trigger = |bind: &Obj| {
@@ -3982,6 +4057,14 @@ impl<'a> Riv<'a> {
             converter.is_some_and(|at| self.objects[*at].name() == "DataConverterTrigger")
         };
         let Some((name, kind)) = self.source(back).ok().filter(|(_, kind)| plain(back) || (*kind == "trigger" && to_trigger(back))) else { return Vec::new() };
+        if let Some(pad) = pad {
+            if !matches!(kind, "number" | "bool") {
+                return Vec::new();
+            }
+            let mut said = vec![("input", json!(name)), ("action", json!("set")), ("padValue", json!(pad))];
+            said.extend((pad != "changed").then(|| ("padIndex", json!(does.u("inputValueIndex", 0)))));
+            return said;
+        }
         let value = match (bindable.name(), kind) {
             ("BindablePropertyNumber", "number") => num(bindable.f("propertyValue", 0.0)),
             ("BindablePropertyEnum", "enum") | ("BindablePropertyBoolean", "bool") => json!(bindable.u("propertyValue", 0)),
@@ -4424,7 +4507,7 @@ fn machines(objects: &[Obj], places: &[usize], end: usize) -> Vec<Part> {
             },
             // (An input, a layer, a listener.)
             _ if name.starts_with("StateMachine") => 1,
-            _ if name.ends_with("Transition") || name.starts_with("BlendAnimation") || name == "KeyboardInput" => 3,
+            _ if name.ends_with("Transition") || name.starts_with("BlendAnimation") || matches!(name, "KeyboardInput" | "GamepadInput") => 3,
             // (A listener's action may be a transition's or a state's instead, as its flags'
             // bits 1 and 2 say: `ListenerAction::parentKind`, 1 and 2.)
             _ if (name.starts_with("Listener") || name.starts_with("FocusAction")) && (o.u("flags", 0) >> 1 & 3) == 1 => 4,

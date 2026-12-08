@@ -44,10 +44,6 @@ impl Editing {
     /// is one `\n`, or in one line (`multiline` false) a space, and other control characters go; no more than `most` characters
     /// in all (0: no limit), so only as much as fits. False where none of it does.
     pub fn type_in(&mut self, typed: &str, multiline: bool, most: usize) -> bool {
-        // (Nothing typed, an empty paste, changes nothing: what is selected stays.)
-        if typed.is_empty() {
-            return false;
-        }
         let cut = self.selection();
         let room = if most == 0 { usize::MAX } else { most.saturating_sub(self.text.len() - cut.len()) };
         // (What else is a control character, a Backspace's or an Escape's a host passes on, is
@@ -55,7 +51,8 @@ impl Editing {
         let typed = typed.replace("\r\n", "\n").replace('\r', "\n");
         let chars: Vec<char> =
             typed.chars().filter(|c| *c == '\n' || !c.is_control()).map(|c| if c == '\n' && !multiline { ' ' } else { c }).take(room).collect();
-        if chars.is_empty() && !typed.is_empty() {
+        // (Nothing to type, an empty paste too, changes nothing: what is selected stays.)
+        if chars.is_empty() {
             return false;
         }
         self.caret = cut.start + chars.len();

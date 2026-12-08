@@ -34,19 +34,20 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   whole fonts weigh too much), and with GSUB kept, what its lookups (but those only optional
   features name) make of the kept glyphs kept too (`font.rs: substitutes`); (4, in since 2026-12-07) the
   importer's measure of a Text placed by a point: each run shaped (rustybuzz), as Rive's.
-- Gamepad listeners (the owner's choice, 2026-12-08; Rive's read that day: rive-runtime
+- Gamepad listeners, all four stages in (the owner's choice, 2026-12-08; Rive's read that day: rive-runtime
   `gamepad_listener_group.cpp`, `listener_input_type_gamepad.cpp`, `gamepad_batch.cpp`,
   `standard_gamepad.hpp`; copies in `target/scratch/rive-src/gamepad/`): (1, in since 2026-12-08) the runtime: a
   Listener of `gamepad` with GamepadInput children (a button by its standard slot or a raw index,
   its press or release, judged at 0.5 as Rive's with no change looked for; an axis's every change;
   connected, disconnected; none: every event), heard from the focus outwards (bubbling, no
   capture; with no focus, none), the host's `gamepad_connected(id, standard, buttons, axes)`,
-  `gamepad_update(id, changes)`, `gamepad_disconnected(id)`, a device's state kept by its id;
+  `gamepad_update(id, changes)` (true where a Listener heard one, as `key`'s), `gamepad_disconnected(id)`, a device's state kept by its id;
   (2, in since 2026-12-08: `padValue`, `padIndex`) values from it for the view model (a button pressed, its value, an axis, the value that
   changed: Rive's 8 to 11); (3) the hosts: the C ABI, the web's Gamepad API (polled each frame,
   changes only; both in since 2026-12-08), Unity's and Unreal's (the same day: their three calls,
-  Unreal's widget reporting Slate's controllers); (4) the importer: Rive's 973 and 974. Rive has no dead
-  zone or repeat: none here.
+  Unreal's widget reporting Slate's controllers, handled where heard, at rest again on focus loss); (4, in since 2026-12-08: `import.rs: a_rive_gamepad_listener_comes_in_as_zuris`; Rive's
+  `gamepad_test.riv` imported) the importer: Rive's 973 and 974. Rive has no dead zone or
+  repeat: none here.
 - Text input (the owner's choice, 2026-12-07; Rive's TextInput read that day: rive-runtime
   `src/text/text_input.cpp`, `raw_text_input.cpp`, `cursor.cpp`, the listener group; copies in
   `target/scratch/rive-src/textinput/`): (1, in since 2026-12-07) the editing model (`edit.rs`: a buffer of
@@ -240,7 +241,8 @@ engines' shader paints, 3D textures and skinning, the Lottie and `.riv` importer
 - [x] A Bind on a property its parent does not have, and a Track on one its target does not have, are compile errors that list the object's properties; so is one on a property that names another object or holds a file (`json.rs: undriven`; `features.rs: a_bind_or_a_track_names_a_property_its_object_has`). Before, the first two compiled and did nothing (found 2026-11-16 writing `examples/rows.json`: a Bind of `opacity` in a Stroke), and a Track on a reference wrote a number where an object was meant. The editor's default for a new Bind is a property its parent has (`doc.test.ts`). The loader does not check a `.zur` made some other way (a load check would cost player bytes), and a document that an editor before 2026-11-16 saved with its default Bind (`opacity`) under a gradient, a ShaderPaint, a Joystick or a paint no longer compiles: the error names the Bind and what its parent has. A Bind with `into` and a `property` is checked too: it writes both
 
 ## Milestone 1 - Rive parity, core (ordered by value / cost)
-- [ ] Keep the lite wasm under 100 KB brotli (93,529 on 2026-12-08 with the C ABI's gamepad
+- [ ] Keep the lite wasm under 100 KB brotli (93,700 on 2026-12-08 with a gamepad change saying
+  whether the scene hears that button or axis: 188 bytes, `LITE_LIMIT` 94,100; 93,529 the same day with the C ABI's gamepad
   calls, which reach the gamepad code: 1,324 bytes, `LITE_LIMIT` 93,900; 92,205 the same day with a gamepad's values in
   acts, 85 bytes: `LITE_LIMIT` 92,600; 92,041 the same day with gamepad Listeners read
   from the file, 578 bytes: `LITE_LIMIT` 92,400 (CI's Windows build measures about 160 more); 91,364 on 2026-12-07 with an `ik` chain on top of
