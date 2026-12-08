@@ -5,6 +5,35 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 18:31:30 - Session 5 (continued): small items 1 (a scroll bar dragged)
+
+**The owner** (2026-12-08, after text input on phones): "finish all small items" in order of
+importance without asking between them, then Milestone 2. The queue is in `memory/todo.md`.
+
+**Done.** A scroll bar's thumb, held, goes with the pointer and its Layout with it (`far / way`
+for each unit along its track), let go it stays (or snaps, where its Layout does); a press on its
+track beside it brings the thumb's middle there and holds it. `lay_out` keeps each thumb's place
+in `bars`; `scroll` takes a press on one before the Layouts (`thumb`). The press is the bar's
+only where a press could be: `pressable` (shown, under the pointer, not under something opaque,
+not scrolled out of a Layout, not where an artboard cuts it off) and not `driven` (a one-way Bind
+or keys set `scrolled`); both come out of `scrolls`, which uses them too. A press on a bar stops
+its Layout's glide and its wheel snap. Lite 96,435: `LITE_LIMIT` 96,800.
+
+**Reviews.** Ponytail, taken: no copy of `bars` at each press, the thumb's start once. Code review
+(high), taken: the guards a Layout's press has; its glide and wheel snap; a press over a held thumb
+begins afresh; a press on a thumb is not a scroll yet (its Listeners hear their press); `snap` on
+letting go; and, from text input's stage 2, the web's focus check reads the active element down
+through shadow roots (a `<zuri-player>` inside another's shadow root got no box). Declined: a
+thumb in a nested artboard does not keep a scrolling Layout around it from taking the same press:
+the known ceiling of nested lists ("the innermost of two lists that scroll the same way having
+the drag first", in the todo), to be done for both.
+
+**Verified.** `features.rs: a_scroll_bar_thumb_dragged_scrolls_its_layout` (2.5 to one, it stays,
+the track press, snapping, a driven list not taken; mutants without the rate or the jump fail);
+the rest of `features.rs` (112); `verify.sh` exit 0.
+
+---
+
 ## 2026-12-08 17:44:18 - Session 5 (continued): text input on phones and IME, stages 3 and 4 (the engines: recipes)
 
 **Owner's choice** (2026-12-08): the engines' own screen keyboard and input method are documented,

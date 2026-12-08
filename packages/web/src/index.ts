@@ -1207,7 +1207,9 @@ export class ZuriPlayer {
     // the machine moved; and the box, the caret. Into the box only from the player, or from
     // nothing: not from a field of the page's own the person is typing in.)
     this.atCaret = () => {
-      const active = document.activeElement;
+      // (The element the page's focus is on, inside shadow roots too.)
+      let active = document.activeElement;
+      while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
       sync(!active || active === document.body || active === focused || active === typist);
       if (typist.matches(':focus')) place();
     };

@@ -4904,6 +4904,58 @@ fn a_layout_that_loops_goes_round() {
 }
 
 #[test]
+fn a_scroll_bar_thumb_dragged_scrolls_its_layout() {
+    // The scroll bar of `a_scroll_bar_thumb_shows_how_far_and_how_much`: a thumb 40 long with 40 of
+    // way along its track (from 10) for the list's 100: 2.5 a unit.
+    let row = r##"{ "type": "Shape", "children": [ { "type": "Rectangle", "width": 80, "height": 50 }, { "type": "Fill", "color": "#00ff00" } ] }"##;
+    let file_source = format!(
+        r##"{{ "type": "Artboard", "width": 100, "height": 100, "children": [
+          {{ "type": "ViewModel", "name": "vm", "children": [ {{ "type": "Property", "name": "pos", "valueType": "number" }} ] }},
+          {{ "type": "Layout", "name": "list", "width": 80, "height": 100, "flow": "column", "scroll": true, "children": [
+            {{ "type": "Bind", "source": "pos", "property": "scrolled", "direction": "twoWay" }}, {row}, {row}, {row}, {row} ] }},
+          {{ "type": "Layout", "x": 90, "width": 10, "height": 100, "paddingTop": 10, "paddingBottom": 10, "children": [
+            {{ "type": "Layout", "absolute": true, "width": 10, "height": 20, "scrollBar": "list", "children": [ {{ "type": "Fill", "color": "#ff0000" }} ] }} ] }} ] }}"##
+    );
+    let mut inst = play(&load(&file_source));
+    drop(pixels(&mut inst));
+    let pos = |inst: &mut Instance| {
+        inst.advance(0.0);
+        inst.number("pos").unwrap()
+    };
+    // Held at 20 (on the thumb, 10 to 50) and taken to 40: 20 of way, 50 of the list.
+    inst.pointer(Pointer::Down, 95.0, 20.0);
+    inst.pointer(Pointer::Move, 95.0, 40.0);
+    assert_eq!(pos(&mut inst), 50.0);
+    inst.pointer(Pointer::Up, 95.0, 40.0);
+    // Let go, it stays; a move after is nothing of its.
+    inst.pointer(Pointer::Move, 95.0, 10.0);
+    assert_eq!(pos(&mut inst), 50.0);
+    drop(pixels(&mut inst));
+    // A press on the track below it (at 85: the thumb is at 30 to 70) brings its middle there: the end.
+    inst.pointer(Pointer::Down, 95.0, 85.0);
+    assert_eq!(pos(&mut inst), 100.0);
+    inst.pointer(Pointer::Up, 95.0, 85.0);
+    // A list that snaps, let go of at 37.5 (15 of way), comes to rest at a row's start: 50.
+    let source = file_source.replace(r#""scroll": true,"#, r#""scroll": true, "snap": true,"#);
+    let mut inst = play(&load(&source));
+    drop(pixels(&mut inst));
+    inst.pointer(Pointer::Down, 95.0, 20.0);
+    inst.pointer(Pointer::Move, 95.0, 35.0);
+    assert_eq!(pos(&mut inst), 37.5);
+    inst.pointer(Pointer::Up, 95.0, 35.0);
+    for _ in 0..40 {
+        inst.advance(0.1);
+    }
+    assert_eq!(inst.number("pos"), Some(50.0));
+    // One whose `scrolled` a Property sets (one way) is where that says: its thumb is not taken.
+    let mut inst = play(&load(&file_source.replace(r#", "direction": "twoWay" }"#, " }")));
+    drop(pixels(&mut inst));
+    inst.pointer(Pointer::Down, 95.0, 20.0);
+    inst.pointer(Pointer::Move, 95.0, 40.0);
+    assert_eq!(pos(&mut inst), 0.0);
+}
+
+#[test]
 fn a_scroll_index_says_which_child_is_at_the_start() {
     // The list of `a_layout_let_go_of_goes_on_and_snaps`: rows starting 0, 25, 50 and 75 along,
     // 55 to scroll. `pos` is where it is, `idx` its `scrollIndex`, both ways.

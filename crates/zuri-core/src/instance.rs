@@ -228,6 +228,12 @@ pub struct Instance {
     index: Vec<f32>,
     /// Per node, for a Layout that `loops`: how long one time round its content is (with a gap).
     laps: Vec<f32>,
+    /// Each scroll bar's thumb as last laid out: the thumb, the Layout it scrolls, where along its
+    /// track its way begins, how long that way is, and its own length.
+    bars: Vec<(u32, u32, f32, f32, f32)>,
+    /// A thumb a press holds: its track, the Layout it scrolls, where along the track the press
+    /// took hold, how far that Layout had gone then, and how far it goes for each unit of the way.
+    thumb: Option<(u32, u32, f32, f32, f32)>,
     /// Per node that a Layout places: where it starts along the way that Layout scrolls,
     /// from where its content starts (infinite for one that no Layout places).
     starts: Vec<f32>,
@@ -421,6 +427,8 @@ impl Instance {
             part: Vec::new(),
             index: Vec::new(),
             laps: Vec::new(),
+            bars: Vec::new(),
+            thumb: None,
             starts: Vec::new(),
             drag: [None; 2],
             took: pt(0.0, 0.0),
@@ -2201,6 +2209,7 @@ impl Instance {
         }
         // A scroll bar's thumb, along the way what it names scrolls: in its track's box (inside
         // its padding), as far along as that has gone, as long as the part of it that shows.
+        self.bars.clear();
         for &t in &ab.layouts {
             // (Not of one that goes round: it has no ends to be between.)
             let Some(l) = self.node_ref(t, p::SCROLL_BAR).filter(|l| self.laps[*l as usize] == 0.0) else { continue };
@@ -2219,7 +2228,9 @@ impl Instance {
             // (Its box from its start, after its margin, its own x or y added after: taken off.)
             let (margin, margins) = self.sides(t, [p::MARGIN, p::MARGIN_LEFT, p::MARGIN_TOP, p::MARGIN_RIGHT, p::MARGIN_BOTTOM], down);
             let own_at = self.f(t, if down { p::Y } else { p::X });
-            let at = lead.0 + margin.0 + self.part[l as usize] * (room - long - margins.0).max(0.0) - own_at;
+            let (start, way) = (lead.0 + margin.0, (room - long - margins.0).max(0.0));
+            let at = start + self.part[l as usize] * way - own_at;
+            self.bars.push((t, l, start, way, long));
             if !own {
                 let size = &mut self.sizes[t as usize];
                 *(if down { &mut size.1 } else { &mut size.0 }) = long;
@@ -3653,6 +3664,54 @@ impl Instance {
             Some(if tall { (tall, own.y, own.x) } else { (tall, own.x, own.y) })
         };
         let mut moved = false;
+        // A scroll bar's thumb held goes with the pointer, and its Layout with it, as far as the
+        // way along its track takes it; let go, it stays. (Before the Layouts: a press on one is
+        // the bar's.)
+        let along =
+            |this: &Instance, track: u32, l: u32| this.world[track as usize].invert().map(|m| m.apply(at)).map(|own| if this.tall(l) { own.y } else { own.x });
+        if let Some((track, l, grip, from, rate)) = self.thumb {
+            if kind == Pointer::Move {
+                if let Some(now) = along(self, track, l) {
+                    self.scroll_to(l, geom::within(from + (now - grip) * rate, 0.0, self.far[l as usize]));
+                }
+                return true;
+            }
+            // (Let go: to a child's start, where its Layout snaps. A press over one held, whose
+            // release was lost, begins afresh.)
+            self.thumb = None;
+            if self.u(l, p::SNAP) != 0 {
+                let at = self.f(l, p::SCROLLED);
+                self.go(l, self.snapped(l, at), at);
+            }
+            if kind != Pointer::Down {
+                return false;
+            }
+        }
+        if kind == Pointer::Down {
+            // (A press on its track beside it brings its middle there first.)
+            for i in 0..self.bars.len() {
+                let (t, l, start, way, long) = self.bars[i];
+                let (track, far) = (self.def().nodes[t as usize].parent, self.far[l as usize]);
+                let Some(now) = along(self, track, l).filter(|_| way > 0.0 && far > 0.0 && !self.driven(l) && self.shown(t) && self.pressable(track, at))
+                else {
+                    continue;
+                };
+                // (As a press on it does, a press on its bar stops what it was doing: going on
+                // from a let go, coming to rest after the wheel.)
+                self.glide.retain(|going| going.0 != l);
+                for wheeled in &mut self.wheeled {
+                    if wheeled.is_some_and(|w| w.0 == l) {
+                        *wheeled = None;
+                    }
+                }
+                if !self.hits(t, at) {
+                    self.scroll_to(l, geom::within((now - start - long * 0.5) / way, 0.0, 1.0) * far);
+                }
+                self.thumb = Some((track, l, now, self.f(l, p::SCROLLED), far / way));
+                // (Not a scroll yet: the Listeners of what is pressed hear their press.)
+                return false;
+            }
+        }
         match kind {
             Pointer::Down => {
                 // (One that only bounces, all of it fitting, is held where no other is that way.)
@@ -3817,14 +3876,21 @@ impl Instance {
 
     /// Whether a Layout is there at `at` to be scrolled by hand: it has somewhere to go.
     fn scrolls(&self, l: u32, at: P) -> bool {
-        // (One whose `scrolled` a Property is bound to, or what is playing keys, is where that says.)
-        let bound =
-            self.def().binds.iter().any(|b| b.node == l && matches!(b.prop, p::SCROLLED | p::SCROLL_PROGRESS | p::SCROLL_INDEX) && b.dir == 0) || self.keyed(l);
-        // (Nor where its artboard, or one around that, cuts it off.)
-        let there = self.open(at);
         // (One that is `elastic` bounces where it all fits, too.)
         let room = self.far.get(l as usize).is_some_and(|far| *far > 0.0 || (self.f(l, p::ELASTIC) > 0.0 && self.u(l, p::SCROLL) != 0));
-        !bound && there && !self.veiled(l) && room && self.shown(l) && self.hits(l, at) && self.in_view(l, at)
+        !self.driven(l) && room && self.pressable(l, at)
+    }
+
+    /// Whether a Layout's `scrolled` is where something else says: a Property bound to it one
+    /// way, or what is playing keys it.
+    fn driven(&self, l: u32) -> bool {
+        self.def().binds.iter().any(|b| b.node == l && matches!(b.prop, p::SCROLLED | p::SCROLL_PROGRESS | p::SCROLL_INDEX) && b.dir == 0) || self.keyed(l)
+    }
+
+    /// Whether `n` is there at `at` for a press: shown, under it, not under something opaque,
+    /// nor scrolled out of a Layout around it, nor where its artboard (or one around) cuts it off.
+    fn pressable(&self, n: u32, at: P) -> bool {
+        self.open(at) && !self.veiled(n) && self.shown(n) && self.hits(n, at) && self.in_view(n, at)
     }
 
     /// Whether what is playing keys a Layout's `scrolled`: the animation, or those of the

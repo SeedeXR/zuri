@@ -481,7 +481,7 @@ What is imported:
   itself; elastic physics past 0 to 1 (Zuri's keeps to it) or of no friction or less (no momentum).
   A scroll bar (its ScrollBarConstraint) is the thumb's `scrollBar`, naming the content, its
   track the layout around it (`ownLength` where it does not size itself); one of no scroll
-  constraint, or with no layout around it, is said; its thumb is not dragged.
+  constraint, or with no layout around it, is said.
 - The artboard's view model (2026-12-01): its numbers, bools, strings, colors,
   triggers and enums (with their values as Options) are Properties of `inputs`, by
   their names, before the machines' inputs, with the values of the view model's
