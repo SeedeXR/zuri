@@ -96,8 +96,10 @@ mkdirSync(dist, { recursive: true });
 // 94,237, 537 more; with `f32::powf` 94,836, with `f64::powf` 95,192 (libm's pow), so the
 // power is `geom::pow`'s two fitted polynomials (189 bytes of it). Raised to 94,700 for its
 // reviews' fixes (an elastic Layout that fits leaves a press to one around it; the wheel past
-// an end): 94,380, 143 more than 94,237; CI's Windows build measures about 160 more.
-const LITE_LIMIT = 94_700; // bytes, brotli: a tripwire, not the budget (100 KB)
+// an end): 94,380, 143 more than 94,237; CI's Windows build measures about 160 more. Raised
+// to 94,900 for a scroll bar's thumb (`scrollBar`, placed and sized in the layout pass): 94,512,
+// and 94,621 with its reviews' fixes (its margin, its own place, a thumb longer than its room).
+const LITE_LIMIT = 94_900; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

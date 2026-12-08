@@ -7013,4 +7013,29 @@ fn a_rive_scroll_constraint_comes_in_as_a_layout_that_scrolls() {
             "scroll physics with no friction (it stops where it is let go)"
         ]
     );
+    // A scroll bar: a track (6) beside the view, its thumb (7) with a ScrollBarConstraint (522)
+    // that names the list's ScrollConstraint (3) and does not size itself.
+    let mut more = objects((525, vec![]), vec![(726, U(0))]);
+    more.extend([
+        (409, vec![(5, U(0)), (4, S("track")), (7, F(10.0)), (8, F(50.0))]),
+        (409, vec![(5, U(6)), (4, S("thumb")), (7, F(10.0)), (8, F(20.0))]),
+        (522, vec![(5, U(7)), (725, U(3)), (734, B(false))]),
+    ]);
+    let (source, notes) = import_bytes("scroll.riv", &riv_bytes(7, &[], &more)).unwrap();
+    zuri_import::build(&source, &assets()).unwrap();
+    let thumb = all(&source, "Layout").into_iter().find(|l| l["name"] == "thumb").unwrap();
+    assert_eq!([thumb["scrollBar"].clone(), thumb["ownLength"].clone()], [json!("list"), json!(true)], "{source}");
+    assert!(notes.is_empty(), "{notes:?}");
+    // The artboard as its track (the thumb in it); and, with the list hidden (a style of
+    // display none, 420 with 596), a thumb of its own size, said.
+    let mut more = objects((525, vec![]), vec![(726, U(0))]);
+    more.extend([(409, vec![(5, U(0)), (4, S("thumb")), (7, F(10.0)), (8, F(20.0))]), (522, vec![(5, U(6)), (725, U(3))])]);
+    let (source, notes) = import_bytes("scroll.riv", &riv_bytes(7, &[], &more)).unwrap();
+    let thumb = all(&source, "Layout").into_iter().find(|l| l["name"] == "thumb").unwrap();
+    assert_eq!((thumb["scrollBar"].clone(), notes), (json!("list"), Vec::<String>::new()));
+    more.push((420, vec![(5, U(2)), (596, U(1))]));
+    let (source, notes) = import_bytes("scroll.riv", &riv_bytes(7, &[], &more)).unwrap();
+    let thumb = all(&source, "Layout").into_iter().find(|l| l["name"] == "thumb").unwrap();
+    assert_eq!(thumb.get("scrollBar"), None);
+    assert!(notes.contains(&"scroll bars of a layout that is not in the document (thumbs of their own size)".to_string()), "{notes:?}");
 }

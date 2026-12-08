@@ -2116,13 +2116,40 @@ impl Instance {
                 // where there is nothing to scroll, which is no part of the way.)
                 self.scroll_to(l, geom::within(if set { part * far } else { self.f(l, p::SCROLLED) }, 0.0, far));
             }
-            let (gone, down) = (self.f(l, p::SCROLLED), (self.u(l, p::FLOW) == 1) != (self.u(l, p::WRAP) != 0));
+            let (gone, down) = (self.f(l, p::SCROLLED), self.tall(l));
             for &c in &ab.nodes[l as usize].draws {
                 if self.starts[c as usize].is_finite() {
                     let slot = &mut self.slots[c as usize];
                     *(if down { &mut slot.1 } else { &mut slot.0 }) -= gone;
                 }
             }
+        }
+        // A scroll bar's thumb, along the way what it names scrolls: in its track's box (inside
+        // its padding), as far along as that has gone, as long as the part of it that shows.
+        for &t in &ab.layouts {
+            let Some(l) = self.node_ref(t, p::SCROLL_BAR) else { continue };
+            let track = ab.nodes[t as usize].parent;
+            if track == NONE || ab.nodes[track as usize].ty != t::LAYOUT {
+                continue;
+            }
+            let down = self.tall(l);
+            let along = |v: (f32, f32)| if down { v.1 } else { v.0 };
+            let (lead, both) = self.sides(track, [p::PADDING, p::PADDING_LEFT, p::PADDING_TOP, p::PADDING_RIGHT, p::PADDING_BOTTOM], down);
+            let (room, shown) = (along(self.sizes[track as usize]) - both.0, along(self.sizes[l as usize]));
+            // ponytail: sized after what is inside it was laid out, at its own size: a thumb of
+            // Fills and Strokes; lay it out again if one holds more.
+            let (own, far) = (self.u(t, p::OWN_LENGTH) != 0, self.far[l as usize]);
+            let long = if own { along(self.sizes[t as usize]) } else { room * shown / (shown + far).max(f32::MIN_POSITIVE) };
+            // (Its box from its start, after its margin, its own x or y added after: taken off.)
+            let (margin, margins) = self.sides(t, [p::MARGIN, p::MARGIN_LEFT, p::MARGIN_TOP, p::MARGIN_RIGHT, p::MARGIN_BOTTOM], down);
+            let own_at = self.f(t, if down { p::Y } else { p::X });
+            let at = lead.0 + margin.0 + self.part[l as usize] * (room - long - margins.0).max(0.0) - own_at;
+            if !own {
+                let size = &mut self.sizes[t as usize];
+                *(if down { &mut size.1 } else { &mut size.0 }) = long;
+            }
+            let slot = &mut self.slots[t as usize];
+            *(if down { &mut slot.1 } else { &mut slot.0 }) = at;
         }
     }
 
@@ -3525,13 +3552,19 @@ impl Instance {
                             let to = if self.far[l as usize] > 0.0 { &mut held } else { &mut bounce };
                             to[tall as usize].get_or_insert((l, grip, self.give(l, self.f(l, p::SCROLLED), true), false));
                             // A press on one that was still going stops it where it is, also
-                            // where one inside it is what the press holds.
+                            // where one inside it is what the press holds; not one that only
+                            // bounces and is not held (below), which springs back on.
                             // ponytail: one going at a time each way: another let go of
                             // meanwhile stops this one short; a list of them if that is ever seen.
-                            if self.glide[tall as usize].is_some_and(|glide| glide.0 == l) {
+                            if self.far[l as usize] > 0.0 && self.glide[tall as usize].is_some_and(|glide| glide.0 == l) {
                                 self.glide[tall as usize] = None;
                             }
                         }
+                    }
+                }
+                for i in 0..2 {
+                    if held[i].is_none() && bounce[i].zip(self.glide[i]).is_some_and(|(held, glide)| held.0 == glide.0) {
+                        self.glide[i] = None;
                     }
                 }
                 let held = [held[0].or(bounce[0]), held[1].or(bounce[1])];
@@ -3643,11 +3676,16 @@ impl Instance {
     /// unit along the way it scrolls is on the surface.
     fn way(&self, l: u32) -> (bool, f32, f32) {
         let m = self.view.mul(&self.world[l as usize]);
-        if (self.u(l, p::FLOW) == 1) != (self.u(l, p::WRAP) != 0) {
+        if self.tall(l) {
             (true, m.c, m.d)
         } else {
             (false, m.a, m.b)
         }
+    }
+
+    /// Whether a Layout scrolls up and down: a column, or a row that wraps.
+    fn tall(&self, l: u32) -> bool {
+        (self.u(l, p::FLOW) == 1) != (self.u(l, p::WRAP) != 0)
     }
 
     /// Whether a Layout is there at `at` to be scrolled by hand: it has somewhere to go.

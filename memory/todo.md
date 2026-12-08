@@ -93,8 +93,10 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   `import.rs: a_rive_scroll_constraint_comes_in_as_a_layout_that_scrolls`; six of Rive's scroll
   test files imported and built) Rive's ScrollConstraint imported: its content a Layout that
   scrolls, filling the viewport; left: both ways, across the flow, `dragMultiplier`,
-  `interactive`, scrollPercent / scrollIndex binds; (3) a thumb sized
-  to what shows (Rive's ScrollBarConstraint); (4) a scroll index; (5) a carousel that goes
+  `interactive`, scrollPercent / scrollIndex binds; (3, in since 2026-12-08:
+  `features.rs: a_scroll_bar_thumb_shows_how_far_and_how_much`, and in the import test) a
+  thumb sized to what shows, `scrollBar` (Rive's ScrollBarConstraint; left: dragging the thumb,
+  a press on the track); (4) a scroll index; (5) a carousel that goes
   round (Rive's infinite scroll); (6) two scrolling layouts at once; the pointer by draw rules' order (`shrink` came in 2026-12-04; not yet
   Yoga's stop at what a child holds).
 - Audio: FLAC in Unity (MP3 and Ogg Vorbis came in on 2026-12-05), a cooked Unreal game, looping, stopping and pitch.
@@ -250,7 +252,8 @@ engines' shader paints, 3D textures and skinning, the Lottie and `.riv` importer
 - [x] A Bind on a property its parent does not have, and a Track on one its target does not have, are compile errors that list the object's properties; so is one on a property that names another object or holds a file (`json.rs: undriven`; `features.rs: a_bind_or_a_track_names_a_property_its_object_has`). Before, the first two compiled and did nothing (found 2026-11-16 writing `examples/rows.json`: a Bind of `opacity` in a Stroke), and a Track on a reference wrote a number where an object was meant. The editor's default for a new Bind is a property its parent has (`doc.test.ts`). The loader does not check a `.zur` made some other way (a load check would cost player bytes), and a document that an editor before 2026-11-16 saved with its default Bind (`opacity`) under a gradient, a ShaderPaint, a Joystick or a paint no longer compiles: the error names the Bind and what its parent has. A Bind with `into` and a `property` is checked too: it writes both
 
 ## Milestone 1 - Rive parity, core (ordered by value / cost)
-- [ ] Keep the lite wasm under 100 KB brotli (94,380 on 2026-12-08 with the elastic ends'
+- [ ] Keep the lite wasm under 100 KB brotli (94,621 on 2026-12-08 with a scroll bar's thumb:
+  241 bytes with its review fixes, `LITE_LIMIT` 94,900; 94,380 the same day with the elastic ends'
   review fixes, `LITE_LIMIT` 94,700; 94,237 that day with a Layout's `elastic`
   ends: 537 bytes, `LITE_LIMIT` 94,500, `geom::pow` for libm's pow (+1,136 with `f32::powf`); 93,700 the same day with a gamepad change saying
   whether the scene hears that button or axis: 188 bytes, `LITE_LIMIT` 94,100; 93,529 the same day with the C ABI's gamepad

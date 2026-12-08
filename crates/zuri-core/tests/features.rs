@@ -4837,6 +4837,45 @@ fn a_layout_let_go_of_goes_on_and_snaps() {
 }
 
 #[test]
+fn a_scroll_bar_thumb_shows_how_far_and_how_much() {
+    // A list 100 tall of four rows 50 tall (100 to scroll), and beside it a track 100 tall with
+    // 10 of padding at the top and bottom, its thumb red: 80 to go in, as long as the half that
+    // shows (40), and placed as far along as the list has gone.
+    let row = r##"{ "type": "Shape", "children": [ { "type": "Rectangle", "width": 80, "height": 50 }, { "type": "Fill", "color": "#00ff00" } ] }"##;
+    let source = |thumb: &str| {
+        format!(
+            r##"{{ "type": "Artboard", "width": 100, "height": 100, "children": [
+              {{ "type": "ViewModel", "name": "vm", "children": [ {{ "type": "Property", "name": "pos", "valueType": "number" }} ] }},
+              {{ "type": "Layout", "name": "list", "width": 80, "height": 100, "flow": "column", "scroll": true, "children": [
+                {{ "type": "Bind", "source": "pos", "property": "scrolled" }}, {row}, {row}, {row}, {row} ] }},
+              {{ "type": "Layout", "x": 90, "width": 10, "height": 100, "paddingTop": 10, "paddingBottom": 10, "children": [
+                {{ "type": "Layout", "absolute": true, "width": 10, "height": 20, "scrollBar": "list", {thumb} "children": [ {{ "type": "Fill", "color": "#ff0000" }} ] }} ] }} ] }}"##
+        )
+    };
+    // Where the thumb is red, down the track (every 5 from 2).
+    let red = |thumb: &str, pos: f32| {
+        let mut inst = play(&load(&source(thumb)));
+        inst.set_number("pos", pos);
+        inst.advance(0.0);
+        let at = pixels(&mut inst);
+        (0..20).filter(|i| at(95, 2 + i * 5) == [255, 0, 0, 255]).map(|i| 2 + i * 5).collect::<Vec<u32>>()
+    };
+    // At the start, 10 to 50; halfway, 30 to 70; at the end, 50 to 90.
+    assert_eq!(red("", 0.0), [12, 17, 22, 27, 32, 37, 42, 47]);
+    assert_eq!(red("", 50.0), [32, 37, 42, 47, 52, 57, 62, 67]);
+    assert_eq!(red("", 100.0), [52, 57, 62, 67, 72, 77, 82, 87]);
+    // Of its own length (20): placed only, 70 at the end.
+    assert_eq!(red(r#""ownLength": true,"#, 100.0), [72, 77, 82, 87]);
+    // Its own `y` is not added to where it is put; its margin is, and shortens its way (36).
+    assert_eq!(red(r#""y": 6,"#, 0.0), red("", 0.0));
+    assert_eq!(red(r#""marginTop": 4,"#, 0.0), [17, 22, 27, 32, 37, 42, 47, 52]);
+    assert_eq!(red(r#""marginTop": 4,"#, 100.0), [52, 57, 62, 67, 72, 77, 82, 87]);
+    // Of its own length and longer than its track's room (90 of 80): it stays at the start.
+    let long = |pos| red(r#""ownLength": true, "minHeight": 90,"#, pos);
+    assert_eq!((long(0.0), long(100.0).first().copied()), (long(100.0), Some(12)));
+}
+
+#[test]
 fn an_elastic_layout_goes_past_its_ends_and_springs_back() {
     // The list of `a_layout_let_go_of_goes_on_and_snaps` (55 to scroll), `elastic` at 0.5: what
     // is past an end shows as its square root.

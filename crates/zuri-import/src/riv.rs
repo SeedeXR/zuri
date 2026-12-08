@@ -308,6 +308,8 @@ struct Riv<'a> {
     converters: (Vec<usize>, BTreeMap<usize, Vec<u64>>),
     /// What each constraint that has a target follows.
     aims: BTreeMap<usize, usize>,
+    /// Each ScrollBarConstraint's content: the layout its ScrollConstraint scrolls.
+    bars: BTreeMap<usize, usize>,
     /// For each Text that a Transform constraint puts something at a point of the box of,
     /// and each Shape that a FollowPath constraint goes along: a name for the Text or
     /// the Shape inside its group (whose box or outline that is), where it is in one;
@@ -2013,9 +2015,22 @@ impl<'a> Riv<'a> {
     /// left out (counted in `gone`). A Transform constraint is put at a point of a
     /// Text's own box, and a FollowPath one goes along a Shape's own outline: the Text
     /// or Shape inside its group, where it is in one.
-    fn aim(&self, o: &mut J, gone: &mut [usize; 2]) {
+    fn aim(&self, o: &mut J, gone: &mut [usize; 3]) {
         let Some(children) = o.get_mut("children").and_then(J::as_array_mut) else { return };
         children.retain_mut(|child| {
+            // (A thumb's `scrollBar` names the Layout that scrolls, where that came in.)
+            if let Some(place) = child.get("scrollBar").and_then(|bar| bar.get("place")).and_then(J::as_u64).map(|place| place as usize) {
+                match self.target(place).filter(|_| self.made.contains(&place)) {
+                    Some(name) => child["scrollBar"] = json!(name),
+                    None => {
+                        if let Some(o) = child.as_object_mut() {
+                            o.remove("scrollBar");
+                            o.remove("ownLength");
+                        }
+                        gone[2] += 1;
+                    }
+                }
+            }
             let Some(place) = child.get("target").and_then(|target| target.get("place")).and_then(J::as_u64).map(|place| place as usize) else { return true };
             let own = matches!(child["constrain"].as_str(), Some("transform" | "followPath")) && self.boxed.contains(&place);
             let name = if own { self.boxes.get(&place) } else { self.target(place) };
@@ -2807,7 +2822,7 @@ impl<'a> Riv<'a> {
             }
             ty if CONSTRAINTS.contains(&ty) => self.constraint(i),
             // (Its layout's: `scrolling`.)
-            "ScrollConstraint" if self.objects[under].name() == "LayoutComponent" => None,
+            "ScrollConstraint" | "ScrollBarConstraint" if self.objects[under].name() == "LayoutComponent" => None,
             // (The artboard is the content of none: Rive's scrolls it not.)
             "ScrollConstraint" if self.objects[under].name() == "Artboard" => {
                 self.leave("scroll constraints of an artboard (it does not scroll)");
@@ -3077,6 +3092,20 @@ impl<'a> Riv<'a> {
             }
         }
         let row = self.container(style, &mut o);
+        // (A scroll bar's thumb: Rive's ScrollBarConstraint names the ScrollConstraint, whose
+        // parent, the content, is Zuri's Layout that scrolls. Its track is the layout around it.)
+        if let Some(bar) = self.inside[i].iter().copied().find(|at| self.objects[*at].name() == "ScrollBarConstraint") {
+            let bar = (self.bars.get(&bar).copied(), &self.objects[bar]);
+            match bar.0 {
+                Some(content) if self.up[i].is_some_and(|up| matches!(self.objects[up].name(), "LayoutComponent" | "Artboard")) => {
+                    o.insert("scrollBar".into(), json!({ "place": content }));
+                    if bar.1.u("autoSize", 1) == 0 {
+                        o.insert("ownLength".into(), json!(true));
+                    }
+                }
+                _ => self.leave("scroll bars of no scroll constraint, or with no track"),
+            }
+        }
         if let Some(scroll) = self.inside[i].iter().copied().find(|at| self.objects[*at].name() == "ScrollConstraint") {
             if self.up[i].is_some_and(|up| matches!(self.objects[up].name(), "LayoutComponent" | "Artboard")) {
                 self.scrolling(scroll, row, &mut o, &mut fill);
@@ -4829,6 +4858,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         nested: Vec::new(),
         aside: BTreeMap::new(),
         aims: BTreeMap::new(),
+        bars: BTreeMap::new(),
         boxes: BTreeMap::new(),
         boxed: BTreeSet::new(),
         wrapped: BTreeSet::new(),
@@ -5461,12 +5491,22 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             .filter(|path| is_path(objects[*path].name()) && r.chain(*path).is_some())
             .filter(|path| r.groups(*path).any(|node| r.moving.contains(&(node, 13)) || r.moving.contains(&(node, 14))))
             .collect();
+        // (A scroll bar's thumb names the layout that scrolls: its ScrollConstraint's parent.)
+        let bars: BTreeMap<usize, usize> = places
+            .iter()
+            .filter(|at| objects[**at].name() == "ScrollBarConstraint")
+            .filter_map(|bar| {
+                let scroll = place_of(&objects[*bar], "scrollConstraintId", places).filter(|at| objects[*at].name() == "ScrollConstraint")?;
+                Some((*bar, r.up[scroll]?))
+            })
+            .collect();
         // (A ClippingShape whose `isVisible` is keyed is found by its Clip's name.)
         let switched = places.iter().copied().filter(|at| r.sources.get(at).is_some_and(|source| source.is_ok()) && keyed_on(*at));
         let found: Vec<usize> = keyed
             .chain(switched)
             .chain(moved_paths)
             .chain(steering)
+            .chain(bars.values().copied())
             .chain(faded.flatten())
             .chain(ruling)
             .chain(listened)
@@ -5480,6 +5520,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             // (A Solo whose shown group is keyed is keyed by its name.)
             .chain(r.switched.iter().copied().filter(|solo| places.contains(solo)))
             .collect();
+        r.bars = bars;
         // (A run of a text names its style by its place.)
         let style = |run: &usize| place_of(&objects[*run], "styleId", places).filter(|style| objects[*style].name() == "TextStylePaint");
         r.styled.extend(places.iter().filter(|at| objects[**at].name() == "TextValueRun").filter_map(|run| Some((*run, style(run)?))));
@@ -5564,7 +5605,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         // a Skin before its bone was.
         let bones: BTreeSet<String> =
             jointed.iter().filter(|bone| r.made.contains(bone)).filter_map(|bone| r.names.get(bone).cloned()).chain(r.still.clone()).collect();
-        let (mut whole, mut gone, mut unaimed) = (std::mem::take(&mut r.whole), [0; 2], [0; 2]);
+        let (mut whole, mut gone, mut unaimed) = (std::mem::take(&mut r.whole), [0; 2], [0; 3]);
         // (What holds several Shapes is clipped to as it is in the document: of this
         // artboard's clips, whose names are this artboard's.)
         let sources = r.sources.iter().filter(|(clip, _)| places.contains(clip)).filter_map(|(_, source)| source.ok());
@@ -5578,7 +5619,8 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         let kept: BTreeSet<usize> = r.sources.iter().filter(|(clip, source)| r.made.contains(clip) && to_whole(source)).map(|(clip, _)| *clip).collect();
         // (`dropped` has left out, before drawing, what follows what is not made: what is
         // left out here follows what has no name, which nothing does that is made.)
-        for (unaimed, why) in unaimed.into_iter().zip([UNSEEN, "draw rules over or under what is not in the document (drawn in place)"]) {
+        let unseen_bar = "scroll bars of a layout that is not in the document (thumbs of their own size)";
+        for (unaimed, why) in unaimed.into_iter().zip([UNSEEN, "draw rules over or under what is not in the document (drawn in place)", unseen_bar]) {
             if unaimed > 0 {
                 *r.left.entry(why.into()).or_default() += unaimed;
             }

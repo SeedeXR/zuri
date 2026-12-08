@@ -5,6 +5,41 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 12:36:17 - Session 5 (continued): layout gaps, stage 3 (a scroll bar's thumb)
+
+**Done.** `scrollBar` (226, a Ref) and `ownLength` (227) on a Layout inside a Layout (its
+track): at the end of `lay_out`, along the way what it names scrolls (`tall`, now shared by the
+three places that asked), the thumb is put in its track's box inside its padding, after its
+margin, as far along as `part` says, over the room less its length and margins (none where it is
+longer); as long as the part that shows (`room * box / (box + far)`) unless `ownLength`; its own
+x or y taken off, since a child's own place is added to its slot. The importer: a
+ScrollBarConstraint (522) on a thumb whose parent is a layout or the artboard gives `scrollBar`
+naming its ScrollConstraint's content (`bars`, made in the naming pass, which also names the
+content), `autoSize` off `ownLength`; `aim` resolves it, or drops it and says so where the
+content did not come in. Not yet: dragging the thumb, a press on the track (Rive has both).
+
+**Reviews.** Ponytail, taken: `tall` for the thrice-written test, a plain `let` for a tuple
+trick, `ownLength` writes no size, `if let` for `drop`, the bar's content found once (`bars`).
+Its note that a thumb's own children were laid out at its old size: a `ponytail:` and the format
+doc (a thumb of Fills and Strokes). Code review (high), taken: a press that another list took
+stopped a bouncing list's glide, which then jumped to its end (one that only bounces stops only
+where it is held; the rest as before, one around a held one too, which
+`a_layout_let_go_of_goes_on_and_snaps` holds to; not tested: the inner list only bounces held,
+which it is not while one around it has room); a
+thumb's own y was added on top of its place; its margin was not counted; one of its own length
+longer than its room ran out of its track; a content not made dropped the bar silently; the
+artboard was refused as a track. Declined in part: the thumb is not made `absolute` on import
+(Rive's thumbs often stretch across their track, which `absolute` loses; the schema says it
+takes room as any child, so keep it alone or make it absolute).
+
+**Verified.** `features.rs: a_scroll_bar_thumb_shows_how_far_and_how_much` (red pixels down a
+track at the start, halfway and the end; `ownLength`; own `y`; a margin; longer than its room;
+mutants without the placement, `ownLength`, the own-place, the margin or the clamp fail);
+`import.rs: a_rive_scroll_constraint...` (the thumb's `scrollBar` and `ownLength`, the artboard
+as track, a hidden content said). Lite 94,621: `LITE_LIMIT` 94,900.
+
+---
+
 ## 2026-12-08 11:07:48 - Session 5 (continued): layout gaps, stage 2 (Rive's ScrollConstraint imported)
 
 **Done.** `riv.rs: scrolling`: a LayoutComponent holding a ScrollConstraint (521), inside a layout
