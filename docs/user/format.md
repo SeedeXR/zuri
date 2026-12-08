@@ -498,6 +498,20 @@ A state machine decides which animations play, in response to data.
 - **Action** children of a Transition (or a Listener) change view-model properties when
   it fires: `{ "type": "Action", "input": "score", "action": "add", "value": 1 }`. A
   trigger fired by a Transition's Action fires on the next frame, for every layer.
+  One with a `script` (a ScriptAsset, in a build with scripting: see Data binding) runs the
+  script's `performAction(self)` instead, and does nothing else; its `ScriptInput` children
+  are its inputs (not named `init`, `performAction` or `update`). The context its `init` is
+  given reads and writes the view model as Rive's does: `context:viewModel()`, then
+  `getNumber(name)`, `getString`, `getBoolean`, `getColor` (a number, `0xAARRGGBB`),
+  `getEnum` (an Option by name) and `getTrigger` give the Property of that name and kind
+  (nil where there is none), whose `value` is read and written (a trigger's `fire()`)
+  within `performAction` (the view model is the action's: a converter's or a condition's
+  context gives none).
+  What it wrote is written when it ends, to each Property that can hold it (an enum also
+  takes an Option's position; what one cannot hold is said), even where it then failed; what
+  it fired fires (a Transition's on the next frame). A script's context is its own, reading
+  through to the runtime's, which none can change. A build that runs no scripts
+  passes such an Action by; a runtime from before 2026-12-08 refuses a file with one.
   **Emit** children report more Events: a Transition or Listener reports its own `emit`,
   then each Emit's, in order (`{ "type": "Emit", "emit": "chime" }`). A runtime from before
   Emit skips it, and so its Event, and plays the file all the same.

@@ -64,8 +64,10 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
      left as it is; a copy of a cooked wave may not keep its data).
   Scripting past converters is large: after these, before Milestone 2, ask. (Asked 2026-12-08:
   the owner chose scripting first, then Milestone 2.) Its stages: (1, in since 2026-12-08:
-  `features.rs: a_condition_holds_as_its_script_says`) a transition's condition; (2) a
-  Listener's action (`performAction`), with a script's writes to Properties; (3) an
+  `features.rs: a_condition_holds_as_its_script_says`) a transition's condition; (2, in since
+  2026-12-08: `an_action_runs_its_script`) a Listener's action (`performAction`), with a
+  script's writes to Properties through Rive's `context:viewModel()` (top-level Properties by
+  name; paths into nested view models, lists, images: later); (3) an
   interpolator (`transform`); (4) a node that draws, a layout, a path effect, each with
   what it needs of the scene; (5) the hosts' builds with scripting (the engine plugins'
   others, mobile); (6) the web's WASI build, and the editor's preview.

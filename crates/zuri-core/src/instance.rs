@@ -347,9 +347,9 @@ pub struct Instance {
     /// set on its `self`.
     #[cfg(scripts)]
     fed: Vec<Option<Vec<Held>>>,
-    /// Per Condition with a script (by its number): its inputs as they were last set on its
-    /// `self`, what it last said, and whether it was not asked in the frame before (a frame's
-    /// time for scripts spent).
+    /// Per script use (a Condition's or an Action's, by its `self`'s number): its inputs as
+    /// they were last set on its `self`; for a Condition, what it last said, and whether it was
+    /// not asked in the frame before (a frame's time for scripts spent).
     #[cfg(scripts)]
     judged: std::collections::HashMap<usize, (crate::script::Inputs, bool, bool)>,
     /// Per Bind with a script: whether its script's work was put off in the frame before (a
@@ -1455,6 +1455,12 @@ impl Instance {
                 self.events.push(a.slot as u32);
                 continue;
             }
+            // (A script's: in a build that runs none, nothing.)
+            if a.action == 5 {
+                #[cfg(scripts)]
+                self.perform(a.slot, next_frame);
+                continue;
+            }
             // (A Property changed: not settled, so that a `whenChanged` Bind, which has had
             // its turn in this advance, writes it at the next.)
             self.dirty = true;
@@ -1629,8 +1635,8 @@ impl Instance {
         None
     }
 
-    /// The inputs of a Bind's or a Condition's script as they are now: each a Property's value,
-    /// or its own.
+    /// The inputs of a Bind's, a Condition's or an Action's script as they are now: each a
+    /// Property's value, or its own.
     #[cfg(scripts)]
     fn script_inputs(&self, inputs: &[crate::file::ScriptInput]) -> crate::script::Inputs {
         use crate::script::Value;
@@ -1653,10 +1659,10 @@ impl Instance {
     fn evaluate(&mut self, c: &crate::file::Cond) -> bool {
         use crate::script::{Scripts, Value};
         let file = self.file.clone();
-        let script = c.slot as u32;
-        let Some(bytecode) = file.scripts.get(&script) else { return false };
-        let user = file.artboards[self.ab].binds.len() + c.op as usize;
-        let (name, inputs) = (file.objects[script as usize].str(p::NAME).unwrap_or("script"), self.script_inputs(&c.inputs));
+        let ab = &file.artboards[self.ab];
+        let Some((used, bytecode)) = ab.uses.get(c.slot).and_then(|used| Some((used, file.scripts.get(&used.script)?))) else { return false };
+        let (script, user) = (used.script, ab.binds.len() + c.slot);
+        let (name, inputs) = (file.objects[script as usize].str(p::NAME).unwrap_or("script"), self.script_inputs(&used.inputs));
         let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
         let last = self.judged.get_mut(&user);
         if let Some((_, said, waited)) = last.filter(|last| vm.out_of_frame() && !last.2) {
@@ -1669,6 +1675,57 @@ impl Instance {
         let holds = vm.call(user, name, bytecode, &inputs, "evaluate", Value::Bool(false), &|| file.may_run(script)) == Some(Value::Bool(true));
         self.judged.insert(user, (inputs, holds, false));
         holds
+    }
+
+    /// Runs Action `i`'s script (the artboard's script use `i`): its `performAction()`, which
+    /// reads the view model as it is (`context:viewModel()`), and then what it wrote is written
+    /// to each Property of that name that can hold it (an enum's Option by name or position,
+    /// a color as a number), and what it fired fires (`next_frame`, as a Transition's
+    /// Action). What a Property cannot hold is said. Its inputs are set on its `self` again,
+    /// and its `update` called, where one has changed since it last ran.
+    #[cfg(scripts)]
+    fn perform(&mut self, i: usize, next_frame: bool) {
+        use crate::script::{Board, Scripts, Value};
+        let file = self.file.clone();
+        let ab = &file.artboards[self.ab];
+        let Some((used, bytecode)) = ab.uses.get(i).and_then(|used| Some((used, file.scripts.get(&used.script)?))) else { return };
+        let (name, user, inputs) = (file.objects[used.script as usize].str(p::NAME).unwrap_or("script"), ab.binds.len() + i, self.script_inputs(&used.inputs));
+        let values = ab.vm.iter().zip(&self.vm).map(|(def, now)| (Arc::from(def.name.as_str()), def.ty as u8, scripted(now, def)));
+        let mut board = Board { values: values.collect(), ..Board::default() };
+        let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
+        if self.judged.get(&user).is_some_and(|(seen, ..)| *seen != inputs) {
+            vm.feed(user, name, &inputs);
+        }
+        vm.act(user, name, bytecode, &inputs, &mut board, &|| file.may_run(used.script));
+        self.judged.insert(user, (inputs, false, false));
+        for (field, value) in board.writes {
+            let Some(k) = ab.vm.iter().position(|def| *def.name == *field) else { continue };
+            let (def, now) = (&ab.vm[k], &mut self.vm[k]);
+            let whole = |n: f64| (n.fract() == 0.0 && n >= 0.0 && (n as usize) < def.options.len()).then_some(n as f32);
+            let (num, color, text) = match (def.ty, &value) {
+                (0, Value::Number(n)) if n.is_finite() => (Some(*n as f32), None, None),
+                (1, Value::Bool(on)) => (Some(f32::from(u8::from(*on))), None, None),
+                (3, Value::Number(n)) if n.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(n) => (None, Some(*n as u32), None),
+                (4, Value::Text(text)) => (None, None, Some(text.clone())),
+                (5, Value::Text(option)) => (def.options.iter().position(|o| o == option).map(|at| at as f32), None, None),
+                (5, Value::Number(n)) => (whole(*n), None, None),
+                _ => (None, None, None),
+            };
+            if num.is_none() && color.is_none() && text.is_none() {
+                vm.said(format!("{name}: performAction wrote what the Property '{field}' cannot hold"));
+                continue;
+            }
+            now.num = num.unwrap_or(now.num);
+            now.color = color.unwrap_or(now.color);
+            now.text = text.unwrap_or_else(|| now.text.clone());
+            (now.touched, self.dirty) = (true, true);
+        }
+        for field in board.fired {
+            if let Some(now) = ab.vm.iter().position(|def| *def.name == *field && def.ty == 2).map(|k| &mut self.vm[k]) {
+                (now.pending, now.fired) = (now.pending || next_frame, now.fired || !next_frame);
+                (now.touched, self.dirty) = (true, true);
+            }
+        }
     }
 
     /// Where an input of Bind `i`'s script that a Property gives has changed: sets them on

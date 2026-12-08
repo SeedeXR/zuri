@@ -35,6 +35,64 @@ pub enum Value {
 /// A script's inputs, each a field of its `self` by name.
 pub type Inputs = Vec<(Arc<str>, Value)>;
 
+/// What a script that acts is given of the view model and gives back: each Property's name, its
+/// kind (a Property's `ty`: 0 a number, 1 a bool, 2 a trigger, 3 a color, 4 a string, 5 an
+/// enum) and its value (a color as a number, an enum's Option by name); then what the script
+/// wrote to them, by name, and the triggers it fired.
+#[derive(Default, Debug)]
+pub struct Board {
+    pub values: Vec<(Arc<str>, u8, Value)>,
+    pub writes: Vec<(Arc<str>, Value)>,
+    pub fired: Vec<Arc<str>>,
+}
+
+/// The Luau that makes the scripts' `context`, one for a VM, frozen (each script's own reads
+/// through to it), and the table of what it is given and what it wrote, which the runtime
+/// fills before an action's call and reads after. The view model is an action's: its handles
+/// are made where the Property is (in its `init` too, which runs within its first action), and
+/// read and written within `performAction` alone. (Rive's shape: `context:viewModel()`, whose
+/// `getNumber(name)` and the rest give a Property of that name and kind, or nil, with its
+/// `value` to read and write, and a trigger's `fire()`.)
+#[cfg(feature = "scripting")]
+const CONTEXT: &str = r#"
+return function()
+  local state = { values = {}, kinds = {}, writes = {}, fired = {}, live = false }
+  local kinds = { "number", "boolean", "trigger", "color", "string", "enum" }
+  local function live()
+    if not state.live then error("the view model is an action's, in its performAction", 3) end
+  end
+  local function property(name, kind)
+    if kinds[(state.kinds[name] or -1) + 1] ~= kind then return nil end
+    return setmetatable({}, {
+      __index = function(_, field)
+        if field == "value" and kind ~= "trigger" then
+          live()
+          local written = state.writes[name]
+          if written ~= nil then return written end
+          return state.values[name]
+        end
+        if field == "fire" and kind == "trigger" then return function() live() state.fired[name] = true end end
+        return nil
+      end,
+      __newindex = function(_, field, value)
+        if field ~= "value" or kind == "trigger" then error("only a value is written", 2) end
+        live()
+        state.writes[name] = value
+      end,
+    })
+  end
+  local viewModel = {}
+  for _, kind in ipairs({ "Number", "Boolean", "Trigger", "Color", "String", "Enum" }) do
+    local wanted = string.lower(kind)
+    viewModel["get" .. kind] = function(_, name) return property(name, wanted) end
+  end
+  local context = {}
+  function context:viewModel() return viewModel end
+  table.freeze(viewModel)
+  return table.freeze(context), state
+end
+"#;
+
 /// What a script's signature signs: `ZuriScript/1`, a zero byte, the length of its name
 /// (4 bytes, little-endian), its name, its source. (The length, so that no name and source
 /// sign as another split of the same bytes.)
@@ -92,6 +150,9 @@ pub(crate) struct Vm {
     start: Instant,
     /// By user: its `self`, or none where it could not be made (said once).
     selves: HashMap<usize, Option<Table>>,
+    /// The scripts' context and its state (`CONTEXT`), and the metatable by which a script's
+    /// own context reads through to it.
+    context: (Table, Table, Table),
     /// What went wrong, and what the scripts printed, oldest first, for the host.
     pub(crate) said: Arc<Mutex<Vec<String>>>,
     /// The file's limits; what this VM held at its last count; when the call that runs
@@ -148,7 +209,16 @@ impl Vm {
         }
         let _ = lua.sandbox(true);
         let _ = lua.set_memory_limit(MEMORY_LIMIT);
-        Vm { lua, deadline, start, selves: HashMap::new(), said, limits, held: 0, began: start, spent: 0 }
+        // (Made with the interrupt's deadline open: no call runs yet.)
+        deadline.store(u64::MAX, Ordering::Relaxed);
+        let made = lua.load(CONTEXT).set_name("context").eval::<Function>().and_then(|make| make.call::<(Table, Table)>(()));
+        let (shared, state) = made.expect("the context's Luau runs");
+        let through = lua.create_table().expect("a table");
+        through.set("__index", shared.clone()).expect("a field");
+        through.set_readonly(true);
+        let context = (shared, state, through);
+        deadline.store(0, Ordering::Relaxed);
+        Vm { lua, deadline, start, selves: HashMap::new(), context, said, limits, held: 0, began: start, spent: 0 }
     }
 
     pub(crate) fn said(&mut self, what: String) {
@@ -245,7 +315,9 @@ impl Vm {
             globals.set("__index", self.lua.globals())?;
             env.set_metatable(Some(globals))?;
             let make: Function = self.lua.load(bytecode).set_name(name).set_mode(mlua::chunk::ChunkMode::Binary).set_environment(env).eval()?;
+            // (Its own context, which reads through to the frozen one: what it keeps there is its.)
             let context = self.lua.create_table()?;
+            context.set_metatable(Some(self.context.2.clone()))?;
             let this: Table = make.call(context.clone())?;
             for (field, value) in inputs {
                 this.set(&**field, self.luau(value)?)?;
@@ -282,13 +354,7 @@ impl Vm {
         self.timed();
         let out = (|| {
             let Some(method) = this.get::<Option<Function>>(method)? else { return Ok(None) };
-            Ok(match method.call::<mlua::Value>((this, self.luau(&value)?))? {
-                mlua::Value::Number(n) => Some(Value::Number(n)),
-                mlua::Value::Integer(n) => Some(Value::Number(n as f64)),
-                mlua::Value::Boolean(b) => Some(Value::Bool(b)),
-                mlua::Value::String(text) => Some(Value::Text(text.to_string_lossy().into())),
-                _ => None,
-            })
+            Ok(Self::value(method.call::<mlua::Value>((this, self.luau(&value)?))?))
         })();
         self.counted();
         // (One that catches its time limit with `pcall` gets it again as it goes on: Luau's
@@ -298,6 +364,77 @@ impl Vm {
             self.said(format!("{name}: {method}: {e}{off}"));
             None
         })
+    }
+
+    /// What Luau gave back, as a Value: none where it is not one.
+    fn value(given: mlua::Value) -> Option<Value> {
+        match given {
+            mlua::Value::Number(n) => Some(Value::Number(n)),
+            mlua::Value::Integer(n) => Some(Value::Number(n as f64)),
+            mlua::Value::Boolean(b) => Some(Value::Bool(b)),
+            mlua::Value::String(text) => Some(Value::Text(text.to_string_lossy().into())),
+            _ => None,
+        }
+    }
+
+    /// Calls `user`'s `performAction` (an action's) with the view model as `board` says it is,
+    /// which its context reads; and gives `board` what the script wrote to it and fired (each
+    /// write a value: what is not one is left out), whatever came of the call.
+    pub(crate) fn act(
+        &mut self,
+        user: usize,
+        name: &str,
+        bytecode: &[u8],
+        inputs: &[(Arc<str>, Value)],
+        board: &mut Board,
+        allowed: &dyn Fn() -> std::result::Result<(), &'static str>,
+    ) {
+        let method = "performAction";
+        // (The view model as the action finds it, its `init` too where this is its first: a
+        // name of two Properties is its first's.)
+        let state = self.context.1.clone();
+        self.timed();
+        let laid = (|| {
+            let (values, kinds) = (self.lua.create_table()?, self.lua.create_table()?);
+            for (field, kind, value) in board.values.iter().rev() {
+                values.set(&**field, self.luau(value)?)?;
+                kinds.set(&**field, *kind)?;
+            }
+            state.set("values", values)?;
+            state.set("kinds", kinds)?;
+            state.set("writes", self.lua.create_table()?)?;
+            state.set("fired", self.lua.create_table()?)?;
+            state.set("live", true)
+        })();
+        self.counted();
+        if let Err(e) = laid {
+            self.said(format!("{name}: {method}: {e}"));
+            return;
+        }
+        let Some(this) = self.this(user, name, bytecode, inputs, allowed) else { return };
+        self.timed();
+        let out = (|| {
+            let called = match this.get::<Option<Function>>(method)? {
+                Some(method) => method.call::<()>(this),
+                None => Ok(()),
+            };
+            // (What it wrote before an error stands, as Rive's: each was a write of its own.)
+            for pair in state.get::<Table>("writes")?.pairs::<String, mlua::Value>() {
+                let (field, value) = pair?;
+                board.writes.extend(Self::value(value).map(|value| (field.into(), value)));
+            }
+            for pair in state.get::<Table>("fired")?.pairs::<String, bool>() {
+                board.fired.push(pair?.0.into());
+            }
+            called
+        })();
+        // (Outside an action, the view model is none.)
+        let _ = (state.set("live", false), state.set("kinds", self.lua.create_table().ok()));
+        self.counted();
+        if let Err(e) = out {
+            let off = self.timed_out(user);
+            self.said(format!("{name}: {method}: {e}{off}"));
+        }
     }
 
     /// Sets `user`'s inputs, which have changed, on its `self`, where it has been made, and
@@ -352,15 +489,23 @@ pub fn serve(request: &[u8]) -> Vec<u8> {
         vm.limits.call.store(r.u64(), Ordering::Relaxed);
         vm.limits.memory.store(r.u64() as usize, Ordering::Relaxed);
         let (user, name) = (r.u32() as usize, r.str());
-        let back = if op == CALL {
+        if op == CALL {
             let (bytecode, inputs, method) = (r.bytes(), r.inputs(), r.str());
             let value = r.value().unwrap_or(Value::Number(0.0));
-            vm.call(user, name, bytecode, &inputs, method, value, &|| Ok(()))
+            out.value(vm.call(user, name, bytecode, &inputs, method, value, &|| Ok(())).as_ref());
+        } else if op == ACT {
+            let (bytecode, inputs) = (r.bytes(), r.inputs());
+            let mut board = Board { values: r.board(), ..Board::default() };
+            vm.act(user, name, bytecode, &inputs, &mut board, &|| Ok(()));
+            out.value(None);
+            out.u32(board.writes.len() as u32);
+            board.writes.iter().for_each(|(field, value)| (out.str(field), out.value(Some(value))).1);
+            out.u32(board.fired.len() as u32);
+            board.fired.iter().for_each(|field| out.str(field));
         } else {
             vm.feed(user, name, &r.inputs());
-            None
-        };
-        out.value(back.as_ref());
+            out.value(None);
+        }
         out.u64(vm.held as u64);
         let said = std::mem::take(&mut *vm.said.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         out.u32(said.len() as u32);
@@ -370,11 +515,12 @@ pub fn serve(request: &[u8]) -> Vec<u8> {
 }
 
 /// What the host asks the guest (`serve`): to compile a source; to call a user's script; to
-/// feed it.
+/// feed it; to call it with the view model (an action: `Board`).
 const COMPILE: u8 = 0;
 const CALL: u8 = 1;
 #[cfg(feature = "scripting-isolated")]
 const FEED: u8 = 2;
+const ACT: u8 = 3;
 
 /// What the host and the guest send each other: numbers little-endian; a string, or bytes,
 /// after its length (4 bytes); a value after its kind (0 none, 1 number, 2 bool, 3 text).
@@ -411,6 +557,15 @@ impl Out {
         self.u32(inputs.len() as u32);
         for (field, value) in inputs {
             self.str(field);
+            self.value(Some(value));
+        }
+    }
+    #[cfg(feature = "scripting-isolated")]
+    fn board(&mut self, values: &[(Arc<str>, u8, Value)]) {
+        self.u32(values.len() as u32);
+        for (field, kind, value) in values {
+            self.str(field);
+            self.u8(*kind);
             self.value(Some(value));
         }
     }
@@ -453,6 +608,10 @@ impl<'a> In<'a> {
     #[cfg(feature = "scripting")]
     fn inputs(&mut self) -> Inputs {
         (0..self.u32()).map_while(|_| Some((self.str().into(), self.value()?))).collect()
+    }
+    #[cfg(feature = "scripting")]
+    fn board(&mut self) -> Vec<(Arc<str>, u8, Value)> {
+        (0..self.u32()).map_while(|_| Some((self.str().into(), self.u8(), self.value()?))).collect()
     }
 }
 

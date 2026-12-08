@@ -275,11 +275,22 @@ Then a transition's condition (built 2026-12-08): a Condition's `script`, whose
 own ScriptInputs (`features.rs: a_condition_holds_as_its_script_says`). As Rive's, it is
 asked only where its transition's wait is over and the Conditions before it hold; once a
 frame's time for scripts is spent it says what it said last, and is asked in the next
-frame whatever is spent. Its `self` is keyed after the Binds', by its number among the
-artboard's scripted Conditions.
+frame whatever is spent. Its `self` is keyed after the Binds', by its place among the
+artboard's script uses (`uses`: Conditions' and Actions').
+
+Then a Listener's or a Transition's action (built 2026-12-08): an Action's `script`, whose
+`performAction()` runs when it fires; through the context (`context:viewModel()`, Rive's
+`getNumber(name).value` and the rest, `getTrigger(name):fire()`) it reads the view model as
+it was copied in before the call (`script::Board`) and writes it, and what it wrote is
+written after the call, by name (`features.rs: an_action_runs_its_script`). The view model
+is an action's: its handles are made where the Property is (in an `init` too, which runs
+within the first action), read and written within `performAction` alone, and outside an
+action `getNumber` and the rest give nil. The context is made once for a VM (`CONTEXT`,
+Luau), frozen, and each script's own reads through to it (what it keeps there is its); in the sandbox the call is a request of its own
+(`ACT`), with the view model's values in and what was written and fired back. A Condition's
+and an Action's scripts are an artboard's `uses`, their `self`s numbered after the Binds'.
 
 Not yet: a script `into` a nested artboard or on a list's `count`, the host's own time
 limit, the hosts (the engine plugins and the web packages are built without scripting:
-a native library grows by about 940 KB with it, and links the system C++ runtime), the editor's preview (its wasm has none), then an
-action, a node that draws, a layout, a path effect, an interpolator, the web build, and
+a native library grows by about 940 KB with it, and links the system C++ runtime), the editor's preview (its wasm has none), then a node that draws, a layout, a path effect, an interpolator, the web build, and
 the importer's answer for a `.riv`'s scripts.

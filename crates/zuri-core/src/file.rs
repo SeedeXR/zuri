@@ -101,7 +101,8 @@ pub struct Anim {
 #[derive(Default)]
 pub struct Cond {
     /// What it compares: a color (3), a string (4), or numbers (0); or where the focus is (5,
-    /// with the node in `slot`); or what a script says (6).
+    /// with the node in `slot`); or what a script says (6, its `ScriptUse` in `slot`: in a
+    /// player without scripting, it never holds).
     pub kind: u32,
     pub slot: usize,
     pub op: u32,
@@ -111,10 +112,6 @@ pub struct Cond {
     pub text: Arc<str>,
     /// Compare against this slot's number instead of `value`.
     pub with: Option<usize>,
-    /// Of kind 6 (its ScriptAsset in `slot`, its number among the artboard's in `op`): its
-    /// script's inputs (not in a player without scripting, where it never holds).
-    #[cfg(any(scripts, feature = "json"))]
-    pub inputs: Vec<ScriptInput>,
 }
 /// A change to a view-model Property: `action` indexes the schema's enum (set, toggle, fire, add).
 #[derive(Clone, Copy)]
@@ -246,8 +243,14 @@ pub struct BindDef {
     pub inputs: Vec<ScriptInput>,
 }
 
-/// An input of a Bind's or a Condition's script: the field `name` of its `self`, the Property
-/// of `slot` where it has one, or else a value (a string, a color, or the number).
+/// A Condition's or an Action's script, and its inputs.
+pub struct ScriptUse {
+    pub script: u32,
+    pub inputs: Vec<ScriptInput>,
+}
+
+/// An input of a script: the field `name` of its `self`, the Property of `slot` where it has
+/// one, or else a value (a string, a color, or the number).
 pub struct ScriptInput {
     pub name: Arc<str>,
     pub slot: Option<usize>,
@@ -317,6 +320,11 @@ pub struct Artboard {
     pub machines: Vec<Machine>,
     pub vm: Vec<VmProp>,
     pub binds: Vec<BindDef>,
+    /// What else runs a script (a Condition's `slot`, an Action's): which, and with what
+    /// inputs. Each has a `self` of its own, numbered after the Binds' (none in a player
+    /// without scripting).
+    #[cfg(any(scripts, feature = "json"))]
+    pub uses: Vec<ScriptUse>,
     /// Names of the Events this artboard declares.
     pub events: Vec<String>,
     /// NestedArtboard nodes that point at an artboard, in node order.
@@ -689,6 +697,8 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         machines: Vec::new(),
         vm: Vec::new(),
         binds: Vec::new(),
+        #[cfg(any(scripts, feature = "json"))]
+        uses: Vec::new(),
         events: kids(ab, t::EVENT_NODE).filter_map(|e| o(e).str(p::NAME)).map(String::from).collect(),
         nests: Vec::new(),
         order: Vec::new(),
@@ -957,6 +967,9 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         }
     }
     // The changes an object makes when it fires: its own `input` / `action` (a Listener's), then its Action children.
+    // (What else runs a script: Conditions and Actions, in the order they come.)
+    #[cfg(any(scripts, feature = "json"))]
+    let uses = std::cell::RefCell::new(Vec::<ScriptUse>::new());
     let acts = |owner: u32| -> Result<Vec<Act>> {
         let mut list = Vec::new();
         for a in std::iter::once(owner).chain(children[owner as usize].iter().copied()) {
@@ -967,6 +980,31 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             }
             if a != owner && ty != t::ACTION_NODE {
                 continue;
+            }
+            // An Action by a script (5): its `performAction()`, and nothing else. (A player
+            // that runs none passes it by.)
+            if a != owner && o(a).get(p::SCRIPT).is_some() {
+                #[cfg(any(scripts, feature = "json"))]
+                {
+                    let script = o(a).uint(p::SCRIPT).filter(|r| objects.get(*r as usize).is_some_and(|s| s.type_key == t::SCRIPT_ASSET));
+                    let other =
+                        [p::INPUT, p::ACTION, p::VALUE, p::COLOR_VALUE, p::TEXT_VALUE, p::PAD_VALUE, p::PAD_INDEX].iter().any(|k| o(a).get(*k).is_some());
+                    let Some(script) = script.filter(|_| !other) else {
+                        bail!(
+                            "{}: an Action's 'script' names a ScriptAsset, and it does nothing else (no 'input', 'action', value or pad)",
+                            describe(objects, a as usize)
+                        );
+                    };
+                    let inputs = inputs_of(a, true, &["init", "performAction", "update"], &out.vm)?;
+                    let mut uses = uses.borrow_mut();
+                    uses.push(ScriptUse { script: script as u32, inputs });
+                    list.push(Act { slot: uses.len() - 1, action: 5, value: 0.0, pad: (0, 0) });
+                }
+                continue;
+            }
+            #[cfg(any(scripts, feature = "json"))]
+            if a != owner {
+                inputs_of(a, false, &[], &out.vm)?;
             }
             let Some(slot) = slot(a, p::INPUT)? else {
                 if a == owner {
@@ -995,9 +1033,6 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         Ok(list)
     };
 
-    // (Each Condition with a script is numbered among the artboard's: its script's `self`.)
-    #[cfg(any(scripts, feature = "json"))]
-    let mut scripted = 0;
     for m in kids(ab, t::STATE_MACHINE) {
         let mut layers = Vec::new();
         for l in kids(m, t::LAYER) {
@@ -1036,8 +1071,10 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                                         describe(objects, c as usize)
                                     );
                                 };
-                                (cond.slot, cond.op, cond.inputs) = (script as usize, scripted, inputs_of(c, true, &["init", "evaluate", "update"], &out.vm)?);
-                                scripted += 1;
+                                let inputs = inputs_of(c, true, &["init", "evaluate", "update"], &out.vm)?;
+                                let mut uses = uses.borrow_mut();
+                                uses.push(ScriptUse { script: script as u32, inputs });
+                                cond.slot = uses.len() - 1;
                             }
                             conds.push(cond);
                             continue;
@@ -1076,7 +1113,6 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                             color: o(c).color(p::COLOR_VALUE).unwrap_or(schema::DEFAULT_COLOR),
                             text: o(c).str(p::TEXT_VALUE).unwrap_or("").into(),
                             with,
-                            ..Default::default()
                         });
                     }
                     transitions.push(Transition {
@@ -1205,6 +1241,10 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             listeners.push(Listener { target, watch, hears, key: key.map(Arc::from), event, acts, align, focus, capture, stop, pads });
         }
         out.machines.push(Machine { name: o(m).str(p::NAME).unwrap_or("").to_string(), layers, listeners });
+    }
+    #[cfg(any(scripts, feature = "json"))]
+    {
+        out.uses = uses.into_inner();
     }
 
     for (idx, node) in out.nodes.iter().enumerate() {

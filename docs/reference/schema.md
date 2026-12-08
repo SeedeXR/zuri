@@ -668,11 +668,11 @@ A test on a view-model Property (or, with `focused`, on where the keyboard's foc
 | `textValue` | string |  | String value of a Key, a Property, a Start, a ScriptInput or a Condition (also path data for `d` tracks). |
 | `with` | reference |  | Condition: compare `input` against this view-model Property instead of against `value`. Listener with event `change`: the Property to watch. |
 | `focused` | reference |  | Condition, in place of an `input`: holds while the keyboard's focus is on this object (which has a Focus) or inside it; with `op` `ne`, while it is not. Rive's focus condition. |
-| `script` | reference |  | Bind: the ScriptAsset (a converter) its value goes through: the script's `convert` is called with the Property's value when that changes, and what it gives back is written to the object; on a Bind that writes back, its `reverseConvert` with what the object holds, and what that gives back goes into the Property. Condition: the ScriptAsset (a condition, as Rive's) whose `evaluate()` says whether it holds, called each time its transition is weighed: only `true` holds (an error, a script past its time limit, a build that runs no scripts: it does not). |
+| `script` | reference |  | Bind: the ScriptAsset (a converter) its value goes through: the script's `convert` is called with the Property's value when that changes, and what it gives back is written to the object; on a Bind that writes back, its `reverseConvert` with what the object holds, and what that gives back goes into the Property. Condition: the ScriptAsset (a condition, as Rive's) whose `evaluate()` says whether it holds, called each time its transition is weighed: only `true` holds (an error, a script past its time limit, a build that runs no scripts: it does not). Action: the ScriptAsset whose `performAction()` runs when its Transition or Listener fires: it reads and writes the view model's Properties by name through its context (`context:viewModel():getNumber(name).value`, and `getString`, `getBoolean`, `getColor`, `getEnum`, `getTrigger(name):fire()`, as Rive's), and what it wrote is written after it, where a Property of that name can hold it. |
 
 ## Action
 
-Changes a view-model Property when the Transition or Listener it is in fires. Lives inside Transition, Listener.
+Changes a view-model Property when the Transition or Listener it is in fires; or, with `script`, runs that script's `performAction()`. Lives inside Transition, Listener.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
@@ -681,6 +681,7 @@ Changes a view-model Property when the Transition or Listener it is in fires. Li
 | `value` | number | `0.0` | Number value. In JSON, `value` may also be a #color or a string; the compiler files it under colorValue or textValue. |
 | `padValue` | `none` `pressed` `button` `axis` `changed` | `none` | A `gamepad` Listener's, or an Action's in one: what its `set` or `add` takes in place of its `value`, of the gamepad it heard (Rive's): whether its button `padIndex` is pressed (1 or 0), that button's value (0 to 1), its axis `padIndex` (-1 to 1), or the value that `changed`; into a bool, 1 at half or more. (A runtime from before it sets `value`.) |
 | `padIndex` | integer | `0.0` | With a `padValue` of `pressed`, `button` or `axis`: which button or axis, by the device's own number. |
+| `script` | reference |  | Bind: the ScriptAsset (a converter) its value goes through: the script's `convert` is called with the Property's value when that changes, and what it gives back is written to the object; on a Bind that writes back, its `reverseConvert` with what the object holds, and what that gives back goes into the Property. Condition: the ScriptAsset (a condition, as Rive's) whose `evaluate()` says whether it holds, called each time its transition is weighed: only `true` holds (an error, a script past its time limit, a build that runs no scripts: it does not). Action: the ScriptAsset whose `performAction()` runs when its Transition or Listener fires: it reads and writes the view model's Properties by name through its context (`context:viewModel():getNumber(name).value`, and `getString`, `getBoolean`, `getColor`, `getEnum`, `getTrigger(name):fire()`, as Rive's), and what it wrote is written after it, where a Property of that name can hold it. |
 
 ## Range
 
@@ -866,7 +867,7 @@ Writes a view-model Property into `property` of the parent object every frame, o
 | `trim` | boolean | `false` | Bind of a string onto a string property: without the spaces and line ends at its two ends. |
 | `commas` | boolean | `false` | Bind of a number onto a string property: a comma before every three digits of the whole part (1,234,567). |
 | `trimZeros` | boolean | `false` | Bind of a number onto a string property: without the zeros that end its decimals, and the point where none is left (2.50 is 2.5, and 3.00 is 3). |
-| `script` | reference |  | Bind: the ScriptAsset (a converter) its value goes through: the script's `convert` is called with the Property's value when that changes, and what it gives back is written to the object; on a Bind that writes back, its `reverseConvert` with what the object holds, and what that gives back goes into the Property. Condition: the ScriptAsset (a condition, as Rive's) whose `evaluate()` says whether it holds, called each time its transition is weighed: only `true` holds (an error, a script past its time limit, a build that runs no scripts: it does not). |
+| `script` | reference |  | Bind: the ScriptAsset (a converter) its value goes through: the script's `convert` is called with the Property's value when that changes, and what it gives back is written to the object; on a Bind that writes back, its `reverseConvert` with what the object holds, and what that gives back goes into the Property. Condition: the ScriptAsset (a condition, as Rive's) whose `evaluate()` says whether it holds, called each time its transition is weighed: only `true` holds (an error, a script past its time limit, a build that runs no scripts: it does not). Action: the ScriptAsset whose `performAction()` runs when its Transition or Listener fires: it reads and writes the view model's Properties by name through its context (`context:viewModel():getNumber(name).value`, and `getString`, `getBoolean`, `getColor`, `getEnum`, `getTrigger(name):fire()`, as Rive's), and what it wrote is written after it, where a Property of that name can hold it. |
 | `whenChanged` | boolean | `false` | Bind to the object: writes only when what it writes changes (at first, and after a play or a seek), and before the keys, as Rive's bind writes when its Property changes and before its layers apply, so that what an animation keys wins and stays. Otherwise it writes every frame. |
 
 ## ImageAsset
@@ -932,7 +933,7 @@ A Luau script (see docs/dev/scripting.md): its top level gives back a function t
 
 ## ScriptInput
 
-An input of the script of the Bind (or Condition) it is in: a field of the script's `self` by its `name`, set before `init`; a number, a #color (as `0xAARRGGBB`) or a string in `value`, or the view-model Property `source` names, whose changes set it again (and call the script's `update`, and convert the Bind's value afresh). Lives inside Bind, Condition.
+An input of the script of the Bind (or Condition, or Action) it is in: a field of the script's `self` by its `name`, set before `init`; a number, a #color (as `0xAARRGGBB`) or a string in `value`, or the view-model Property `source` names, whose changes set it again (and call the script's `update`, and convert the Bind's value afresh). Lives inside Bind, Condition, Action.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|

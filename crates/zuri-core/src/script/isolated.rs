@@ -7,7 +7,7 @@
 //! for what Luau does not interrupt. What a guest gives back is read as untrusted, and one
 //! that traps is done with: its instance's scripts stop.
 
-use super::{keep, In, Limits, Out, Value, CALL, COMPILE, FEED, KEPT};
+use super::{keep, Board, In, Limits, Out, Value, ACT, CALL, COMPILE, FEED, KEPT};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -227,7 +227,9 @@ impl Vm {
     /// The guest's answer to `request`: what it gave back, with what it holds counted for the
     /// file and what it said kept. Past the guest's deadline (twice its time limit, and a
     /// little), or anything else that traps, it is done with.
-    fn exchange(&mut self, request: Out) -> Option<Value> {
+    /// (For an action, `board` takes what the guest says the script wrote and fired: no more of
+    /// them than the view model has Properties.)
+    fn exchange(&mut self, request: Out, board: Option<&mut Board>) -> Option<Value> {
         let began = Instant::now();
         let call = Duration::from_nanos(self.limits.call.load(Relaxed));
         let answer = self.guest.as_mut()?.ask(&request.0, call * 2 + TICK * 4);
@@ -243,6 +245,16 @@ impl Vm {
         };
         let mut r = In(&answer);
         let value = r.value();
+        if let Some(board) = board {
+            let most = board.values.len();
+            for _ in (0..r.u32()).take(most) {
+                let field = r.str().into();
+                board.writes.extend(r.value().map(|value| (field, value)));
+            }
+            for _ in (0..r.u32()).take(most) {
+                board.fired.push(r.str().into());
+            }
+        }
         // (No more than its memory can be: a guest that lies is not let take the file's budget.)
         let now = r.u64().min(GUEST_MEMORY as u64) as usize;
         self.limits.held.fetch_add(now, Relaxed);
@@ -265,21 +277,49 @@ impl Vm {
         value: Value,
         allowed: &dyn Fn() -> Result<(), &'static str>,
     ) -> Option<Value> {
-        // (The bytecode and the inputs make a user's `self`, the first time only.)
-        let first = self.first(user, name, allowed)?;
-        let mut out = self.request(CALL, user, name);
-        out.bytes(if first { bytecode } else { &[] });
-        out.inputs(if first { inputs } else { &[] });
+        let mut out = self.made(CALL, user, name, bytecode, inputs, allowed)?;
         out.str(method);
         out.value(Some(&value));
-        self.exchange(out)
+        self.exchange(out, None)
+    }
+
+    pub(crate) fn act(
+        &mut self,
+        user: usize,
+        name: &str,
+        bytecode: &[u8],
+        inputs: &[(Arc<str>, Value)],
+        board: &mut Board,
+        allowed: &dyn Fn() -> Result<(), &'static str>,
+    ) {
+        let Some(mut out) = self.made(ACT, user, name, bytecode, inputs, allowed) else { return };
+        out.board(&board.values);
+        self.exchange(out, Some(board));
+    }
+
+    /// A request that calls `user`'s script, where the host lets it run: the bytecode and the
+    /// inputs that make its `self`, the first time only.
+    fn made(
+        &mut self,
+        op: u8,
+        user: usize,
+        name: &str,
+        bytecode: &[u8],
+        inputs: &[(Arc<str>, Value)],
+        allowed: &dyn Fn() -> Result<(), &'static str>,
+    ) -> Option<Out> {
+        let first = self.first(user, name, allowed)?;
+        let mut out = self.request(op, user, name);
+        out.bytes(if first { bytecode } else { &[] });
+        out.inputs(if first { inputs } else { &[] });
+        Some(out)
     }
 
     pub(crate) fn feed(&mut self, user: usize, name: &str, inputs: &[(Arc<str>, Value)]) {
         if self.asked.get(&user) == Some(&true) {
             let mut out = self.request(FEED, user, name);
             out.inputs(inputs);
-            self.exchange(out);
+            self.exchange(out, None);
         }
     }
 }
@@ -299,7 +339,7 @@ mod tests {
         out.u8(COMPILE);
         out.str(&"local a = { 1, 2, 3 }\n".repeat(200_000));
         let at = Instant::now();
-        assert_eq!(vm.exchange(out), None);
+        assert_eq!(vm.exchange(out, None), None);
         assert!(at.elapsed() < Duration::from_millis(500), "{:?}", at.elapsed());
         assert!(vm.guest.is_none() && vm.held == 0);
         let said = vm.said.lock().unwrap().clone();

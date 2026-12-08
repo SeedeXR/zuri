@@ -5,6 +5,43 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 23:56:31 - Session 5 (continued): scripting past converters, stage 2 (an action)
+
+**Done.** An Action may name a `script`: its `performAction(self)` runs when its Listener or
+Transition fires, with ScriptInputs of its own. Through its context, as Rive's
+(`context:viewModel()`, `getNumber`/`getString`/`getBoolean`/`getColor`/`getEnum` and their
+`value`, `getTrigger(name):fire()`), it reads the view model as copied in before the call
+(`script::Board`) and writes it; after the call each write goes to the Property of that name
+that can hold it (an enum by Option name or position, a color a whole number to 0xFFFFFFFF;
+what one cannot hold is said), and what it fired fires (a Transition's on the next frame). The
+view model is the action's: filled before its `init` too (within its first action), live only
+in `performAction`, none outside (nil). One context per VM (`CONTEXT`, Luau, made in `Vm::new`
+with the interrupt's deadline open), frozen, and each script's own reads through to it by a
+frozen metatable. In the sandbox the call is a request of its own (`ACT`: the view model in,
+writes and fires back), the guest rebuilt (`luau-guest.wasm`). A Condition's and an Action's
+scripts are an artboard's `uses` (`file.rs: ScriptUse`), their `self`s numbered after the Binds'.
+Lite 97,386.
+
+**Reviews.** Ponytail, taken: `performAction` named in `act` (off the wire), one preamble for the
+isolated `call` and `act`, the context made in `new`, no sorting, no temporary in `serve`;
+declined: one helper for `perform` and `evaluate` (`evaluate` gives its last answer before
+feeding when a frame's time is spent). Code review (high), taken: an `init` that made handles
+on a fresh VM got nil (the view model is filled before `this`); a stale view model read, and
+writes lost, outside an action (live only in `performAction`, none outside); converters that
+keep things on their context (each its own, over the frozen one); a scripted Action's
+color or string value refused; a color past 0..0xFFFFFFFF or not whole said; two Properties of
+one name (the first, both sides); `cargo fmt`; comments and docs. Declined: Ctrl and an arrow
+(Rive's, as before).
+
+**Verified.** `features.rs: an_action_runs_its_script` (writes of each kind, a fire that takes
+the machine on, its `self` kept, nil for another kind or none, what an enum cannot hold said and
+earlier writes standing after an error, a handle made in `init`, a script's own context and the
+frozen shared one); `a_condition_holds...`'s view model none outside an action; in the native and
+the isolated builds (guest rebuilt), and `script_fuzz`. Mutants of the frozen context, the
+metatable's freeze, the enum by name and the fires each fail a test; untested: the
+touched-and-dirty mark (the press marks it changed anyway) and the view model's reset after an
+action (the only check runs before any).
+
 ## 2026-12-08 21:56:30 - Session 5 (continued): scripting past converters, stage 1 (a transition's condition)
 
 **The owner** (2026-12-08, asked after the small items): scripting past converters first, then

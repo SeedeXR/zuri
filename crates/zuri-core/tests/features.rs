@@ -6603,6 +6603,88 @@ fn an_event_names_the_sound_the_host_plays() {
 
 #[cfg(scripts)]
 #[test]
+fn an_action_runs_its_script() {
+    // A press on `btn` runs the Action's script `bump`: through the context its `init` was
+    // given (Rive's `context:viewModel()`), it adds its input `by` to `score`, writes `label`,
+    // `on`, `mode` (an enum, by name) and `tint`, and fires `go`, which takes the machine on.
+    let source = |body: &str| {
+        let init = if body.contains("init =") { "" } else { "init = function(self, context) self.context = context end," };
+        let code = serde_json::to_string(&format!("return function(context) return {{ {init} {body} }} end")).unwrap();
+        format!(
+            r##"{{ "type": "ScriptAsset", "name": "bump", "code": {code} }},
+            {{ "type": "Artboard", "width": 100, "height": 100, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "score", "valueType": "number" }},
+                {{ "type": "Property", "name": "label", "valueType": "string" }}, {{ "type": "Property", "name": "on", "valueType": "bool" }},
+                {{ "type": "Property", "name": "mode", "valueType": "enum", "children": [ {{ "type": "Option", "name": "idle" }}, {{ "type": "Option", "name": "busy" }} ] }},
+                {{ "type": "Property", "name": "tint", "valueType": "color" }}, {{ "type": "Property", "name": "go", "valueType": "trigger" }} ] }},
+              {{ "type": "Shape", "name": "btn", "x": 50, "y": 50, "children": [ {{ "type": "Rectangle", "width": 100, "height": 100 }}, {{ "type": "Fill" }} ] }},
+              {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [
+                {{ "type": "State", "name": "entry", "kind": "entry", "children": [ {{ "type": "Transition", "to": "idle" }} ] }},
+                {{ "type": "State", "name": "idle", "children": [ {{ "type": "Transition", "to": "went", "children": [ {{ "type": "Condition", "input": "go" }} ] }} ] }},
+                {{ "type": "State", "name": "went" }} ] }},
+                {{ "type": "Listener", "event": "down", "target": "btn", "children": [
+                  {{ "type": "Action", "script": "bump", "children": [ {{ "type": "ScriptInput", "name": "by", "value": 2 }} ] }} ] }} ] }} ] }}"##
+        )
+    };
+    let press = |body: &str| {
+        let mut inst = play(&load(&source(body)));
+        inst.pointer(Pointer::Down, 50.0, 50.0);
+        inst.pointer(Pointer::Up, 50.0, 50.0);
+        inst.advance(0.1);
+        inst
+    };
+    // (A script's context is its own, over the runtime's, which none can change.)
+    let bump = r#"performAction = function(self)
+        self.context.kept = 1
+        assert(not pcall(function() self.context:viewModel().leak = 1 end) and not pcall(function() getmetatable(self.context).__index = {} end))
+        local vm = self.context:viewModel()
+        local score = vm:getNumber("score")
+        score.value += self.by
+        vm:getString("label").value = "hit " .. score.value
+        vm:getBoolean("on").value = true
+        vm:getEnum("mode").value = "busy"
+        vm:getColor("tint").value = 0xff00ff00
+        vm:getTrigger("go"):fire()
+      end"#;
+    let mut inst = press(bump);
+    assert!(inst.script_errors().is_empty(), "{:?}", inst.script_errors());
+    assert_eq!((inst.number("score"), inst.string("label"), inst.number("on")), (Some(2.0), Some("hit 2"), Some(1.0)));
+    assert_eq!((inst.string("mode"), inst.color("tint")), (Some("busy"), Some(0xff00_ff00)));
+    assert_eq!(inst.states(), [object(inst.file(), "went")]);
+    // Pressed again: its `self` kept, the score where it is (and the step says it changed).
+    inst.pointer(Pointer::Up, 50.0, 50.0);
+    inst.advance(0.1);
+    inst.advance(0.1);
+    inst.pointer(Pointer::Down, 50.0, 50.0);
+    assert!(inst.advance(0.1));
+    assert_eq!(inst.number("score"), Some(4.0));
+    // A handle its `init` made (within its first action) is there from the first.
+    let mut kept = press(
+        r#"init = function(self, context) self.score = context:viewModel():getNumber("score") end,
+        performAction = function(self) self.score.value += 5 end"#,
+    );
+    assert_eq!(kept.number("score"), Some(5.0), "{:?}", kept.script_errors());
+    // A Property of another kind, or none, is nil; what one cannot hold is said, and what was
+    // written before an error stands.
+    let mut inst = press(
+        r#"performAction = function(self)
+        local vm = self.context:viewModel()
+        assert(vm:getString("score") == nil and vm:getNumber("nothing") == nil)
+        vm:getNumber("score").value = 7
+        vm:getEnum("mode").value = "gone"
+        error("then")
+      end"#,
+    );
+    assert_eq!((inst.number("score"), inst.string("mode")), (Some(7.0), Some("idle")));
+    let said = inst.script_errors();
+    assert!(
+        said.iter().any(|e| e.contains("the Property 'mode' cannot hold")) && said.iter().any(|e| e.contains("performAction") && e.contains("then")),
+        "{said:?}"
+    );
+}
+
+#[cfg(scripts)]
+#[test]
 fn a_condition_holds_as_its_script_says() {
     // `idle` goes to `high` where the condition script `over` says so: its `evaluate()` reads
     // its inputs, `n` (the Property) and `limit` (5 of its own). Its `update` counts each time
@@ -6643,6 +6725,13 @@ fn a_condition_holds_as_its_script_says() {
         inst.advance(0.1);
         assert!(at(&inst, "idle"), "{body}");
     }
+    // Outside an action, the view model is none (it is an action's).
+    let blind = script(
+        "init = function(self, context) self.context = context end, evaluate = function(self) return self.context:viewModel():getNumber(\"n\") == nil end",
+    );
+    let mut inst = play(&load(&source(&blind)));
+    inst.advance(0.1);
+    assert!(at(&inst, "high"), "{:?}", inst.script_errors());
     // As Rive's, a script is asked only where the Conditions before it hold: behind `gate`, one
     // that holds on its first call alone is not spent while `gate` is shut.
     let machine = |scripts: &str, transitions: &str, limits: Option<(u32, u32)>| {
