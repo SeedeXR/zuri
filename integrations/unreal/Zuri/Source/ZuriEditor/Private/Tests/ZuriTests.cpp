@@ -703,6 +703,22 @@ bool FZuriGamepadTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("x"), Instance->GetNumber(TEXT("x")), -0.5f);
 	Instance->GamepadDisconnected(1);
 	TestFalse(TEXT("gone"), Instance->GamepadUpdate(1, { true }, { 0 }, { 0.5f }));
+
+	// The widget: a trigger is an axis (5) and a button (7) in one change, so `trigger`, set from the button when the axis
+	// moves, has the button's value of the same press.
+	UZuriWidget* Widget = NewObject<UZuriWidget>();
+	Widget->File = ImportScene(*this, TEXT("gamepad.zur"));
+	const TSharedRef<SWidget> SlateWidget = Widget->TakeWidget();
+	UZuriInstance* Shown = Widget->GetInstance();
+	if (!TestNotNull(TEXT("the widget's instance"), Shown))
+	{
+		return false;
+	}
+	TestTrue(TEXT("focused in the widget's"), Shown->Focus(TEXT("pad")));
+	const FAnalogInputEvent Trigger(EKeys::Gamepad_RightTriggerAxis, FModifierKeysState(), 0u, false, 0u, 0u, 0.8f);
+	TestTrue(TEXT("the trigger is heard"), SlateWidget->OnAnalogValueChanged(FGeometry(), Trigger).IsEventHandled());
+	Shown->Advance(0.0f);
+	TestEqual(TEXT("trigger"), Shown->GetNumber(TEXT("trigger")), 0.8f);
 	return true;
 }
 

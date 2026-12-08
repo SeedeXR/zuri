@@ -5,6 +5,42 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 11:07:48 - Session 5 (continued): layout gaps, stage 2 (Rive's ScrollConstraint imported)
+
+**Done.** `riv.rs: scrolling`: a LayoutComponent holding a ScrollConstraint (521), inside a layout
+(the viewport), is a Layout with `scroll`, filling the viewport the way it scrolls (across, its
+own size kept), along its flow (down where a row wraps: Rive's lists and grids alike), from
+where `scrollOffsetX/Y` has it (`scrolled`). Its physics (`physicsId` counts the file's
+ScrollPhysics): elastic (525) gives `elastic` (its factor, kept to 0 to 1, said past it) and
+`momentum` as Rive's goes at 60 pointer events a second (0.3072 * speedMultiplier / friction;
+none and said at no friction), and `snap`; clamped (524), or none, neither (Rive's runs no snap
+points then). Said: both ways, across the flow, `dragMultiplier`, `infinite`, `interactive`
+off, one no layout holds, one on the artboard; ScrollBarConstraint stays said by name. Six of
+rive-runtime's scroll test files (`target/scratch/rive-riv-scroll/`, untrusted, never committed)
+import and build.
+
+**Reviews** (of stage 1's commit f4e63c3, still in CI, and this). Ponytail: the physics list
+found inline, one build less in the test, an `if` for a `match`. Code review (high), taken: an
+elastic list that all fits took a press from the list around it that scrolls the same way
+(held only where no other is); friction 0 wrote a `momentum` of null; the wheel turned outward
+past an end pulled the content in (it neither pushes nor pulls there now; it still brings one
+in); the content was stretched across too (only the way it scrolls now); a factor past 0 to 1
+said; `geom::pow` tested to an exponent of 10 (`give`'s inverse for an `elastic` of 0.1); a
+ScrollConstraint on the artboard said once; Unreal's trigger change gets a test
+(`Zuri.Gamepad`: `examples/gamepad.json` sets `trigger` from button 7 when axis 5 moves, so it
+reads 0.8 only where both came in one update; both engines' gamepad.zur rebuilt). Declined: a
+glide given up for another the same way (the ceiling `scroll` names: one going at a time each
+way) puts an `elastic` one back at its end at once; doing that ourselves looks the same, and a
+list of glides is the upgrade. Stage 1's engines run: `verify-engines.sh` exit 0 before its commit. Lite 94,380 (143 more for
+the fixes): `LITE_LIMIT` 94,700, with room for CI's Windows build.
+
+**Verified.** `import.rs: a_rive_scroll_constraint_comes_in_as_a_layout_that_scrolls` (elastic,
+momentum, snap, offset; it scrolls to its end by the wheel and no further; clamped; the notes);
+`features.rs: an_elastic_layout...` (the wheel outward past the start, the nested list that
+fits: mutants without each fix fail).
+
+---
+
 ## 2026-12-08 10:38:58 - Session 5 (continued): layout gaps, stage 1 (a spring at the ends)
 
 **Owner's choice** after gamepad listeners (all four stages on main, bf30ff0): the layout gaps.

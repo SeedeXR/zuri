@@ -6947,3 +6947,70 @@ fn a_rive_gamepad_listener_comes_in_as_zuris() {
         assert!(notes.iter().any(|n| n == said), "{said} {notes:?}");
     }
 }
+
+#[test]
+fn a_rive_scroll_constraint_comes_in_as_a_layout_that_scrolls() {
+    use serde_json::json;
+    use Rv::*;
+    // Elastic physics (525: friction 4, elastic 0.5); an artboard; `view`, 60 by 50 (place 1);
+    // in it `list` (2), 60 by 200, its ScrollConstraint (521: snaps, by the physics, 30 down
+    // already), and two items 100 tall.
+    let objects = |physics: (u64, Vec<(u64, Rv)>), scroll: Vec<(u64, Rv)>| {
+        vec![
+            (23, vec![]),
+            physics,
+            (1, vec![(7, F(100.0)), (8, F(100.0))]),
+            (409, vec![(5, U(0)), (4, S("view")), (7, F(60.0)), (8, F(50.0))]),
+            (409, vec![(5, U(1)), (4, S("list")), (7, F(60.0)), (8, F(200.0))]),
+            (521, [vec![(5, U(2))], scroll].concat()),
+            (409, vec![(5, U(2)), (4, S("a")), (7, F(60.0)), (8, F(100.0))]),
+            (409, vec![(5, U(2)), (4, S("b")), (7, F(60.0)), (8, F(100.0))]),
+        ]
+    };
+    let elastic = (525, vec![(728, F(4.0)), (730, F(0.5))]);
+    let (source, notes) = import_bytes("scroll.riv", &riv_bytes(7, &[], &objects(elastic, vec![(724, B(true)), (726, U(0)), (760, F(-30.0))]))).unwrap();
+    let list = all(&source, "Layout").into_iter().find(|l| l["name"] == "list").unwrap();
+    let got = |key: &str| list[key].clone();
+    assert_eq!(
+        ["scroll", "scrolled", "elastic", "snap", "grow", "width", "height"].map(got),
+        [json!(true), json!(30.0), json!(0.5), json!(true), json!(1.0), json!(60.0), json!(null)],
+        "{source} {notes:?}"
+    );
+    // (0.0768, to three places.)
+    assert_eq!(got("momentum"), json!(0.077));
+    assert!(notes.is_empty(), "{notes:?}");
+    // (Across, it keeps its own width: it fills the viewport's height, the way it scrolls.)
+    // It scrolls: the wheel takes it down to its end (150 of 200 do not fit), and no further.
+    let file = File::load(&zuri_import::build(&source, &assets()).unwrap()).unwrap();
+    let mut inst = Instance::new(&file, 0).unwrap();
+    inst.autoplay();
+    let mut px = vec![0u8; 100 * 100 * 4];
+    let view = inst.fit(Fit::Contain, 0.5, 0.5, 100.0, 100.0);
+    inst.render(&mut Raster::default(), &mut px, 100, 100, view);
+    assert!(inst.wheel(30.0, 25.0, 0.0, 500.0) && !inst.wheel(30.0, 25.0, 0.0, 10.0) && inst.wheel(30.0, 25.0, 0.0, -10.0));
+    // Clamped physics (524): it stops where it is let go and snaps not, as Rive's; across its
+    // flow, and going round: said.
+    let (source, notes) =
+        import_bytes("scroll.riv", &riv_bytes(7, &[], &objects((524, vec![]), vec![(724, B(true)), (726, U(0)), (722, U(0)), (851, B(true))]))).unwrap();
+    let list = all(&source, "Layout").into_iter().find(|l| l["name"] == "list").unwrap();
+    assert_eq!(["scroll", "elastic", "momentum", "snap"].map(|key| list[key].clone()), [json!(true), json!(null), json!(null), json!(null)]);
+    assert_eq!(
+        notes,
+        ["scroll constraints across their content's flow (Zuri's goes along it)", "scroll constraints that go round (a carousel: it stops at its ends)"]
+    );
+    // Elastic physics of no friction, giving past 1: no momentum, Zuri's 1, said. One on the
+    // artboard itself (which no layout holds): said once.
+    let mut more = objects((525, vec![(728, F(0.0)), (730, F(1.5))]), vec![(726, U(0))]);
+    more.push((521, vec![(5, U(0))]));
+    let (source, notes) = import_bytes("scroll.riv", &riv_bytes(7, &[], &more)).unwrap();
+    let list = all(&source, "Layout").into_iter().find(|l| l["name"] == "list").unwrap();
+    assert_eq!(["elastic", "momentum"].map(|key| list[key].clone()), [json!(1.0), json!(null)]);
+    assert_eq!(
+        notes,
+        [
+            "elastic scroll physics that give past 0 to 1 at their ends (Zuri's keeps to it)",
+            "scroll constraints of an artboard (it does not scroll)",
+            "scroll physics with no friction (it stops where it is let go)"
+        ]
+    );
+}

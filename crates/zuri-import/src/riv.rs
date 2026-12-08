@@ -2806,6 +2806,13 @@ impl<'a> Riv<'a> {
                 self.layout(i).map(|(o, _)| o)
             }
             ty if CONSTRAINTS.contains(&ty) => self.constraint(i),
+            // (Its layout's: `scrolling`.)
+            "ScrollConstraint" if self.objects[under].name() == "LayoutComponent" => None,
+            // (The artboard is the content of none: Rive's scrolls it not.)
+            "ScrollConstraint" if self.objects[under].name() == "Artboard" => {
+                self.leave("scroll constraints of an artboard (it does not scroll)");
+                None
+            }
             // (Its parent can have the keyboard's focus: Zuri's Focus, which says the same.)
             // (The artboard's says where its keys are heard: Zuri's artboard has no Focus.)
             "FocusData" if self.objects[under].name() == "Artboard" => None,
@@ -2844,6 +2851,59 @@ impl<'a> Riv<'a> {
                 self.pass(i);
                 None
             }
+        }
+    }
+
+    /// Rive's ScrollConstraint `at` on the layout `o` (a `row`, else a column), which is its
+    /// content, scrolled within the layout around it, the viewport: Zuri's Layout that
+    /// scrolls, filling the viewport's box the way it scrolls (`fill`; across, its own size),
+    /// its items its own (Rive's snaps to them,
+    /// as Zuri's to its children). With Rive's elastic physics: `elastic`, and `momentum` as
+    /// far as Rive's goes (its speed at 60 events a second, slowed by its friction), and `snap`;
+    /// with its clamped physics, or none, neither (it stops where it is let go, and snaps not).
+    fn scrolling(&mut self, at: usize, row: bool, o: &mut Map<String, J>, fill: &mut [Option<f64>; 2]) {
+        let from = &self.objects[at];
+        o.insert("scroll".into(), json!(true));
+        // (Zuri's goes along its flow, down where a row wraps; Rive's 0 across, 1 down, 2 both.)
+        let down = row == o.get("wrap").is_some_and(|wrap| wrap == true);
+        fill[usize::from(down)] = Some(1.0);
+        o.remove(if down { "height" } else { "width" });
+        match from.u("directionValue", 1) {
+            2 => self.leave("scroll constraints both ways (Zuri's goes along its content's flow)"),
+            way if (way == 1) != down => self.leave("scroll constraints across their content's flow (Zuri's goes along it)"),
+            _ => {}
+        }
+        // (Rive's offset is how far the content has moved: back, negative.)
+        put(o, "scrolled", num(-from.f(if down { "scrollOffsetY" } else { "scrollOffsetX" }, 0.0)), 0.0);
+        // (`physicsId` counts the file's scroll physics.)
+        let physics = self.objects.iter().filter(|p| p.name().ends_with("ScrollPhysics")).nth(from.u("physicsId", u64::MAX) as usize);
+        if let Some(elastic) = physics.filter(|p| p.name() == "ElasticScrollPhysics") {
+            // (Zuri's keeps to 0 to 1: at 0 it stops at its ends, past 1 it goes with the pointer.)
+            let factor = elastic.f("elasticFactor", 0.66);
+            if !(factor > 0.0 && factor <= 1.0) {
+                self.leave("elastic scroll physics that give past 0 to 1 at their ends (Zuri's keeps to it)");
+            }
+            o.insert("elastic".into(), num(factor.clamp(0.0, 1.0)));
+            // (Rive's speed: the pointer's, twice over the event's time, by 0.16 * 0.16 * 0.1 and
+            // its multiplier; slowed by its friction a second, it goes that speed over the friction.
+            // With none it never slows: said.)
+            let (speed, friction) = (elastic.f("speedMultiplier", 1.0), elastic.f("friction", 8.0));
+            match 2.0 * 60.0 * 0.16 * 0.16 * 0.1 * speed / friction {
+                momentum if momentum.is_finite() && friction > 0.0 => put(o, "momentum", num(momentum), 0.0),
+                _ => self.leave("scroll physics with no friction (it stops where it is let go)"),
+            }
+            if from.u("snap", 0) != 0 {
+                o.insert("snap".into(), json!(true));
+            }
+        }
+        if from.f("dragMultiplier", 1.0) != 1.0 {
+            self.leave("scroll constraints that go further or less far than the pointer (with it)");
+        }
+        if from.u("infinite", 0) != 0 {
+            self.leave("scroll constraints that go round (a carousel: it stops at its ends)");
+        }
+        if from.u("interactive", 1) == 0 {
+            self.leave("scroll constraints that the pointer does not move (it does)");
         }
     }
 
@@ -3017,6 +3077,13 @@ impl<'a> Riv<'a> {
             }
         }
         let row = self.container(style, &mut o);
+        if let Some(scroll) = self.inside[i].iter().copied().find(|at| self.objects[*at].name() == "ScrollConstraint") {
+            if self.up[i].is_some_and(|up| matches!(self.objects[up].name(), "LayoutComponent" | "Artboard")) {
+                self.scrolling(scroll, row, &mut o, &mut fill);
+            } else {
+                self.leave("scroll constraints of a layout that no layout holds");
+            }
+        }
         // Its fills and strokes paint its box; what it holds is laid out in it; and where
         // it clips, it is clipped to its box.
         let mut children: Vec<J> = self.inside[i].clone().into_iter().filter_map(|child| self.paint(child, (0.0, 0.0))).collect();

@@ -94,8 +94,10 @@ mkdirSync(dist, { recursive: true });
 // (down or up), so a host keeps it from its own navigation (2026-12-08): 93,700, 188 more.
 // Raised to 94,500 for a Layout's `elastic` ends (Rive's ElasticScrollPhysics, 2026-12-08):
 // 94,237, 537 more; with `f32::powf` 94,836, with `f64::powf` 95,192 (libm's pow), so the
-// power is `geom::pow`'s two fitted polynomials (189 bytes of it).
-const LITE_LIMIT = 94_500; // bytes, brotli: a tripwire, not the budget (100 KB)
+// power is `geom::pow`'s two fitted polynomials (189 bytes of it). Raised to 94,700 for its
+// reviews' fixes (an elastic Layout that fits leaves a press to one around it; the wheel past
+// an end): 94,380, 143 more than 94,237; CI's Windows build measures about 160 more.
+const LITE_LIMIT = 94_700; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

@@ -798,7 +798,8 @@ pub fn numbers(text: &str) -> Option<Vec<f32>> {
 }
 
 /// `x` to the power `e`, for an `x` above 0 (0 else), to a few parts in a hundred thousand
-/// (where `e` is 2 or less): log2 and exp2 by short polynomials, fitted on their ranges. `f32::powf` brings libm's `pow` into the lite wasm, 790 bytes.
+/// where `e` is 2 or less, and two in ten thousand to 10 (the inverse of an `elastic` of 0.1):
+/// log2 and exp2 by short polynomials, fitted on their ranges. `f32::powf` brings libm's `pow` into the lite wasm, 790 bytes.
 // ponytail: near enough for a scroll's give past its ends; `f32::powf` where exact matters.
 pub(crate) fn pow(x: f32, e: f32) -> f32 {
     if x.is_nan() || x <= 0.0 {
@@ -892,9 +893,10 @@ mod tests {
     #[test]
     fn pow_is_near_powf() {
         for x in [1e-3f32, 0.5, 1.0, 2.0, 8.0, 42.0, 300.0, 1e5] {
-            for e in [0.1f32, 0.5, 0.66, 1.0, 1.5, 2.0] {
+            for e in [0.1f32, 0.5, 0.66, 1.0, 1.5, 2.0, 5.0, 10.0] {
                 let (got, want) = (pow(x, e), x.powf(e));
-                assert!((got - want).abs() <= want * 5e-5, "{x}^{e}: {got} for {want}");
+                let near = if e > 2.0 { 2e-4 } else { 5e-5 };
+                assert!(want > f32::MAX || (got - want).abs() <= want * near, "{x}^{e}: {got} for {want}");
             }
         }
         assert_eq!(pow(0.0, 0.5), 0.0);

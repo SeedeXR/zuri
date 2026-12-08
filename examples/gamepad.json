@@ -10,7 +10,8 @@
         { "type": "ViewModel", "name": "vm", "children": [
           { "type": "Property", "name": "x", "valueType": "number", "value": 0 },
           { "type": "Property", "name": "y", "valueType": "number", "value": 0 },
-          { "type": "Property", "name": "presses", "valueType": "number", "value": 0 }
+          { "type": "Property", "name": "presses", "valueType": "number", "value": 0 },
+          { "type": "Property", "name": "trigger", "valueType": "number", "value": 0 }
         ] },
         { "type": "Node", "name": "pad", "x": 100, "y": 100, "children": [
           { "type": "Focus" },
@@ -30,6 +31,9 @@
           ] },
           { "type": "Listener", "event": "gamepad", "target": "pad", "input": "presses", "action": "add", "value": 1, "children": [
             { "type": "GamepadInput", "gamepad": "button", "slot": 0 }
+          ] },
+          { "type": "Listener", "event": "gamepad", "target": "pad", "input": "trigger", "action": "set", "padValue": "button", "padIndex": 7, "children": [
+            { "type": "GamepadInput", "gamepad": "axis", "slot": 5 }
           ] }
         ] }
       ]

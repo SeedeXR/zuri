@@ -4934,6 +4934,23 @@ fn an_elastic_layout_goes_past_its_ends_and_springs_back() {
     inst.advance(0.0);
     assert!(near(pos(&inst), 9.0 - 8f32.sqrt()), "{}", pos(&inst));
     inst.pointer(Pointer::Up, 30.0, 67.0);
+    // The wheel turned outward while it is held past its start: it takes it no further out (nor in).
+    let mut inst = start(&source(""));
+    drag(&mut inst, [60.0, 66.0]);
+    assert!(!inst.wheel(30.0, 40.0, 0.0, -10.0));
+    inst.advance(0.0);
+    assert!(near(pos(&inst), -(8f32).sqrt()), "{}", pos(&inst));
+    inst.pointer(Pointer::Up, 30.0, 66.0);
+    // An elastic list that all fits (15 to 55 down), in a list that scrolls the same way: the press (at 50) is the outer one's.
+    let nested = source("").replace(
+        r#"{row}, {row}, {row}, {row} ] }"#.replace("{row}", row).as_str(),
+        &format!(r#"{{ "type": "Layout", "width": 50, "height": 40, "flow": "column", "scroll": true, "elastic": 0.5, "children": [ {row} ] }}, {row}, {row}, {row} ] }}"#),
+    );
+    assert!(nested.contains(r#""elastic": 0.5, "children": [ {"#), "{nested}");
+    let mut inst = start(&nested);
+    drag(&mut inst, [40.0, 30.0]);
+    assert_eq!(pos(&inst), 12.0);
+    inst.pointer(Pointer::Up, 30.0, 30.0);
     // Where it all fits (a box 200 tall), it bounces too.
     let mut inst = start(&source("").replace(r#""height": 50,"#, r#""height": 200,"#));
     drag(&mut inst, [60.0, 66.0]);

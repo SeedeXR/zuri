@@ -467,6 +467,17 @@ What is imported:
   default instance bound, on Rive's 535 test files: 308 within a percent of its pixels
   (290 before layouts came in), 163 off by 5% or more (188); several of its layout
   tests from all off to the same (`layout_scroll_vertical`, `virtualize_blendmode`).
+- Scrolling (2026-12-08): a layout with a scroll constraint (its content, in the layout
+  around it, the viewport) is a Layout that scrolls, filling the viewport's box the way it
+  scrolls (across, it keeps its own size), along its
+  flow (down where a row wraps), from where its offset has it; with Rive's elastic physics
+  it is `elastic` by its factor, goes on as far as Rive's would after a flick at 60 pointer
+  events a second (`momentum`), and snaps to its items where Rive's snaps; with the clamped
+  physics, or none, it stops where it is let go (as Rive's). Said: one that scrolls both ways
+  or across its flow (it goes along it), further or less far than the pointer, round (a
+  carousel), or not by the pointer, one whose layout no layout holds, or on the artboard
+  itself; elastic physics past 0 to 1 (Zuri's keeps to it) or of no friction (no momentum); a
+  scroll bar (Rive's ScrollBarConstraint).
 - The artboard's view model (2026-12-01): its numbers, bools, strings, colors,
   triggers and enums (with their values as Options) are Properties of `inputs`, by
   their names, before the machines' inputs, with the values of the view model's
@@ -684,7 +695,7 @@ What is not imported: the command says which of these a file has ("not imported:
   the most), one axis put within the parent and the other left (Rive puts the other
   at 0); following the path of what is not a Shape, or along one within a parent
   (it is worked out on the artboard); IK from what is not a bone; one that follows
-  what is not in the document; scroll constraints and the rest; keys of the rate or
+  what is not in the document; scroll bars and the rest; keys of the rate or
   limits of a constraint that copies both axes (Zuri's are of both alike), of an axis
   it does not copy, or of a limit it does not keep to; keyed limits that cross (Rive
   keeps to the least, Zuri to the most). A bone that one of these places, or that is in what one places, is

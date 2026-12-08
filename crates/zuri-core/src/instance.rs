@@ -3515,13 +3515,15 @@ impl Instance {
         let mut moved = false;
         match kind {
             Pointer::Down => {
-                let mut held = [None; 2];
+                // (One that only bounces, all of it fitting, is held where no other is that way.)
+                let (mut held, mut bounce) = ([None; 2], [None; 2]);
                 let file = self.file.clone();
                 for &l in file.artboards[self.ab].layouts.iter().rev() {
                     if self.scrolls(l, at) {
                         if let Some((tall, grip, _)) = place(self, l, at) {
                             // (Where the pointer would have it: past an end, further than it shows.)
-                            held[tall as usize].get_or_insert((l, grip, self.give(l, self.f(l, p::SCROLLED), true), false));
+                            let to = if self.far[l as usize] > 0.0 { &mut held } else { &mut bounce };
+                            to[tall as usize].get_or_insert((l, grip, self.give(l, self.f(l, p::SCROLLED), true), false));
                             // A press on one that was still going stops it where it is, also
                             // where one inside it is what the press holds.
                             // ponytail: one going at a time each way: another let go of
@@ -3532,6 +3534,7 @@ impl Instance {
                         }
                     }
                 }
+                let held = [held[0].or(bounce[0]), held[1].or(bounce[1])];
                 self.drag = held;
                 self.took = at;
                 // (From where it shows: past an end of one that is `elastic`, not where the pointer would have it.)
@@ -3724,7 +3727,8 @@ impl Instance {
             // It takes the part of the wheel that is along the way it scrolls.
             let (_, mx, my) = self.way(l);
             let (was, part) = (self.f(l, p::SCROLLED), (by.0 * mx + by.1 * my) / (mx * mx + my * my));
-            let to = geom::within(was + part, 0.0, self.far[l as usize]);
+            // (Past an end of one that is `elastic`, it brings it in, and takes it no further out.)
+            let to = geom::within(was + part, was.min(0.0), was.max(self.far[l as usize]));
             if part.is_finite() && to != was {
                 self.scroll_to(l, to);
                 *by = (by.0 - part * mx, by.1 - part * my);
