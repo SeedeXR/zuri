@@ -84,6 +84,10 @@ namespace Zuri
         AudioSource audioSource;
 
         readonly List<string> _events = new List<string>();
+        /// <summary>What plays the sounds of events, each with its sound: an event that stops it stops these.</summary>
+        readonly List<(uint sound, AudioSource source)> _playing = new List<(uint, AudioSource)>();
+        /// <summary>Sounds to play over and over that were not decoded yet when their event came: played when they are.</summary>
+        readonly List<(uint sound, float volume, float pitch)> _waiting = new List<(uint, float, float)>();
         readonly List<string> _said = new List<string>();
         ZuriInstance _instance;
         Texture2D _texture;
@@ -130,13 +134,23 @@ namespace Zuri
         }
 
         /// <summary>
-        /// Keeps the sounds of the artboard's events quiet. An event that names a sound plays it in
-        /// play mode, through <see cref="AudioSource"/>. Sounds may be uncompressed WAV, MP3 or Ogg Vorbis (see <see cref="ZuriAsset.GetSound"/>).
+        /// Keeps the sounds of the artboard's events quiet (what plays over and over stops). An event that
+        /// names a sound plays it in play mode, through <see cref="AudioSource"/>: once at its own speed by
+        /// <c>PlayOneShot</c>; over and over, or at another pitch, by an AudioSource of its own on this object
+        /// (routed as that one is), which an event that stops the sound stops. Sounds may be uncompressed WAV,
+        /// MP3 or Ogg Vorbis (see <see cref="ZuriAsset.GetSound"/>).
         /// </summary>
         public bool Muted
         {
             get => muted;
-            set => muted = value;
+            set
+            {
+                muted = value;
+                if (value)
+                {
+                    StopSounds(null, true);
+                }
+            }
         }
 
         /// <summary>What plays the sounds. Null until one is assigned or the first sound plays.</summary>
@@ -230,14 +244,32 @@ namespace Zuri
             {
                 Debug.LogWarning("Zuri: '" + asset.name + "': " + message, this);
             }
+            // (A sound over and over asked for while it was decoding plays once it is.)
+            for (int i = _waiting.Count - 1; i >= 0 && !muted; i--)
+            {
+                if (asset.GetSound(_waiting[i].sound) != null)
+                {
+                    var (sound, volume, pitch) = _waiting[i];
+                    _waiting.RemoveAt(i);
+                    PlaySound(sound, volume, pitch, true);
+                }
+            }
             _instance.PollEvents(_events);
             // Sounds and addresses first: a handler below may stop the player. (Of addresses
             // only the web's two schemes: a file is not let open anything else.)
             for (int i = 0; i < _events.Count && Application.isPlaying; i++)
             {
-                if (!muted && _instance.TryGetEventSound(i, out uint sound, out float volume))
+                if (_instance.TryGetEventSound(i, out uint sound, out float volume))
                 {
-                    PlaySound(sound, volume);
+                    _instance.GetEventSoundHow(i, out float pitch, out bool loop, out bool stops);
+                    if (stops)
+                    {
+                        StopSounds(sound, false);
+                    }
+                    else if (!muted)
+                    {
+                        PlaySound(sound, volume, pitch, loop);
+                    }
                 }
                 if (openUrls && _instance.TryGetEventUrl(i, out string url) && (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
                 {
@@ -514,6 +546,8 @@ namespace Zuri
 
         void Release()
         {
+            // (What this instance plays over and over goes with it.)
+            StopSounds(null, true);
             _instance?.Dispose();
             _instance = null;
             if (_texture != null)
@@ -524,11 +558,16 @@ namespace Zuri
             }
         }
 
-        void PlaySound(uint sound, float volume)
+        void PlaySound(uint sound, float volume, float pitch, bool loop)
         {
             AudioClip clip = asset.GetSound(sound);
             if (clip == null)
             {
+                // (Still decoding: one that plays over and over is kept to play when it is; once, it is let go.)
+                if (loop)
+                {
+                    _waiting.Add((sound, volume, pitch));
+                }
                 return;
             }
             if (audioSource == null)
@@ -536,7 +575,37 @@ namespace Zuri
                 audioSource = gameObject.AddComponent<AudioSource>();
                 audioSource.playOnAwake = false;
             }
-            audioSource.PlayOneShot(clip, volume);
+            // Each on an AudioSource of its own, routed as that one is, so that an event can stop it
+            // (what has ended is let go of first).
+            StopSounds(null, false, true);
+            var source = gameObject.AddComponent<AudioSource>();
+            (source.playOnAwake, source.outputAudioMixerGroup, source.spatialBlend) = (false, audioSource.outputAudioMixerGroup, audioSource.spatialBlend);
+            (source.clip, source.volume, source.pitch, source.loop) = (clip, volume, pitch, loop);
+            source.Play();
+            _playing.Add((sound, source));
+        }
+
+        /// <summary>Stops what plays <paramref name="sound"/> (every sound, where null), or only what plays over and over, or (<paramref name="ended"/>) lets go of what has ended.</summary>
+        void StopSounds(uint? sound, bool loopsOnly, bool ended = false)
+        {
+            if (!ended)
+            {
+                _waiting.RemoveAll(of => sound == null || of.sound == sound);
+            }
+            _playing.RemoveAll(of =>
+            {
+                if (of.source == null)
+                {
+                    return true;
+                }
+                if (sound != null && of.sound != sound || loopsOnly && !of.source.loop || ended && of.source.isPlaying)
+                {
+                    return false;
+                }
+                of.source.Stop();
+                ZuriAsset.DestroySafely(of.source);
+                return true;
+            });
         }
 
         static uint ToArgb(Color32 color)

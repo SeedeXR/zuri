@@ -696,17 +696,30 @@ namespace Zuri
         /// <summary>
         /// The sound that event <paramref name="index"/> of the last <see cref="PollEvents"/> plays:
         /// the id of an audio asset of the file (see <see cref="ZuriFile.SoundId"/>) and how loud,
-        /// 0 to 1. Returns false for an event without a sound, and for one that stops its sound
-        /// (it plays none; its looping and pitch are not played yet). The runtime makes no sound itself.
+        /// 0 to 1. Returns false for an event without a sound. True too for one that stops its sound
+        /// rather than playing it: see <see cref="GetEventSoundHow"/>, which says so, and how fast and
+        /// whether over and over it plays. The runtime makes no sound itself.
         /// </summary>
         public bool TryGetEventSound(int index, out uint sound, out float volume)
         {
             float loud = 1f;
             sound = ZuriNative.zuri_instance_event_sound(Ptr, unchecked((uint)index), &loud);
-            bool stops = (ZuriNative.zuri_instance_event_sound_how(Ptr, unchecked((uint)index), null) & 2) != 0;
             GC.KeepAlive(this);
             volume = loud;
-            return sound != ZuriNative.None && !stops;
+            return sound != ZuriNative.None;
+        }
+
+        /// <summary>
+        /// How event <paramref name="index"/> of the last <see cref="PollEvents"/> plays its sound: how
+        /// fast (0.25 to 4, which raises its pitch as much), over and over (until an event stops it),
+        /// or whether it stops that sound wherever it plays instead of starting it.
+        /// </summary>
+        public void GetEventSoundHow(int index, out float pitch, out bool loop, out bool stops)
+        {
+            float fast = 1f;
+            byte how = ZuriNative.zuri_instance_event_sound_how(Ptr, unchecked((uint)index), &fast);
+            GC.KeepAlive(this);
+            (pitch, loop, stops) = (fast, (how & 1) != 0, (how & 2) != 0);
         }
 
         /// <summary>

@@ -757,10 +757,9 @@ The **view model** is the contract between a scene and the app that hosts it.
 `{ "type": "Event", "name": "tapped", "asset": "click", "volume": 0.8 }` (`volume` is
 0..1, 1 by default). `"pitch": 2` plays it twice as fast, an octave up (0.25 to 4);
 `"loop": "loop"` plays it over and over; an Event with `"stops": true` and the same `asset`
-stops it wherever it plays (each time it was started), instead of starting it (the web
-player does all three since 2026-12-08, and stops what plays over and over when it is
-paused, muted or gone: it comes back when its event is reported again; Unity and Unreal play
-it once, at its own speed, and play nothing for one that `stops`, for now). The runtime makes no sound itself: it tells the host which sound and
+stops it wherever it plays (each time it was started), instead of starting it (every host does all three since 2026-12-08, and stops what plays over and over when it is
+muted or gone, the web player when it is paused too: it comes back when its event is reported
+again; Unreal's pitch goes as far as the project's audio settings let it, 0.4 to 2 by default). The runtime makes no sound itself: it tells the host which sound and
 how loud, and the host decodes and plays it. The web player does (any format the browser
 decodes: WAV, MP3, OGG, AAC; a browser plays nothing until the person has touched the
 page or pressed a key). In Unity the player plays it through an `AudioSource`: an

@@ -197,9 +197,13 @@ An event can carry a sound (an `AudioAsset` in the file, see the
 [format guide](../../../docs/user/format.md)). Importing the `.zur` makes a Sound Wave of each
 one with Unreal's own sound importer and keeps it inside the Zuri File asset (`Sounds`), so a
 packaged game needs no decoder. `Advance` then plays the sound of each event as a 2D sound at
-the event's volume, in a game world only: not in the UMG designer, and not for an instance
+the event's volume and `pitch` (as far as the project's audio settings let it go, 0.4 to 2 by
+default), over and over where it says `loop` (until an event that `stops` it, an `Advance`
+while muted, or the instance's end), and an event that `stops` a sound stops it; in a game world only: not in the UMG designer, and not for an instance
 whose outer has no world. Just before `OnZuriEvent` it also broadcasts `OnZuriSound(Sound,
-Volume)` on the instance, muted or not. To play the sounds your own way (at the place of a
+Volume)` on the instance, muted or not, and `OnZuriSoundHow(Sound, Volume, Pitch, bLoop,
+bStops)`, which an event that stops its sound is reported through too. A component that ends
+play, a widget that lets go of its instance (and `StopLoops()`) stop what plays over and over. To play the sounds your own way (at the place of a
 surface in the world, say, or through a Sound Class), set `bMuted` and play them from
 `OnZuriSound`. WAV, MP3 and Ogg Vorbis are tested (`Zuri.Sound`, `Zuri.SoundFormats`, in the
 macOS editor: the converter is the engine's libsndfile, not tried on Windows or Linux); other

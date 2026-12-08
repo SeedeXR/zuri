@@ -998,7 +998,8 @@ export class Sounds {
     // caused it. A sound that would only start much later is dropped.
     Promise.all([decoding, out.resume()]).then(
       ([buffer]) => {
-        if (!this.pending.delete(ticket) || !buffer || performance.now() - asked > 300) return;
+        // (A sound that plays over and over is started however late: once, it is let go.)
+        if (!this.pending.delete(ticket) || !buffer || (!loop && performance.now() - asked > 300)) return;
         const source = out.createBufferSource();
         const gain = out.createGain();
         source.buffer = buffer;

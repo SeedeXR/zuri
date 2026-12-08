@@ -1,5 +1,6 @@
 #include "ZuriInstance.h"
 
+#include "Components/AudioComponent.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
@@ -63,9 +64,39 @@ UZuriInstance* UZuriInstance::CreateByIndex(UObject* Outer, UZuriFile* File, int
 
 void UZuriInstance::BeginDestroy()
 {
+	// (What it plays over and over is stopped by what lets go of it, StopLoops: not here, in the collector's pass.)
 	// Here rather than in the destructor, which may run off the game thread.
 	Handle.Reset();
 	Super::BeginDestroy();
+}
+
+// ponytail: played again when it ends, which the game thread hears a moment late: a small gap at each time round, and
+// one the engine stopped (its concurrency rules) starts again; a transient copy of the wave with bLooping, if it matters.
+void UZuriInstance::Again(UAudioComponent* Component)
+{
+	if (IsValid(Component))
+	{
+		Component->Play();
+	}
+}
+
+void UZuriInstance::StopSounds(const USoundWave* Sound, bool bLoopsOnly)
+{
+	for (const auto& [Of, Weak, bLoop] : Playing)
+	{
+		UAudioComponent* Component = Weak.Get();
+		if (IsValid(Component) && (!Sound || Of == Sound) && (!bLoopsOnly || bLoop))
+		{
+			// (Not again when it ends now; and one kept to play again is let go of.)
+			Component->OnAudioFinishedNative.RemoveAll(this);
+			Component->Stop();
+			if (bLoop)
+			{
+				Loops.Remove(Component);
+				Component->DestroyComponent();
+			}
+		}
+	}
 }
 
 FVector2D UZuriInstance::GetArtboardSize() const
@@ -156,17 +187,24 @@ bool UZuriInstance::Advance(float DeltaSeconds)
 	const uint32 EventCount = zuri_instance_poll_events(Handle.Get());
 	const TArray<FString> Events = Zuri::ReadNames(Handle.Get(), EventCount, zuri_instance_event_name);
 	const TArray<FString> Sources = Zuri::ReadNames(Handle.Get(), EventCount, zuri_instance_event_from);
-	TArray<TPair<USoundWave*, float>, TInlineAllocator<4>> Played;
+	struct FPlayed
+	{
+		USoundWave* Sound;
+		float Volume;
+		float Pitch;
+		bool bLoop;
+		bool bStops;
+	};
+	TArray<FPlayed, TInlineAllocator<4>> Played;
 	TArray<TPair<FName, FString>, TInlineAllocator<2>> Asked;
 	for (uint32 Index = 0; Index < EventCount; ++Index)
 	{
-		float Volume = 1.0f;
-		// No sound has the id an event without one reports, and a file that was not imported has no sounds at all. One
-		// that stops its sound plays none (its looping and pitch are not played yet).
-		USoundWave* Sound = Sounds.FindRef(zuri_instance_event_sound(Handle.Get(), Index, &Volume));
-		if (Sound && (zuri_instance_event_sound_how(Handle.Get(), Index, nullptr) & 2) == 0)
+		float Volume = 1.0f, Pitch = 1.0f;
+		// No sound has the id an event without one reports, and a file that was not imported has no sounds at all.
+		if (USoundWave* Sound = Sounds.FindRef(zuri_instance_event_sound(Handle.Get(), Index, &Volume)))
 		{
-			Played.Emplace(Sound, Volume);
+			const uint8 How = zuri_instance_event_sound_how(Handle.Get(), Index, &Pitch);
+			Played.Add({ Sound, Volume, Pitch, (How & 1) != 0, (How & 2) != 0 });
 		}
 		const FString Url = Zuri::ReadString([&](char* Buffer, size_t Capacity) { return zuri_instance_event_url(Handle.Get(), Index, Buffer, Capacity, nullptr); });
 		if (!Url.IsEmpty())
@@ -177,14 +215,36 @@ bool UZuriInstance::Advance(float DeltaSeconds)
 
 	// Sounds first, so that a handler which ends the instance does not cut off the sound of its own event.
 	const UWorld* World = GetWorld();
-	for (const TPair<USoundWave*, float>& Sound : Played)
+	// (Muted, what plays over and over stops; what plays once ends by itself.)
+	if (bMuted)
 	{
+		StopSounds(nullptr, true);
+	}
+	for (const FPlayed& Sound : Played)
+	{
+		OnZuriSoundHow.Broadcast(Sound.Sound, Sound.Volume, Sound.Pitch, Sound.bLoop, Sound.bStops);
+		// An event that stops its sound plays none.
+		if (Sound.bStops)
+		{
+			StopSounds(Sound.Sound, false);
+			continue;
+		}
 		if (!bMuted && World && World->IsGameWorld())
 		{
-			UGameplayStatics::PlaySound2D(World, Sound.Key, Sound.Value);
+			// (One that plays over and over is kept to play again, and stops when told to.)
+			if (UAudioComponent* Component = UGameplayStatics::SpawnSound2D(World, Sound.Sound, Sound.Volume, Sound.Pitch, 0.0f, nullptr, false, !Sound.bLoop))
+			{
+				if (Sound.bLoop)
+				{
+					Component->OnAudioFinishedNative.AddUObject(this, &UZuriInstance::Again);
+					Loops.Add(Component);
+				}
+				Playing.Emplace(Sound.Sound, Component, Sound.bLoop);
+			}
 		}
-		OnZuriSound.Broadcast(Sound.Key, Sound.Value);
+		OnZuriSound.Broadcast(Sound.Sound, Sound.Volume);
 	}
+	Playing.RemoveAll([](const auto& Of) { return !Of.template Get<1>().IsValid(); });
 	for (int32 Index = 0; Index < Events.Num(); ++Index)
 	{
 		// (Put back as it was after each: a handler may advance this instance again, and what

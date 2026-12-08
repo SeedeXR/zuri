@@ -9,10 +9,24 @@ UZuriComponent::UZuriComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 }
 
+void UZuriComponent::EndPlay(const EEndPlayReason::Type Reason)
+{
+	// (What its instance plays over and over goes with it.)
+	if (Instance)
+	{
+		Instance->StopLoops();
+	}
+	Super::EndPlay(Reason);
+}
+
 void UZuriComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (Instance)
+	{
+		Instance->StopLoops();
+	}
 	Instance = File ? UZuriInstance::Create(this, File, Artboard) : nullptr;
 	// An empty name plays the default, which a new instance is already doing.
 	if (Instance)

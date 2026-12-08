@@ -429,6 +429,32 @@ bool FZuriSoundTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and still reports the sound"), Reports->Sounds.Num() == 1 && Reports->Sounds[0].Key == Reloaded);
 	Component->GetInstance()->bMuted = false;
 	TestTrue(TEXT("the audio device starts the sound"), Heard());
+
+	// hum.zur: `hum` reports an event that plays its sound over and over (at 1.5 times its speed); `hush` one that
+	// stops it. Still playing well after the sound's own length, then stopped.
+	UZuriComponent* Humming = NewObject<UZuriComponent>(World->SpawnActor<AActor>());
+	Humming->File = ImportScene(*this, TEXT("hum.zur"));
+	Humming->RegisterComponent();
+	USoundWave* Hum = Humming->File && Humming->File->Sounds.Num() == 1 ? Humming->File->Sounds.CreateConstIterator()->Value.Get() : nullptr;
+	if (!TestNotNull(TEXT("hum's instance"), Humming->GetInstance()) || !TestNotNull(TEXT("hum's wave"), Hum))
+	{
+		return false;
+	}
+	const auto Run = [&](float Seconds)
+	{
+		for (const double Until = FPlatformTime::Seconds() + Seconds; FPlatformTime::Seconds() < Until;)
+		{
+			WorldWrapper.TickTestWorld();
+			Devices->UpdateActiveAudioDevices(true);
+			FPlatformProcess::Sleep(0.002f);
+		}
+	};
+	Humming->GetInstance()->FireTrigger(TEXT("hum"));
+	Run(1.0f);
+	TestTrue(TEXT("a sound over and over plays on past its length"), Hum->IsGeneratingAudio());
+	Humming->GetInstance()->FireTrigger(TEXT("hush"));
+	Run(0.5f);
+	TestFalse(TEXT("an event that stops it stops it"), Hum->IsGeneratingAudio());
 	AddInfo(TEXT("Zuri sound test played on the audio device"));
 	return true;
 }

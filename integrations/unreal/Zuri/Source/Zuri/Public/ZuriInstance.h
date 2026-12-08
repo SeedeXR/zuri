@@ -7,6 +7,7 @@
 
 #include "ZuriInstance.generated.h"
 
+class UAudioComponent;
 class USoundWave;
 class UTexture2D;
 class UZuriFile;
@@ -79,6 +80,7 @@ struct FZuriProperty
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnZuriEvent, FName, EventName);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnZuriSound, USoundWave*, Sound, float, Volume);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FiveParams(FOnZuriSoundHow, USoundWave*, Sound, float, Volume, float, Pitch, bool, bLoop, bool, bStops);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnZuriUrl, FName, EventName, const FString&, Url);
 
 /** Releases a runtime instance handle. */
@@ -370,7 +372,10 @@ public:
 
 	/**
 	 * Whether Advance leaves the sounds of events unplayed. They are played as 2D sounds, in a game world
-	 * only (not in the UMG designer), so mute the instance to play them your own way from OnZuriSound.
+	 * only (not in the UMG designer), so mute the instance to play them your own way from OnZuriSound. At
+	 * their pitch (as far as the project's audio settings let it go, 0.4 to 2 by default), over and over where
+	 * the event says (until an event that stops it, the next Advance while muted, or StopLoops), and an event that
+	 * stops a sound stops it.
 	 */
 	UPROPERTY(BlueprintReadWrite, Category = "Zuri")
 	bool bMuted = false;
@@ -381,6 +386,18 @@ public:
 	 */
 	UPROPERTY(BlueprintAssignable, Category = "Zuri")
 	FOnZuriSound OnZuriSound;
+
+	/**
+	 * Broadcast from Advance, with OnZuriSound, for each event that has a sound, muted or not, and for each that stops
+	 * its sound (bStops, which OnZuriSound is not told of): how fast (0.25 to 4) and whether over and over, to play the
+	 * sounds your own way.
+	 */
+	UPROPERTY(BlueprintAssignable, Category = "Zuri")
+	FOnZuriSoundHow OnZuriSoundHow;
+
+	/** Stops what this instance plays over and over. The component and the widget call it as they let go of the instance. */
+	UFUNCTION(BlueprintCallable, Category = "Zuri")
+	void StopLoops() { StopSounds(nullptr, true); }
 
 	/**
 	 * Whether Advance opens the address of an event that has one (an Event with a `url`) in the system's
@@ -424,6 +441,19 @@ private:
 	/** The file's sounds as they were when this instance was made: it goes on playing that version after a reimport, whose sounds have other ids. */
 	UPROPERTY()
 	TMap<uint32, TObjectPtr<USoundWave>> Sounds;
+
+	/** What plays the sounds of its events, each with its wave and whether it plays over and over: an event that stops a sound stops these. */
+	TArray<TTuple<const USoundWave*, TWeakObjectPtr<UAudioComponent>, bool>> Playing;
+
+	/** What plays over and over, held while it does (nothing else holds a spawned sound that does not end by itself). */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAudioComponent>> Loops;
+
+	/** A sound that plays over and over ended: again. */
+	void Again(UAudioComponent* Component);
+
+	/** Stops what plays Sound (every sound, where null), or only what plays over and over. */
+	void StopSounds(const USoundWave* Sound, bool bLoopsOnly);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> Texture;

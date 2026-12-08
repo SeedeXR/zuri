@@ -1,0 +1,23 @@
+{
+  "zuri": 1,
+  "children": [
+    { "type": "AudioAsset", "name": "click", "bytes": "@click.mp3" },
+    {
+      "type": "Artboard", "name": "Hum", "width": 10, "height": 10,
+      "children": [
+        { "type": "ViewModel", "name": "vm", "children": [
+          { "type": "Property", "name": "hum", "valueType": "trigger" },
+          { "type": "Property", "name": "hush", "valueType": "trigger" } ] },
+        { "type": "Event", "name": "hum", "asset": "click", "loop": "loop", "pitch": 1.5 },
+        { "type": "Event", "name": "hush", "asset": "click", "stops": true },
+        { "type": "StateMachine", "name": "Hum", "children": [
+          { "type": "Layer", "children": [
+            { "type": "State", "name": "entry", "kind": "entry", "children": [ { "type": "Transition", "to": "quiet" } ] },
+            { "type": "State", "name": "quiet", "children": [
+              { "type": "Transition", "to": "humming", "emit": "hum", "children": [ { "type": "Condition", "input": "hum" } ] } ] },
+            { "type": "State", "name": "humming", "children": [
+              { "type": "Transition", "to": "quiet", "emit": "hush", "children": [ { "type": "Condition", "input": "hush" } ] } ] } ] } ] }
+      ]
+    }
+  ]
+}

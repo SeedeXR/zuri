@@ -109,8 +109,8 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   its AudioEvent only plays, at the asset's volume times the artboard's; stopping is its Luau
   scripts', looping and pitch are none of Rive's): (1a, in since 2026-12-08: `features.rs:
   an_event_names_the_sound_the_host_plays`, `smoke.c`, web `browser.mjs`) an Event's `loop`,
-  `pitch` and `stops`, `zuri_instance_event_sound_how`, the web player's `Sounds`; (1b) Unity's
-  and Unreal's players; (2) FLAC in Unity (MP3 and Ogg Vorbis came in on 2026-12-05); (3) a
+  `pitch` and `stops`, `zuri_instance_event_sound_how`, the web player's `Sounds`; (1b, in since
+  2026-12-08: `Player_LoopsAndStopsASound`, `Zuri.Sound`) Unity's and Unreal's players; (2) FLAC in Unity (MP3 and Ogg Vorbis came in on 2026-12-05); (3) a
   cooked Unreal game.
 - Not started or open: skinning's rest (weights in the editor; the bone overlay came in on 2026-12-05); scripting
   past converters (the other script kinds, the plugins' mobile and web builds); the editor's

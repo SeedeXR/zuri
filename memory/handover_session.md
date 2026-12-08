@@ -5,6 +5,41 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 14:55:05 - Session 5 (continued): audio gaps, stage 1b (Unity and Unreal play loop, pitch, stops)
+
+**Done.** Unity: every sound of an event plays on an `AudioSource` of its own on the player's
+object (routed as its `AudioSource` is, which is made where there is none), at its volume,
+`pitch` and `loop`, kept in `_playing` so that an event that `stops` it stops it; what has ended
+is let go of at the next play (`isPlaying`, not a timer: scaled time would cut it short); one
+over and over asked for while its MP3 or Ogg decodes waits in `_waiting` and plays once decoded;
+`Muted`, disabling the player and a rebuild (`Release`) stop what plays over and over.
+`ZuriInstance.GetEventSoundHow`; `TryGetEventSound` is true for a stopping event again (1a had it
+false: `GetEventSoundHow` says which). Unreal: each sound is spawned (`SpawnSound2D`, its pitch),
+kept in `Playing` (weak) and, over and over, in `Loops` (held) and played again as it ends
+(`Again`; a `ponytail:` for the gap and the engine's own stops: a looping copy of the wave);
+`StopSounds` stops by wave or every loop; `StopLoops()` (public) from the component's EndPlay and
+its next BeginPlay and the widget's reset and release, not from `BeginDestroy` (the collector's
+pass touches no other object); `OnZuriSoundHow(Sound, Volume, Pitch, bLoop, bStops)` for every
+sound event, stops too. The web: a loop is started however late its sound decodes or its output
+wakes (the 300 ms rule is for what plays once). `hum.json` (a fixture of `click.mp3`: `hum` loops
+at 1.5, `hush` stops it) built into both engines' tests; the PlayMode count is 8.
+
+**Reviews.** Ponytail, taken: no sweep on a timer, one `StopSounds`, the loop flag kept with
+each component, one prune, `auto`, flags read once, the README's sentences. Code review (high),
+taken: a stop missed Unity's one-shots (`PlayOneShot` is untracked: every sound has its own source
+now); `Destroy` after the clip's length ran on scaled time; a loop asked for before its sound could
+play was dropped (web and Unity); a rebuilt or replaced instance left its loops on (Unity's
+`Release`, Unreal's EndPlay and BeginPlay, the widget); nothing held Unreal's ownerless looping
+components (`Loops`); `BeginDestroy` touched other objects; `OnZuriSound` could not say pitch,
+loop or stop (`OnZuriSoundHow`, the old delegate as it was); `TryGetEventSound`'s change said;
+dead entries let go of. In part: the seamless loop (the `ponytail:` above).
+
+**Verified.** `verify-engines.sh` exit 0 before the review fixes (Unity EditMode 26, PlayMode 8 + 8
+with `Player_LoopsAndStopsASound`; Unreal's 14 with `Zuri.Sound`: the hum still sounds a second on
+and stops on `hush`); again after them, exit 0 (the same counts).
+
+---
+
 ## 2026-12-08 14:40:21 - Session 5 (continued): audio gaps, stage 1a (loop, pitch, stops; the web)
 
 **Owner's choice** after the layout gaps (all six on main, 40fd086): the audio gaps. Rive's audio

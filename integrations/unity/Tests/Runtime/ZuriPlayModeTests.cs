@@ -265,6 +265,51 @@ namespace Zuri.Tests
             Assert.IsFalse(player.AudioSource.playOnAwake);
         }
 
+        [UnityTest]
+        public IEnumerator Player_LoopsAndStopsASound()
+        {
+            // hum.zur: `hum` reports an event that plays its sound over and over at 1.5 times its
+            // speed; `hush` one that stops it.
+            var player = Make<ZuriPlayer>("Hum");
+            player.Asset = Load("hum.zur");
+            yield return null;
+            uint id = player.Asset.File.SoundId(0);
+            for (int frame = 0; frame < 600 && player.Asset.GetSound(id) == null; frame++)
+            {
+                yield return null; // the MP3 is decoded in the background
+            }
+            Assert.IsNotNull(player.Asset.GetSound(id), "decoded");
+            var own = new List<AudioSource>();
+            void Own()
+            {
+                own.Clear();
+                own.AddRange(player.GetComponents<AudioSource>());
+                own.Remove(player.AudioSource);
+            }
+
+            player.Fire("hum");
+            yield return null;
+            yield return null;
+            Own();
+            Assert.AreEqual(1, own.Count, "an AudioSource of its own");
+            Assert.IsTrue(own[0].loop && own[0].pitch == 1.5f && own[0].clip == player.Asset.GetSound(id));
+
+            player.Fire("hush");
+            yield return null;
+            yield return null;
+            Own();
+            Assert.AreEqual(0, own.Count, "stopped, and let go of");
+
+            // Again, then muted: what plays over and over stops.
+            player.Fire("hum");
+            yield return null;
+            yield return null;
+            player.Muted = true;
+            yield return null;
+            Own();
+            Assert.AreEqual(0, own.Count, "muted");
+        }
+
         // Finds the view with the scene's raycasters and sends it what an input module sends
         // to the object a raycast returns. Then checks what the click drew.
         // ponytail: no input module and no device, the test plays that part; to cover them,

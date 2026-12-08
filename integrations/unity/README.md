@@ -290,7 +290,12 @@ those of artboards nested in it); the player's inspector shows them while an ins
 
 An event can carry a sound (an `AudioAsset` in the file, see the
 [format guide](../../docs/user/format.md)). In play mode the player plays it, before it invokes
-`OnEvent`, with `PlayOneShot` on its `AudioSource` at the event's volume. Assign an
+`OnEvent`, at the event's volume, `pitch` and `loop`, each on an `AudioSource` of its own on
+the same object, routed as its `AudioSource` is (made where there is none). An event that
+`stops` the sound stops it; `Muted`, disabling the player and changing what it plays stop what
+plays over and over, and what plays once ends by itself; one over and over asked for while its
+sound decodes plays once it has (`Player_LoopsAndStopsASound`). (`TryGetEventSound` is true for
+an event that stops its sound too: `GetEventSoundHow` says which.) Assign an
 `AudioSource` of your own to send the sounds to a mixer group or to place them in the world;
 set `Muted` to play none. An uncompressed WAV file (PCM of 8, 16, 24 or 32 bits, or 32-bit
 float) is decoded from its bytes at once; an MP3 or an Ogg Vorbis is decoded by Unity in the
