@@ -101,8 +101,11 @@ mkdirSync(dist, { recursive: true });
 // and 94,621 with its reviews' fixes (its margin, its own place, a thumb longer than its room).
 // Raised to 95,300 for `scrollIndex` (the children's lines found, read and set in the layout
 // pass, 2026-12-08): 95,062 after its reviews (94,621 before it; brotli moves by about 150 with
-// the code's layout alone).
-const LITE_LIMIT = 95_300; // bytes, brotli: a tripwire, not the budget (100 KB)
+// the code's layout alone). Raised to 95,700 for `loops` (a carousel: its ends gone, its children
+// placed round, snapped round, 2026-12-08): 95,472; with `f32::rem_euclid` 95,939 (libm's fmodf),
+// so a time round is taken off by `floor`, which wasm has. Raised to 96,000 for its reviews'
+// fixes (an index set round, the padding, the line after the last): 95,686.
+const LITE_LIMIT = 96_000; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

@@ -707,7 +707,8 @@ impl<'a> Riv<'a> {
                 let axis = if row == style.is_some_and(|style| style.u("flexWrapValue", 0) != 0) { "Y" } else { "X" };
                 return match property {
                     "scrollIndex" => Some((content, "scrollIndex", Turn::Same)),
-                    _ if !property.ends_with(axis) => None,
+                    // (One that goes round has no part of the way: its progress stays 0.)
+                    _ if !property.ends_with(axis) || (property.starts_with("scrollPercent") && from.u("infinite", 0) != 0) => None,
                     _ if property.starts_with("scrollOffset") => Some((content, "scrolled", Turn::Negated)),
                     _ => Some((content, "scrollProgress", Turn::Same)),
                 };
@@ -2930,8 +2931,13 @@ impl<'a> Riv<'a> {
         if from.f("dragMultiplier", 1.0) != 1.0 {
             self.leave("scroll constraints that go further or less far than the pointer (with it)");
         }
+        // (Round, a carousel: not where it wraps, which Zuri's does not take round.)
         if from.u("infinite", 0) != 0 {
-            self.leave("scroll constraints that go round (a carousel: it stops at its ends)");
+            if o.get("wrap").is_some_and(|wrap| wrap == true) {
+                self.leave("scroll constraints that go round a grid (it stops at its ends)");
+            } else {
+                o.insert("loops".into(), json!(true));
+            }
         }
         if from.u("interactive", 1) == 0 {
             self.leave("scroll constraints that the pointer does not move (it does)");

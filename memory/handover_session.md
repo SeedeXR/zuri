@@ -5,6 +5,35 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 13:13:17 - Session 5 (continued): layout gaps, stage 5 (a carousel that goes round)
+
+**Done.** `loops` (229) on a Layout that scrolls and does not wrap: a time round (`laps`: its
+room, what does not fit and a gap) and no ends (`ends()`, which now gives every clamp its
+`0..far`, or none either way; `far` is infinite); each child is placed in the time round that
+ends at the box's far side inside its padding; it snaps to the nearest start in any time round;
+`scrollIndex` reads round and sets round (the line after the last is the first again, a time
+on, as the child after the last in the flow); `scrollProgress` stays 0; a `scrollBar` of it is
+left where it is. The importer: Rive's `infinite` is `loops` (said where the content wraps), and
+binds and keys of its percent are said (it has none). Rive's six scroll test files import;
+`layout_scroll_snap` (a carousel) builds with `loops`.
+
+**Reviews.** Ponytail, taken: `ends()` without a branch on `far`, the dead `+ lap`, one-use
+`count`, one statement for `laps`, an `if` for a `match`; its bug (a thumb of no length on one
+that goes round): the thumb is left alone. Code review (high), taken: an index set past the last
+did not go round; padding left a hole at the start; the index read before the first's start and
+counted `absolute` children at the wrap; `laps` was not cleared with `far`; the schema doc; a
+carousel's percent binds came in silently. Not reproduced: a one-way bound index past the end
+re-set every frame (it settles, and the test holds it to that; the code for it was taken out).
+Declined: `scrolled` grows without end in f32 (a `ponytail:` names a million units and folding
+it when idle).
+
+**Verified.** `features.rs: a_layout_that_loops_goes_round` (pixels at 0, past where it would
+stop, before the start; snapping round both ways; the index read and set round; padded);
+mutants without the placement, the snapping, the ends, the padding or the wrap line fail. Lite
+95,686 (with `f32::rem_euclid` it was 95,939: libm's fmodf; `floor` instead): `LITE_LIMIT` 96,000.
+
+---
+
 ## 2026-12-08 12:53:37 - Session 5 (continued): layout gaps, stage 4 (a scroll index)
 
 **Done.** `scrollIndex` (228) on a Layout that scrolls, as Rive's: which child is at its start

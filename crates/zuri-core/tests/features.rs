@@ -4837,6 +4837,73 @@ fn a_layout_let_go_of_goes_on_and_snaps() {
 }
 
 #[test]
+fn a_layout_that_loops_goes_round() {
+    // A row 100 wide of four 40 wide, 10 apart (red, green, blue, white): a time round is 200,
+    // and they start 0, 50, 100 and 150 along it.
+    let cell = |color: &str| {
+        format!(r##"{{ "type": "Shape", "children": [ {{ "type": "Rectangle", "width": 40, "height": 20 }}, {{ "type": "Fill", "color": "{color}" }} ] }}"##)
+    };
+    let source = format!(
+        r##"{{ "type": "Artboard", "width": 100, "height": 20, "children": [
+          {{ "type": "ViewModel", "name": "vm", "children": [ {{ "type": "Property", "name": "pos", "valueType": "number" }}, {{ "type": "Property", "name": "idx", "valueType": "number" }} ] }},
+          {{ "type": "Layout", "width": 100, "height": 20, "gap": 10, "scroll": true, "loops": true, "children": [
+            {{ "type": "Bind", "source": "pos", "property": "scrolled", "direction": "twoWay" }},
+            {{ "type": "Bind", "source": "idx", "property": "scrollIndex", "direction": "twoWay" }}, {}, {}, {}, {} ] }} ] }}"##,
+        cell("#ff0000"),
+        cell("#00ff00"),
+        cell("#0000ff"),
+        cell("#ffffff")
+    );
+    let file = load(&source);
+    // It snaps round too: the wheel to 170 comes to rest at 150; back to -60, at -50 (the last's
+    // start, a time round before).
+    let snaps = load(&source.replace(r#""loops": true,"#, r#""loops": true, "snap": true,"#));
+    for (by, rest) in [(170.0, 150.0), (-60.0, -50.0)] {
+        let mut inst = play(&snaps);
+        drop(pixels(&mut inst));
+        assert!(inst.wheel(50.0, 10.0, by, 0.0));
+        for _ in 0..40 {
+            inst.advance(0.1);
+        }
+        assert_eq!(inst.number("pos"), Some(rest));
+    }
+    let mut inst = play(&file);
+    // What shows at 5, 30, 55 and 80 across.
+    let mut seen = |pos: f32| {
+        inst.set_number("pos", pos);
+        inst.advance(0.0);
+        inst.advance(0.0);
+        let at = pixels(&mut inst);
+        ([5, 30, 55, 80].map(|x| at(x, 10)), inst.number("pos").unwrap(), inst.number("idx").unwrap())
+    };
+    let (red, green, white) = ([255, 0, 0, 255], [0, 255, 0, 255], [255; 4]);
+    assert_eq!(seen(0.0), ([red, red, green, green], 0.0, 0.0));
+    // Past where it would stop (90): the last comes round before the first (at -25), then the first.
+    assert_eq!(seen(175.0), ([white, red, red, green], 175.0, 3.5));
+    // And back before the start: the last again (-20 to 20), before the first (30 to 70).
+    let (shown, pos, _) = seen(-30.0);
+    assert_eq!((shown, pos), ([white, red, red, green], -30.0));
+    // Set: an index goes round too (4 is the first again, a time on).
+    let mut set = |idx: f32| {
+        inst.set_number("idx", idx);
+        inst.advance(0.0);
+        inst.advance(0.0);
+        inst.number("pos").unwrap()
+    };
+    assert_eq!([set(3.5), set(4.0), set(5.0)], [175.0, 200.0, 250.0]);
+    // Padded 20 (three of them: a time round of 150): the last comes round into the box's
+    // left edge (at -35 to 5 across) while the first is still on its way out.
+    let padded = source
+        .replace(r#""gap": 10, "scroll": true,"#, r#""gap": 10, "paddingLeft": 20, "paddingRight": 20, "scroll": true,"#)
+        .replace(&format!(", {}", cell("#ffffff")), "");
+    let mut inst = play(&load(&padded));
+    inst.set_number("pos", 5.0);
+    inst.advance(0.0);
+    inst.advance(0.0);
+    assert_eq!(pixels(&mut inst)(2, 10), [0, 0, 255, 255]);
+}
+
+#[test]
 fn a_scroll_index_says_which_child_is_at_the_start() {
     // The list of `a_layout_let_go_of_goes_on_and_snaps`: rows starting 0, 25, 50 and 75 along,
     // 55 to scroll. `pos` is where it is, `idx` its `scrollIndex`, both ways.
@@ -4899,10 +4966,14 @@ fn a_scroll_index_says_which_child_is_at_the_start() {
     let header = r#"{ "type": "Layout", "absolute": true, "width": 10, "height": 10 }"#;
     let mut inst = play(&load(&source(two_way, &format!("{header}, {row}"))));
     assert_eq!(at(&mut inst, "idx", 2.0), (25.0, 2.0));
-    // Bound one way, it is where its Property says: a drag or the wheel does not take it.
+    // Bound one way, it is where its Property says: a drag or the wheel does not take it; and
+    // where it cannot go (3, past its end), it goes to its end and the scene settles.
     let mut inst = play(&load(&source(r#"{ "type": "Bind", "source": "idx", "property": "scrollIndex" }"#, row)));
     drop(pixels(&mut inst));
     assert!(!inst.wheel(30.0, 40.0, 0.0, 10.0));
+    inst.set_number("idx", 3.0);
+    let steps = (0..10).take_while(|_| inst.advance(0.1)).count();
+    assert!(steps < 10 && inst.number("pos") == Some(55.0), "{steps} {:?}", inst.number("pos"));
 }
 
 #[test]

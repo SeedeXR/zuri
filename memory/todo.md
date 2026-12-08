@@ -98,8 +98,9 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   thumb sized to what shows, `scrollBar` (Rive's ScrollBarConstraint; left: dragging the thumb,
   a press on the track); (4, in since 2026-12-08: `features.rs:
   a_scroll_index_says_which_child_is_at_the_start`; Rive's binds and keys of a scroll
-  constraint's offset, percent and index too) a scroll index, `scrollIndex`; (5) a carousel that goes
-  round (Rive's infinite scroll); (6) two scrolling layouts at once; the pointer by draw rules' order (`shrink` came in 2026-12-04; not yet
+  constraint's offset, percent and index too) a scroll index, `scrollIndex`; (5, in since 2026-12-08: `features.rs:
+  a_layout_that_loops_goes_round`; Rive's `infinite` imported, but a grid's) a carousel that
+  goes round, `loops`; (6) two scrolling layouts at once; the pointer by draw rules' order (`shrink` came in 2026-12-04; not yet
   Yoga's stop at what a child holds).
 - Audio: FLAC in Unity (MP3 and Ogg Vorbis came in on 2026-12-05), a cooked Unreal game, looping, stopping and pitch.
 - Not started or open: skinning's rest (weights in the editor; the bone overlay came in on 2026-12-05); scripting
@@ -254,7 +255,8 @@ engines' shader paints, 3D textures and skinning, the Lottie and `.riv` importer
 - [x] A Bind on a property its parent does not have, and a Track on one its target does not have, are compile errors that list the object's properties; so is one on a property that names another object or holds a file (`json.rs: undriven`; `features.rs: a_bind_or_a_track_names_a_property_its_object_has`). Before, the first two compiled and did nothing (found 2026-11-16 writing `examples/rows.json`: a Bind of `opacity` in a Stroke), and a Track on a reference wrote a number where an object was meant. The editor's default for a new Bind is a property its parent has (`doc.test.ts`). The loader does not check a `.zur` made some other way (a load check would cost player bytes), and a document that an editor before 2026-11-16 saved with its default Bind (`opacity`) under a gradient, a ShaderPaint, a Joystick or a paint no longer compiles: the error names the Bind and what its parent has. A Bind with `into` and a `property` is checked too: it writes both
 
 ## Milestone 1 - Rive parity, core (ordered by value / cost)
-- [ ] Keep the lite wasm under 100 KB brotli (95,062 on 2026-12-08 with `scrollIndex`, about 440
+- [ ] Keep the lite wasm under 100 KB brotli (95,686 on 2026-12-08 with `loops` and its review
+  fixes: about 620 bytes with `floor` for fmodf, `LITE_LIMIT` 96,000; 95,062 that day with `scrollIndex`, about 440
   bytes, `LITE_LIMIT` 95,300; 94,621 that day with a scroll bar's thumb:
   241 bytes with its review fixes, `LITE_LIMIT` 94,900; 94,380 the same day with the elastic ends'
   review fixes, `LITE_LIMIT` 94,700; 94,237 that day with a Layout's `elastic`

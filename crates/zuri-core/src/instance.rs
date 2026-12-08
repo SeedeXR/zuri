@@ -226,6 +226,8 @@ pub struct Instance {
     far: Vec<f32>,
     part: Vec<f32>,
     index: Vec<f32>,
+    /// Per node, for a Layout that `loops`: how long one time round its content is (with a gap).
+    laps: Vec<f32>,
     /// Per node that a Layout places: where it starts along the way that Layout scrolls,
     /// from where its content starts (infinite for one that no Layout places).
     starts: Vec<f32>,
@@ -415,6 +417,7 @@ impl Instance {
             far: Vec::new(),
             part: Vec::new(),
             index: Vec::new(),
+            laps: Vec::new(),
             starts: Vec::new(),
             drag: [None; 2],
             took: pt(0.0, 0.0),
@@ -937,14 +940,14 @@ impl Instance {
             // In each step it covers the part of what is left that the step is of its time
             // and the step (so it never overshoots), to no further than it can go by now; one
             // that is `elastic`, past an end, and from there back to it, quickly.
-            let far = self.far[l as usize];
-            let inside = |x: f32| (0.0..=far).contains(&x);
+            let (lo, far) = self.ends(l);
+            let inside = |x: f32| (lo..=far).contains(&x);
             let rest = if self.f(l, p::ELASTIC) > 0.0 { rest } else { rest.min(far) };
-            let time = if !inside(was) && (rest == 0.0 || rest == far) { SPRING } else { self.f(l, p::MOMENTUM).max(GLIDE) };
+            let time = if !inside(was) && (rest == lo || rest == far) { SPRING } else { self.f(l, p::MOMENTUM).max(GLIDE) };
             let to = was + (rest - was) * dt / (time + dt);
             let to = if (rest - to).abs() < 0.05 { rest } else { to };
             self.scroll_to(l, to);
-            let back = geom::within(rest, 0.0, far);
+            let back = geom::within(rest, lo, far);
             self.glide[i] = if to != rest { Some((l, rest, to)) } else { (back != rest).then_some((l, back, to)) };
         }
         active |= self.apply_binds(dt, false);
@@ -1640,9 +1643,9 @@ impl Instance {
     /// has been laid out), as laying out would put it: what reads it back reads where it is,
     /// and it is not laid out again at every step for nothing.
     fn in_range(&self, l: u32, prop: u16, v: PVal) -> PVal {
-        let far = self.far.get(l as usize).copied().unwrap_or(0.0);
+        let (lo, far) = if (l as usize) < self.far.len() { self.ends(l) } else { (0.0, 0.0) };
         match (prop, v) {
-            (p::SCROLLED, PVal::F(x)) if far > 0.0 => PVal::F(geom::within(x, 0.0, far)),
+            (p::SCROLLED, PVal::F(x)) if far > 0.0 => PVal::F(geom::within(x, lo, far)),
             (p::SCROLL_PROGRESS, PVal::F(x)) if far > 0.0 => PVal::F(geom::within(x, 0.0, 1.0)),
             (_, v) => v,
         }
@@ -1908,6 +1911,8 @@ impl Instance {
         self.far.resize(ab.nodes.len(), 0.0);
         self.part.resize(ab.nodes.len(), 0.0);
         self.index.resize(ab.nodes.len(), 0.0);
+        self.laps.clear();
+        self.laps.resize(ab.nodes.len(), 0.0);
         self.starts.clear();
         self.starts.resize(ab.nodes.len(), f32::INFINITY);
         // Texts are measured by their lines: lay out the ones that changed (once: the
@@ -2095,6 +2100,12 @@ impl Instance {
                     // not something to scroll.)
                     let far = if wraps { top - gap - lead.1 - room.1 } else { over };
                     self.far[l as usize] = if far > 0.5 { far } else { 0.0 };
+                    // (One that goes round goes on without end, a time round its content and a gap.)
+                    let lap = if self.u(l, p::LOOPS) != 0 && !wraps { room.0 + over + gap } else { 0.0 };
+                    self.laps[l as usize] = lap;
+                    if lap > 0.0 {
+                        self.far[l as usize] = f32::INFINITY;
+                    }
                 }
             }
             if !again {
@@ -2115,20 +2126,31 @@ impl Instance {
             let mut lines: Vec<(f32, usize)> =
                 ab.nodes[l as usize].draws.iter().enumerate().map(|(at, c)| (self.starts[*c as usize], at)).filter(|line| line.0.is_finite()).collect();
             lines.dedup_by_key(|line| line.0);
+            // (After the last line of one that goes round comes its first again, a time on, as
+            // the child after the last in its flow.)
+            let lap = self.laps[l as usize];
+            let count = ab.nodes[l as usize].draws.iter().rposition(|c| self.starts[*c as usize].is_finite()).map_or(0, |at| at + 1);
+            if let Some(&(start, _)) = lines.first().filter(|_| lap > 0.0) {
+                lines.push((start + lap, count));
+            }
             let index = self.f(l, p::SCROLL_INDEX);
             if index != self.index[l as usize] && index.is_finite() && !lines.is_empty() {
                 // `scrollIndex` was set since it was last written here: to that child's line, and
-                // so far toward the next.
-                let (start, first) = lines[lines.iter().rposition(|line| line.1 as f32 <= index).unwrap_or(0)];
+                // so far toward the next (of one that goes round, so many times round first).
+                let laps = if lap > 0.0 && count > 0 { (index / count as f32).floor() } else { 0.0 };
+                let index_in = index - laps * count as f32;
+                let (start, first) = lines[lines.iter().rposition(|line| line.1 as f32 <= index_in).unwrap_or(0)];
                 let to = lines
                     .iter()
                     .find(|line| line.1 > first)
-                    .map_or(start, |&(next, then)| start + (index - first as f32) / (then - first) as f32 * (next - start));
-                self.scroll_to(l, geom::within(to, 0.0, self.far[l as usize]));
+                    .map_or(start, |&(next, then)| start + (index_in - first as f32) / (then - first) as f32 * (next - start));
+                let (lo, far) = self.ends(l);
+                self.scroll_to(l, geom::within(to + laps * lap, lo, far));
+                self.index[l as usize] = index;
             }
             let (far, part) = (self.far[l as usize], self.f(l, p::SCROLL_PROGRESS));
             let set = part != self.part[l as usize];
-            if set && far > 0.0 && (0.0..=1.0).contains(&part) {
+            if set && far > 0.0 && far.is_finite() && (0.0..=1.0).contains(&part) {
                 // `scrollProgress` was set since it was last written here: it says where,
                 // and is left as it was said (what set it finds it so, and the scene settles).
                 self.part[l as usize] = part;
@@ -2138,29 +2160,46 @@ impl Instance {
                 // (a Bind both ways, for a host that adds to it) never has to unwind them.
                 // (Where it is where it was said to be, what was said is left alone; not
                 // where there is nothing to scroll, which is no part of the way.)
-                self.scroll_to(l, geom::within(if set { part * far } else { self.f(l, p::SCROLLED) }, 0.0, far));
+                let lo = self.ends(l).0;
+                self.scroll_to(l, geom::within(if set && far.is_finite() { part * far } else { self.f(l, p::SCROLLED) }, lo, far));
             }
             let (gone, down) = (self.f(l, p::SCROLLED), self.tall(l));
-            // (What `scrollIndex` says of where it is now.)
-            if !lines.is_empty() {
-                let i = lines.iter().rposition(|line| line.0 <= gone).unwrap_or(0);
+            // (Of one that goes round: where in a time round, from where it starts.)
+            // ponytail: `scrolled` grows without end in f32: past about a million units a
+            // carousel's children move in steps; fold it into a time round while nothing holds
+            // it, if a marquee runs that long.
+            let round = |at: f32| if lap > 0.0 { at - (at / lap).floor() * lap } else { at };
+            // (What `scrollIndex` says of where it is now; before the first's start, of one that
+            // goes round, the stretch after the last.)
+            if let Some(&(first_start, _)) = lines.first() {
+                let at = round(gone);
+                let at = if lap > 0.0 && at < first_start { at + lap } else { at };
+                let i = lines.iter().rposition(|line| line.0 <= at).unwrap_or(0);
                 let (start, first) = lines[i];
                 // (None below 0: where the first starts further in, a margin, or `justify`.)
-                let index = (first as f32 + lines.get(i + 1).map_or(0.0, |&(next, then)| (gone - start) / (next - start) * (then - first) as f32)).max(0.0);
+                let next = lines.get(i + 1).copied();
+                let index = (first as f32 + next.map_or(0.0, |(next, then)| (at - start) / (next - start) * (then - first) as f32)).max(0.0);
                 self.index[l as usize] = index;
                 self.set(l, p::SCROLL_INDEX, PVal::F(index));
             }
+            // (Round: each child in the time round that ends at the box's far side, inside its
+            // padding, where what it holds starts.)
+            let pad = self.sides(l, [p::PADDING, p::PADDING_LEFT, p::PADDING_TOP, p::PADDING_RIGHT, p::PADDING_BOTTOM], down).0 .0;
+            let shown = if down { self.sizes[l as usize].1 } else { self.sizes[l as usize].0 } - pad;
             for &c in &ab.nodes[l as usize].draws {
-                if self.starts[c as usize].is_finite() {
+                let start = self.starts[c as usize];
+                if start.is_finite() {
                     let slot = &mut self.slots[c as usize];
-                    *(if down { &mut slot.1 } else { &mut slot.0 }) -= gone;
+                    let by = if lap > 0.0 { shown - lap + round(start - gone - shown) - start } else { -gone };
+                    *(if down { &mut slot.1 } else { &mut slot.0 }) += by;
                 }
             }
         }
         // A scroll bar's thumb, along the way what it names scrolls: in its track's box (inside
         // its padding), as far along as that has gone, as long as the part of it that shows.
         for &t in &ab.layouts {
-            let Some(l) = self.node_ref(t, p::SCROLL_BAR) else { continue };
+            // (Not of one that goes round: it has no ends to be between.)
+            let Some(l) = self.node_ref(t, p::SCROLL_BAR).filter(|l| self.laps[*l as usize] == 0.0) else { continue };
             let track = ab.nodes[t as usize].parent;
             if track == NONE || ab.nodes[track as usize].ty != t::LAYOUT {
                 continue;
@@ -3661,11 +3700,11 @@ impl Instance {
     fn let_go(&mut self, i: usize) {
         let Some((l, ..)) = self.drag[i].take() else { return };
         let (time, snap, at) = (self.f(l, p::MOMENTUM).max(0.0), self.u(l, p::SNAP) != 0, self.f(l, p::SCROLLED));
-        let far = self.far[l as usize];
-        let past = !(0.0..=far).contains(&at);
+        let (lo, far) = self.ends(l);
+        let past = !(lo..=far).contains(&at);
         if time > 0.0 || snap || past {
             let mut rest =
-                if past { geom::within(at + self.pace[i].1 * time, 0.0, far) } else { self.give(l, self.give(l, at, true) + self.pace[i].1 * time, false) };
+                if past { geom::within(at + self.pace[i].1 * time, lo, far) } else { self.give(l, self.give(l, at, true) + self.pace[i].1 * time, false) };
             if snap {
                 rest = self.snapped(l, rest);
             }
@@ -3678,13 +3717,13 @@ impl Instance {
     /// within how far it can go, or, one that is `elastic`, past an end by what is past it to
     /// that power. `back`: the other way, where the pointer would have what shows at `raw`.
     fn give(&self, l: u32, raw: f32, back: bool) -> f32 {
-        let (far, elastic) = (self.far[l as usize], self.f(l, p::ELASTIC).min(1.0));
+        let ((lo, far), elastic) = (self.ends(l), self.f(l, p::ELASTIC).min(1.0));
         if elastic <= 0.0 {
-            return geom::within(raw, 0.0, far);
+            return geom::within(raw, lo, far);
         }
         let past = |by: f32| geom::pow(by, if back { 1.0 / elastic } else { elastic });
-        if raw < 0.0 {
-            -past(-raw)
+        if raw < lo {
+            lo - past(lo - raw)
         } else if raw > far {
             far + past(raw - far)
         } else {
@@ -3698,10 +3737,12 @@ impl Instance {
         self.f(l, p::ELASTIC) > 0.0 && (self.drag.iter().flatten().any(|held| held.0 == l) || self.glide.iter().flatten().any(|going| going.0 == l))
     }
 
-    /// The nearest of where a Layout's children start to `rest` (none further than it can go).
+    /// The nearest of where a Layout's children start to `rest` (none further than it can go;
+    /// of one that goes round, in the time round nearest).
     fn snapped(&self, l: u32, rest: f32) -> f32 {
-        let (far, placed) = (self.far[l as usize], self.def().nodes[l as usize].draws.iter().map(|c| self.starts[*c as usize]));
-        let stops = placed.filter(|start| start.is_finite()).map(|start| start.min(far));
+        let (far, lap) = (self.far[l as usize], self.laps[l as usize]);
+        let placed = self.def().nodes[l as usize].draws.iter().map(|c| self.starts[*c as usize]);
+        let stops = placed.filter(|start| start.is_finite()).map(|start| if lap > 0.0 { start + ((rest - start) / lap).round() * lap } else { start.min(far) });
         stops.min_by(|a, b| (a - rest).abs().total_cmp(&(b - rest).abs())).unwrap_or(rest)
     }
 
@@ -3714,6 +3755,12 @@ impl Instance {
         } else {
             (false, m.a, m.b)
         }
+    }
+
+    /// Where a Layout that scrolls can go: from its start to what does not fit, or, one that
+    /// goes round, without end either way.
+    fn ends(&self, l: u32) -> (f32, f32) {
+        (if self.laps[l as usize] > 0.0 { f32::NEG_INFINITY } else { 0.0 }, self.far[l as usize])
     }
 
     /// Whether a Layout scrolls up and down: a column, or a row that wraps.
@@ -3800,7 +3847,8 @@ impl Instance {
             let (_, mx, my) = self.way(l);
             let (was, part) = (self.f(l, p::SCROLLED), (by.0 * mx + by.1 * my) / (mx * mx + my * my));
             // (Past an end of one that is `elastic`, it brings it in, and takes it no further out.)
-            let to = geom::within(was + part, was.min(0.0), was.max(self.far[l as usize]));
+            let (lo, far) = self.ends(l);
+            let to = geom::within(was + part, was.min(lo), was.max(far));
             if part.is_finite() && to != was {
                 self.scroll_to(l, to);
                 *by = (by.0 - part * mx, by.1 - part * my);

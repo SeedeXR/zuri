@@ -6989,15 +6989,15 @@ fn a_rive_scroll_constraint_comes_in_as_a_layout_that_scrolls() {
     inst.render(&mut Raster::default(), &mut px, 100, 100, view);
     assert!(inst.wheel(30.0, 25.0, 0.0, 500.0) && !inst.wheel(30.0, 25.0, 0.0, 10.0) && inst.wheel(30.0, 25.0, 0.0, -10.0));
     // Clamped physics (524): it stops where it is let go and snaps not, as Rive's; across its
-    // flow, and going round: said.
+    // flow: said; going round, `loops`.
     let (source, notes) =
         import_bytes("scroll.riv", &riv_bytes(7, &[], &objects((524, vec![]), vec![(724, B(true)), (726, U(0)), (722, U(0)), (851, B(true))]))).unwrap();
     let list = all(&source, "Layout").into_iter().find(|l| l["name"] == "list").unwrap();
-    assert_eq!(["scroll", "elastic", "momentum", "snap"].map(|key| list[key].clone()), [json!(true), json!(null), json!(null), json!(null)]);
     assert_eq!(
-        notes,
-        ["scroll constraints across their content's flow (Zuri's goes along it)", "scroll constraints that go round (a carousel: it stops at its ends)"]
+        ["scroll", "elastic", "momentum", "snap", "loops"].map(|key| list[key].clone()),
+        [json!(true), json!(null), json!(null), json!(null), json!(true)]
     );
+    assert_eq!(notes, ["scroll constraints across their content's flow (Zuri's goes along it)"]);
     // Elastic physics of no friction, giving past 1: no momentum, Zuri's 1, said. One on the
     // artboard itself (which no layout holds): said once.
     let mut more = objects((525, vec![(728, F(0.0)), (730, F(1.5))]), vec![(726, U(0))]);
@@ -7054,6 +7054,12 @@ fn a_rive_scroll_constraint_comes_in_as_a_layout_that_scrolls() {
         [json!({ "type": "Bind", "source": "x", "property": "scrollIndex" }), json!({ "type": "Bind", "source": "y", "property": "scrolled", "mul": -1.0 })],
         "{source} {notes:?}"
     );
+    // Going round (851), a bind of its percent down (762) is said: a carousel has no part of the way.
+    let mut round = more.clone();
+    round[8].1.push((851, B(true)));
+    round.insert(9, bind(762, 1));
+    let (_, notes) = import_bytes("scroll.riv", &riv_bytes(7, &[], &round)).unwrap();
+    assert!(notes.contains(&"binds of ScrollConstraint's scrollPercentY".to_string()), "{notes:?}");
     // Both ways (722: 2): Zuri's goes down its column, and the binds are still of that.
     more[8].1.push((722, U(2)));
     let (source, _) = import_bytes("scroll.riv", &riv_bytes(7, &[], &more)).unwrap();
