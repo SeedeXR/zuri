@@ -38,7 +38,8 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   without asking between them; then Milestone 2. Still ask before the lite would pass 100 KB):
   1. (in since 2026-12-08: `features.rs: a_scroll_bar_thumb_dragged_scrolls_its_layout`) Scroll
      bar dragging: a thumb dragged and a press on its track scroll its Layout.
-  2. View models four levels down (three are in).
+  2. (in since 2026-12-08: `import.rs: a_rive_file_comes_in_with_its_view_model`, `flat4`) View
+     models four levels down.
   3. Overlapping IK chains in Rive's order (a `ponytail:` in `instance.rs: stand`).
   4. Text input's smaller pieces: a drag that selects, a double press a word and a triple a
      line, words with Alt, the caret kept in view, vertical alignment, `maxLines`; the importer's
@@ -98,7 +99,7 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   (a nested artboard sharing its host's view model came in 2026-12-04: a Bind `into` both ways;
   one of none reading by name takes its hosts', the same day; a view model as a property, one
   level down, and a host's properties read by name, the same day; two levels down on 2026-12-06;
-  three on 2026-12-07, `flat3`). Left: four levels down (said).
+  three on 2026-12-07, `flat3`; four on 2026-12-08, `flat4`). Left: five levels down (said).
 - Keyboard: a capture Listener's press of the pointer that a drag takes over (capture and
   `stopPropagation` for the pointer came in on 2026-12-07; focus through nested artboards on
   2026-12-06, and the capture and bubbling of keys); gamepad and text

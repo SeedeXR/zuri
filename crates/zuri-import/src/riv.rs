@@ -3977,11 +3977,7 @@ impl<'a> Riv<'a> {
             [of, n, k] if !named && Some(of) == self.model.0 && k < 0xffff => Some(flat(n, k)),
             // (One there is: of none, the reason is that it is not the artboard's own.)
             [of, n, k, ref deeper @ ..] if !named && Some(of) == self.model.0 && k < 0x7fff => {
-                let key = match *deeper {
-                    [j] if j < 0xffff => flat2(n, k, j),
-                    [j, i] if j < 0xff && i < 0xff => flat3(n, k, j, i),
-                    _ => return None,
-                };
+                let key = below(&[&[n, k][..], deeper].concat())?;
                 // (A list's or a view model's, which no Property is, too: said as what it is.)
                 Some(key).filter(|key| self.model.1.contains_key(key) || self.model.2.values().any(|known| known == key))
             }
@@ -4545,19 +4541,44 @@ fn flat2(n: u64, k: u64, j: u64) -> u64 {
 }
 
 /// The key of the property `i` of the view model that is `flat2(n, k, j)`: three levels down (in
-/// `flat`'s, with its top bit, which `flat2`'s `k` under 32,767 leaves clear).
+/// `flat`'s, with its top bit, which `flat2`'s `k` under 32,767 leaves clear; and not the next,
+/// `flat4`'s, with `k` under 16,383).
 // ponytail: on a path three levels down, `j` and `i` are under 255; a map of its own past that.
 fn flat3(n: u64, k: u64, j: u64, i: u64) -> u64 {
     flat(n, 1 << 31 | (k + 1) << 16 | (j + 1) << 8 | i)
 }
 
-/// How far down a key of the artboard's own view model is: 0 its own property, to 3 (`flat3`).
+/// The key of the property `h` of the view model that is `flat3(n, k, j, i)`: four levels down
+/// (in `flat`'s, with its two top bits).
+// ponytail: on a path four levels down, `k` is under 255, `j` and `i` under 127 and `h` under 256;
+// a map of its own past that.
+fn flat4(n: u64, k: u64, j: u64, i: u64, h: u64) -> u64 {
+    flat(n, 3 << 30 | (k + 1) << 22 | (j + 1) << 15 | (i + 1) << 8 | h)
+}
+
+/// The key of the property a path of numbers in the artboard's view model names, where a key has
+/// room for it: its own (`n`), to four levels down (`flat4`).
+fn below(path: &[u64]) -> Option<u64> {
+    match *path {
+        [n] => Some(n),
+        // ponytail: keys of one level down are kept apart from a host's by the number of the
+        // property, under 65,535; a map of its own for each if a view model ever has more.
+        [n, k] if n < 0xffff => Some(flat(n, k)),
+        [n, k, j] if k < 0x7fff && j < 0xffff => Some(flat2(n, k, j)),
+        [n, k, j, i] if k < 0x3fff && j < 0xff && i < 0xff => Some(flat3(n, k, j, i)),
+        [n, k, j, i, h] if k < 0xff && j < 0x7f && i < 0x7f && h < 0x100 => Some(flat4(n, k, j, i, h)),
+        _ => None,
+    }
+}
+
+/// How far down a key of the artboard's own view model is: 0 its own property, to 4 (`flat4`).
 fn depth(key: u64) -> u64 {
     match key & 0xffff_ffff {
         _ if key >> 32 == 0 => 0,
         low if low < 0x1_0000 => 1,
         low if low < 1 << 31 => 2,
-        _ => 3,
+        low if low < 3 << 30 => 3,
+        _ => 4,
     }
 }
 
@@ -5237,70 +5258,44 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         let mut noted: Vec<&str> = Vec::new();
         // (The view-model properties whose properties are brought in: any other is said.)
         let mut opened = BTreeSet::new();
-        for (n, &at) in model.map_or(&[][..], |model| &models[model as usize]).iter().enumerate() {
-            // By the name the file gives it, a list's too (a component list finds it so).
-            // ponytail: by its name, the first property of that name; Rive's is the first
-            // among its instance's values, which is that where they are in the properties'
-            // order. Keyed by the instance's order if two of one name ever differ.
-            let said = r.called(at).unwrap_or_else(|| "property".into());
-            known.entry(said.clone()).or_insert(n as u64);
-            seen.push((n as u64, at, value(model.and_then(first), n as u64), said.clone()));
-            // (A view model's: its own instance's values, one level down.)
-            // ponytail: keys of one level down are kept apart from a host's by the number of the
-            // property, under 65,535; a map of its own for each if a view model ever has more.
-            if objects[at].name() == "ViewModelPropertyViewModel" && n < 0xffff {
-                opened.insert(n as u64);
-                let of = objects[at].u("viewModelReferenceId", 0);
-                if models.get(of as usize).is_none() {
-                    noted.push("view-model properties that are view models, artboards, pictures and the like");
-                }
-                let instance = held(model.and_then(first), n as u64, of);
-                for (k, &sub) in models.get(of as usize).into_iter().flatten().enumerate() {
-                    let named = r.called(sub).unwrap_or_else(|| "property".into());
-                    if named.contains('/') {
-                        noted.push("view-model properties with a / in their name (it is a -)");
-                    }
-                    known.entry(format!("{said}\0{named}")).or_insert(flat(n as u64, k as u64));
-                    seen.push((flat(n as u64, k as u64), sub, value(instance, k as u64), format!("{said}/{named}")));
-                    // (And a view model's of that: its instance's values, two levels down.)
-                    if objects[sub].name() != "ViewModelPropertyViewModel" || k >= 0x7fff {
-                        continue;
-                    }
-                    opened.insert(flat(n as u64, k as u64));
-                    let of = objects[sub].u("viewModelReferenceId", 0);
-                    if models.get(of as usize).is_none_or(|deep| deep.len() > 0xffff) {
-                        noted.push("view-model properties that are view models, artboards, pictures and the like");
-                    }
-                    let inner = held(instance, k as u64, of);
-                    for (j, &deep) in models.get(of as usize).into_iter().flatten().enumerate().take(0xffff) {
-                        let last = r.called(deep).unwrap_or_else(|| "property".into());
-                        if last.contains('/') {
-                            noted.push("view-model properties with a / in their name (it is a -)");
-                        }
-                        known.entry(format!("{said}\0{named}\0{last}")).or_insert(flat2(n as u64, k as u64, j as u64));
-                        seen.push((flat2(n as u64, k as u64, j as u64), deep, value(inner, j as u64), format!("{said}/{named}/{last}")));
-                        // (And a view model's of that: three levels down.)
-                        if objects[deep].name() != "ViewModelPropertyViewModel" || j >= 0xff {
-                            continue;
-                        }
-                        opened.insert(flat2(n as u64, k as u64, j as u64));
-                        let of = objects[deep].u("viewModelReferenceId", 0);
-                        if models.get(of as usize).is_none_or(|deepest| deepest.len() > 0xff) {
-                            noted.push("view-model properties that are view models, artboards, pictures and the like");
-                        }
-                        let innermost = held(inner, j as u64, of);
-                        for (i, &deepest) in models.get(of as usize).into_iter().flatten().enumerate().take(0xff) {
-                            let end = r.called(deepest).unwrap_or_else(|| "property".into());
-                            if end.contains('/') {
-                                noted.push("view-model properties with a / in their name (it is a -)");
-                            }
-                            let key = flat3(n as u64, k as u64, j as u64, i as u64);
-                            known.entry(format!("{said}\0{named}\0{last}\0{end}")).or_insert(key);
-                            seen.push((key, deepest, value(innermost, i as u64), format!("{said}/{named}/{last}/{end}")));
-                        }
-                    }
-                }
+        // Its view model's own, by number; and of one that is a view model, its properties, to four
+        // levels down (`below`), each named after all above it: depth first, as Rive lists them.
+        // By the name the file gives it, a list's too (a component list finds it so).
+        // ponytail: by its name, the first property of that name; Rive's is the first among its
+        // instance's values, which is that where they are in the properties' order. Keyed by the
+        // instance's order if two of one name ever differ.
+        let top = model.map_or(&[][..], |model| &models[model as usize]);
+        // ponytail: 65,536 properties in all, the rest said, so a view model that holds itself
+        // many times does not grow without end; a property made only when read, past that.
+        let mut spare = 0x1_0000usize.saturating_sub(top.len());
+        let mut open =
+            top.iter().enumerate().rev().map(|(n, &at)| (vec![n as u64], at, model.and_then(first), String::new(), String::new())).collect::<Vec<_>>();
+        while let Some((path, at, instance, said, joined)) = open.pop() {
+            let (Some(key), &last) = (below(&path), path.last().unwrap()) else { continue };
+            let named = r.called(at).unwrap_or_else(|| "property".into());
+            if path.len() > 1 && named.contains('/') {
+                noted.push("view-model properties with a / in their name (it is a -)");
             }
+            let (said, joined) = (format!("{said}{named}"), format!("{joined}{named}"));
+            known.entry(joined.clone()).or_insert(key);
+            seen.push((key, at, value(instance, last), said.clone()));
+            // (A view model's: the values of the instance it holds, a level down; as many as a key
+            // has room for, and the rest said.)
+            let child = |m: usize| below(&[&path[..], &[m as u64]].concat());
+            if objects[at].name() != "ViewModelPropertyViewModel" || child(0).is_none() {
+                continue;
+            }
+            opened.insert(key);
+            let of = objects[at].u("viewModelReferenceId", 0);
+            let props = models.get(of as usize).map_or(&[][..], Vec::as_slice);
+            let fits = (0..props.len()).take_while(|&m| m < spare && child(m).is_some()).count();
+            spare -= fits;
+            if models.get(of as usize).is_none() || fits < props.len() {
+                noted.push("view-model properties that are view models, artboards, pictures and the like");
+            }
+            let inner = held(instance, last, of);
+            let deeper = props[..fits].iter().enumerate().rev();
+            open.extend(deeper.map(|(m, &sub)| ([&path[..], &[m as u64]].concat(), sub, inner, format!("{said}/"), format!("{joined}\0"))));
         }
         // (One read by name, where its own has none of that name; one read by place, always, under
         // a name of its own.)
@@ -5316,7 +5311,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         for (key, at, value, said) in seen {
             let Some(&(_, _, kind)) = KINDS.iter().find(|kind| kind.0 == objects[at].name()) else {
                 // (A list is the items of the component lists bound to it, and what else
-                // reads it is said where it is read; a view model is its properties, to three
+                // reads it is said where it is read; a view model is its properties, to four
                 // levels down: one deeper, past the limits of a key, or a host's, is said.)
                 let told = match objects[at].name() {
                     "ViewModelPropertyList" => key > u64::from(u32::MAX),
@@ -6277,8 +6272,12 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     (0, Some(n)) if key <= u64::from(u32::MAX) => Some(flat(n, key)),
                     // (Its own one level down, the host's two; two, the host's three.)
                     (0, Some(n)) if depth(key) == 1 && key >> 32 <= 0x7fff && key & 0xffff < 0xffff => Some(flat2(n, (key >> 32) - 1, key & 0xffff)),
-                    (0, Some(n)) if depth(key) == 2 && key >> 32 <= 0x7fff && (key >> 16 & 0xffff) <= 0xff && key & 0xffff < 0xff => {
+                    (0, Some(n)) if depth(key) == 2 && key >> 32 <= 0x3fff && (key >> 16 & 0xffff) <= 0xff && key & 0xffff < 0xff => {
                         Some(flat3(n, (key >> 32) - 1, (key >> 16 & 0xffff) - 1, key & 0xffff))
+                    }
+                    // (Its own three levels down, the host's four.)
+                    (0, Some(n)) if depth(key) == 3 && key >> 32 <= 0xff && (key >> 16 & 0x7fff) <= 0x7f && (key >> 8 & 0xff) <= 0x7f => {
+                        Some(flat4(n, (key >> 32) - 1, (key >> 16 & 0x7fff) - 1, (key >> 8 & 0xff) - 1, key & 0xff))
                     }
                     (0, ..) => None,
                     (model, ..) if Some(model - 1) == model_of[host] => Some(key & 0xffff_ffff),
@@ -6290,8 +6289,8 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 Some(json!({ "type": "Bind", "source": source, "into": into, "direction": "twoWay" }))
             });
             let binds: Vec<J> = shared.collect();
-            // (Its own three levels down are four in the host's: said.)
-            // (And its own one or two down that no key of the host's can say.)
+            // (Its own four levels down are five in the host's: said.)
+            // (And its own one, two or three down that no key of the host's can say.)
             deeper += usize::from(
                 through.is_some()
                     && theirs.iter().any(|(key, (into, _))| key >> 48 == 0 && depth(*key) >= 1 && from(*key, into).and_then(|key| mine.get(&key)).is_none()),

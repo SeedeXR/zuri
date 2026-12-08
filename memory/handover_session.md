@@ -5,6 +5,25 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 18:48:16 - Session 5 (continued): small items 2 (view models four levels down)
+
+**Done.** A Rive view model that is a property of a property of a property of one comes in four
+levels down (`rows-rows-rows-rows-x`), read by a path of six, and a nested artboard's own three
+levels down are bound into its host's four. The key is `flat4` (the top two bits of `flat`'s low
+half; `flat3`'s `k` now under 16,383 to keep clear of it); `depth()` says 4. Importer only.
+
+**Reviews.** Ponytail, taken: the four hand-unrolled levels are one depth-first loop over paths,
+and every limit of a key is in one place, `below(path)`, which `at_path` uses too (about -40
+lines; a fifth level would be one arm). Code review (high), taken: a view model that holds itself
+many times grew by its count once more with each level (16 such: a million Properties): 65,536
+in all now, the rest said (`spare`; a test of 16, and its mutant); the docs' limits as coded;
+`flat4`'s ponytail names its way past; a stale comment. Its other finding (no handover) is this.
+
+**Verified.** `import.rs`: four levels' Properties and a path of six, a fifth said; `Mid`'s own
+three bound into the host's four; the self-holding view model capped. Mutants of `below`'s arms,
+`depth`'s, the host's mapping, the `/` note and the cap each fail a test. A shadowed `room` (the
+outlines' budget) was caught by the animations test before commit.
+
 ## 2026-12-08 18:31:30 - Session 5 (continued): small items 1 (a scroll bar dragged)
 
 **The owner** (2026-12-08, after text input on phones): "finish all small items" in order of

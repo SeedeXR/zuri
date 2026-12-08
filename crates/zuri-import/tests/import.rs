@@ -5027,11 +5027,12 @@ fn a_rive_file_comes_in_with_its_view_model() {
         bind(14, &[1, 0], vec![]),
         bind(18, &[0, 6, 6, 0], vec![]),
         bind(18, &[0, 6, 6, 6, 0], vec![]),
-        // (Paths past what there is: through `x`, a number, to a place past 65,534, and four
+        bind(18, &[0, 6, 6, 6, 6, 0], vec![]),
+        // (Paths past what there is: through `x`, a number, to a place past 65,534, and five
         // levels down.)
         bind(18, &[0, 0, 0, 0], vec![]),
         bind(18, &[0, 6, 0x80, 0x80, 0x04], vec![]),
-        bind(18, &[0, 6, 6, 6, 6, 0], vec![]),
+        bind(18, &[0, 6, 6, 6, 6, 6, 0], vec![]),
         (7, vec![(parent, U(1)), (20, F(40.0)), (21, F(40.0))]),
         bind(20, &[0, 3], vec![]),
         bind(21, &[0, 0], vec![(660, U(5))]),
@@ -5082,7 +5083,7 @@ fn a_rive_file_comes_in_with_its_view_model() {
             json!({ "type": "Property", "name": "rows-mode", "valueType": "enum", "value": 1,
                 "children": [{ "type": "Option", "name": "idle" }, { "type": "Option", "name": "busy" }] }),
             // (And `rows` of that, two levels down, with the values of the instance that holds:
-            // its view model's first again; and three. No deeper: a fourth `rows` is said.)
+            // its view model's first again; and three, and four. No deeper: a fifth `rows` is said.)
             json!({ "type": "Property", "name": "rows-rows-x", "valueType": "number", "value": 30.0 }),
             json!({ "type": "Property", "name": "rows-rows-tint", "valueType": "color", "value": "#00ff00" }),
             json!({ "type": "Property", "name": "rows-rows-label", "valueType": "string", "value": "hi" }),
@@ -5097,6 +5098,14 @@ fn a_rive_file_comes_in_with_its_view_model() {
             json!({ "type": "Property", "name": "rows-rows-rows-go", "valueType": "trigger" }),
             json!({ "type": "Property", "name": "rows-rows-rows-mode", "valueType": "enum", "value": 1,
                 "children": [{ "type": "Option", "name": "idle" }, { "type": "Option", "name": "busy" }] }),
+            json!({ "type": "Property", "name": "rows-rows-rows-rows-x", "valueType": "number", "value": 30.0 }),
+            json!({ "type": "Property", "name": "rows-rows-rows-rows-tint", "valueType": "color", "value": "#00ff00" }),
+            json!({ "type": "Property", "name": "rows-rows-rows-rows-label", "valueType": "string", "value": "hi" }),
+            json!({ "type": "Property", "name": "rows-rows-rows-rows-on", "valueType": "bool", "value": true }),
+            json!({ "type": "Property", "name": "rows-rows-rows-rows-go", "valueType": "trigger" }),
+            json!({ "type": "Property", "name": "rows-rows-rows-rows-mode", "valueType": "enum", "value": 1,
+                "children": [{ "type": "Option", "name": "idle" }, { "type": "Option", "name": "busy" }] }),
+            json!({ "type": "Property", "name": "rows-rows-rows-rows-a-b", "valueType": "bool", "value": false }),
             json!({ "type": "Property", "name": "rows-rows-rows-a-b", "valueType": "bool", "value": false }),
             json!({ "type": "Property", "name": "rows-rows-a-b", "valueType": "bool", "value": false }),
             json!({ "type": "Property", "name": "rows-a-b", "valueType": "bool", "value": false }),
@@ -5119,6 +5128,8 @@ fn a_rive_file_comes_in_with_its_view_model() {
             json!({ "type": "Bind", "source": "rows-rows-x", "property": "opacity" }),
             // (By a path of five, three levels down.)
             json!({ "type": "Bind", "source": "rows-rows-rows-x", "property": "opacity" }),
+            // (By a path of six, four levels down.)
+            json!({ "type": "Bind", "source": "rows-rows-rows-rows-x", "property": "opacity" }),
         ],
         "{source}"
     );
@@ -5135,14 +5146,25 @@ fn a_rive_file_comes_in_with_its_view_model() {
             "binds through a converter that Zuri has no Bind for (a formula, a range, an interpolator and the like)",
             "objects that nothing of their artboard holds",
             "view models that no artboard is of",
-            // (Two of `rows` too, two of the `rows` in that, and two of the one in that.)
-            "view-model enums with no values (8)",
+            // (Two of `rows` too, and two of each `rows` in that, three deep.)
+            "view-model enums with no values (10)",
             "view-model properties that are view models, artboards, pictures and the like",
-            // (And `rows`' `a/b`, its `rows`', and that one's `rows`'.)
-            "view-model properties with a / in their name (it is a -) (4)",
+            // (And `rows`' `a/b`, and each deeper `rows`'.)
+            "view-model properties with a / in their name (it is a -) (5)",
         ]
     );
     zuri_import::build(&source, &assets()).unwrap();
+    // (A view model of a number and 16 view models, each itself: a million Properties five levels
+    // down; brought in to 65,536 in all, and the rest said.)
+    let selfish: Vec<_> = [(23, vec![]), (435, vec![(557, S("vm"))]), (431, vec![(557, S("x"))])]
+        .into_iter()
+        .chain((0..16).map(|n| (436, vec![(557, S(format!("p{n}").leak()))])))
+        .chain([(1, vec![(7, F(10.0)), (8, F(10.0)), (583, U(0))])])
+        .collect();
+    let (grown, grown_notes) = import_bytes("selfish.riv", &riv_bytes(7, &[], &selfish)).unwrap();
+    let count = all(&grown, "Property").len();
+    assert!((1000..0x1_0000).contains(&count), "{count}");
+    assert!(grown_notes.iter().any(|note| note.starts_with("view-model properties that are view models")), "{grown_notes:?}");
     // (A group's place bound back to the number, to it alone (1) and both ways (2), and
     // its size once (4: said). A nested artboard placed by its middle, whose place is
     // its group's, bound there. And another artboard of the view model: what is said of
@@ -5173,9 +5195,9 @@ fn a_rive_file_comes_in_with_its_view_model() {
             "binds that write once (Zuri's writes every frame)",
             "fonts that no text that is drawn is in",
             "view models that no artboard is of",
-            "view-model enums with no values (8)",
+            "view-model enums with no values (10)",
             "view-model properties that are view models, artboards, pictures and the like",
-            "view-model properties with a / in their name (it is a -) (4)",
+            "view-model properties with a / in their name (it is a -) (5)",
         ]
     );
     // Through converters: a run's text from the number by the group (plus 1, times 2,
@@ -5687,13 +5709,14 @@ fn a_rive_file_comes_in_with_its_view_model() {
     let nest = |name: &str| all(&source, "NestedArtboard").into_iter().find(|nest| nest["name"] == name).unwrap();
     assert!(nest("mid")["children"].as_array().unwrap().contains(&rows_on) && nest("deep")["children"].as_array().unwrap().contains(&on), "{said:?}");
     // (And `Mid`'s own `rows`, from the host's two levels down: `rows`' `rows`.)
-    // (Its own `rows`' `rows` is three levels down in the host's: bound too. Its own three would be
-    // four: said, the third time.)
+    // (Its own `rows`' `rows` is three levels down in the host's, and its own three are four: bound
+    // too. Its own four would be five: said, the third time.)
     assert!(said.contains(&"view-model properties that are view models, artboards, pictures and the like (3)".to_string()), "{said:?}");
     let deeper = json!({ "type": "Bind", "source": "rows-rows-on", "into": "rows-on", "direction": "twoWay" });
     let deepest = json!({ "type": "Bind", "source": "rows-rows-rows-on", "into": "rows-rows-on", "direction": "twoWay" });
+    let fourth = json!({ "type": "Bind", "source": "rows-rows-rows-rows-on", "into": "rows-rows-rows-on", "direction": "twoWay" });
     let mid = nest("mid")["children"].as_array().unwrap().clone();
-    assert!(mid.contains(&deeper) && mid.contains(&deepest), "{}", nest("mid"));
+    assert!(mid.contains(&deeper) && mid.contains(&deepest) && mid.contains(&fourth), "{}", nest("mid"));
     assert!(bound("kid").iter().all(|bind| bind["direction"] == "twoWay") && bound("apart").contains(&rows_on), "{nests:?}");
     // (By a path of two names (the manifest's 8: `rows`, `x`), one of the host's view model reads
     // `x` of `rows`; and one of the other view model reads the host's `x` by its place (0, 0): a
