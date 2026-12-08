@@ -5,6 +5,8 @@
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "RHITypes.h"
+#include "Sound/SoundCue.h"
+#include "Sound/SoundNodeWavePlayer.h"
 #include "Sound/SoundWave.h"
 #include "Templates/SharedPointer.h"
 #include "TextureResource.h"
@@ -72,25 +74,38 @@ void UZuriInstance::BeginDestroy()
 
 void UZuriInstance::Spawn(const UWorld* World, USoundWave* Sound, float Volume, float Pitch, bool bLoop)
 {
-	// (One that plays over and over is kept to play again, and stops when told to.)
-	if (UAudioComponent* Component = UGameplayStatics::SpawnSound2D(World, Sound, Volume, Pitch, 0.0f, nullptr, false, !bLoop))
+	// One that plays over and over is played by a cue of one wave player that loops it, as the engine loops a wave
+	// (seamlessly, the wave itself left as it is; the component that plays it holds it), kept while it plays, and
+	// stopped when told to.
+	// ponytail: one the engine stops (its voice limits) is not started again till its event or an unmute; restart it
+	// from OnAudioFinishedNative if a scene with many voices needs that.
+	USoundBase* Played = Sound;
+	if (bLoop)
+	{
+		USoundCue* Cue = NewObject<USoundCue>(this);
+		USoundNodeWavePlayer* Player = NewObject<USoundNodeWavePlayer>(Cue);
+		Player->SetSoundWave(Sound);
+		Player->bLooping = true;
+		Cue->FirstNode = Player;
+		// (Under the wave's own rules: its class, its concurrency, its priority, where it is heard and sent.)
+		Cue->SoundClassObject = Sound->SoundClassObject;
+		Cue->ConcurrencySet = Sound->ConcurrencySet;
+		Cue->ConcurrencyOverrides = Sound->ConcurrencyOverrides;
+		Cue->bOverrideConcurrency = Sound->bOverrideConcurrency;
+		Cue->Priority = Sound->Priority;
+		Cue->AttenuationSettings = Sound->AttenuationSettings;
+		Cue->SoundSubmixObject = Sound->SoundSubmixObject;
+		Cue->bEnableBaseSubmix = Sound->bEnableBaseSubmix;
+		Cue->CacheAggregateValues();
+		Played = Cue;
+	}
+	if (UAudioComponent* Component = UGameplayStatics::SpawnSound2D(World, Played, Volume, Pitch, 0.0f, nullptr, false, !bLoop))
 	{
 		if (bLoop)
 		{
-			Component->OnAudioFinishedNative.AddUObject(this, &UZuriInstance::Again);
 			Loops.Add(Component);
 		}
 		Playing.Emplace(Sound, Component, bLoop);
-	}
-}
-
-// ponytail: played again when it ends, which the game thread hears a moment late: a small gap at each time round, and
-// one the engine stopped (its concurrency rules) starts again; a transient copy of the wave with bLooping, if it matters.
-void UZuriInstance::Again(UAudioComponent* Component)
-{
-	if (IsValid(Component))
-	{
-		Component->Play();
 	}
 }
 
@@ -101,8 +116,7 @@ void UZuriInstance::StopSounds(const USoundWave* Sound, bool bLoopsOnly)
 		UAudioComponent* Component = Weak.Get();
 		if (IsValid(Component) && (!Sound || Of == Sound) && (!bLoopsOnly || bLoop))
 		{
-			// (Not again when it ends now; and one kept to play again is let go of.)
-			Component->OnAudioFinishedNative.RemoveAll(this);
+			// (And one kept while it plays over and over is let go of.)
 			Component->Stop();
 			if (bLoop)
 			{

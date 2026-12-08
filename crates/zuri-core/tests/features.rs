@@ -4992,6 +4992,17 @@ fn a_scroll_bar_thumb_dragged_scrolls_its_layout() {
         inst.advance(0.1);
     }
     assert_eq!(inst.number("pos"), Some(0.0));
+    // Taken so and moved 12 (4 past the drag threshold), it goes from its start, where the thumb
+    // shows it: 10 along, not held at its start till the thumb has gone as far as it was past.
+    let mut inst = play(&load(&elastic));
+    drop(pixels(&mut inst));
+    inst.pointer(Pointer::Down, 40.0, 20.0);
+    inst.pointer(Pointer::Move, 40.0, 80.0);
+    inst.pointer(Pointer::Up, 40.0, 80.0);
+    inst.advance(0.02);
+    inst.pointer(Pointer::Down, 95.0, 12.0);
+    inst.pointer(Pointer::Move, 95.0, 24.0);
+    assert_eq!(pos(&mut inst), 10.0);
     // One that is not `interactive`: its thumb is not taken either.
     let mut inst = play(&load(&file_source.replace(r#""scroll": true,"#, r#""scroll": true, "interactive": false,"#)));
     drop(pixels(&mut inst));

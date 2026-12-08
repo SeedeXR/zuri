@@ -5,6 +5,35 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 20:46:11 - Session 5 (continued): small items 7 (Unreal's seamless loop); the small items queue done
+
+**Done.** Unreal plays a sound an event loops through a Sound Cue made at run time, of one Wave
+Player with `bLooping` (UE 5.8's `USoundNodeWavePlayer::SetSoundWave`, `USoundCue::FirstNode`,
+`CacheAggregateValues`, all runtime API), under the wave's own Sound Class, concurrency, priority,
+attenuation and submix: the engine's own loop, with no gap. The restart from
+`OnAudioFinishedNative` (`Again`) is gone. A copy of the wave with `bLooping` was not taken: a
+cooked wave's copy may not keep its data. The cue is made at each start; the component holds it.
+A loop the engine stops (voice limits) is not started again till its event or an unmute (a
+`ponytail:`). With this the small items queue is done: next, the owner's question about
+scripting past converters, then Milestone 2.
+
+**Reviews.** Ponytail, taken: no cache of cues (the playing component holds its cue). Code
+review (high), taken: the cue under the wave's rules (it had the default class and concurrency);
+a thumb taken on an `elastic` list past its end starts from within its ends (no dead zone after
+its jump: `features.rs`); a press that misses every TextInput clears `selecting` (a stale one in
+a nested copy dropped the host's hold); the two `ponytail:`s of stage 2 name their way past.
+Declined: Ctrl and an arrow a character and Alt and the right arrow from the caret (Rive's, as
+before); the thumb's threshold in mixed units (`slop / apart` is a ratio: the units cancel).
+
+**Verified.** `Zuri.Sound`: across a second of hum's short click over and over, what plays it
+ends no time round (`OnAudioFinishedNative` never fires) and it plays on. The first check
+(`IsGeneratingAudio` at every tick) also passed with the old restart, so it proved nothing and
+was replaced; the new one failed on the old code (`verify-engines.sh unreal` with HEAD's
+`ZuriInstance`: "with no time round ended and started again" expected true) and passes on the
+new. `features.rs`'s thumb from past an end (10 along, and its mutant). Also looked into: the
+twoWay Bind that read 0 (in the todo): a drag before the scene's first advance, which the Bind's
+first sync writes over; no fault.
+
 ## 2026-12-08 20:23:02 - Session 5 (continued): small items 6 (a Layout's drag rate, `interactive`, `wheel`)
 
 **Done.** As Rive's ScrollConstraint (`scroll_constraint.cpp`: `dragView`, `scrollBy`,

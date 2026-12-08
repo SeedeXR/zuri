@@ -1888,7 +1888,8 @@ impl Instance {
     /// for many), scrolled as little as brings its caret into view, as Rive's TextInput does its
     /// scroll viewport: true where it moved. Not one that something else says where it is.
     // ponytail: as the caret moves, not as a press is dragged past the Layout's edge (Rive's
-    // scrolls on toward it, faster the further it is).
+    // scrolls on toward it, faster the further it is): scroll toward the pointer at each step
+    // while `selecting` is 2, as Rive's `advanceDrag`, if that matters.
     #[cfg(feature = "text")]
     fn keep_caret(&mut self, ab: &Artboard, n: u32) -> bool {
         let mut l = ab.nodes[n as usize].parent;
@@ -3080,7 +3081,8 @@ impl Instance {
         let mut taken = change(&mut editing, self.u(n, p::MULTILINE) != 0, self.u(n, p::MAX_CHARACTERS) as usize);
         // (What would set it in more lines than `maxLines`, and more than it was in, does not go
         // in; a key that would have put it in is still taken, as Rive's Enter is.)
-        // ponytail: a paste that goes over is left out whole; Rive's puts in as much of it as fits.
+        // ponytail: a paste that goes over is left out whole; Rive's puts in as much of it as fits:
+        // look for the longest start of it that does (`fittingCount`), if that matters.
         if let Some(kept) = kept.filter(|kept| kept.text != editing.text) {
             let lines = |editing: &crate::edit::Editing| {
                 let (shown, frame) = self.input_text(n, &editing.string());
@@ -3143,9 +3145,9 @@ impl Instance {
         let held = |n: u32| self.claim.is_some_and(|c| n != c && within_node(ab, n, c));
         let reached = |n: u32| self.open(at) && !self.veiled(n) && !self.cut(n, at) && !held(n) && self.hits(n, at);
         let hit = (0..ab.nodes.len() as u32).rev().find(|n| ab.nodes[*n as usize].ty == t::TEXT_INPUT && focusable(*n) && self.shown(*n) && reached(*n));
-        // (A press elsewhere between makes the next on it a first.)
+        // (A press elsewhere between makes the next on it a first, and holds nothing to select.)
         if hit.is_none() {
-            self.clicks.2 = 0;
+            (self.clicks.2, self.selecting) = (0, 0);
         }
         match hit {
             Some(n) => {
@@ -3897,7 +3899,9 @@ impl Instance {
                 }
                 // (A hold of a Layout whose release was lost is let go of.)
                 (0..2).for_each(|i| self.let_go(i));
-                (self.thumb, self.took) = (Some((track, l, now, self.f(l, p::SCROLLED), far / way, false)), at);
+                // (From within its ends: one past an end, `elastic`, goes from the end the thumb shows.)
+                let from = geom::within(self.f(l, p::SCROLLED), 0.0, far);
+                (self.thumb, self.took) = (Some((track, l, now, from, far / way, false)), at);
                 // (Not a scroll yet: the Listeners of what is pressed hear their press.)
                 return false;
             }

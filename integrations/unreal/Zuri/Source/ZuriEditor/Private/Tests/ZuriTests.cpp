@@ -1,5 +1,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "AudioDeviceManager.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundCue.h"
+#include "UObject/UObjectIterator.h"
 #include "DynamicRHI.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
@@ -450,8 +453,28 @@ bool FZuriSoundTest::RunTest(const FString& Parameters)
 		}
 	};
 	Humming->GetInstance()->FireTrigger(TEXT("hum"));
+	Run(0.3f);
+	// (Seamlessly, as the engine loops a wave: what plays it ends no time round to be started again, which leaves a gap.)
+	int32 Rounds = 0;
+	TArray<TPair<TWeakObjectPtr<UAudioComponent>, FDelegateHandle>> Watched;
+	for (TObjectIterator<UAudioComponent> It; It; ++It)
+	{
+		// (What plays hum: its wave, or a cue of it; not what is still playing the other test's click.)
+		if (It->GetWorld() == World && It->IsPlaying() && (It->Sound == Hum || Cast<USoundCue>(It->Sound)))
+		{
+			Watched.Emplace(*It, It->OnAudioFinishedNative.AddLambda([&Rounds](UAudioComponent*) { ++Rounds; }));
+		}
+	}
 	Run(1.0f);
-	TestTrue(TEXT("a sound over and over plays on past its length"), Hum->IsGeneratingAudio());
+	for (const auto& [Weak, Handle] : Watched)
+	{
+		if (UAudioComponent* Playing = Weak.Get())
+		{
+			Playing->OnAudioFinishedNative.Remove(Handle);
+		}
+	}
+	TestTrue(TEXT("a sound over and over plays on past its length, with no time round ended and started again"),
+		Watched.Num() == 1 && Rounds == 0 && Hum->IsGeneratingAudio());
 	Humming->GetInstance()->bMuted = true;
 	Run(0.5f);
 	TestFalse(TEXT("muted, it stops"), Hum->IsGeneratingAudio());

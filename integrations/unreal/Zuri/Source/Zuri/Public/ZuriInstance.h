@@ -477,8 +477,6 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAudioComponent>> Loops;
 
-	/** A sound that plays over and over ended: again. */
-	void Again(UAudioComponent* Component);
 
 	/** Stops what plays Sound (every sound, where null), or only what plays over and over. */
 	void StopSounds(const USoundWave* Sound, bool bLoopsOnly);
