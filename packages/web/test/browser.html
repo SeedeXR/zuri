@@ -224,6 +224,8 @@
     };
     const heard = [];
     const sound = await create('sound', 'sound.zur', { onEvent: (name) => heard.push(name) });
+    // (Made now, so it has decoded by the time it plays, below.)
+    const playing = new Sounds(sound.file);
     // A tap on the pad, a wait for the sounds that should have started by then, and
     // frames enough for the pulse to end, so the pad can be tapped again.
     const tap = async (sounds) => {
@@ -246,6 +248,43 @@
     sound.muted = false;
     await tap(2);
     out.sounds = { heard: [...heard], started: [...started] };
+    // A sound played twice as fast, over and over, then stopped by its id (each playing of it).
+    {
+      const id = sound.file.sounds[0].id;
+      const before = started.length;
+      let last = null;
+      const was = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        last = this;
+        return was.apply(this, args);
+      };
+      playing.play(id, 0.5, 2, true);
+      await settle('the looped sound', () => started.length > before);
+      AudioBufferSourceNode.prototype.start = was;
+      const stopped = [];
+      const stop = AudioBufferSourceNode.prototype.stop;
+      AudioBufferSourceNode.prototype.stop = function (...args) {
+        stopped.push(this === last);
+        return stop.apply(this, args);
+      };
+      playing.stop(id + 1);
+      playing.stop(id);
+      // And again, cut off as what plays over and over (as a player paused, muted or gone does),
+      // the first, already cut off, not again.
+      const looping = started.length;
+      playing.play(id, 0.5, 1, true);
+      await settle('the second looped sound', () => started.length > looping);
+      playing.stopLoops();
+      AudioBufferSourceNode.prototype.stop = stop;
+      out.looped = [last.playbackRate.value, last.loop, stopped];
+      // Stopped before it could start (in the same turn, as one event plays it and the next
+      // stops it): it never starts.
+      const quiet = started.length;
+      playing.play(id, 0.5, 1, true);
+      playing.stop(id);
+      await frames(10);
+      out.cancelled = started.length - quiet;
+    }
     // An event that asks for an address: the player opens it only when told it may, and
     // only a page's (the right button's `mailto:` is reported and not opened).
     const opened = [];

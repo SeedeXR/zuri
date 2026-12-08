@@ -6388,6 +6388,16 @@ fn an_event_names_the_sound_the_host_plays() {
     assert_eq!(named, ["tapped", "quiet"]);
     let click = object(&file, "click");
     assert_eq!((file.event_sound(reports[0]), file.event_sound(reports[1])), (Some((click, 0.5)), None));
+    // How each plays it: at its own speed once, by default; over and over, faster (kept to 4),
+    // or stopping it, as it says.
+    assert_eq!(file.event_sound_how(reports[0]), (1.0, false, false));
+    let how = |more: &str| {
+        let src = src.replace(r#""volume": 0.5 }"#, &format!(r#""volume": 0.5, {more} }}"#));
+        let file = File::load(&format::write(&json::compile(&src, &|_| unreachable!()).unwrap(), 0).unwrap()).unwrap();
+        file.event_sound_how(object(&file, "tapped"))
+    };
+    assert_eq!(how(r#""loop": "loop", "pitch": 9"#), (4.0, true, false));
+    assert_eq!(how(r#""stops": true, "pitch": 0.5"#), (0.5, false, true));
     assert_eq!((file.objects[click as usize].bytes(p::BYTES), inst.take_sourced().len()), (Some(&b"RIFF"[..]), 0));
     // A volume that is not a number (a file made by hand) is the default, and one out of range is brought in.
     let with_volume = |volume: f32| {

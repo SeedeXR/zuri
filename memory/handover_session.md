@@ -5,6 +5,41 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 14:40:21 - Session 5 (continued): audio gaps, stage 1a (loop, pitch, stops; the web)
+
+**Owner's choice** after the layout gaps (all six on main, 40fd086): the audio gaps. Rive's audio
+read at rive-runtime 717dc5b (`target/scratch/rive-src/audio/`): its AudioEvent only plays, at
+its asset's volume times the artboard's; stopping is its Luau scripts' (`AudioSound::stop`);
+looping and pitch are Rive's in neither. Stages in `memory/todo.md`.
+
+**Done.** An Event with a sound: `loop` (the animation's key, other than `oneshot`: over and
+over), `pitch` (230, 0.25 to 4: how fast) and `stops` (231: stops each playing of its sound
+instead); `File::event_sound_how`; the C ABI's `zuri_instance_event_sound_how` (pitch, and bits
+1 loop, 2 stops). The web: each report's `pitch`, `loop`, `stops`; `Sounds.play(id, volume,
+pitch, loop)` (playback rate, `loop`), `stop(id)` each playing of a sound, `stopLoops()`, which
+the player calls when paused, muted (a setter now) or destroyed (one that plays once ends by
+itself, as before); a play still waiting (decoding, the output waking) is a ticket that a stop
+takes back, so one stopped before it starts never does; what is cut off leaves the list at once.
+Unity and Unreal play nothing for an event that `stops` (stage 1b plays loops and pitch there).
+`zuri info` says how each event plays its sound (and `how` in its JSON).
+
+**Reviews.** Ponytail, taken: one check of the new call, one of `sound`; its two bugs (a loop
+outlived its player; muting left a loop on): `stopLoops` from pause, destroy and the `muted`
+setter. Kept: the test's patch of `start` to find the source (the map is private). Code review
+(high), taken: a stop before the play had started (`pending` tickets); the schema doc; Unity and
+Unreal played a stopping event's sound; `zuri info` said "plays" for one that stops; a loop
+stopped by a pause or a mute comes back only when its event is reported again (said in the
+docs). Its flaky-test note was already answered: a source cut off leaves the list at once, so
+`stopLoops` cannot stop it twice. Not tested in the engines yet (1b will, with a fixture).
+
+**Verified.** `features.rs: an_event_names_the_sound_the_host_plays` (the defaults, a loop at a
+pitch kept to 4, a stop at half speed), `smoke.c` (the C call's defaults, an event past the
+end), web `runtime.test.mjs` (a report's new fields), `browser.mjs` (a sound twice as fast,
+looping, stopped by its id and not by another's, `stopLoops`, one stopped before it starts:
+mutants without the rate and loop, the id filter, or the ticket fail). Lite 96,011.
+
+---
+
 ## 2026-12-08 13:28:13 - Session 5 (continued): layout gaps, stage 6 (two at once; the pointer by draw order)
 
 **Done.** (a) `glide` is a list, one entry for each Layout let go of (`go` puts one in, a press

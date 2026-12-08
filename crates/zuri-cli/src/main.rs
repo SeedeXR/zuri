@@ -304,10 +304,23 @@ fn info(path: &str, as_json: bool) -> Result<String> {
         for (e, o) in file.objects.iter().enumerate().filter(|(_, o)| o.type_key == t::EVENT_NODE && o.parent() == Some(ab.obj as usize)) {
             let name = o.str(p::NAME).unwrap_or("");
             let sound = file.event_sound(e as u32).map(|(asset, volume)| (file.objects[asset as usize].str(p::NAME).unwrap_or(""), volume));
-            text += &sound.map_or(format!("  event \"{name}\"\n"), |(asset, volume)| format!("  event \"{name}\": plays \"{asset}\" at volume {volume}\n"));
+            // (How: at what speed, over and over, or stopping it instead.)
+            let (pitch, looped, stops) = file.event_sound_how(e as u32);
+            let how = match (stops, looped) {
+                (true, _) => String::new(),
+                (_, true) => format!(" over and over at pitch {pitch}"),
+                _ if pitch != 1.0 => format!(" at pitch {pitch}"),
+                _ => String::new(),
+            };
+            text += &match sound {
+                None => format!("  event \"{name}\"\n"),
+                Some((asset, _)) if stops => format!("  event \"{name}\": stops \"{asset}\"\n"),
+                Some((asset, volume)) => format!("  event \"{name}\": plays \"{asset}\" at volume {volume}{how}\n"),
+            };
             let url = file.event_url(e as u32).map(|(url, _)| url);
             text += &url.map_or(String::new(), |url| format!("    opens {url}\n"));
-            events.push(serde_json::json!({ "name": name, "sound": sound.map(|s| s.0), "volume": sound.map(|s| s.1), "url": url }));
+            let how = sound.map(|_| serde_json::json!({ "pitch": pitch, "loop": looped, "stops": stops }));
+            events.push(serde_json::json!({ "name": name, "sound": sound.map(|s| s.0), "volume": sound.map(|s| s.1), "how": how, "url": url }));
         }
         artboards.push(
             serde_json::json!({ "name": ab.name, "width": w, "height": h, "animations": anims, "stateMachines": machines, "properties": props, "events": events }),

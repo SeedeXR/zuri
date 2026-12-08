@@ -215,7 +215,7 @@ test('state machine, pointer input, data binding and events', () => {
   inst.pointer('up', 160, 80);
   assert.equal(inst.getNumber('clicks'), 1);
   for (let i = 0; i < 60; i++) inst.advance(1 / 60);
-  assert.deepEqual(inst.reports(), [{ name: 'clicked', from: '', sound: null, volume: 1, url: 'https://example.org/a', target: 'top' }]);
+  assert.deepEqual(inst.reports(), [{ name: 'clicked', from: '', sound: null, volume: 1, pitch: 1, loop: false, stops: false, url: 'https://example.org/a', target: 'top' }]);
   assert.deepEqual(inst.events(), []);
 
   assertMatchesGolden('button_checked', inst.render(320, 160), 320, 160);

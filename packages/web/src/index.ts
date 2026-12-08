@@ -681,6 +681,8 @@ export class Instance {
     const list = Array.from({ length: count }, (_, i) => {
       const sound = x.zuri_instance_event_sound(this.handle, i, out) >>> 0;
       const volume = sound === 0xffffffff ? 1 : new Float32Array(x.memory.buffer, out, 1)[0];
+      // (Nor, in one from before 2026-12-08, how it plays its sound.)
+      const [how, pitch] = x.zuri_instance_event_sound_how ? [x.zuri_instance_event_sound_how(this.handle, i, out), new Float32Array(x.memory.buffer, out, 1)[0]] : [0, 1];
       // (A build of the runtime from before events had addresses has no such function.)
       const url = x.zuri_instance_event_url ? this.runtime.string((b, c) => x.zuri_instance_event_url(this.handle, i, b, c, out)) : '';
       return {
@@ -689,6 +691,9 @@ export class Instance {
         from: x.zuri_instance_event_from ? this.runtime.string((b, c) => x.zuri_instance_event_from(this.handle, i, b, c)) : '',
         sound: sound === 0xffffffff ? null : sound,
         volume,
+        pitch,
+        loop: (how & 1) !== 0,
+        stops: (how & 2) !== 0,
         url: url || null,
         target: URL_TARGETS[url ? new Uint32Array(x.memory.buffer, out, 1)[0] : 0] ?? 'blank',
       };
@@ -869,6 +874,12 @@ export interface Report {
   sound: number | null;
   /** How loud, 0..1. */
   volume: number;
+  /** How fast (0.25 to 4), which raises its pitch as much. */
+  pitch: number;
+  /** Played over and over, until an event `stops` it. */
+  loop: boolean;
+  /** It stops the sound wherever it plays, instead of starting it. */
+  stops: boolean;
   /** The address it asks to have opened, or null. The runtime opens nothing. */
   url: string | null;
   /** Where a browser opens it: a new tab (`blank`), this one, the frame around, or the whole window. */
@@ -960,7 +971,10 @@ export const wheelPixels = (e: WheelEvent, width: number, height: number): [numb
 export class Sounds {
   /** Each sound by audio asset id, decoded or on its way; nothing for one the browser cannot decode. */
   private decoded = new Map<number, Promise<AudioBuffer | void>>();
-  private playing = new Set<AudioBufferSourceNode>();
+  /** What is playing, each with its sound's id; and what is still to start (decoding, or the
+   * output waking), each with its id and whether it plays over and over: a stop takes it out. */
+  private playing = new Map<AudioBufferSourceNode, number>();
+  private pending = new Set<{ id: number; loop: boolean }>();
 
   /** Decoding starts here, in the background: nothing waits for it. */
   constructor(file: ZuriFile) {
@@ -975,31 +989,47 @@ export class Sounds {
     }
   }
 
-  /** Play the sound with this audio asset id, if the page may make sound now (or within a moment). */
-  play(id: number, volume: number): void {
-    const [decoding, out, asked] = [this.decoded.get(id), output(), performance.now()];
+  /** Play the sound with this audio asset id, if the page may make sound now (or within a moment): `pitch` times as fast, and over and over with `loop`. */
+  play(id: number, volume: number, pitch = 1, loop = false): void {
+    const [decoding, out, asked, ticket] = [this.decoded.get(id), output(), performance.now(), { id, loop }];
     if (!decoding || !out) return;
+    this.pending.add(ticket);
     // The sound may still be decoding, and the output still waking from the touch that
     // caused it. A sound that would only start much later is dropped.
     Promise.all([decoding, out.resume()]).then(
       ([buffer]) => {
-        if (!buffer || performance.now() - asked > 300) return;
+        if (!this.pending.delete(ticket) || !buffer || performance.now() - asked > 300) return;
         const source = out.createBufferSource();
         const gain = out.createGain();
         source.buffer = buffer;
+        source.playbackRate.value = pitch;
+        source.loop = loop;
         gain.gain.value = volume;
         source.connect(gain).connect(out.destination);
         source.onended = () => this.playing.delete(source);
-        this.playing.add(source);
+        this.playing.set(source, id);
         source.start();
       },
-      () => {},
+      () => this.pending.delete(ticket),
     );
   }
 
-  /** Cut off what is playing. */
-  stop(): void {
-    for (const source of this.playing) source.stop();
+  /** Cut off what plays over and over (what plays once ends by itself). */
+  stopLoops(): void {
+    for (const source of this.playing.keys()) if (source.loop) this.cut(source);
+    for (const ticket of this.pending) if (ticket.loop) this.pending.delete(ticket);
+  }
+
+  /** Cut off what is playing: all of it, or each playing of the sound with this id. */
+  stop(id?: number): void {
+    for (const [source, of] of this.playing) if (id === undefined || of === id) this.cut(source);
+    for (const ticket of this.pending) if (id === undefined || ticket.id === id) this.pending.delete(ticket);
+  }
+
+  /** (Out of the list at once: what is cut off is not cut off again before it has ended.) */
+  private cut(source: AudioBufferSourceNode): void {
+    this.playing.delete(source);
+    source.stop();
   }
 }
 
@@ -1015,8 +1045,15 @@ export class ZuriPlayer {
   private ctx: CanvasRenderingContext2D;
   private running = false;
   private sounds: Sounds;
-  /** Keep the sounds of the file's events quiet. */
-  muted = false;
+  private quiet = false;
+  /** Keep the sounds of the file's events quiet (what plays over and over stops). */
+  get muted(): boolean {
+    return this.quiet;
+  }
+  set muted(on: boolean) {
+    this.quiet = on;
+    if (on) this.sounds.stopLoops();
+  }
 
   private constructor(readonly canvas: HTMLCanvasElement, readonly file: ZuriFile, readonly instance: Instance, private options: PlayerOptions) {
     this.ctx = canvas.getContext('2d')!;
@@ -1208,7 +1245,10 @@ export class ZuriPlayer {
     }
     // Always drain, so events do not pile up in the runtime when nobody listens.
     for (const event of instance.reports()) {
-      if (event.sound !== null && !this.muted) this.sounds.play(event.sound, event.volume);
+      if (event.sound !== null) {
+        if (event.stops) this.sounds.stop(event.sound);
+        else if (!this.muted) this.sounds.play(event.sound, event.volume, event.pitch, event.loop);
+      }
       if (options.openUrls && event.url && /^https?:\/\//i.test(event.url)) window.open(event.url, `_${event.target}`, 'noopener');
       options.onEvent?.(event.name, event);
     }
@@ -1276,9 +1316,11 @@ export class ZuriPlayer {
     this.frame = requestAnimationFrame(tick);
   }
 
+  /** Stop the frame loop (a sound that plays over and over stops too; one that plays once ends by itself). */
   pause(): void {
     this.running = false;
     cancelAnimationFrame(this.frame);
+    this.sounds.stopLoops();
   }
 
   /** Stop, detach every listener and release the wasm memory. */

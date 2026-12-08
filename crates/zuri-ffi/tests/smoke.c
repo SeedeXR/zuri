@@ -119,6 +119,10 @@ int main(int argc, char **argv) {
     float volume = 0;
     CHECK(zuri_instance_event_sound(inst, 0, &volume) == sound && volume == 0.5f);
     CHECK(zuri_instance_event_sound(inst, 0, NULL) == sound && zuri_instance_event_sound(inst, 1, &volume) == UINT32_MAX);
+    /* Played once, at its own speed (it says no more); an event past those polled, the same. */
+    float pitch = 0;
+    CHECK(zuri_instance_event_sound_how(inst, 0, &pitch) == 0 && pitch == 1.0f);
+    CHECK(zuri_instance_event_sound_how(inst, 9, NULL) == 0);
     /* And an address to open, in the same tab: the host is told, and opens it or not. */
     char url[32] = {0};
     uint32_t where = 9;

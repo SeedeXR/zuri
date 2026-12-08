@@ -286,6 +286,9 @@ namespace Zuri
         public static extern uint zuri_instance_event_sound(IntPtr inst, uint index, float* outVolume);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern byte zuri_instance_event_sound_how(IntPtr inst, uint index, float* outPitch);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern nuint zuri_instance_event_url(IntPtr inst, uint index, byte* buf, nuint cap, uint* outTarget);
 
         // ---- rendering ----

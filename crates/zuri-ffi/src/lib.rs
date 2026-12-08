@@ -717,6 +717,17 @@ pub unsafe extern "C" fn zuri_instance_event_sound(inst: *const ZuriInstance, in
     sound.map_or(u32::MAX, |s| s.0)
 }
 
+/// How the `index`-th polled event plays its sound: how fast in `*out_pitch` (0.25 to 4; 1
+/// where it has none), and bits: 1 over and over, 2 it stops that sound instead.
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_event_sound_how(inst: *const ZuriInstance, index: u32, out_pitch: *mut f32) -> u8 {
+    let how = inst.as_ref().and_then(|i| Some(i.inst.file().event_sound_how(i.events.get(index as usize)?.0))).unwrap_or((1.0, false, false));
+    if !out_pitch.is_null() {
+        *out_pitch = how.0;
+    }
+    u8::from(how.1) | u8::from(how.2) << 1
+}
+
 /// The address the `index`-th polled event asks the host to open, written to `buf` (its
 /// length is returned: 0 for an event without one), and where a browser opens it in
 /// `*out_target` (see `File::event_url`).

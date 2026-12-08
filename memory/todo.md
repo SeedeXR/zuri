@@ -105,7 +105,13 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   the_pointer_goes_by_the_order_draw_rules_draw_in`) the pointer by draw rules' order (`veil` walks
   `draw.rs: painted`, what can shield `mark`ed in one walk of the tree). All six stages in. Left of layout: Yoga's stop
   at what a child holds (`shrink` came in 2026-12-04), dragging a scroll bar's thumb.
-- Audio: FLAC in Unity (MP3 and Ogg Vorbis came in on 2026-12-05), a cooked Unreal game, looping, stopping and pitch.
+- Audio gaps (the owner's choice, 2026-12-08; Rive's audio read that day at rive-runtime 717dc5b:
+  its AudioEvent only plays, at the asset's volume times the artboard's; stopping is its Luau
+  scripts', looping and pitch are none of Rive's): (1a, in since 2026-12-08: `features.rs:
+  an_event_names_the_sound_the_host_plays`, `smoke.c`, web `browser.mjs`) an Event's `loop`,
+  `pitch` and `stops`, `zuri_instance_event_sound_how`, the web player's `Sounds`; (1b) Unity's
+  and Unreal's players; (2) FLAC in Unity (MP3 and Ogg Vorbis came in on 2026-12-05); (3) a
+  cooked Unreal game.
 - Not started or open: skinning's rest (weights in the editor; the bone overlay came in on 2026-12-05); scripting
   past converters (the other script kinds, the plugins' mobile and web builds); the editor's
   unexplained bone; the lite budget (95.8 KB of 100 KB after the HashMaps went, 96,160 in the gate with a nested

@@ -377,7 +377,7 @@ A timeline of Tracks. Lives inside Artboard.
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `fps` | number | `60.0` | Frames per second the animation's key frames are expressed in. |
 | `duration` | number | `60.0` | Animation length in frames. |
-| `loop` | `oneshot` `loop` `pingpong` | `oneshot` | What happens when the animation reaches its end. |
+| `loop` | `oneshot` `loop` `pingpong` | `oneshot` | What happens when the animation reaches its end. Event with a sound: other than `oneshot`, the host plays it over and over, until an Event that `stops` it. |
 | `speed` | number | `1.0` | Playback speed multiplier (an Animation's, or a State's on its animation). Below 0 it plays backwards: a one-shot from its end to its start, where it ends; a State's exit time counts what has been played either way. NestedArtboard: how fast time goes in it, for what it plays and all else in it; 0 holds it where it is (an animation at the frame it is at, its first until it has played), and below 0 is 0. Key it to start, stop or speed up what a nested artboard plays. |
 | `quantize` | boolean | `false` | Animation: plays a whole frame at a time (of its `fps`), as a flipbook does, not smoothly between them. |
 
@@ -800,6 +800,9 @@ A named signal reported to the host application. With an `asset` (an AudioAsset)
 | `name` | string |  | Name. Other objects refer to this one by it, so referenced names must be unique within an artboard. |
 | `asset` | reference |  | The ImageAsset, FontAsset, MeshAsset or ShaderAsset this object uses, or the AudioAsset an Event plays. |
 | `volume` | number | `1.0` | Event with a sound: how loud the host plays it, 0..1. |
+| `loop` | `oneshot` `loop` `pingpong` | `oneshot` | What happens when the animation reaches its end. Event with a sound: other than `oneshot`, the host plays it over and over, until an Event that `stops` it. |
+| `pitch` | number | `1.0` | Event with a sound: how fast the host plays it, which raises its pitch as much (2 an octave up and twice as fast, 0.5 an octave down), from 0.25 to 4. |
+| `stops` | boolean | `false` | Event with a sound: reported, it stops that sound wherever the host is playing it (each time it was started), instead of starting it. |
 | `url` | string |  | Event: an address the host is asked to open each time the event is reported (a host opens one only where it was told it may). Letters, digits and the marks of an address only: a space is `%20`. |
 | `urlTarget` | `blank` `self` `parent` `top` | `blank` | Event with a `url`: where a browser opens it. `blank` is a new tab. |
 

@@ -515,6 +515,13 @@ impl File {
         Some((asset as u32, f(e, p::VOLUME).clamp(0.0, 1.0)))
     }
 
+    /// How Event `event` plays its sound: how fast (0.25 to 4), whether over and over, and
+    /// whether it stops it instead.
+    pub fn event_sound_how(&self, event: u32) -> (f32, bool, bool) {
+        let Some(e) = self.objects.get(event as usize).filter(|e| e.type_key == t::EVENT_NODE) else { return (1.0, false, false) };
+        (f(e, p::PITCH).clamp(0.25, 4.0), u(e, p::LOOP) != 0, u(e, p::STOPS) != 0)
+    }
+
     /// The address Event `event` asks the host to open when it is reported, and where
     /// (0 a new tab, 1 the same one, 2 the frame around, 3 the whole window). Only an
     /// address made of what an address may be made of: one with a space, a quote or

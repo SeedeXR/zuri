@@ -169,11 +169,13 @@ for those of an artboard nested in it, `propertiesIn('rows/2')` for a copy of a 
 live in wasm memory: use them before calling into Zuri again.
 
 Sounds are the player's doing. A loop of your own plays them itself: `instance.reports()`
-is `events()` with each event's `sound` (an audio asset id, or null) and `volume`, and
-`new Sounds(file)` decodes the file's sounds and plays one with `sounds.play(id, volume)`,
+is `events()` with each event's `sound` (an audio asset id, or null), `volume`, `pitch`,
+`loop` and `stops`, and `new Sounds(file)` decodes the file's sounds and plays one with
+`sounds.play(id, volume, pitch, loop)`,
 under the same rule about touching the page first (a touch from before it was made
 counts); a sound asked for while it is still being decoded plays once it is, and
-`sounds.stop()` cuts off what is playing. `file.sounds` gives each audio
+`sounds.stop()` cuts off what is playing (`sounds.stop(id)` each playing of that sound:
+what an event that `stops` asks for). `file.sounds` gives each audio
 asset's `id` and encoded `bytes`, to play them some other way.
 
 Finer control:

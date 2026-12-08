@@ -161,8 +161,10 @@ bool UZuriInstance::Advance(float DeltaSeconds)
 	for (uint32 Index = 0; Index < EventCount; ++Index)
 	{
 		float Volume = 1.0f;
-		// No sound has the id an event without one reports, and a file that was not imported has no sounds at all.
-		if (USoundWave* Sound = Sounds.FindRef(zuri_instance_event_sound(Handle.Get(), Index, &Volume)))
+		// No sound has the id an event without one reports, and a file that was not imported has no sounds at all. One
+		// that stops its sound plays none (its looping and pitch are not played yet).
+		USoundWave* Sound = Sounds.FindRef(zuri_instance_event_sound(Handle.Get(), Index, &Volume));
+		if (Sound && (zuri_instance_event_sound_how(Handle.Get(), Index, nullptr) & 2) == 0)
 		{
 			Played.Emplace(Sound, Volume);
 		}

@@ -266,6 +266,10 @@ size_t zuri_instance_script_message(const ZuriInstance *inst, uint32_t index, ch
 /* The audio asset the index-th polled event plays, and how loud (0..1) in *out_volume
  * (which may be NULL). UINT32_MAX when the event has no sound. */
 uint32_t zuri_instance_event_sound(const ZuriInstance *inst, uint32_t index, float *out_volume);
+/* How the index-th polled event plays its sound: how fast in *out_pitch (may be NULL; 0.25 to
+ * 4, which raises the pitch as much), and bits: 1 over and over (until an event stops it), 2
+ * it stops that sound wherever it plays (each time it was started) instead of starting it. */
+uint8_t zuri_instance_event_sound_how(const ZuriInstance *inst, uint32_t index, float *out_pitch);
 /* The address the index-th polled event asks the host to open (its length is returned, as
  * for a name: 0 when the event has none), and in *out_target (which may be NULL) where a
  * browser opens it: 0 a new tab, 1 the same one, 2 the frame around, 3 the whole window.
