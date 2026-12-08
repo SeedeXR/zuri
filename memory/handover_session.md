@@ -5,6 +5,34 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 19:05:29 - Session 5 (continued): small items 3 (overlapping IK chains in Rive's order)
+
+**Done.** A bone that is one chain's tip and further up in another: its own chain's turn goes in
+where its `ik` is among its Constraints (one after it, a rotation copy, wins the turn, as Rive's),
+and the turns of the chains it is further up in on top of all of them. `turned` is two per bone
+(`[own, passed]`); `stand` places, applies Constraints up to `c` with `own` at the `ik`'s place,
+then `passed`. Two `ik` on one bone turn as one, where the first is (a `ponytail:`). Lite 96,867
+(with the fixes below): `LITE_LIMIT` 97,200, the reason by it.
+
+**Reviews.** Ponytail, taken: `turned[i]` indexed (order covers every node), no `owned` flag (the
+own turn spent once), `spin` one `map_or`. Code review (high), of this and the commits not yet
+on `main`, taken: a held scroll-bar thumb only follows past the drag threshold (the hold moves by
+it) and counts as a scroll only where its list moved (a tap on a thumb with a `click` Listener
+lost its click); an `elastic` list springing back, its thumb pressed, is held where it is
+(`stretched`) and let go goes back within its ends (it stayed past one, or jumped there); the web
+player lets go of the scene's TextInput focus where the page's is on an editable element of its
+own (it waited, and took the page's focus later, when that field was let go of), and no longer
+holds back for other elements (a page button that focuses the field); `LITE_LIMIT`'s reason.
+Declined again: a nested artboard's thumb against a list around it that scrolls the same way (the
+known nested-lists ceiling, in the todo).
+
+**Verified.** `features.rs: constraints_are_worked_out_after_what_they_follow` (90°, as Rive's;
+0° before), `a_scroll_bar_thumb_dragged_scrolls_its_layout` (a tap and a move under the threshold;
+the elastic list held while something animates, then springing back); `browser.mjs` (the page's
+field kept, the scene's focus let go). Mutants of the threshold, the hold's shift, `stretched`,
+the release within ends and `own`/`passed` each fail a test. CI's macOS gate for 5b67cf7 was
+cancelled for want of a runner (GitHub's capacity): its job run again.
+
 ## 2026-12-08 18:48:16 - Session 5 (continued): small items 2 (view models four levels down)
 
 **Done.** A Rive view model that is a property of a property of a property of one comes in four

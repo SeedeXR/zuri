@@ -108,7 +108,10 @@ mkdirSync(dist, { recursive: true });
 // the Layouts let go of as a list (each goes on, not one each way): 95,813. Raised to 96,400
 // for the pointer by draw rules' order (`veil` walks what `painted` lists): 95,953. Raised to 96,800
 // for a scroll bar's thumb dragged and its track pressed (2026-12-08): 96,458, about 500 more.
-const LITE_LIMIT = 96_800; // bytes, brotli: a tripwire, not the budget (100 KB)
+// Raised to 97,200 for IK chains that overlap in Rive's order (a bone's own chain's turn apart
+// from those it passes on) and the thumb's reviews' fixes (the drag threshold, an `elastic` list
+// held where it is): 96,867, 409 more than 96,458.
+const LITE_LIMIT = 97_200; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

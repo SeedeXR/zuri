@@ -365,7 +365,11 @@
       other.focus();
       field.instance.focus('field');
       await frames(2);
-      out.kept = document.activeElement === other;
+      out.kept = [document.activeElement === other, field.instance.typing()];
+      // (Nor later, the page's field let go of: the scene's was let go then.)
+      other.blur();
+      await new Promise((done) => setTimeout(done, 700));
+      out.kept.push(document.activeElement !== box);
       other.remove();
       field.destroy();
     }

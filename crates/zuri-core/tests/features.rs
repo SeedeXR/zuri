@@ -2305,6 +2305,20 @@ fn constraints_are_worked_out_after_what_they_follow() {
           { "type": "Node", "name": "goal", "x": 90, "y": 60 }"#,
     );
     assert_eq!((at(&atop, "upper"), far(&atop, "lower", 40.0)), ((50.0, 100.0), (90.0, 60.0)));
+    // A bone that is one chain's tip and further up in another: a Constraint after its own `ik`
+    // wins its turn, as Rive's, and the other chain's goes on top. Here `upper` aims up at
+    // `high`, then copies `held`'s 90; `lower`'s chain, of almost no strength, leaves it so.
+    let over = scene(
+        r#"{ "type": "Node", "name": "held", "rotation": 90 },
+          { "type": "Node", "name": "high", "x": 50 },
+          { "type": "Bone", "name": "upper", "x": 50, "y": 100, "length": 40, "children": [
+            { "type": "Constraint", "constrain": "ik", "bones": 1, "target": "high" },
+            { "type": "Constraint", "constrain": "rotation", "target": "held" },
+            { "type": "Bone", "name": "lower", "length": 40, "children": [
+              { "type": "Constraint", "constrain": "ik", "target": "goal", "strength": 0.001 } ] } ] },
+          { "type": "Node", "name": "goal", "x": 150, "y": 100 }"#,
+    );
+    assert_eq!(turn(&over, "upper").round(), 90.0);
     // Two chains that turn one bone go in the order of the document, and the bone
     // carries both arms wherever it ends up: each starts at its far end, and the arm
     // the document has last is the one that reaches its hand.
@@ -4922,11 +4936,19 @@ fn a_scroll_bar_thumb_dragged_scrolls_its_layout() {
         inst.advance(0.0);
         inst.number("pos").unwrap()
     };
-    // Held at 20 (on the thumb, 10 to 50) and taken to 40: 20 of way, 50 of the list.
+    // Held at 20 (on the thumb, 10 to 50): a pixel further is a tap's, nothing of its; taken to
+    // 48, past the drag threshold (8, which the hold moves by), 20 of way: 50 of the list.
     inst.pointer(Pointer::Down, 95.0, 20.0);
-    inst.pointer(Pointer::Move, 95.0, 40.0);
+    inst.pointer(Pointer::Move, 95.0, 21.0);
+    assert_eq!(pos(&mut inst), 0.0);
+    inst.pointer(Pointer::Move, 95.0, 48.0);
     assert_eq!(pos(&mut inst), 50.0);
-    inst.pointer(Pointer::Up, 95.0, 40.0);
+    inst.pointer(Pointer::Up, 95.0, 48.0);
+    // (Held again, at 50, and moved 3: still a tap's.)
+    inst.pointer(Pointer::Down, 95.0, 50.0);
+    inst.pointer(Pointer::Move, 95.0, 53.0);
+    assert_eq!(pos(&mut inst), 50.0);
+    inst.pointer(Pointer::Up, 95.0, 53.0);
     // Let go, it stays; a move after is nothing of its.
     inst.pointer(Pointer::Move, 95.0, 10.0);
     assert_eq!(pos(&mut inst), 50.0);
@@ -4940,13 +4962,36 @@ fn a_scroll_bar_thumb_dragged_scrolls_its_layout() {
     let mut inst = play(&load(&source));
     drop(pixels(&mut inst));
     inst.pointer(Pointer::Down, 95.0, 20.0);
-    inst.pointer(Pointer::Move, 95.0, 35.0);
+    inst.pointer(Pointer::Move, 95.0, 43.0);
     assert_eq!(pos(&mut inst), 37.5);
-    inst.pointer(Pointer::Up, 95.0, 35.0);
+    inst.pointer(Pointer::Up, 95.0, 43.0);
     for _ in 0..40 {
         inst.advance(0.1);
     }
     assert_eq!(inst.number("pos"), Some(50.0));
+    // An `elastic` one dragged past its start and let go springs back; its thumb pressed and let
+    // go on the way, it is held where it is and then goes on springing back, not there at once.
+    // (And something that turns meanwhile: the scene is laid out again each frame.)
+    let turning = r#"{ "type": "Node", "name": "dial" }, { "type": "Animation", "fps": 60, "duration": 60, "loop": "loop", "children": [
+        { "type": "Track", "target": "dial", "property": "rotation", "children": [ { "type": "Key", "frame": 0, "value": 0 }, { "type": "Key", "frame": 60, "value": 90 } ] } ] },
+      { "type": "ViewModel""#;
+    let elastic = file_source.replace(r#""scroll": true,"#, r#""scroll": true, "elastic": 1,"#).replacen(r#"{ "type": "ViewModel""#, turning, 1);
+    let mut inst = play(&load(&elastic));
+    drop(pixels(&mut inst));
+    inst.pointer(Pointer::Down, 40.0, 20.0);
+    inst.pointer(Pointer::Move, 40.0, 80.0);
+    inst.pointer(Pointer::Up, 40.0, 80.0);
+    inst.advance(0.02);
+    inst.pointer(Pointer::Down, 95.0, 12.0);
+    inst.advance(0.1);
+    let held = pos(&mut inst);
+    inst.pointer(Pointer::Up, 95.0, 12.0);
+    let past = pos(&mut inst);
+    assert!(held < -10.0 && past == held, "{held} {past}");
+    for _ in 0..40 {
+        inst.advance(0.1);
+    }
+    assert_eq!(inst.number("pos"), Some(0.0));
     // One whose `scrolled` a Property sets (one way) is where that says: its thumb is not taken.
     let mut inst = play(&load(&file_source.replace(r#", "direction": "twoWay" }"#, " }")));
     drop(pixels(&mut inst));

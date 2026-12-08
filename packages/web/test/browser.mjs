@@ -66,7 +66,7 @@ check(same(r.atCaret, [true, true]), `the text box is at the caret, and follows 
 check(r.typed === 'hé日', `what is typed in it (and composed) is the field's: ${JSON.stringify(r.typed)}`);
 check(same(r.tabbed, ['send', true]), `Tab from the field moves the scene's focus on, and it stays: ${JSON.stringify(r.tabbed)}`);
 check(r.byCode === true, 'a TextInput focused from code has the text box focused at the next frame');
-check(r.kept === true, "nor does it take the page's focus from a field of the page's own");
+check(same(r.kept, [true, false, true]), `nor does it take the page's focus from a field of the page's own, then or later: ${JSON.stringify(r.kept)}`);
 check(r.typedAway === true, 'a press off the field takes the focus from the text box');
 check(r.cancelled === 0, `a sound stopped before it could start does not start: ${r.cancelled}`);
 check(same(r.looped, [2, true, [true, false]]), `a sound played twice as fast, over and over, and stopped by its id (not by another's): ${JSON.stringify(r.looped)}`);

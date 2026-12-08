@@ -232,8 +232,9 @@ pub struct Instance {
     /// track its way begins, how long that way is, and its own length.
     bars: Vec<(u32, u32, f32, f32, f32)>,
     /// A thumb a press holds: its track, the Layout it scrolls, where along the track the press
-    /// took hold, how far that Layout had gone then, and how far it goes for each unit of the way.
-    thumb: Option<(u32, u32, f32, f32, f32)>,
+    /// took hold, how far that Layout had gone then, how far it goes for each unit of the way, and
+    /// whether the pointer has gone further than the drag threshold.
+    thumb: Option<(u32, u32, f32, f32, f32, bool)>,
     /// Per node that a Layout places: where it starts along the way that Layout scrolls,
     /// from where its content starts (infinite for one that no Layout places).
     starts: Vec<f32>,
@@ -1832,8 +1833,9 @@ impl Instance {
                 }
             }
         }
-        // What `ik` Constraints turn each bone by, in degrees (only the second pass has any).
-        let mut turned = vec![0.0; ab.order.len()];
+        // What `ik` Constraints turn each bone by, in degrees (only the second pass has any): the
+        // chain whose tip it is, and those it is further up in.
+        let mut turned = vec![[0.0; 2]; ab.order.len()];
         for pass in 0..=usize::from(!ab.order.is_empty()) {
             for at in 0..ab.nodes.len() {
                 let i = if pass == 1 { ab.order[at] as usize } else { at };
@@ -2271,7 +2273,7 @@ impl Instance {
     /// World transform of node `i` from its parent's (which must be up to date): its own
     /// transform, turned by what `ik` asked of it, and for a Bone in a Bone, starting at
     /// the far end of the parent.
-    fn placed(&self, ab: &Artboard, i: usize, turned: &[f32]) -> Mat {
+    fn placed(&self, ab: &Artboard, i: usize, turned: &[[f32; 2]]) -> Mat {
         let n = &ab.nodes[i];
         if n.parent == NONE {
             return Mat::IDENTITY;
@@ -2280,7 +2282,7 @@ impl Instance {
         if !schema::has_transform(n.ty) {
             return m;
         }
-        let (turn, (dx, dy)) = (turned.get(i).copied().unwrap_or(0.0), self.nudge(ab, i));
+        let (turn, (dx, dy)) = (turned.get(i).map_or(0.0, |[own, passed]| own + passed), self.nudge(ab, i));
         let i = i as u32;
         m.mul(&Mat::trs(self.f(i, p::X) + dx, self.f(i, p::Y) + dy, self.f(i, p::ROTATION) + turn, self.f(i, p::SCALE_X), self.f(i, p::SCALE_Y)))
     }
@@ -2301,27 +2303,34 @@ impl Instance {
         self.world.get(ab.nodes[n as usize].parent as usize).map_or(Mat::IDENTITY, |up| up.mul(&Mat { tx: dx, ty: dy, ..Mat::IDENTITY }))
     }
 
-    /// Node `i` placed, its Constraints before `c` but `ik` applied, then turned by `turned[i]`
-    /// in its parent's space: an `ik` chain on top of the rest, as Rive's.
-    // ponytail: the turns of every chain through a bone go on top of all its Constraints; Rive's
-    // puts a chain whose tip the bone is under a Constraint after that `ik` (the later one wins
-    // the turn). The same goal is reached; the elbow's side can differ. Keep each bone's own
-    // chain's turn apart from those it passes on (memory/todo.md, overlapping chains).
-    fn stand(&mut self, ab: &Artboard, i: usize, c: u32, turned: &[f32]) {
-        let mut w = self.placed(ab, i, &[]);
-        for &other in ab.nodes[i].children.iter().take_while(|o| **o != c) {
-            if ab.nodes[other as usize].ty == t::CONSTRAINT && self.u(other, p::CONSTRAIN) != 6 {
-                w = self.constrained(other, w);
-            }
-        }
+    /// Node `i` placed and its Constraints before `c` applied, as Rive's: the turn of the chain
+    /// whose tip it is (`turned[i][0]`) where its `ik` is among them, and those of the chains it
+    /// is further up in (`[1]`, worked out after it) on top of all of them; each in its parent's
+    /// space.
+    // ponytail: two `ik` of one bone turn it as one, where the first is. Keep a turn for each if
+    // a file ever has that.
+    fn stand(&mut self, ab: &Artboard, i: usize, c: u32, turned: &[[f32; 2]]) {
+        let [mut own, passed] = turned[i];
         // (In a space squashed flat there is no turning.)
         let frame = self.frame(ab, i as u32);
-        if let (Some(&turn), Some(back)) = (turned.get(i).filter(|turn| **turn != 0.0), frame.invert()) {
-            let local = back.mul(&w);
-            let spun = Mat::trs(0.0, 0.0, turn, 1.0, 1.0).mul(&Mat { tx: 0.0, ty: 0.0, ..local });
-            w = frame.mul(&Mat { tx: local.tx, ty: local.ty, ..spun });
+        let spin = |w: Mat, turn: f32| {
+            frame.invert().filter(|_| turn != 0.0).map_or(w, |back| {
+                let local = back.mul(&w);
+                frame.mul(&Mat { tx: local.tx, ty: local.ty, ..Mat::trs(0.0, 0.0, turn, 1.0, 1.0).mul(&Mat { tx: 0.0, ty: 0.0, ..local }) })
+            })
+        };
+        let mut w = self.placed(ab, i, &[]);
+        for &other in ab.nodes[i].children.iter().filter(|o| ab.nodes[**o as usize].ty == t::CONSTRAINT) {
+            if other != c && self.u(other, p::CONSTRAIN) != 6 {
+                w = self.constrained(other, w);
+            } else {
+                (w, own) = (spin(w, own), 0.0);
+            }
+            if other == c {
+                break;
+            }
         }
-        self.world[i] = w;
+        self.world[i] = spin(w, passed);
     }
 
     /// The `ik` Constraint `c` on bone `tip`: turn it and its parent bones (`bones` of them
@@ -2332,7 +2341,7 @@ impl Instance {
     /// piece's length and the distance to the target give both angles exactly. The elbow
     /// keeps bending the way it bends in the animated pose. There is nothing to iterate, so
     /// the same pose and target always give the same answer.
-    fn reach(&mut self, ab: &Artboard, c: u32, tip: usize, turned: &mut [f32]) {
+    fn reach(&mut self, ab: &Artboard, c: u32, tip: usize, turned: &mut [[f32; 2]]) {
         let strength = self.f(c, p::STRENGTH).clamp(0.0, 1.0);
         let Some(target) = self.node_ref(c, p::TARGET).filter(|_| strength > 0.0) else { return };
         let start = |w: Mat| pt(w.tx, w.ty);
@@ -2371,11 +2380,11 @@ impl Instance {
                 let space = self.world[ab.nodes[bone].parent as usize];
                 let mirror = if space.a * space.d - space.b * space.c < 0.0 { -1.0 } else { 1.0 };
                 chain[k].1 = short(angle(a, goal) - side * off - angle(a, b)) * mirror;
-                turned[bone] += chain[k].1;
+                turned[bone][usize::from(bone != tip)] += chain[k].1;
             }
         }
         for &(bone, by) in &chain {
-            turned[bone] -= by * (1.0 - strength);
+            turned[bone][usize::from(bone != tip)] -= by * (1.0 - strength);
         }
         // Pose again what the chain carries of what has been placed by now (its own
         // bones, and what was placed before it: another chain's bones on a bone they
@@ -3669,20 +3678,31 @@ impl Instance {
         // the bar's.)
         let along =
             |this: &Instance, track: u32, l: u32| this.world[track as usize].invert().map(|m| m.apply(at)).map(|own| if this.tall(l) { own.y } else { own.x });
-        if let Some((track, l, grip, from, rate)) = self.thumb {
+        if let Some((track, l, mut grip, from, rate, gone)) = self.thumb {
             if kind == Pointer::Move {
-                if let Some(now) = along(self, track, l) {
-                    self.scroll_to(l, geom::within(from + (now - grip) * rate, 0.0, self.far[l as usize]));
+                let Some(now) = along(self, track, l) else { return false };
+                // (Once the pointer has gone further than the drag threshold: the hold moves by
+                // that, so that nothing jumps. A tap is a press of what is there.)
+                if !gone {
+                    let (on, took) = (self.view.apply(at), self.view.apply(self.took));
+                    let apart = (on.x - took.x).hypot(on.y - took.y);
+                    if apart <= slop {
+                        return false;
+                    }
+                    grip += (now - grip) * slop / apart;
+                    self.thumb = Some((track, l, grip, from, rate, true));
                 }
-                return true;
+                let to = geom::within(from + (now - grip) * rate, 0.0, self.far[l as usize]);
+                let moved = to != self.f(l, p::SCROLLED);
+                self.scroll_to(l, to);
+                return moved;
             }
-            // (Let go: to a child's start, where its Layout snaps. A press over one held, whose
-            // release was lost, begins afresh.)
+            // (Let go: within its ends, from past one where it is `elastic`, and to a child's
+            // start where it snaps. A press over one held, whose release was lost, begins afresh.)
             self.thumb = None;
-            if self.u(l, p::SNAP) != 0 {
-                let at = self.f(l, p::SCROLLED);
-                self.go(l, self.snapped(l, at), at);
-            }
+            let ((lo, far), at) = (self.ends(l), self.f(l, p::SCROLLED));
+            let rest = geom::within(at, lo, far);
+            self.go(l, if self.u(l, p::SNAP) != 0 { self.snapped(l, rest) } else { rest }, at);
             if kind != Pointer::Down {
                 return false;
             }
@@ -3707,7 +3727,7 @@ impl Instance {
                 if !self.hits(t, at) {
                     self.scroll_to(l, geom::within((now - start - long * 0.5) / way, 0.0, 1.0) * far);
                 }
-                self.thumb = Some((track, l, now, self.f(l, p::SCROLLED), far / way));
+                (self.thumb, self.took) = (Some((track, l, now, self.f(l, p::SCROLLED), far / way, false)), at);
                 // (Not a scroll yet: the Listeners of what is pressed hear their press.)
                 return false;
             }
@@ -3840,7 +3860,8 @@ impl Instance {
     /// Whether a Layout's content may be past its ends now: it is `elastic`, and a pointer
     /// holds it or it was let go of and is going.
     fn stretched(&self, l: u32) -> bool {
-        self.f(l, p::ELASTIC) > 0.0 && (self.drag.iter().flatten().any(|held| held.0 == l) || self.glide.iter().any(|going| going.0 == l))
+        self.f(l, p::ELASTIC) > 0.0
+            && (self.drag.iter().flatten().any(|held| held.0 == l) || self.glide.iter().any(|going| going.0 == l) || self.thumb.is_some_and(|held| held.1 == l))
     }
 
     /// The nearest of where a Layout's children start to `rest` (none further than it can go;
