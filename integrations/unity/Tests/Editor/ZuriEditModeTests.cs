@@ -265,6 +265,21 @@ namespace Zuri.Tests
         }
 
         [Test]
+        public void Player_HearsAGamepad()
+        {
+            // gamepad.zur (examples/gamepad.json): the left stick across into `x` while `pad` has the focus.
+            ZuriPlayer player = Play("gamepad.zur");
+            Assert.IsTrue(player.Focus("pad"));
+            Assert.IsFalse(player.GamepadUpdate(1, new[] { true }, new uint[] { 0 }, new[] { 0.5f }), "a gamepad that never came");
+            player.GamepadConnected(1, true, new float[17], new float[6]);
+            Assert.IsTrue(player.GamepadUpdate(1, new[] { true }, new uint[] { 0 }, new[] { -0.5f }));
+            player.Tick(0f);
+            Assert.AreEqual(-0.5f, player.GetNumber("x"));
+            player.GamepadDisconnected(1);
+            Assert.IsFalse(player.GamepadUpdate(1, new[] { true }, new uint[] { 0 }, new[] { 0.5f }));
+        }
+
+        [Test]
         public void KeyName_NamesKeysAsTheWebDoes()
         {
             var names = new Dictionary<KeyCode, string>

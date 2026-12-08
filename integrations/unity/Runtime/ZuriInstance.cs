@@ -544,6 +544,49 @@ namespace Zuri
         }
 
         /// <summary>
+        /// A gamepad came, for the scene's gamepad listeners: your number for it, whether it is laid out as
+        /// the standard gamepad (W3C's: docs/user/format.md, "gamepad"), its buttons' values (0 to 1) and
+        /// axes' (-1 to 1).
+        /// </summary>
+        public void GamepadConnected(int id, bool standard, float[] buttons, float[] axes)
+        {
+            fixed (float* b = buttons)
+            fixed (float* a = axes)
+            {
+                ZuriNative.zuri_instance_gamepad_connected(Ptr, id, standard, b, (nuint)(buttons?.Length ?? 0), a, (nuint)(axes?.Length ?? 0));
+            }
+            GC.KeepAlive(this);
+        }
+
+        /// <summary>
+        /// What changed on gamepad <paramref name="id"/> (changes only: a button at half or more is a press each
+        /// time, as Rive's): each an axis or a button, which, and its value now. False where the gamepad never
+        /// came, or a change names a button or an axis it has not (none is taken then).
+        /// </summary>
+        public bool GamepadUpdate(int id, bool[] axis, uint[] index, float[] value)
+        {
+            if (axis == null || index == null || value == null || index.Length != axis.Length || value.Length != axis.Length)
+            {
+                return false;
+            }
+            bool taken;
+            fixed (uint* i = index)
+            fixed (float* v = value)
+            {
+                taken = ZuriNative.zuri_instance_gamepad_update(Ptr, id, axis, i, v, (nuint)axis.Length);
+            }
+            GC.KeepAlive(this);
+            return taken;
+        }
+
+        /// <summary>Gamepad <paramref name="id"/> went.</summary>
+        public void GamepadDisconnected(int id)
+        {
+            ZuriNative.zuri_instance_gamepad_disconnected(Ptr, id);
+            GC.KeepAlive(this);
+        }
+
+        /// <summary>
         /// Tab (<paramref name="back"/>: Shift-Tab): the keyboard's focus goes on to the next object
         /// with a Focus that Tab stops at. True while the focus is in the scene after it (a scope's
         /// <c>stop</c> edge may keep it); false where it left the scene, past the last (nothing has

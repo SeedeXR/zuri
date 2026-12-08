@@ -237,6 +237,16 @@ namespace Zuri
         public static extern nuint zuri_instance_selected_text(IntPtr inst, byte* buf, nuint cap);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void zuri_instance_gamepad_connected(IntPtr inst, int id, [MarshalAs(UnmanagedType.U1)] bool standard, float* buttons, nuint buttonCount, float* axes, nuint axisCount);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        public static extern bool zuri_instance_gamepad_update(IntPtr inst, int id, [MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.U1)] bool[] axis, uint* index, float* value, nuint count);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void zuri_instance_gamepad_disconnected(IntPtr inst, int id);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         [return: MarshalAs(UnmanagedType.U1)]
         public static extern bool zuri_instance_focus_next(IntPtr inst, [MarshalAs(UnmanagedType.U1)] bool back);
 

@@ -29,8 +29,9 @@ void SZuriWidget::SetInstance(UZuriInstance* InInstance)
 		}
 		Pressed.Reset();
 		Instance.Reset(InInstance);
-		// The keys that are down went down in the other instance.
+		// The keys that are down went down in the other instance; so did the controllers come.
 		HeldKeys.Reset();
+		Gamepads.Reset();
 		Brush.SetResourceObject(Instance ? Instance->GetTexture() : nullptr);
 		Invalidate(EInvalidateWidgetReason::Layout);
 	}
@@ -213,8 +214,74 @@ static uint8 Modifiers(const FInputEvent& Event)
 /** The system's key: Cmd on a Mac, Ctrl elsewhere. */
 static constexpr uint8 SystemKey = PLATFORM_MAC ? 8 : 2;
 
+/** A gamepad key's place among the standard gamepad's buttons (W3C's); -1 for one that is not. */
+static int32 GamepadButton(const FKey& Key)
+{
+	static const TMap<FKey, int32> Buttons = {
+		{ EKeys::Gamepad_FaceButton_Bottom, 0 }, { EKeys::Gamepad_FaceButton_Right, 1 }, { EKeys::Gamepad_FaceButton_Left, 2 },
+		{ EKeys::Gamepad_FaceButton_Top, 3 }, { EKeys::Gamepad_LeftShoulder, 4 }, { EKeys::Gamepad_RightShoulder, 5 },
+		{ EKeys::Gamepad_Special_Left, 8 }, { EKeys::Gamepad_Special_Right, 9 }, { EKeys::Gamepad_LeftThumbstick, 10 },
+		{ EKeys::Gamepad_RightThumbstick, 11 }, { EKeys::Gamepad_DPad_Up, 12 }, { EKeys::Gamepad_DPad_Down, 13 },
+		{ EKeys::Gamepad_DPad_Left, 14 }, { EKeys::Gamepad_DPad_Right, 15 },
+	};
+	const int32* Index = Buttons.Find(Key);
+	return Index ? *Index : -1;
+}
+
+FReply SZuriWidget::Gamepad(int32 User, bool bAxis, int32 Index, float Value)
+{
+	if (!Instance)
+	{
+		return FReply::Unhandled();
+	}
+	if (!Gamepads.Contains(User))
+	{
+		TArray<float> Buttons, Axes;
+		Buttons.SetNumZeroed(17);
+		Axes.SetNumZeroed(6);
+		Instance->GamepadConnected(User, true, Buttons, Axes);
+		Gamepads.Add(User);
+	}
+	Instance->GamepadUpdate(User, { bAxis }, { Index }, { Value });
+	// (The scene's while its focus is somewhere: its gamepad listeners hear only then.)
+	return Instance->GetFocused().IsEmpty() ? FReply::Unhandled() : FReply::Handled();
+}
+
+FReply SZuriWidget::OnAnalogValueChanged(const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent)
+{
+	// The sticks across and down (Unreal's up is the W3C's down: turned over), the triggers as buttons 6 and 7.
+	const FKey Key = InAnalogInputEvent.GetKey();
+	const float Value = InAnalogInputEvent.GetAnalogValue();
+	const int32 User = InAnalogInputEvent.GetUserIndex();
+	if (Key == EKeys::Gamepad_LeftX || Key == EKeys::Gamepad_RightX)
+	{
+		return Gamepad(User, true, Key == EKeys::Gamepad_LeftX ? 0 : 2, Value);
+	}
+	if (Key == EKeys::Gamepad_LeftY || Key == EKeys::Gamepad_RightY)
+	{
+		return Gamepad(User, true, Key == EKeys::Gamepad_LeftY ? 1 : 3, -Value);
+	}
+	if (Key == EKeys::Gamepad_LeftTriggerAxis || Key == EKeys::Gamepad_RightTriggerAxis)
+	{
+		// (And as axes 4 and 5, as Rive's standard gamepad has them too.)
+		const bool bLeft = Key == EKeys::Gamepad_LeftTriggerAxis;
+		Gamepad(User, true, bLeft ? 4 : 5, Value);
+		return Gamepad(User, false, bLeft ? 6 : 7, Value);
+	}
+	return FReply::Unhandled();
+}
+
 FReply SZuriWidget::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
+	// A gamepad's button: the standard gamepad's (pressed: 1), not a key.
+	if (const int32 Button = GamepadButton(InKeyEvent.GetKey()); Button >= 0)
+	{
+		if (InKeyEvent.IsRepeat())
+		{
+			return Instance && !Instance->GetFocused().IsEmpty() ? FReply::Handled() : FReply::Unhandled();
+		}
+		return Gamepad(InKeyEvent.GetUserIndex(), false, Button, 1.0f);
+	}
 	// A key that types a character is sent by OnKeyChar: the key event does not say which character, with Shift or on another layout.
 	const TCHAR* Name = NamedKey(InKeyEvent.GetKey());
 	// A TextInput that has the focus takes the keys it edits with first (held down they repeat, as typing does), and the
@@ -302,6 +369,10 @@ FReply SZuriWidget::OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent
 
 FReply SZuriWidget::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
+	if (const int32 Button = GamepadButton(InKeyEvent.GetKey()); Button >= 0)
+	{
+		return Gamepad(InKeyEvent.GetUserIndex(), false, Button, 0.0f);
+	}
 	// There is no character event for a key going up, so it is sent with the name it went down with.
 	// A key with a name that went down elsewhere, before this widget had the focus, still goes up here.
 	FHeldKey Held;
@@ -326,6 +397,15 @@ void SZuriWidget::OnFocusLost(const FFocusEvent& InFocusEvent)
 		}
 	}
 	HeldKeys.Reset();
+	// Nor its controllers' buttons and sticks, whose changes go elsewhere now: they go, and come again at rest when next heard.
+	for (const int32 User : Gamepads)
+	{
+		if (Instance)
+		{
+			Instance->GamepadDisconnected(User);
+		}
+	}
+	Gamepads.Reset();
 	// Nor does the scene keep its focus when another widget has taken Slate's (it does when the window only went to the back).
 	if (Instance && InFocusEvent.GetCause() != EFocusCause::WindowActivate)
 	{

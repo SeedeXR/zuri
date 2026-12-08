@@ -174,6 +174,14 @@ A TextInput the scene's focus is on is typed into: the widget sends it the chara
 and Ctrl elsewhere), and copy, cut and paste through the clipboard (`GetSelectedText`).
 `IsTyping()` says one has the focus (a keyboard on the screen should show then).
 
+Gamepads reach the scene's gamepad listeners (heard while its focus is on their target): the
+widget reports Slate's controllers as the standard gamepad's buttons and axes (the face buttons,
+shoulders, triggers, sticks, the pad, Back and Start; the sticks across and down, Unreal's up
+turned over; the triggers as buttons 6 and 7 and axes 4 and 5), each controller connected the
+first time it is heard and gone when the widget loses Slate's focus (a controller unplugged is not
+reported: it goes with the focus). On the instance:
+`GamepadConnected`, `GamepadUpdate` (what changed) and `GamepadDisconnected`.
+
 ## Events
 
 A state machine emits named events (the example button emits `clicked`). `Advance` broadcasts

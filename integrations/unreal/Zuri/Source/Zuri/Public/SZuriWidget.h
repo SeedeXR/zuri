@@ -43,6 +43,7 @@ public:
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent) override;
 	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply OnAnalogValueChanged(const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent) override;
 	virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
 	//~ End SWidget
 
@@ -79,6 +80,12 @@ private:
 
 	/** The key that last went down, if it is one that types a character: OnKeyChar, which follows, says which. */
 	FKey PendingKey;
+	/** A gamepad's button or axis to the instance, as the standard gamepad's (`bAxis`, `Index`): the controller is connected the first time. */
+	FReply Gamepad(int32 User, bool bAxis, int32 Index, float Value);
+
+	/** The controllers (Slate's user indexes) the instance has been told came. */
+	TSet<int32> Gamepads;
+
 	/** The first half of a character typed in two (past the 16-bit ones), till its second comes. */
 	TCHAR HighSurrogate = 0;
 

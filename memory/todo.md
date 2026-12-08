@@ -44,7 +44,8 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   `gamepad_update(id, changes)`, `gamepad_disconnected(id)`, a device's state kept by its id;
   (2, in since 2026-12-08: `padValue`, `padIndex`) values from it for the view model (a button pressed, its value, an axis, the value that
   changed: Rive's 8 to 11); (3) the hosts: the C ABI, the web's Gamepad API (polled each frame,
-  changes only; both in since 2026-12-08), Unity's and Unreal's; (4) the importer: Rive's 973 and 974. Rive has no dead
+  changes only; both in since 2026-12-08), Unity's and Unreal's (the same day: their three calls,
+  Unreal's widget reporting Slate's controllers); (4) the importer: Rive's 973 and 974. Rive has no dead
   zone or repeat: none here.
 - Text input (the owner's choice, 2026-12-07; Rive's TextInput read that day: rive-runtime
   `src/text/text_input.cpp`, `raw_text_input.cpp`, `cursor.cpp`, the listener group; copies in

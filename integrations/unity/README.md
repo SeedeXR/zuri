@@ -270,6 +270,12 @@ system key is Cmd on Apple's systems and Ctrl elsewhere, for its select-all; a k
 take, true or false, goes to `Key` as before); `player.SelectedText()`
 is what to copy. Show a keyboard on the screen while `Typing` is true.
 
+Gamepads reach the artboard's gamepad listeners (heard while its focus is on their target) as
+you report them: `player.GamepadConnected(id, standard, buttons, axes)` when one comes (W3C's standard
+gamepad's buttons and axes: docs/user/format.md, "gamepad"), `player.GamepadUpdate(id, axis, index, value)` for what changed
+(changes only), `player.GamepadDisconnected(id)` when it goes. They are not forwarded
+automatically: read the Input System's `Gamepad.all` and report the changes.
+
 ## Events
 
 Artboards emit named events, for example from a state-machine transition. The player collects

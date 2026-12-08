@@ -742,7 +742,7 @@ What a `gamepad` Listener hears (Rive's GamepadInput): a button, an axis, or a g
 | Property | Kind | Default | Description |
 |---|---|---|---|
 | `gamepad` | `button` `axis` `connected` `disconnected` | `button` | GamepadInput: what of a gamepad it matches: a `button` pressed or let go, an `axis` moved (each change: Rive's have no dead zone), a gamepad `connected` or `disconnected`. |
-| `slot` | integer | `0.0` | GamepadInput: which button or axis, by its place in the standard gamepad's (W3C's: buttons 0 south, 1 east, 2 west, 3 north, 4 and 5 the shoulders, 6 and 7 the triggers, 8 back, 9 forward, 10 and 11 the sticks pressed, 12 to 15 the pad's up, down, left and right, 16 start; axes 0 and 1 the left stick across and down, 2 and 3 the right, 4 and 5 the triggers); with `raw`, the device's own. |
+| `slot` | integer | `0.0` | GamepadInput: which button or axis, by its place in the standard gamepad's (W3C's: buttons 0 south, 1 east, 2 west, 3 north, 4 and 5 the shoulders, 6 and 7 the triggers, 8 back (select), 9 start, 10 and 11 the sticks pressed, 12 to 15 the pad's up, down, left and right, 16 home; axes 0 and 1 the left stick across and down, 2 and 3 the right, 4 and 5 the triggers); with `raw`, the device's own. |
 | `phase` | `down` `up` `both` | `down` | GamepadInput of a `button`: its press or its release, as Rive's judges them: each change the host reports at half or more is a press, each below half a release (send changes only; an analog trigger moving within one half is heard each time); or both. |
 | `raw` | boolean | `false` | GamepadInput: `slot` is the device's own number for it, not the standard gamepad's (which a device that is not standard has none of). |
 

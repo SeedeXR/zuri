@@ -452,6 +452,25 @@ FString UZuriInstance::GetSelectedText()
 	return Zuri::ReadString([this](char* Buffer, size_t Capacity) { return zuri_instance_selected_text(Handle.Get(), Buffer, Capacity); });
 }
 
+void UZuriInstance::GamepadConnected(int32 Id, bool bStandard, const TArray<float>& Buttons, const TArray<float>& Axes)
+{
+	zuri_instance_gamepad_connected(Handle.Get(), Id, bStandard, Buttons.GetData(), Buttons.Num(), Axes.GetData(), Axes.Num());
+}
+
+bool UZuriInstance::GamepadUpdate(int32 Id, const TArray<bool>& Axis, const TArray<int32>& Index, const TArray<float>& Value)
+{
+	if (Index.Num() != Axis.Num() || Value.Num() != Axis.Num())
+	{
+		return false;
+	}
+	return zuri_instance_gamepad_update(Handle.Get(), Id, Axis.GetData(), reinterpret_cast<const uint32*>(Index.GetData()), Value.GetData(), Axis.Num());
+}
+
+void UZuriInstance::GamepadDisconnected(int32 Id)
+{
+	zuri_instance_gamepad_disconnected(Handle.Get(), Id);
+}
+
 bool UZuriInstance::FocusNext(bool bBack)
 {
 	return zuri_instance_focus_next(Handle.Get(), bBack);

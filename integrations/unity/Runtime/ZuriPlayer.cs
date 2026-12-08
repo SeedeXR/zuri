@@ -315,6 +315,24 @@ namespace Zuri
             return _instance != null && key != null && _instance.EditKey(key, mods, system);
         }
 
+        /// <summary>A gamepad came, for the artboard's gamepad listeners (see <see cref="ZuriInstance.GamepadConnected"/>). Gamepads are not forwarded automatically.</summary>
+        public void GamepadConnected(int id, bool standard, float[] buttons, float[] axes)
+        {
+            _instance?.GamepadConnected(id, standard, buttons, axes);
+        }
+
+        /// <summary>What changed on a gamepad (see <see cref="ZuriInstance.GamepadUpdate"/>).</summary>
+        public bool GamepadUpdate(int id, bool[] axis, uint[] index, float[] value)
+        {
+            return _instance != null && _instance.GamepadUpdate(id, axis, index, value);
+        }
+
+        /// <summary>A gamepad went.</summary>
+        public void GamepadDisconnected(int id)
+        {
+            _instance?.GamepadDisconnected(id);
+        }
+
         /// <summary>Whether a TextInput in the scene has the focus: send it what is typed with <see cref="TypeText"/> (for example from <c>Keyboard.onTextInput</c>), and show a keyboard on the screen.</summary>
         public bool Typing => _instance != null && _instance.Typing();
 

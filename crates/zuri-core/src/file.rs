@@ -934,6 +934,10 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             }
             let Some(slot) = slot(a, p::INPUT)? else {
                 if a == owner {
+                    // (A gamepad's value is for what it sets: with no `input`, none.)
+                    if u(o(a), p::PAD_VALUE) != 0 || u(o(a), p::PAD_INDEX) != 0 {
+                        bail!("{}: 'padValue' and 'padIndex' are for what has an 'input'", describe(objects, a as usize));
+                    }
                     continue; // the Listener or Transition itself: its own `input` is optional
                 }
                 bail!("{}: an Action needs an 'input'", describe(objects, a as usize));

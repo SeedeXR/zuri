@@ -316,6 +316,26 @@ public:
 	FString GetSelectedText();
 
 	/**
+	 * A gamepad came, for the scene's gamepad listeners: your number for it, whether it is laid out as the standard
+	 * gamepad (W3C's: docs/user/format.md, "gamepad"), its buttons' values (0 to 1) and axes' (-1 to 1). The widget does
+	 * this for Slate's gamepads.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Zuri|Input")
+	void GamepadConnected(int32 Id, bool bStandard, const TArray<float>& Buttons, const TArray<float>& Axes);
+
+	/**
+	 * What changed on gamepad Id (changes only: a button at half or more is a press each time, as Rive's): each an axis
+	 * or a button (Axis), which (Index) and its value now (Value). False where the gamepad never came, or a change names
+	 * a button or an axis it has not (none is taken then).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Zuri|Input")
+	bool GamepadUpdate(int32 Id, const TArray<bool>& Axis, const TArray<int32>& Index, const TArray<float>& Value);
+
+	/** Gamepad Id went. */
+	UFUNCTION(BlueprintCallable, Category = "Zuri|Input")
+	void GamepadDisconnected(int32 Id);
+
+	/**
 	 * Tab (bBack: Shift-Tab): the keyboard's focus goes on to the next object with a Focus that Tab stops at. The
 	 * widget does this for Tab.
 	 * @return true while the focus is in the scene after it (a scope's "stop" edge may keep it); false where it left

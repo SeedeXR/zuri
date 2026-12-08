@@ -680,6 +680,31 @@ static void TestNearColor(FAutomationTestBase& Test, const TCHAR* What, FColor A
 static const FColor ButtonBlue(0x4f, 0x7c, 0xff);
 static const FColor ButtonPink(0xff, 0x33, 0x66);
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZuriGamepadTest, "Zuri.Gamepad", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/** gamepad.zur (examples/gamepad.json): the left stick across into x while pad has the focus. */
+bool FZuriGamepadTest::RunTest(const FString& Parameters)
+{
+	UZuriInstance* Instance = UZuriInstance::Create(GetTransientPackage(), ImportScene(*this, TEXT("gamepad.zur")));
+	if (!TestNotNull(TEXT("instance"), Instance))
+	{
+		return false;
+	}
+	Instance->Play();
+	TestTrue(TEXT("focused"), Instance->Focus(TEXT("pad")));
+	TestFalse(TEXT("a gamepad that never came"), Instance->GamepadUpdate(1, { true }, { 0 }, { 0.5f }));
+	TArray<float> Buttons, Axes;
+	Buttons.SetNumZeroed(17);
+	Axes.SetNumZeroed(6);
+	Instance->GamepadConnected(1, true, Buttons, Axes);
+	TestTrue(TEXT("the stick"), Instance->GamepadUpdate(1, { true }, { 0 }, { -0.5f }));
+	Instance->Advance(0.0f);
+	TestEqual(TEXT("x"), Instance->GetNumber(TEXT("x")), -0.5f);
+	Instance->GamepadDisconnected(1);
+	TestFalse(TEXT("gone"), Instance->GamepadUpdate(1, { true }, { 0 }, { 0.5f }));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZuriTypingTest, "Zuri.Typing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 /** typing.zur: `field`, a TextInput with a Focus: typed into, Shift and an arrow select, the selection copied. */

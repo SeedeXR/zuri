@@ -5,6 +5,38 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 03:00:05 - Session 5 (continued): gamepad listeners, stage 3b (Unity and Unreal)
+
+**Done.** Unity: `ZuriNative`'s three imports; `ZuriInstance.GamepadConnected`, `GamepadUpdate`
+(bool, uint and float arrays), `GamepadDisconnected`; the same on `ZuriPlayer` (the game reports its
+gamepads: not forwarded automatically, as keys are not). Unreal: `UZuriInstance`'s three
+UFUNCTIONs; `SZuriWidget` reports Slate's controllers: a gamepad key (`GamepadButton`: the face
+buttons, shoulders, Back, Start, the sticks pressed, the pad) as the standard gamepad's button
+(1 down, 0 up; repeats not sent), `OnAnalogValueChanged` the sticks as axes 0 to 3 (Y turned over:
+Unreal's up is W3C's down) and the triggers as buttons 6 and 7; each controller (its user index)
+connected the first time it is heard (17 buttons, 4 axes); handled while the scene's focus is
+somewhere. `examples/gamepad.json` built into both engines' tests.
+
+**Verified.** `bash scripts/verify-engines.sh` exit 0 here: Unity EditMode 26 (with
+`Player_HearsAGamepad`), PlayMode 7 + 7, Unreal's `Zuri.Gamepad` (the instance: a gamepad that
+never came, the stick into `x`, gone). Untested: the Unreal widget's own reporting (Slate's
+gamepad events are not driven in the tests).
+
+**Reviews.** Code review (high), fixed: Unreal's widget forgot no controller when its instance
+changed (then every update was refused: `Gamepads` reset); a controller's buttons and sticks stayed
+held when the widget lost Slate's focus (they go then, and come again at rest); a controller
+unplugged is not reported in Unreal (README says it goes with the focus; `ponytail`: hook the
+input device mapper's connection change if a file needs `disconnected` there); the standard
+gamepad's names were not W3C's (8 back or select, 9 start, 16 home: schema, format.md); a
+`padValue` on a Listener or Transition with no `input` was ignored (refused now); a held gamepad
+button's repeats were handled with no focus in the scene; Unity's `GamepadUpdate` threw for a
+null array (false now); Unreal's widget connected 4 axes, so axes 4 and 5 (the triggers, as the
+schema says) were never sent (6 now, the triggers both ways). Ponytail: the bools marshalled as
+they are (Unity), the indexes not copied (Unreal), the layout written once (format.md) and
+pointed to.
+
+---
+
 ## 2026-12-08 02:43:40 - Session 5 (continued): gamepad listeners, stage 3a (the C ABI and the web)
 
 **Done.** C ABI (every build: gamepads are not the text's): `zuri_instance_gamepad_connected(id,
