@@ -607,6 +607,42 @@ impl Vm {
         })
     }
 
+    /// A scripted layout's size: with `resize` none, what its `measure()` gives back (a
+    /// `Vector`, kept to finite and not below 0), none where it has no `measure` or it fails;
+    /// with `resize`, tells its `resize(size)` (and gives back none).
+    pub(crate) fn size(
+        &mut self,
+        user: usize,
+        name: &str,
+        bytecode: &[u8],
+        inputs: &[(Arc<str>, Value)],
+        resize: Option<(f32, f32)>,
+        allowed: &dyn Fn() -> std::result::Result<(), &'static str>,
+    ) -> Option<(f32, f32)> {
+        let this = self.this(user, name, bytecode, inputs, allowed)?;
+        self.timed();
+        let method = if resize.is_some() { "resize" } else { "measure" };
+        let out = (|| {
+            let Some(call) = this.get::<Option<Function>>(method)? else { return Ok(None) };
+            if let Some((w, h)) = resize {
+                let size = self.lua.create_table()?;
+                size.set("x", w)?;
+                size.set("y", h)?;
+                call.call::<()>((this, size))?;
+                return Ok(None);
+            }
+            let Some(size) = call.call::<Option<Table>>(this)? else { return Ok(None) };
+            let side = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+            Ok(Some((side(size.get("x")?), side(size.get("y")?))))
+        })();
+        self.counted();
+        out.unwrap_or_else(|e: mlua::Error| {
+            let off = self.timed_out(user);
+            self.said(format!("{name}: {method}: {e}{off}"));
+            None
+        })
+    }
+
     /// Sets `user`'s inputs, which have changed, on its `self`, where it has been made, and
     /// calls its `update`.
     pub(crate) fn feed(&mut self, user: usize, name: &str, inputs: &[(Arc<str>, Value)]) {
@@ -679,6 +715,13 @@ pub fn serve(request: &[u8]) -> Vec<u8> {
             let made = vm.effect(user, name, bytecode, &inputs, &verbs, &|| Ok(()));
             out.value(None);
             out.drawn(&made.map(|verbs| Drawn { verbs, ..Drawn::default() }).into_iter().collect::<Vec<_>>());
+        } else if op == SIZE {
+            let (bytecode, inputs) = (r.bytes(), r.inputs());
+            let resize = (r.u8() != 0).then(|| (f32::from_bits(r.u32()), f32::from_bits(r.u32())));
+            let size = vm.size(user, name, bytecode, &inputs, resize, &|| Ok(()));
+            out.value(None);
+            // (Answered as a DRAW is: one path, whose two numbers are the size.)
+            out.drawn(&size.map(|(w, h)| Drawn { verbs: vec![w, h], ..Drawn::default() }).into_iter().collect::<Vec<_>>());
         } else if op == DRAW {
             let (bytecode, inputs) = (r.bytes(), r.inputs());
             let seconds = f32::from_bits(r.u32());
@@ -706,6 +749,7 @@ const FEED: u8 = 2;
 const ACT: u8 = 3;
 const DRAW: u8 = 4;
 const EFFECT: u8 = 5;
+const SIZE: u8 = 6;
 
 /// What the host and the guest send each other: numbers little-endian; a string, or bytes,
 /// after its length (4 bytes); a value after its kind (0 none, 1 number, 2 bool, 3 text).

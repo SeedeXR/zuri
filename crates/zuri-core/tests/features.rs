@@ -6637,6 +6637,58 @@ fn a_scripted_node_draws_what_its_script_draws() {
 
 #[cfg(scripts)]
 #[test]
+fn a_scripted_layout_takes_the_room_its_script_measures() {
+    // `box` measures `w` (its input) by 20, and fills the size it is told in its `color`: in a
+    // row, the first (30 wide) is red from 0 to 30, the second (20) green from 30 to 50.
+    let code = serde_json::to_string(
+        r#"return function(context) return {
+          measure = function(self) return Vector.xy(self.w, 20) end,
+          resize = function(self, size) self.size = size end,
+          draw = function(self, renderer)
+            if not self.size then return end
+            local p, w, h = Path.new(), self.size.x, self.size.y
+            p:moveTo(Vector.xy(0, 0)) p:lineTo(Vector.xy(w, 0)) p:lineTo(Vector.xy(w, h)) p:lineTo(Vector.xy(0, h)) p:close()
+            renderer:drawPath(p, Paint.with({ color = self.color }))
+          end } end"#,
+    )
+    .unwrap();
+    let boxed = |w: u32, color: &str| {
+        format!(
+            r#"{{ "type": "ScriptedLayout", "script": "box", "children": [ {{ "type": "ScriptInput", "name": "w", "value": {w} }}, {{ "type": "ScriptInput", "name": "color", "value": {color} }} ] }}"#
+        )
+    };
+    let doc = |code: &str| {
+        format!(
+            r#"{{ "type": "ScriptAsset", "name": "box", "code": {code} }},
+            {{ "type": "Artboard", "width": 80, "height": 20, "children": [ {{ "type": "Layout", "flow": "row", "children": [ {}, {} ] }} ] }}"#,
+            boxed(30, "4294901760"),
+            boxed(20, "4278255360")
+        )
+    };
+    let mut inst = play(&load(&doc(&code)));
+    let px = pixels(&mut inst);
+    assert_eq!((px(15, 10), px(40, 10), px(60, 10)), (RED, [0, 255, 0, 255], [0; 4]), "{:?}", inst.script_errors());
+    // Its input given by a Property: measured again when that changes.
+    let bound = doc(&code).replace(r#""name": "w", "value": 30"#, r#""name": "w", "source": "w""#).replace(
+        r#""children": [ { "type": "Layout""#,
+        r#""children": [ { "type": "ViewModel", "children": [ { "type": "Property", "name": "w", "valueType": "number", "value": 30 } ] }, { "type": "Layout""#,
+    );
+    let mut inst = play(&load(&bound));
+    assert_eq!(pixels(&mut inst)(40, 10), [0, 255, 0, 255], "{:?}", inst.script_errors());
+    assert!(inst.set_number("w", 50.0));
+    inst.advance(0.1);
+    let px = pixels(&mut inst);
+    assert_eq!((px(40, 10), px(60, 10), inst.script_errors()), (RED, [0, 255, 0, 255], vec![]));
+    // One that measures nothing (the wide one, here, first) takes no room, nor a gap, and
+    // says nothing: the narrow one is from 0 to 20.
+    let none = code.replace("return Vector.xy(self.w, 20) end", "if self.w < 25 then return Vector.xy(self.w, 20) end end");
+    let mut inst = play(&load(&doc(&none).replace(r#""flow": "row""#, r#""flow": "row", "gap": 10"#)));
+    let px = pixels(&mut inst);
+    assert_eq!((px(10, 10), px(25, 10), inst.script_errors()), ([0, 255, 0, 255], [0; 4], vec![]));
+}
+
+#[cfg(scripts)]
+#[test]
 fn a_path_effect_paints_what_its_script_makes_of_the_outline() {
     // `shift` moves the outline `dx` (its input, 20) to the right each time it is asked: the
     // square (10 to 20) is painted 30 to 40, and stays there, its outline the same, a frame on.

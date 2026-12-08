@@ -79,7 +79,9 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   `Runtime.open` / `Runtime.scripts()`), the editor's preview too. Stage 4 in parts: (4a, in since
   2026-12-09: `a_scripted_node_draws_what_its_script_draws`) a node that draws (`ScriptedNode`:
   paths filled or stroked in a color; left: gradients, blend modes, clips, save/restore/transform,
-  pictures, text); (4b) a layout (`measure`, `resize`); (4c, in since 2026-12-09:
+  pictures, text); (4b, in since 2026-12-09: `a_scripted_layout_takes_the_room_its_script_measures`) a layout
+  (`ScriptedLayout`: `measure`, `resize`; left: kept to the Layout's room, grow, shrink,
+  stretch, `resize`'s scale); (4c, in since 2026-12-09:
   `a_path_effect_paints_what_its_script_makes_of_the_outline`) a path effect
   (`ScriptedPathEffect`, `update(path)`; left: with Text faded letter by letter).
 - Text input on phones and with input methods (the owner's choice, 2026-12-08), in stages: (1, in

@@ -255,6 +255,15 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   an outline of its own (what it draws is not hit by the pointer, shields none as `opaque`,
   and takes no room in a Layout).
 
+- A **ScriptedLayout** in a Layout is a ScriptedNode that is laid out as its script says, as
+  Rive's scripted layout: its box (from its own place) is the size its `measure(self)` gives
+  back, a `Vector` (none, 0 by 0, or a failure takes no room, nor a gap), asked whenever its Layout is arranged or
+  an input of its own changed; its `resize(self, size)` is told the size it came to where that
+  changed, before it draws. It is pressed within its box. Its inputs are not named `init`,
+  `advance`, `draw`, `update`, `measure` or `resize`. A build that runs no scripts gives it no
+  room. Not yet: the room a Layout has does not limit what it measures, and it does not grow,
+  shrink or stretch (as a Text does not); `resize` is given no display scale.
+
 - A **ScriptedPathEffect** in a Fill or a Stroke (one to a paint) changes the outline it
   paints, as Rive's scripted path effect: its script's `update(self, path)` is given the
   outline (after the paint's trim, before a dash) as a `Path` whose `cmds` are its verbs (0

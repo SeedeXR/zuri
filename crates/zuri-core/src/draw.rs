@@ -313,7 +313,7 @@ impl Instance {
             }
             // What its script drew, each path with its paint, in its place.
             #[cfg(scripts)]
-            t::SCRIPTED_NODE => {
+            t::SCRIPTED_NODE | t::SCRIPTED_LAYOUT => {
                 let tol = TOLERANCE / m.max_scale().max(1e-6);
                 for d in self.drawn.get(&n).into_iter().flatten() {
                     let mut cs = Vec::new();

@@ -891,18 +891,22 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
     // Stroke's outline is (one to a paint).
     #[cfg(any(scripts, feature = "json"))]
     {
-        let scripted = |node: &&NodeDef| matches!(node.ty, t::SCRIPTED_NODE | t::SCRIPTED_PATH_EFFECT);
+        let scripted = |node: &&NodeDef| matches!(node.ty, t::SCRIPTED_NODE | t::SCRIPTED_PATH_EFFECT | t::SCRIPTED_LAYOUT);
         let drawing: Vec<(u32, u32, u16)> =
             out.nodes.iter().enumerate().filter(|(_, node)| scripted(node)).map(|(n, node)| (n as u32, node.obj, node.ty)).collect();
         for (n, obj, ty) in drawing {
             let Some(script) = o(obj).uint(p::SCRIPT).filter(|r| objects.get(*r as usize).is_some_and(|s| s.type_key == t::SCRIPT_ASSET)) else {
                 bail!("{}: its 'script' names a ScriptAsset", describe(objects, obj as usize));
             };
-            let methods: &[&str] = if ty == t::SCRIPTED_NODE { &["init", "advance", "draw", "update"] } else { &["init", "update"] };
+            let methods: &[&str] = match ty {
+                t::SCRIPTED_NODE => &["init", "advance", "draw", "update"],
+                t::SCRIPTED_LAYOUT => &["init", "advance", "draw", "update", "measure", "resize"],
+                _ => &["init", "update"],
+            };
             let inputs = inputs_of(obj, true, methods, &out.vm)?;
             let mut uses = uses.borrow_mut();
             uses.push(ScriptUse { script: script as u32, inputs });
-            if ty == t::SCRIPTED_NODE {
+            if ty != t::SCRIPTED_PATH_EFFECT {
                 out.scripted.push((n, uses.len() - 1));
                 continue;
             }

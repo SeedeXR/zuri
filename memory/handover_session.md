@@ -5,6 +5,35 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 01:35:11 - Session 5 (continued): scripting past converters, stage 4b (a layout)
+
+**Done.** A `ScriptedLayout` (type 68), a ScriptedNode in a Layout, as Rive's scripted
+layout: its box (from its own place) is what its `measure()` gives back, a `Vector`, asked at
+the start of every `lay_out` (`Instance::script_size`); its `resize(size)` is told the size it
+came to where that changed (the end of `lay_out`). Its box is its outline (`contours`), so it
+is measured, pressed and bounded as a Layout is; none, 0 by 0 or a failure takes no room nor a
+gap. An input that changed since it was measured lays the artboard out that frame (`advance`,
+against `Measured::inputs`). With the frame's time for scripts spent, its last size, and it
+is measured the next frame whatever is spent (`Measured::waited`, its own: draw's `judged` is
+another call). In the sandbox `SIZE`, answered as a `DRAW` (the host keeps the size finite
+and not below 0 too). `schema.rs`: `has_transform` is `is_drawable || is_geometry`.
+
+**Reviews.** Ponytail, all taken: the schema lists (a range, the two predicates), the
+`measured` entry, one filter, a field's doc comment back in its place. Code review (high), all
+taken: a `measure` that gives back nothing said an error every layout; draw's `judged`
+cleared measure's wait (a starved measure) and took in an input's change before it was seen
+(now `Measured`); a box of 0 by 0 took a gap; the guest's size checked on the host; the
+comment; a `ponytail:` on the room a Layout has; this entry.
+
+**Verified.** `features.rs: a_scripted_layout_takes_the_room_its_script_measures` (two in a
+row, red 0 to 30, green 30 to 50; a bound input measured again in the same frame; one that
+measures nothing first in a row with a gap, the other from 0, no errors), native and isolated;
+mutants of the input check, the zero box and a nil measure each fail it. Not built: the
+Layout's room as a limit, grow, shrink, stretch, `resize`'s display scale. Untested: the
+frame-spent wait.
+
+---
+
 ## 2026-12-09 01:16:06 - Session 5 (continued): scripting past converters, stage 4c (a path effect)
 
 **Done.** A `ScriptedPathEffect` (type 67) in a Fill or Stroke, one to a paint, as Rive's

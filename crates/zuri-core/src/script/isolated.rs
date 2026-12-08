@@ -7,7 +7,7 @@
 //! for what Luau does not interrupt. What a guest gives back is read as untrusted, and one
 //! that traps is done with: its instance's scripts stop.
 
-use super::{keep, Board, Drawn, In, Limits, Out, Value, ACT, CALL, COMPILE, DRAW, EFFECT, FEED, KEPT};
+use super::{keep, Board, Drawn, In, Limits, Out, Value, ACT, CALL, COMPILE, DRAW, EFFECT, FEED, KEPT, SIZE};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
@@ -417,6 +417,27 @@ impl Vm {
         let mut drawn = Vec::new();
         self.exchange(out, Exchange::Drawn(&mut drawn));
         drawn
+    }
+
+    pub(crate) fn size(
+        &mut self,
+        user: usize,
+        name: &str,
+        bytecode: &[u8],
+        inputs: &[(Arc<str>, Value)],
+        resize: Option<(f32, f32)>,
+        allowed: &dyn Fn() -> Result<(), &'static str>,
+    ) -> Option<(f32, f32)> {
+        let mut out = self.made(SIZE, user, name, bytecode, inputs, allowed)?;
+        let (w, h) = resize.unwrap_or_default();
+        out.u8(u8::from(resize.is_some()));
+        out.u32(w.to_bits());
+        out.u32(h.to_bits());
+        let mut drawn = Vec::new();
+        self.exchange(out, Exchange::Drawn(&mut drawn));
+        // (Kept as the guest keeps it: the answer is not trusted.)
+        let side = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+        drawn.pop().and_then(|d| Some((side(*d.verbs.first()?), side(*d.verbs.get(1)?))))
     }
 
     pub(crate) fn effect(

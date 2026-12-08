@@ -203,6 +203,16 @@ const _: fn() = || {
     sent::<Instance>();
 };
 
+/// A ScriptedLayout's measure (`Instance::measured`).
+#[cfg(scripts)]
+#[derive(Default)]
+struct Measured {
+    size: (f32, f32),
+    told: Option<(f32, f32)>,
+    inputs: crate::script::Inputs,
+    waited: bool,
+}
+
 pub struct Instance {
     pub(crate) file: Arc<File>,
     pub(crate) ab: usize,
@@ -355,6 +365,11 @@ pub struct Instance {
     /// What each ScriptedNode's script drew this frame, by node.
     #[cfg(scripts)]
     pub(crate) drawn: std::collections::HashMap<u32, Vec<crate::script::Drawn>>,
+    /// Per ScriptedLayout: what its `measure()` last gave, the size its `resize` was last
+    /// told, the inputs it was measured with, and whether its measure was put off in the
+    /// frame before (a frame's time for scripts spent).
+    #[cfg(scripts)]
+    measured: std::collections::HashMap<u32, Measured>,
     /// Per Fill or Stroke with a ScriptedPathEffect: the outline its script was last given,
     /// and what it made of it (as `Drawn::verbs`).
     #[cfg(scripts)]
@@ -507,6 +522,8 @@ impl Instance {
             judged: std::collections::HashMap::new(),
             #[cfg(scripts)]
             drawn: std::collections::HashMap::new(),
+            #[cfg(scripts)]
+            measured: std::collections::HashMap::new(),
             #[cfg(scripts)]
             effected: std::collections::HashMap::new(),
             #[cfg(scripts)]
@@ -1046,6 +1063,11 @@ impl Instance {
         // Transforms follow from properties: nothing was set, or only colors and opacities,
         // nothing moved.
         self.moved |= self.placed_anew();
+        // (A ScriptedLayout whose inputs changed since it was measured is measured again.)
+        #[cfg(scripts)]
+        for &(n, i) in &ab.scripted {
+            self.moved |= self.measured.get(&n).is_some_and(|m| m.inputs != self.script_inputs(&ab.uses[i].inputs));
+        }
         #[cfg(feature = "text")]
         {
             self.moved |= self.keep.is_some();
@@ -1738,6 +1760,34 @@ impl Instance {
         any
     }
 
+    /// ScriptedLayout `n`'s (script use `i`) size, with `resize` none: what its script's
+    /// `measure()` gives back, kept; with the frame's time for scripts spent, the one it gave
+    /// last (and it is laid out again the next frame, whatever is spent). With `resize`, tells
+    /// its `resize(size)`. Its inputs are set on its `self` again first where one changed.
+    #[cfg(scripts)]
+    fn script_size(&mut self, n: u32, i: usize, resize: Option<(f32, f32)>) -> Option<(f32, f32)> {
+        use crate::script::Scripts;
+        let file = self.file.clone();
+        let ab = &file.artboards[self.ab];
+        let (used, bytecode) = ab.uses.get(i).and_then(|used| Some((used, file.scripts.get(&used.script)?)))?;
+        let (name, user, inputs) = (file.objects[used.script as usize].str(p::NAME).unwrap_or("script"), ab.binds.len() + i, self.script_inputs(&used.inputs));
+        let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
+        if let Some(m) = self.measured.get_mut(&n).filter(|m| resize.is_none() && vm.out_of_frame() && !m.waited) {
+            (m.waited, self.moved) = (true, true);
+            return Some(m.size);
+        }
+        if self.judged.get(&user).is_some_and(|(seen, ..)| *seen != inputs) {
+            vm.feed(user, name, &inputs);
+        }
+        let size = vm.size(user, name, bytecode, &inputs, resize, &|| file.may_run(used.script));
+        if resize.is_none() {
+            let m = self.measured.entry(n).or_default();
+            (m.size, m.inputs, m.waited) = (size.unwrap_or_default(), inputs.clone(), false);
+        }
+        self.judged.insert(user, (inputs, false, false));
+        size
+    }
+
     /// What paint `c`'s ScriptedPathEffect (script use `i`) makes of the outline `verbs` (as
     /// `Drawn::verbs`), none where its script gives back nothing (or fails). It is asked again
     /// only where the outline or its inputs have changed; with the frame's time for scripts
@@ -2178,7 +2228,7 @@ impl Instance {
                 let b = self.lines[n as usize];
                 vec![Contour { pts: vec![pt(b[0], b[1]), pt(b[2], b[1]), pt(b[2], b[3]), pt(b[0], b[3])], closed: true }]
             }
-            t::SHAPE | t::IMAGE | t::MODEL | t::LAYOUT => self.contours(n, 0.25),
+            t::SHAPE | t::IMAGE | t::MODEL | t::LAYOUT | t::SCRIPTED_LAYOUT => self.contours(n, 0.25),
             // The box around every copy, from where the first stands.
             t::NESTED_ARTBOARD => {
                 let (mut w, mut h, mut any) = (0f32, 0f32, false);
@@ -2238,6 +2288,15 @@ impl Instance {
         self.laps.resize(ab.nodes.len(), 0.0);
         self.starts.clear();
         self.starts.resize(ab.nodes.len(), f32::INFINITY);
+        // A ScriptedLayout is the size its script measures.
+        // ponytail: not limited by the room its Layout has (Rive's measure is told it, and
+        // keeps to it where the Layout's size is known); pass the room in if a file needs it.
+        #[cfg(scripts)]
+        for &(n, i) in &ab.scripted {
+            if ab.nodes[n as usize].ty == t::SCRIPTED_LAYOUT {
+                self.sizes[n as usize] = self.script_size(n, i, None).unwrap_or_default();
+            }
+        }
         // Texts are measured by their lines: lay out the ones that changed (once: the
         // outlines are kept for drawing).
         for n in 0..ab.nodes.len() {
@@ -2569,6 +2628,15 @@ impl Instance {
             }
             let slot = &mut self.slots[t as usize];
             *(if down { &mut slot.1 } else { &mut slot.0 }) = at;
+        }
+        // And told the size it came to, where that changed.
+        #[cfg(scripts)]
+        for &(n, i) in &ab.scripted {
+            let size = self.sizes[n as usize];
+            if let Some(m) = self.measured.get_mut(&n).filter(|m| m.told != Some(size)) {
+                m.told = Some(size);
+                self.script_size(n, i, Some(size));
+            }
         }
     }
 
@@ -4774,8 +4842,11 @@ impl Instance {
                 out.push(Contour { pts: vec![pt(0.0, 0.0), pt(w, 0.0), pt(w, h), pt(0.0, h)], closed: true });
             }
             t::TEXT_NODE | t::RUN | t::TEXT_INPUT | t::CARET | t::SELECTION => geom::flatten(&self.geometry(n), &Mat::IDENTITY, tol, &mut out),
-            // A Layout's box, from its corner, at the size it came to.
-            t::LAYOUT => {
+            // (One that measured nothing takes no room.)
+            t::SCRIPTED_LAYOUT if self.sizes.get(n as usize).is_none_or(|s| *s == (0.0, 0.0)) => {}
+            // A Layout's box, from its corner, at the size it came to (a ScriptedLayout's, its
+            // script's measure).
+            t::LAYOUT | t::SCRIPTED_LAYOUT => {
                 let (w, h) = self.sizes.get(n as usize).copied().unwrap_or_default();
                 geom::flatten(&geom::rect(w, h, [self.f(n, p::RADIUS); 4]), &Mat::trs(w * 0.5, h * 0.5, 0.0, 1.0, 1.0), tol, &mut out);
             }
@@ -5020,7 +5091,7 @@ impl Instance {
             let [x0, y0, x1, y1] = self.lines[n as usize];
             return self.world[n as usize].invert().map(|inv| inv.apply(at)).is_some_and(|p| p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1);
         }
-        matches!(self.def().nodes[n as usize].ty, t::SHAPE | t::TEXT_NODE | t::IMAGE | t::MODEL | t::LAYOUT)
+        matches!(self.def().nodes[n as usize].ty, t::SHAPE | t::TEXT_NODE | t::IMAGE | t::MODEL | t::LAYOUT | t::SCRIPTED_LAYOUT)
             && self.world[n as usize].invert().is_some_and(|inv| geom::contains(&self.contours(n, 0.25), inv.apply(at)))
     }
 
@@ -5085,7 +5156,7 @@ impl Instance {
         let mut stack = vec![n];
         while let Some(n) = stack.pop() {
             let node = &self.def().nodes[n as usize];
-            if matches!(node.ty, t::ARTBOARD | t::SHAPE | t::TEXT_NODE | t::RUN | t::IMAGE | t::MODEL | t::LAYOUT | t::TEXT_INPUT) {
+            if matches!(node.ty, t::ARTBOARD | t::SHAPE | t::TEXT_NODE | t::RUN | t::IMAGE | t::MODEL | t::LAYOUT | t::TEXT_INPUT | t::SCRIPTED_LAYOUT) {
                 let mut cs = self.contours(n, 0.25);
                 geom::transform_contours(&mut cs, &self.world[n as usize]);
                 all.extend(cs);
