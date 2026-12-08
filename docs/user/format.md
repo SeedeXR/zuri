@@ -300,7 +300,11 @@ and can paint its own box:
   `"momentum": 0.5` lets it go on the way it was going and slow to rest (the number is
   in seconds: it goes as far again as its speed would take it in that long, and covers
   about two thirds of what is left in each such time; 0.5 is like a phone's list). It
-  stops at either end. `"snap": true` brings it to rest with a child at the Layout's
+  stops at either end, unless it is `elastic`: `"elastic": 0.66` (Rive's) lets a drag,
+  or its momentum, take it past an end, less and less (what is past the end, to that
+  power; 1 goes with the pointer), and let go it springs back; it bounces where it all
+  fits too, and its `scrollProgress` stays at 0 or 1 meanwhile (the wheel stops at the
+  ends). `"snap": true` brings it to rest with a child at the Layout's
   start: the child nearest to where it was let go, or with `momentum` to where it
   would have stopped (pages, a carousel). A press on it while it is still going stops
   it, and so does the wheel (a Layout that snaps comes to rest at its nearest child once
@@ -327,8 +331,9 @@ and can paint its own box:
   finger) is the scene's, nor is another button. The host reports, for every press, its
   release or the pointer leaving.
   Let go, the pointer is on what is under it again. Against an end of the list the
-  threshold is not spent: a press there that comes a little way back is still a press.
-- Not there: momentum and a spring at the ends; and a list inside a nested artboard
+  threshold is not spent: a press there that comes a little way back is still a press
+  (not on one that is `elastic`, which goes past it).
+- Not there: a list inside a nested artboard
   moves together with one around it that scrolls the same way, where the inner one
   should go first. A `scrolled` that is keyed is put back by the key every frame, and
   a press that goes along such a Layout is lost to what is in it. See

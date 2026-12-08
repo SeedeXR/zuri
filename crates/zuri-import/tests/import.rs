@@ -6916,15 +6916,18 @@ fn a_rive_gamepad_listener_comes_in_as_zuris() {
     let heard: Vec<_> = all(&source, "Listener").into_iter().filter(|l| l["event"] == "gamepad").collect();
     assert_eq!(
         heard,
-        [serde_json::json!({ "type": "Listener", "event": "gamepad", "target": "pad", "input": "x", "action": "set", "padValue": "axis", "padIndex": 0,
-            "children": [ { "type": "GamepadInput", "gamepad": "axis", "slot": 0 } ] })],
+        [
+            serde_json::json!({ "type": "Listener", "event": "gamepad", "target": "pad", "input": "x", "action": "set", "value": 0.0, "padValue": "axis", "padIndex": 0,
+            "children": [ { "type": "GamepadInput", "gamepad": "axis", "slot": 0 } ] })
+        ],
         "{source} {notes:?}"
     );
     // One that hears the pointer's enter too (114), and a second gamepad type: the button 3's
     // release (974: phase 2), and one of no phase (0, said). One gamepad Listener has both
-    // types' inputs; the pointer's sets `x` to the act's own value, said.
+    // types' inputs; the pointer's sets `x` to the act's own value (5), said.
     let mut more = objects.clone();
     more[9] = (114, vec![(224, U(1))]);
+    more[12] = (473, vec![(243, F(5.0))]);
     more.splice(12..12, [(973, vec![(965, U(17))]), (974, vec![(1021, U(0)), (1019, U(3)), (1020, U(2))]), (974, vec![(1021, U(0)), (1020, U(0))])]);
     let (source, notes) = import_bytes("pad.riv", &riv_bytes(7, &[], &more)).unwrap();
     zuri_import::build(&source, &assets()).unwrap();
@@ -6932,8 +6935,8 @@ fn a_rive_gamepad_listener_comes_in_as_zuris() {
     assert_eq!(
         heard,
         [
-            serde_json::json!({ "type": "Listener", "event": "enter", "target": "pad", "input": "x", "action": "set" }),
-            serde_json::json!({ "type": "Listener", "event": "gamepad", "target": "pad", "input": "x", "action": "set", "padValue": "axis", "padIndex": 0,
+            serde_json::json!({ "type": "Listener", "event": "enter", "target": "pad", "input": "x", "action": "set", "value": 5.0 }),
+            serde_json::json!({ "type": "Listener", "event": "gamepad", "target": "pad", "input": "x", "action": "set", "value": 5.0, "padValue": "axis", "padIndex": 0,
                 "children": [ { "type": "GamepadInput", "gamepad": "axis", "slot": 0 }, { "type": "GamepadInput", "gamepad": "button", "slot": 3, "phase": "up" } ] }),
         ],
         "{source} {notes:?}"

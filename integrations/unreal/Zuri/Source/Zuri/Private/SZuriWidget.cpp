@@ -228,7 +228,7 @@ static int32 GamepadButton(const FKey& Key)
 	return Index ? *Index : -1;
 }
 
-FReply SZuriWidget::Gamepad(int32 User, bool bAxis, int32 Index, float Value)
+FReply SZuriWidget::Gamepad(int32 User, bool bAxis, int32 Index, float Value, int32 AlsoButton)
 {
 	if (!Instance)
 	{
@@ -244,20 +244,37 @@ FReply SZuriWidget::Gamepad(int32 User, bool bAxis, int32 Index, float Value)
 		Held = &Gamepads.Add(User);
 	}
 	// (One at rest that comes to rest is not sent: a button let go after the widget sent it back to rest on a focus
-	// lost, or pressed before the widget had the focus, is not let go twice.)
-	const int32 Code = bAxis ? -1 - Index : Index;
-	if (Value == 0.0f && !Held->Contains(Code))
+	// lost, or pressed before the widget had the focus, is not let go twice. A button that is the same, AlsoButton,
+	// goes in the same update: both are taken in before either is heard.)
+	TArray<bool> Axis;
+	TArray<int32> Indexes, Codes;
+	for (const TPair<bool, int32> Change : { TPair<bool, int32>(bAxis, Index), TPair<bool, int32>(false, AlsoButton) })
+	{
+		const int32 Code = Change.Key ? -1 - Change.Value : Change.Value;
+		if (Change.Value >= 0 && (Value != 0.0f || Held->Contains(Code)))
+		{
+			Axis.Add(Change.Key);
+			Indexes.Add(Change.Value);
+			Codes.Add(Code);
+		}
+	}
+	if (Codes.IsEmpty())
 	{
 		return FReply::Unhandled();
 	}
-	const bool bHeard = Instance->GamepadUpdate(User, { bAxis }, { Index }, { Value });
-	if (Value != 0.0f)
+	TArray<float> Values;
+	Values.Init(Value, Codes.Num());
+	const bool bHeard = Instance->GamepadUpdate(User, Axis, Indexes, Values);
+	for (const int32 Code : Codes)
 	{
-		Held->Add(Code, bHeard);
-	}
-	else
-	{
-		Held->Remove(Code);
+		if (Value != 0.0f)
+		{
+			Held->Add(Code, bHeard);
+		}
+		else
+		{
+			Held->Remove(Code);
+		}
 	}
 	// (What a listener hears, down or up, is the scene's; the rest is Slate's, to move its focus with, as a key none hears.)
 	return bHeard ? FReply::Handled() : FReply::Unhandled();
@@ -281,9 +298,7 @@ FReply SZuriWidget::OnAnalogValueChanged(const FGeometry& MyGeometry, const FAna
 	{
 		// (And as axes 4 and 5, as Rive's standard gamepad has them too.)
 		const bool bLeft = Key == EKeys::Gamepad_LeftTriggerAxis;
-		const bool bAxisHeard = Gamepad(User, true, bLeft ? 4 : 5, Value).IsEventHandled();
-		const FReply Button = Gamepad(User, false, bLeft ? 6 : 7, Value);
-		return bAxisHeard ? FReply::Handled() : Button;
+		return Gamepad(User, true, bLeft ? 4 : 5, Value, bLeft ? 6 : 7);
 	}
 	return FReply::Unhandled();
 }

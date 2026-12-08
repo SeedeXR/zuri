@@ -5,6 +5,41 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 10:38:58 - Session 5 (continued): layout gaps, stage 1 (a spring at the ends)
+
+**Owner's choice** after gamepad listeners (all four stages on main, bf30ff0): the layout gaps.
+Rive's scrolling read at rive-runtime 717dc5b (`src/constraints/scrolling/`, copies in
+`target/scratch/rive-src/scroll/`, never committed; target/ was wiped meanwhile, so they may be
+gone). Found: none of Rive's ScrollConstraint is imported yet (stage 2). Stages in `memory/todo.md`.
+
+**Done.** `elastic` on a Layout (schema 225; Rive's ElasticScrollPhysics' elasticFactor): a drag
+past an end shows what is past it to that power (`give`; its inverse where a press takes hold
+again, so nothing jumps); let go past an end it glides back at Rive's 15 a second (`SPRING`);
+momentum may carry it past an end by what it would have gone past, to that power, then back (the
+glide chained in `step`); one that all fits bounces too (`scrolls`); while it is held or going,
+the layout pass leaves it past its end (`stretched`), and `scrollProgress` stays at 0 or 1. The
+wheel still stops at the ends. `geom::pow`: x^e by fitted log2 and exp2 polynomials (5e-5),
+because libm's pow costs the lite 790 bytes (forms measured: no power 94,048; `geom::pow`
+94,237; `f32::powf` 94,836; `f64::powf` 95,192): `LITE_LIMIT` 94,500.
+
+**Reviews.** Ponytail: four trims taken (one tuple slot, the pow test in `mod tests`, the
+test's helpers). Code review (high), all taken: a press on one springing back took its speed from
+where the pointer would have it, so a quick tap flung it (the pace starts where it shows); one
+let go of past an end but thrown into its content went there at the spring's pace (only the way
+back to an end is quick); the wheel moved a held Layout's grip by what it showed, not by where
+the pointer would have it. From stage 4 of the gamepads: a listener that hears a gamepad and
+something else lost its own value on the other Listener (`changed` keeps it now; the test's
+bindable has 5). Unreal's widget: a trigger's axis and button are one update (both taken in
+before either is heard). Docs: `docs/parity.md`, the `scroll` ponytail comment.
+
+**Verified.** `features.rs: an_elastic_layout_goes_past_its_ends_and_springs_back` (past the start
+by the root of 8, held there, back, caught on the way, momentum past the end by the root of 42 and
+back, one that fits, not elastic unchanged, the three review cases); mutants: no `stretched` skip,
+no bounce where it fits, no inverse at a press, the pace from the grip, the spring's pace into the
+content, the wheel's shown difference: each fails. `geom::tests::pow_is_near_powf`.
+
+---
+
 ## 2026-12-08 03:29:05 - Session 5 (continued): gamepad listeners, stage 4 (the importer)
 
 **Done.** `riv.rs`: a listener's ListenerInputTypeGamepad (973) is heard (17); all of a

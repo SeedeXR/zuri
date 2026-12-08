@@ -797,6 +797,23 @@ pub fn numbers(text: &str) -> Option<Vec<f32>> {
     }
 }
 
+/// `x` to the power `e`, for an `x` above 0 (0 else), to a few parts in a hundred thousand
+/// (where `e` is 2 or less): log2 and exp2 by short polynomials, fitted on their ranges. `f32::powf` brings libm's `pow` into the lite wasm, 790 bytes.
+// ponytail: near enough for a scroll's give past its ends; `f32::powf` where exact matters.
+pub(crate) fn pow(x: f32, e: f32) -> f32 {
+    if x.is_nan() || x <= 0.0 {
+        return 0.0;
+    }
+    // log2: the exponent, and the mantissa (1 to 2) by a quintic of what is past 1.
+    let bits = x.to_bits();
+    let t = f32::from_bits(bits & 0x007f_ffff | 0x3f80_0000) - 1.0;
+    let log = ((bits >> 23) & 0xff) as f32 - 127.0 + t * (1.441_88 + t * (-0.708_865_2 + t * (0.415_245_56 + t * (-0.193_516_52 + t * 0.045_268_29))));
+    // exp2: the whole part into the exponent, the rest by a quartic.
+    let y = within(e * log, -126.0, 127.0);
+    let (i, f) = (y.floor(), y - y.floor());
+    f32::from_bits(((i as i32 + 127) as u32) << 23) * (1.0 + f * (0.693_044 + f * (0.241_282_7 + f * (0.052_240_9 + f * 0.013_426_55))))
+}
+
 /// `v` kept within `lo..=hi`, for a bound that is computed. `f32::clamp` does the same,
 /// but panics on reversed bounds with a message that formats floats: with a constant
 /// bound that is compiled away, with a computed one it brings 17 KB into the wasm.
@@ -871,6 +888,17 @@ pub(crate) fn sort_keyed(v: &mut [(f32, u32)]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pow_is_near_powf() {
+        for x in [1e-3f32, 0.5, 1.0, 2.0, 8.0, 42.0, 300.0, 1e5] {
+            for e in [0.1f32, 0.5, 0.66, 1.0, 1.5, 2.0] {
+                let (got, want) = (pow(x, e), x.powf(e));
+                assert!((got - want).abs() <= want * 5e-5, "{x}^{e}: {got} for {want}");
+            }
+        }
+        assert_eq!(pow(0.0, 0.5), 0.0);
+    }
 
     #[test]
     fn exp2_agrees_with_the_math_library() {

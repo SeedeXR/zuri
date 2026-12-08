@@ -4837,6 +4837,116 @@ fn a_layout_let_go_of_goes_on_and_snaps() {
 }
 
 #[test]
+fn an_elastic_layout_goes_past_its_ends_and_springs_back() {
+    // The list of `a_layout_let_go_of_goes_on_and_snaps` (55 to scroll), `elastic` at 0.5: what
+    // is past an end shows as its square root.
+    let row = r##"{ "type": "Shape", "children": [ { "type": "Rectangle", "width": 50, "height": 20 }, { "type": "Fill", "color": "#00ff00" } ] }"##;
+    let source = |list: &str| {
+        format!(
+            r##"{{ "type": "Artboard", "width": 80, "height": 120, "children": [
+              {{ "type": "ViewModel", "name": "vm", "children": [ {{ "type": "Property", "name": "pos", "valueType": "number" }}, {{ "type": "Property", "name": "part", "valueType": "number" }} ] }},
+              {{ "type": "Layout", "name": "list", "x": 10, "y": 10, "width": 60, "height": 50, "padding": 5, "gap": 5, "flow": "column", "scroll": true, "elastic": 0.5, {list} "children": [
+                {{ "type": "Bind", "source": "pos", "property": "scrolled", "direction": "twoWay" }},
+                {{ "type": "Bind", "source": "part", "property": "scrollProgress", "direction": "twoWay" }}, {row}, {row}, {row}, {row} ] }} ] }}"##
+        )
+    };
+    let start = |source: &str| {
+        let mut inst = play(&load(source));
+        drop(pixels(&mut inst)); // drawn once: the pointer is placed by the last view
+        inst
+    };
+    let drag = |inst: &mut Instance, to: [f32; 2]| {
+        inst.pointer(Pointer::Down, 30.0, 50.0);
+        inst.advance(0.0);
+        for y in to {
+            inst.pointer(Pointer::Move, 30.0, y);
+            inst.advance(0.1);
+        }
+    };
+    let pos = |inst: &Instance| inst.number("pos").unwrap();
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+    let rest = |inst: &mut Instance| {
+        let steps = (0..40).take_while(|_| inst.advance(1.0)).count();
+        (pos(inst), steps < 40)
+    };
+
+    // Pulled down 16 (8 of them the threshold): 8 past its start shows as the root of 8; what
+    // part of the way it has gone stays at 0.
+    let mut inst = start(&source(""));
+    drag(&mut inst, [60.0, 66.0]);
+    assert!(near(pos(&inst), -(8f32).sqrt()) && inst.number("part") == Some(0.0), "{}", pos(&inst));
+    // Held, it stays there; let go, it springs back, quickly.
+    inst.advance(0.5);
+    assert!(near(pos(&inst), -(8f32).sqrt()), "{}", pos(&inst));
+    inst.pointer(Pointer::Up, 30.0, 66.0);
+    inst.advance(0.05);
+    let between = pos(&inst);
+    assert!(between > -(8f32).sqrt() && between < -0.5, "{between}");
+    // Pressed again on its way, it stops where it is; taken on, from there as the pointer would have it.
+    inst.pointer(Pointer::Down, 30.0, 50.0);
+    inst.advance(0.5);
+    assert_eq!(pos(&inst), between);
+    inst.pointer(Pointer::Move, 30.0, 64.0);
+    inst.advance(0.0);
+    assert!(near(pos(&inst), -(between * between + 6.0).sqrt()), "{}", pos(&inst));
+    inst.pointer(Pointer::Up, 30.0, 64.0);
+    assert_eq!(rest(&mut inst), (0.0, true));
+
+    // With `momentum`, flicked toward its end (130 a second, 32 along: 65 more in half a second,
+    // 42 past the end): out to the root of that past it, then back.
+    let mut inst = start(&source(r#""momentum": 0.5,"#));
+    drag(&mut inst, [30.0, 10.0]);
+    assert_eq!(pos(&inst), 32.0);
+    inst.pointer(Pointer::Up, 30.0, 10.0);
+    let most = (0..200).map(|_| (inst.advance(0.02), pos(&inst)).1).fold(0f32, f32::max);
+    assert!(near(most, 55.0 + (42f32).sqrt()) && inst.number("part") == Some(1.0), "{most}");
+    assert_eq!(rest(&mut inst), (55.0, true));
+    // With `momentum`: caught on its way back and let go at once, it is not thrown (its speed is
+    // from where it shows); turned back in from past its start (from the root of 8 to 2 in a
+    // tenth of a second: 8.28 a second), it goes on into its content at its momentum's pace,
+    // not at the spring's.
+    let mut inst = start(&source(r#""momentum": 0.5,"#));
+    drag(&mut inst, [60.0, 66.0]);
+    inst.pointer(Pointer::Up, 30.0, 66.0);
+    inst.advance(0.02);
+    inst.pointer(Pointer::Down, 30.0, 50.0);
+    inst.advance(1.0 / 60.0);
+    inst.pointer(Pointer::Up, 30.0, 50.0);
+    assert_eq!(rest(&mut inst), (0.0, true));
+    let mut inst = start(&source(r#""momentum": 0.5,"#));
+    drag(&mut inst, [60.0, 66.0]);
+    inst.pointer(Pointer::Move, 30.0, 62.0);
+    inst.advance(0.1);
+    assert!(near(pos(&inst), -2.0), "{}", pos(&inst));
+    inst.pointer(Pointer::Up, 30.0, 62.0);
+    inst.advance(0.1);
+    assert!(pos(&inst) < -1.0, "{}", pos(&inst));
+    let (at, settled) = rest(&mut inst);
+    assert!(settled && near(at, -2.0 + (8f32.sqrt() - 2.0) * 5.0), "{at}");
+    // The wheel turned while it is held past its start: the pointer goes on from where the
+    // wheel left it (10 in, 7.17 along), not from where it would have had it.
+    let mut inst = start(&source(""));
+    drag(&mut inst, [60.0, 66.0]);
+    assert!(inst.wheel(30.0, 40.0, 0.0, 10.0));
+    inst.advance(0.0);
+    assert!(near(pos(&inst), 10.0 - 8f32.sqrt()), "{}", pos(&inst));
+    inst.pointer(Pointer::Move, 30.0, 67.0);
+    inst.advance(0.0);
+    assert!(near(pos(&inst), 9.0 - 8f32.sqrt()), "{}", pos(&inst));
+    inst.pointer(Pointer::Up, 30.0, 67.0);
+    // Where it all fits (a box 200 tall), it bounces too.
+    let mut inst = start(&source("").replace(r#""height": 50,"#, r#""height": 200,"#));
+    drag(&mut inst, [60.0, 66.0]);
+    assert!(near(pos(&inst), -(8f32).sqrt()), "{}", pos(&inst));
+    inst.pointer(Pointer::Up, 30.0, 66.0);
+    assert_eq!(rest(&mut inst), (0.0, true));
+    // Not elastic: it stops at the end, as it always did.
+    let mut inst = start(&source(r#""momentum": 0.5,"#).replace(r#""elastic": 0.5, "#, ""));
+    drag(&mut inst, [60.0, 66.0]);
+    assert_eq!(pos(&inst), 0.0);
+}
+
+#[test]
 fn a_listener_moves_an_object_to_the_pointer() {
     // `knob` is 10 by 10 at (20, 20) in `track`, which is at (10, 0) and twice the size: on the
     // artboard it is 20 by 20 about (50, 40). A `drag` Listener on it moves it with the

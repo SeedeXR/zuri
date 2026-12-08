@@ -4061,7 +4061,9 @@ impl<'a> Riv<'a> {
             if !matches!(kind, "number" | "bool") {
                 return Vec::new();
             }
-            let mut said = vec![("input", json!(name)), ("action", json!("set")), ("padValue", json!(pad))];
+            // (With its own value: what else the listener hears sets that.)
+            let own = if kind == "number" { num(bindable.f("propertyValue", 0.0)) } else { json!(bindable.u("propertyValue", 0)) };
+            let mut said = vec![("input", json!(name)), ("action", json!("set")), ("value", own), ("padValue", json!(pad))];
             said.extend((pad != "changed").then(|| ("padIndex", json!(does.u("inputValueIndex", 0)))));
             return said;
         }
