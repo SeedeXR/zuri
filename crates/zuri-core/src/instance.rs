@@ -355,6 +355,10 @@ pub struct Instance {
     /// What each ScriptedNode's script drew this frame, by node.
     #[cfg(scripts)]
     pub(crate) drawn: std::collections::HashMap<u32, Vec<crate::script::Drawn>>,
+    /// Per Fill or Stroke with a ScriptedPathEffect: the outline its script was last given,
+    /// and what it made of it (as `Drawn::verbs`).
+    #[cfg(scripts)]
+    effected: std::collections::HashMap<u32, (Vec<f32>, Option<Vec<f32>>)>,
     /// Per Bind with a script: whether its script's work was put off in the frame before (a
     /// frame's time for scripts spent): it goes first in this one, whatever is spent.
     #[cfg(scripts)]
@@ -503,6 +507,8 @@ impl Instance {
             judged: std::collections::HashMap::new(),
             #[cfg(scripts)]
             drawn: std::collections::HashMap::new(),
+            #[cfg(scripts)]
+            effected: std::collections::HashMap::new(),
             #[cfg(scripts)]
             waited: ab.binds.iter().map(|_| false).collect(),
             time: 0.0,
@@ -1730,6 +1736,36 @@ impl Instance {
             self.drawn.insert(n, drawn);
         }
         any
+    }
+
+    /// What paint `c`'s ScriptedPathEffect (script use `i`) makes of the outline `verbs` (as
+    /// `Drawn::verbs`), none where its script gives back nothing (or fails). It is asked again
+    /// only where the outline or its inputs have changed; with the frame's time for scripts
+    /// spent, it keeps what it made last, and is asked the next frame whatever is spent.
+    #[cfg(scripts)]
+    pub(crate) fn effect_of(&mut self, c: u32, i: usize, verbs: Vec<f32>) -> Option<Vec<f32>> {
+        use crate::script::Scripts;
+        let file = self.file.clone();
+        let ab = &file.artboards[self.ab];
+        let (used, bytecode) = ab.uses.get(i).and_then(|used| Some((used, file.scripts.get(&used.script)?)))?;
+        let (name, user, inputs) = (file.objects[used.script as usize].str(p::NAME).unwrap_or("script"), ab.binds.len() + i, self.script_inputs(&used.inputs));
+        // (By the bits: an outline with a NaN in it is the same outline.)
+        let same = |given: &[f32]| given.iter().map(|n| n.to_bits()).eq(verbs.iter().map(|n| n.to_bits()));
+        let kept = self.effected.get(&c);
+        if let Some((_, made)) = kept.filter(|(given, _)| same(given) && self.judged.get(&user).is_some_and(|(seen, ..)| *seen == inputs)) {
+            return made.clone();
+        }
+        let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
+        if let (Some((_, made)), Some((.., waited))) = (kept, self.judged.get_mut(&user)) {
+            if vm.out_of_frame() && !*waited {
+                (*waited, self.dirty) = (true, true);
+                return made.clone();
+            }
+        }
+        let made = vm.effect(user, name, bytecode, &inputs, &verbs, &|| file.may_run(used.script));
+        self.judged.insert(user, (inputs, false, false));
+        self.effected.insert(c, (verbs, made.clone()));
+        made
     }
 
     /// How far a Key, or a Transition's fade, eased by script use `i` has gone at `t` (0 to 1):

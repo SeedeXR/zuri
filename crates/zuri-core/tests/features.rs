@@ -6637,6 +6637,63 @@ fn a_scripted_node_draws_what_its_script_draws() {
 
 #[cfg(scripts)]
 #[test]
+fn a_path_effect_paints_what_its_script_makes_of_the_outline() {
+    // `shift` moves the outline `dx` (its input, 20) to the right each time it is asked: the
+    // square (10 to 20) is painted 30 to 40, and stays there, its outline the same, a frame on.
+    let code = serde_json::to_string(
+        r#"return function(context) return {
+          update = function(self, path)
+            self.asked = (self.asked or 0) + 1
+            local moved, c, i = Path.new(), path.cmds, 1
+            while i <= #c do
+              local verb = c[i]
+              if verb == 4 then moved:close() i += 1
+              else
+                local at = Vector.xy(c[i + 1] + self.dx * self.asked, c[i + 2])
+                if verb == 0 then moved:moveTo(at) else moved:lineTo(at) end
+                i += 3
+              end
+            end
+            return moved
+          end } end"#,
+    )
+    .unwrap();
+    let shape = |effects: &str| {
+        format!(
+            r##"{{ "type": "ScriptAsset", "name": "shift", "code": {code} }},
+            {{ "type": "Artboard", "width": 50, "height": 30, "children": [ {{ "type": "Shape", "x": 15, "y": 15, "children": [
+              {{ "type": "Rectangle", "width": 10, "height": 10 }}, {{ "type": "Fill", "color": "#ff0000", "children": [ {effects} ] }} ] }} ] }}"##
+        )
+    };
+    let effect = r#"{ "type": "ScriptedPathEffect", "script": "shift", "children": [ { "type": "ScriptInput", "name": "dx", "value": 20 } ] }"#;
+    let mut inst = play(&load(&shape(effect)));
+    let px = pixels(&mut inst);
+    assert_eq!((px(15, 15), px(35, 15)), ([0; 4], RED), "{:?}", inst.script_errors());
+    inst.advance(1.0);
+    let px = pixels(&mut inst);
+    assert_eq!((px(35, 15), px(45, 15)), (RED, [0; 4]), "{:?}", inst.script_errors());
+    // Given by a Property: set again where it changes, and the effect asked again (once).
+    let bound = shape(&effect.replace(r#""value": 20"#, r#""source": "dx""#)).replace(
+        r#""children": [ { "type": "Shape""#,
+        r#""children": [ { "type": "ViewModel", "children": [ { "type": "Property", "name": "dx", "valueType": "number", "value": 20 } ] }, { "type": "Shape""#,
+    );
+    let mut inst = play(&load(&bound));
+    assert_eq!(pixels(&mut inst)(35, 15), RED, "{:?}", inst.script_errors());
+    assert!(inst.set_number("dx", 5.0));
+    inst.advance(0.1);
+    let px = pixels(&mut inst);
+    assert_eq!((px(25, 15), px(35, 15), inst.script_errors()), (RED, [0; 4], vec![]));
+    // One that gives back nothing leaves the outline as it is; a paint has one.
+    let nothing = serde_json::to_string("return function(context) return { update = function(self, path) end } end").unwrap();
+    let mut inst = play(&load(&shape(effect).replace(&code, &nothing)));
+    assert_eq!(pixels(&mut inst)(15, 15), RED);
+    let two = json::compile(&format!(r#"{{ "zuri": 1, "children": [ {} ] }}"#, shape(&format!("{effect}, {effect}"))), &|_| unreachable!()).unwrap();
+    let refused = File::load(&format::write(&two, 0).unwrap()).err().expect("refused").to_string();
+    assert!(refused.contains("a Fill or Stroke has one ScriptedPathEffect"), "{refused}");
+}
+
+#[cfg(scripts)]
+#[test]
 fn a_script_eases_a_key_and_a_fade() {
     // `power` eases as t to its input `p` (2): `dot`'s x from 0 to 100 over a second goes a
     // quarter of the way by half of it.

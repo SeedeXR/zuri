@@ -7,7 +7,7 @@
 //! for what Luau does not interrupt. What a guest gives back is read as untrusted, and one
 //! that traps is done with: its instance's scripts stop.
 
-use super::{keep, Board, Drawn, In, Limits, Out, Value, ACT, CALL, COMPILE, DRAW, FEED, KEPT};
+use super::{keep, Board, Drawn, In, Limits, Out, Value, ACT, CALL, COMPILE, DRAW, EFFECT, FEED, KEPT};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
@@ -417,6 +417,25 @@ impl Vm {
         let mut drawn = Vec::new();
         self.exchange(out, Exchange::Drawn(&mut drawn));
         drawn
+    }
+
+    pub(crate) fn effect(
+        &mut self,
+        user: usize,
+        name: &str,
+        bytecode: &[u8],
+        inputs: &[(Arc<str>, Value)],
+        verbs: &[f32],
+        allowed: &dyn Fn() -> Result<(), &'static str>,
+    ) -> Option<Vec<f32>> {
+        let mut out = self.made(EFFECT, user, name, bytecode, inputs, allowed)?;
+        out.u32(verbs.len() as u32);
+        verbs.iter().for_each(|n| out.u32(n.to_bits()));
+        // (And its inputs each time, which it sets on its `self`.)
+        out.inputs(inputs);
+        let mut drawn = Vec::new();
+        self.exchange(out, Exchange::Drawn(&mut drawn));
+        drawn.pop().map(|d| d.verbs)
     }
 
     /// A request that calls `user`'s script, where the host lets it run: the bytecode and the

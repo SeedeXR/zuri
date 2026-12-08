@@ -318,7 +318,14 @@ sandbox a request of its own (`DRAW`) brings back what was drawn, no more than 4
 `runtime.test.mjs`). A VM holds about half a megabyte of its own (Luau's libraries, the
 context, the drawing globals), which a file's memory budget counts.
 
+Then a path effect (built 2026-12-09): a `ScriptedPathEffect` in a Fill or Stroke, whose
+`update(path)` is given the paint's outline (flattened, after its trim) as a `Path` and gives
+back the one painted (`draw.rs: effect`). As Rive's, it is asked again only where its input
+changed (the outline it was given, or its inputs: `Instance::effected` keeps both); in the
+sandbox a request of its own (`EFFECT`) (`features.rs:
+a_path_effect_paints_what_its_script_makes_of_the_outline`).
+
 Not yet: a script `into` a nested artboard or on a list's `count`, the host's own time
 limit, the hosts that run none (Unreal's Linux library, the mobile and WebGL builds), a
-drawing's gradients, clipping and transforms, a layout, a path effect, and the importer's answer
+drawing's gradients, clipping and transforms, a layout, and the importer's answer
 for a `.riv`'s scripts.

@@ -328,6 +328,9 @@ pub struct Artboard {
     /// Each ScriptedNode, and its script's use.
     #[cfg(any(scripts, feature = "json"))]
     pub scripted: Vec<(u32, usize)>,
+    /// Each Fill or Stroke with a ScriptedPathEffect, and its script's use.
+    #[cfg(any(scripts, feature = "json"))]
+    pub effects: Vec<(u32, usize)>,
     /// Names of the Events this artboard declares.
     pub events: Vec<String>,
     /// NestedArtboard nodes that point at an artboard, in node order.
@@ -704,6 +707,8 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         uses: Vec::new(),
         #[cfg(any(scripts, feature = "json"))]
         scripted: Vec::new(),
+        #[cfg(any(scripts, feature = "json"))]
+        effects: Vec::new(),
         events: kids(ab, t::EVENT_NODE).filter_map(|e| o(e).str(p::NAME)).map(String::from).collect(),
         nests: Vec::new(),
         order: Vec::new(),
@@ -882,19 +887,30 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
     // (What else runs a script: Keys, Conditions, Actions and Transitions, in the order they come.)
     #[cfg(any(scripts, feature = "json"))]
     let uses = std::cell::RefCell::new(Vec::<ScriptUse>::new());
-    // A ScriptedNode's script: what it draws.
+    // A ScriptedNode's script: what it draws; and a ScriptedPathEffect's: what its Fill's or
+    // Stroke's outline is (one to a paint).
     #[cfg(any(scripts, feature = "json"))]
     {
-        let drawing: Vec<(u32, u32)> =
-            out.nodes.iter().enumerate().filter(|(_, node)| node.ty == t::SCRIPTED_NODE).map(|(n, node)| (n as u32, node.obj)).collect();
-        for (n, obj) in drawing {
+        let scripted = |node: &&NodeDef| matches!(node.ty, t::SCRIPTED_NODE | t::SCRIPTED_PATH_EFFECT);
+        let drawing: Vec<(u32, u32, u16)> =
+            out.nodes.iter().enumerate().filter(|(_, node)| scripted(node)).map(|(n, node)| (n as u32, node.obj, node.ty)).collect();
+        for (n, obj, ty) in drawing {
             let Some(script) = o(obj).uint(p::SCRIPT).filter(|r| objects.get(*r as usize).is_some_and(|s| s.type_key == t::SCRIPT_ASSET)) else {
-                bail!("{}: a ScriptedNode's 'script' names a ScriptAsset", describe(objects, obj as usize));
+                bail!("{}: its 'script' names a ScriptAsset", describe(objects, obj as usize));
             };
-            let inputs = inputs_of(obj, true, &["init", "advance", "draw", "update"], &out.vm)?;
+            let methods: &[&str] = if ty == t::SCRIPTED_NODE { &["init", "advance", "draw", "update"] } else { &["init", "update"] };
+            let inputs = inputs_of(obj, true, methods, &out.vm)?;
             let mut uses = uses.borrow_mut();
             uses.push(ScriptUse { script: script as u32, inputs });
-            out.scripted.push((n, uses.len() - 1));
+            if ty == t::SCRIPTED_NODE {
+                out.scripted.push((n, uses.len() - 1));
+                continue;
+            }
+            let paint = out.nodes[n as usize].parent;
+            if out.effects.iter().any(|e| e.0 == paint) {
+                bail!("{}: a Fill or Stroke has one ScriptedPathEffect", describe(objects, obj as usize));
+            }
+            out.effects.push((paint, uses.len() - 1));
         }
     }
     // An eased by a script (interp 6): its `transform(t)`, its use's place in `ease[0]`. (A

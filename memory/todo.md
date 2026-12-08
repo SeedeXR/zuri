@@ -79,7 +79,9 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   `Runtime.open` / `Runtime.scripts()`), the editor's preview too. Stage 4 in parts: (4a, in since
   2026-12-09: `a_scripted_node_draws_what_its_script_draws`) a node that draws (`ScriptedNode`:
   paths filled or stroked in a color; left: gradients, blend modes, clips, save/restore/transform,
-  pictures, text); (4b) a layout (`measure`, `resize`); (4c) a path effect (`update(path)`).
+  pictures, text); (4b) a layout (`measure`, `resize`); (4c, in since 2026-12-09:
+  `a_path_effect_paints_what_its_script_makes_of_the_outline`) a path effect
+  (`ScriptedPathEffect`, `update(path)`; left: with Text faded letter by letter).
 - Text input on phones and with input methods (the owner's choice, 2026-12-08), in stages: (1, in
   since 2026-12-08: web `browser.mjs`, `examples/field.json`) the web player's hidden text box
   (a `<textarea>` that has the page's focus while a TextInput has the scene's: `input`, a

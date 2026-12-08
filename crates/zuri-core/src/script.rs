@@ -51,7 +51,7 @@ pub struct Board {
 /// points' coordinates (0 move, 1 line, 2 quad, 3 cubic, 4 close), and its paint: filled or
 /// stroked, its color (0xAARRGGBB), the stroke's thickness, cap and join (0 butt or miter, 1
 /// round, 2 square or bevel).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Drawn {
     pub verbs: Vec<f32>,
     pub stroke: bool,
@@ -63,7 +63,7 @@ pub struct Drawn {
 
 /// The most paths a draw gives (the rest are left out), and the most numbers in one path.
 pub const DRAWN: usize = 4096;
-const VERBS: usize = 1 << 18;
+pub(crate) const VERBS: usize = 1 << 18;
 
 /// The Luau that gives scripts `Vector`, `Path` and `Paint` (Rive's shape: `Vector.xy(x, y)`;
 /// `Path.new()`, its `moveTo`, `lineTo`, `quadTo`, `cubicTo`, `close` and `reset`; `Paint.new()`
@@ -571,6 +571,42 @@ impl Vm {
         })
     }
 
+    /// What `user`'s path effect makes of a paint's outline (`verbs`, as `Drawn::verbs`): its
+    /// `update(path)` gives back a `Path`, whose verbs these are (no more than `VERBS`); none
+    /// where it gives back no Path, or fails (the outline is then left as it is).
+    pub(crate) fn effect(
+        &mut self,
+        user: usize,
+        name: &str,
+        bytecode: &[u8],
+        inputs: &[(Arc<str>, Value)],
+        verbs: &[f32],
+        allowed: &dyn Fn() -> std::result::Result<(), &'static str>,
+    ) -> Option<Vec<f32>> {
+        let this = self.this(user, name, bytecode, inputs, allowed)?;
+        self.timed();
+        let out = (|| {
+            // (Its inputs are set on its `self` each time: its `update` is the effect, not
+            // called by `feed`.)
+            for (field, value) in inputs {
+                this.set(&**field, self.luau(value)?)?;
+            }
+            let Some(update) = this.get::<Option<Function>>("update")? else { return Ok(None) };
+            let path = self.lua.create_table()?;
+            path.set("cmds", self.lua.create_sequence_from(verbs.iter().map(|n| f64::from(*n)))?)?;
+            path.set_metatable(self.lua.globals().get::<Option<Table>>("Path")?)?;
+            let Some(back) = update.call::<Option<Table>>((this, path))? else { return Ok(None) };
+            let cmds = back.get::<Table>("cmds")?;
+            Ok(Some(cmds.sequence_values::<f64>().take(VERBS).map(|n| n.map(|n| n as f32)).collect::<mlua::Result<Vec<f32>>>()?))
+        })();
+        self.counted();
+        out.unwrap_or_else(|e: mlua::Error| {
+            let off = self.timed_out(user);
+            self.said(format!("{name}: update: {e}{off}"));
+            None
+        })
+    }
+
     /// Sets `user`'s inputs, which have changed, on its `self`, where it has been made, and
     /// calls its `update`.
     pub(crate) fn feed(&mut self, user: usize, name: &str, inputs: &[(Arc<str>, Value)]) {
@@ -636,6 +672,13 @@ pub fn serve(request: &[u8]) -> Vec<u8> {
             board.writes.iter().for_each(|(field, value)| (out.str(field), out.value(Some(value))).1);
             out.u32(board.fired.len() as u32);
             board.fired.iter().for_each(|field| out.str(field));
+        } else if op == EFFECT {
+            let (bytecode, _) = (r.bytes(), r.inputs());
+            let verbs: Vec<f32> = (0..r.u32().min(VERBS as u32)).map(|_| f32::from_bits(r.u32())).collect();
+            let inputs = r.inputs();
+            let made = vm.effect(user, name, bytecode, &inputs, &verbs, &|| Ok(()));
+            out.value(None);
+            out.drawn(&made.map(|verbs| Drawn { verbs, ..Drawn::default() }).into_iter().collect::<Vec<_>>());
         } else if op == DRAW {
             let (bytecode, inputs) = (r.bytes(), r.inputs());
             let seconds = f32::from_bits(r.u32());
@@ -662,6 +705,7 @@ const CALL: u8 = 1;
 const FEED: u8 = 2;
 const ACT: u8 = 3;
 const DRAW: u8 = 4;
+const EFFECT: u8 = 5;
 
 /// What the host and the guest send each other: numbers little-endian; a string, or bytes,
 /// after its length (4 bytes); a value after its kind (0 none, 1 number, 2 bool, 3 text).

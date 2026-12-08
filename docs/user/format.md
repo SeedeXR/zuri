@@ -255,6 +255,17 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   an outline of its own (what it draws is not hit by the pointer, shields none as `opaque`,
   and takes no room in a Layout).
 
+- A **ScriptedPathEffect** in a Fill or a Stroke (one to a paint) changes the outline it
+  paints, as Rive's scripted path effect: its script's `update(self, path)` is given the
+  outline (after the paint's trim, before a dash) as a `Path` whose `cmds` are its verbs (0
+  `moveTo` x y, 1 `lineTo` x y, 4 `close`; curves come as the lines they are painted with),
+  and gives back the `Path` that is painted (as a ScriptedNode's). Given nothing back, or
+  failing, or an outline of more than 2^18 numbers, the outline is painted as it is. It is
+  asked again only where the outline or its inputs have changed (its inputs are set on its
+  `self` each time; its `update` is the effect). Its `ScriptInput` children are its inputs (not named `init` or
+  `update`). A build that runs no scripts paints the outline as it is; a runtime from before
+  2026-12-09 skips it. Not yet: with a Text whose letters fade one by one, it is left out.
+
 ## Layout
 
 A **Layout** arranges what is inside it in a row or a column, like a CSS flex container,

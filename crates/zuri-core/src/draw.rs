@@ -459,6 +459,17 @@ impl Instance {
                     }
                 }
             }
+            // A script's path effect works on what is left of the outline (before a dash), where
+            // it is painted as one.
+            // ponytail: Text whose letters fade one by one paints without it; give each piece a
+            // cache of its own if a file needs both.
+            #[cfg(scripts)]
+            let whole = matches!(pieces, [(0, to, _)] if *to == local.len());
+            #[cfg(scripts)]
+            let (cut, trimmed) = match whole.then(|| self.effect(ab, c, if cut { &trimmed } else { &local }, tol)).flatten() {
+                Some(made) => (true, made),
+                None => (cut, trimmed),
+            };
             // ponytail: a trim that goes round past a closed path's start leaves it in two
             // pieces, which a Fill fills closed each by itself; Rive's joins them into one (as
             // its stroke does): join them in `geom::trim` if a file trims a fill so.
@@ -494,6 +505,27 @@ impl Instance {
                 r.fill(px, &outline, rule, &source.paint(), opacity, blend, feather, inner);
             }
         }
+    }
+
+    /// What paint `c`'s ScriptedPathEffect makes of `path`, the outline it paints
+    /// (`Instance::effect_of`): none where it has none, or its script gives back nothing. An
+    /// outline of more than `VERBS` numbers is painted as it is (in either build alike).
+    #[cfg(scripts)]
+    fn effect(&mut self, ab: &Artboard, c: u32, path: &[Contour], tol: f32) -> Option<Vec<Contour>> {
+        let i = ab.effects.iter().find(|e| e.0 == c)?.1;
+        let mut verbs = Vec::new();
+        for cs in path {
+            cs.pts.iter().enumerate().for_each(|(k, p)| verbs.extend([if k == 0 { 0.0 } else { 1.0 }, p.x, p.y]));
+            if cs.closed {
+                verbs.push(4.0);
+            }
+        }
+        if verbs.len() > crate::script::VERBS {
+            return None;
+        }
+        let mut cs = Vec::new();
+        geom::flatten(&drawn_path(&self.effect_of(c, i, verbs)?), &Mat::IDENTITY, tol, &mut cs);
+        Some(cs)
     }
 
     /// What a Fill / Stroke paints with. `lb` is the local bounding box of the outline.

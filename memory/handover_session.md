@@ -5,6 +5,35 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 01:16:06 - Session 5 (continued): scripting past converters, stage 4c (a path effect)
+
+**Done.** A `ScriptedPathEffect` (type 67) in a Fill or Stroke, one to a paint, as Rive's
+scripted path effect: its `update(self, path)` is given the paint's outline (flattened, after its
+trim, before a dash) as a `Path` whose `cmds` are verbs (0 moveTo, 1 lineTo, 4 close) and gives
+back the `Path` painted; nothing back, a failure, or an outline over 2^18 numbers paints it as it
+is (`draw.rs: effect`). As Rive's, asked again only where the outline (by bits) or its inputs
+changed (`Instance::effect_of`, `effected`); with the frame's time for scripts spent it keeps
+what it made and asks for a frame. Its inputs are set on `self` at each call (its `update` is
+the effect, so `feed`, which calls `update()`, is not used for it); the sandbox gets them with
+each `EFFECT` request and answers as a `DRAW` does (one `Drawn`).
+
+**Reviews.** Ponytail, taken: the answer through `Exchange::Drawn` (no format of its own), the
+script half in instance.rs (no fields widened), one `cfg` let, early returns, no clippy allow.
+Declined: dropping the one-effect-to-a-paint check (a second would be ignored without a word;
+the file is refused instead). Code review (high), all taken: `feed` called `update()` with no
+path on an input's change (the test binds `dx` to a Property and changes it; a mutant that
+feeds fails it, and the isolated build failed it until the inputs went with each request); the
+effect only where one piece is the whole outline (a faded Text with one letter showing painted
+all its letters); `dirty` where it waited; the cap on the host so both builds see the same
+outline; the cache compared by bits (a NaN); this entry.
+
+**Verified.** `features.rs: a_path_effect_paints_what_its_script_makes_of_the_outline`, native
+and isolated (moved by its input, kept a frame on, asked again once when a bound input changes,
+nothing back paints the outline, two to a paint refused); mutants of the cache and of the call
+each fail it. Untested: the frame-spent wait, the size cap, the NaN compare, faded Text.
+
+---
+
 ## 2026-12-09 00:59:35 - Session 5 (continued): scripting past converters, stage 4a (a node that draws)
 
 **Done.** A `ScriptedNode` (type 66) draws what its script draws, as Rive's scripted drawable:
