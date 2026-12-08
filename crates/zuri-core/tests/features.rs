@@ -4837,6 +4837,75 @@ fn a_layout_let_go_of_goes_on_and_snaps() {
 }
 
 #[test]
+fn a_scroll_index_says_which_child_is_at_the_start() {
+    // The list of `a_layout_let_go_of_goes_on_and_snaps`: rows starting 0, 25, 50 and 75 along,
+    // 55 to scroll. `pos` is where it is, `idx` its `scrollIndex`, both ways.
+    let row = r##"{ "type": "Shape", "children": [ { "type": "Rectangle", "width": 50, "height": 20 }, { "type": "Fill", "color": "#00ff00" } ] }"##;
+    let file = load(&format!(
+        r##"{{ "type": "Artboard", "width": 80, "height": 120, "children": [
+          {{ "type": "ViewModel", "name": "vm", "children": [ {{ "type": "Property", "name": "pos", "valueType": "number" }}, {{ "type": "Property", "name": "idx", "valueType": "number" }} ] }},
+          {{ "type": "Layout", "name": "list", "x": 10, "y": 10, "width": 60, "height": 50, "padding": 5, "gap": 5, "flow": "column", "scroll": true, "children": [
+            {{ "type": "Bind", "source": "pos", "property": "scrolled", "direction": "twoWay" }},
+            {{ "type": "Bind", "source": "idx", "property": "scrollIndex", "direction": "twoWay" }}, {row}, {row}, {row}, {row} ] }} ] }}"##
+    ));
+    let mut inst = play(&file);
+    let at = |inst: &mut Instance, name: &str, value: f32| {
+        inst.set_number(name, value);
+        inst.advance(0.0);
+        inst.advance(0.0);
+        (inst.number("pos").unwrap(), inst.number("idx").unwrap())
+    };
+    // Read: halfway from the second row to the third is 1.5; at its end, a fifth of the way from the third.
+    assert_eq!(at(&mut inst, "pos", 37.5), (37.5, 1.5));
+    let (pos, idx) = at(&mut inst, "pos", 55.0);
+    assert!(pos == 55.0 && (idx - 2.2).abs() < 1e-5, "{idx}");
+    // Set: to a child's start, and between; past the last, no further than it can go.
+    assert_eq!(at(&mut inst, "idx", 1.0), (25.0, 1.0));
+    assert_eq!(at(&mut inst, "idx", 0.5), (12.5, 0.5));
+    let (pos, idx) = at(&mut inst, "idx", 3.0);
+    assert!(pos == 55.0 && (idx - 2.2).abs() < 1e-5, "{pos} {idx}");
+    // A row that wraps, two to a line, 30 to scroll: the second line starts with the third child (2), and
+    // halfway down it is halfway from that to the fifth (3).
+    let grid = load(&format!(
+        r##"{{ "type": "Artboard", "width": 80, "height": 120, "children": [
+          {{ "type": "ViewModel", "name": "vm", "children": [ {{ "type": "Property", "name": "pos", "valueType": "number" }}, {{ "type": "Property", "name": "idx", "valueType": "number" }} ] }},
+          {{ "type": "Layout", "name": "list", "width": 60, "height": 40, "gap": 5, "wrap": true, "scroll": true, "children": [
+            {{ "type": "Bind", "source": "pos", "property": "scrolled", "direction": "twoWay" }},
+            {{ "type": "Bind", "source": "idx", "property": "scrollIndex", "direction": "twoWay" }}, {cell}, {cell}, {cell}, {cell}, {cell}, {cell} ] }} ] }}"##,
+        cell = row.replace(r#""width": 50"#, r#""width": 25"#)
+    ));
+    let mut inst = play(&grid);
+    assert_eq!(at(&mut inst, "idx", 2.0), (25.0, 2.0));
+    assert_eq!(at(&mut inst, "pos", 12.5), (12.5, 1.0));
+    let source = |list: &str, first: &str| {
+        format!(
+            r##"{{ "type": "Artboard", "width": 80, "height": 120, "children": [
+              {{ "type": "ViewModel", "name": "vm", "children": [ {{ "type": "Property", "name": "pos", "valueType": "number" }}, {{ "type": "Property", "name": "idx", "valueType": "number" }} ] }},
+              {{ "type": "Layout", "name": "list", "x": 10, "y": 10, "width": 60, "height": 50, "padding": 5, "gap": 5, "flow": "column", "scroll": true, "children": [
+                {{ "type": "Bind", "source": "pos", "property": "scrolled", "direction": "twoWay" }}, {list}, {first}, {row}, {row}, {row} ] }} ] }}"##
+        )
+    };
+    let two_way = r#"{ "type": "Bind", "source": "idx", "property": "scrollIndex", "direction": "twoWay" }"#;
+    // A first row further in (all of it fitting a box 200 tall, in its middle): 0 at rest, not below.
+    let middle = source(two_way, row).replace(
+        r#""height": 50, "padding": 5, "gap": 5, "flow": "column","#,
+        r#""height": 200, "padding": 5, "gap": 5, "flow": "column", "justify": "center","#,
+    );
+    assert!(middle.contains("center"));
+    let mut inst = play(&load(&middle));
+    inst.advance(0.0);
+    assert_eq!(inst.number("idx"), Some(0.0));
+    // One placed `absolute` first counts: the first row is the second child.
+    let header = r#"{ "type": "Layout", "absolute": true, "width": 10, "height": 10 }"#;
+    let mut inst = play(&load(&source(two_way, &format!("{header}, {row}"))));
+    assert_eq!(at(&mut inst, "idx", 2.0), (25.0, 2.0));
+    // Bound one way, it is where its Property says: a drag or the wheel does not take it.
+    let mut inst = play(&load(&source(r#"{ "type": "Bind", "source": "idx", "property": "scrollIndex" }"#, row)));
+    drop(pixels(&mut inst));
+    assert!(!inst.wheel(30.0, 40.0, 0.0, 10.0));
+}
+
+#[test]
 fn a_scroll_bar_thumb_shows_how_far_and_how_much() {
     // A list 100 tall of four rows 50 tall (100 to scroll), and beside it a track 100 tall with
     // 10 of padding at the top and bottom, its thumb red: 80 to go in, as long as the half that

@@ -696,6 +696,22 @@ impl<'a> Riv<'a> {
                 let stroke = above(i).filter(|stroke| stroke.1.name() == "Stroke" && from.u("offsetIsPercentage", 0) == 0 && self.dashed(i))?.0;
                 return Some((stroke, "dashOffset", Turn::Negated));
             }
+            // A scroll constraint's are its content's, the Layout that scrolls, of the way it
+            // scrolls (Rive's offset is how far the content has moved: back; its percent, from 0
+            // to 1, is Zuri's progress).
+            ("ScrollConstraint", "scrollOffsetX" | "scrollOffsetY" | "scrollPercentX" | "scrollPercentY" | "scrollIndex") => {
+                let content = above(i).filter(|content| content.1.name() == "LayoutComponent")?.0;
+                // (Zuri's goes along its content's flow, down where a row wraps, as `scrolling` says.)
+                let style = self.style(content);
+                let row = style.is_some_and(|style| style.u("flexDirectionValue", 2) >= 2);
+                let axis = if row == style.is_some_and(|style| style.u("flexWrapValue", 0) != 0) { "Y" } else { "X" };
+                return match property {
+                    "scrollIndex" => Some((content, "scrollIndex", Turn::Same)),
+                    _ if !property.ends_with(axis) => None,
+                    _ if property.starts_with("scrollOffset") => Some((content, "scrolled", Turn::Negated)),
+                    _ => Some((content, "scrollProgress", Turn::Same)),
+                };
+            }
             // A constraint is a Constraint: what it says is its own, of the axis it copies.
             (kind, _) if CONSTRAINTS.contains(&kind) => {
                 // (The one axis a place or a size is copied on, or a turn's: Zuri's rate and
@@ -2905,7 +2921,7 @@ impl<'a> Riv<'a> {
             let (speed, friction) = (elastic.f("speedMultiplier", 1.0), elastic.f("friction", 8.0));
             match 2.0 * 60.0 * 0.16 * 0.16 * 0.1 * speed / friction {
                 momentum if momentum.is_finite() && friction > 0.0 => put(o, "momentum", num(momentum), 0.0),
-                _ => self.leave("scroll physics with no friction (it stops where it is let go)"),
+                _ => self.leave("scroll physics with no friction, or less (it stops where it is let go)"),
             }
             if from.u("snap", 0) != 0 {
                 o.insert("snap".into(), json!(true));

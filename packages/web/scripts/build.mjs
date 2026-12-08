@@ -99,7 +99,10 @@ mkdirSync(dist, { recursive: true });
 // an end): 94,380, 143 more than 94,237; CI's Windows build measures about 160 more. Raised
 // to 94,900 for a scroll bar's thumb (`scrollBar`, placed and sized in the layout pass): 94,512,
 // and 94,621 with its reviews' fixes (its margin, its own place, a thumb longer than its room).
-const LITE_LIMIT = 94_900; // bytes, brotli: a tripwire, not the budget (100 KB)
+// Raised to 95,300 for `scrollIndex` (the children's lines found, read and set in the layout
+// pass, 2026-12-08): 95,062 after its reviews (94,621 before it; brotli moves by about 150 with
+// the code's layout alone).
+const LITE_LIMIT = 95_300; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

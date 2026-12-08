@@ -221,9 +221,11 @@ pub struct Instance {
     slots: Vec<(f32, f32)>,
     sizes: Vec<(f32, f32)>,
     /// Per node, for a Layout that scrolls: how far it can go (what does not fit), and
-    /// the `scrollProgress` that its `scrolled` came to (another one there was set since).
+    /// the `scrollProgress` and `scrollIndex` that its `scrolled` came to (another one there
+    /// was set since).
     far: Vec<f32>,
     part: Vec<f32>,
+    index: Vec<f32>,
     /// Per node that a Layout places: where it starts along the way that Layout scrolls,
     /// from where its content starts (infinite for one that no Layout places).
     starts: Vec<f32>,
@@ -412,6 +414,7 @@ impl Instance {
             sizes: Vec::new(),
             far: Vec::new(),
             part: Vec::new(),
+            index: Vec::new(),
             starts: Vec::new(),
             drag: [None; 2],
             took: pt(0.0, 0.0),
@@ -619,6 +622,7 @@ impl Instance {
                     | p::DRAW_AT
                     | p::SCROLLED
                     | p::SCROLL_PROGRESS
+                    | p::SCROLL_INDEX
             )
         {
             self.geo[n as usize] = None;
@@ -1903,6 +1907,7 @@ impl Instance {
         self.far.clear();
         self.far.resize(ab.nodes.len(), 0.0);
         self.part.resize(ab.nodes.len(), 0.0);
+        self.index.resize(ab.nodes.len(), 0.0);
         self.starts.clear();
         self.starts.resize(ab.nodes.len(), f32::INFINITY);
         // Texts are measured by their lines: lay out the ones that changed (once: the
@@ -2102,6 +2107,25 @@ impl Instance {
             if self.u(l, p::SCROLL) == 0 {
                 continue;
             }
+            // Where each line of its children starts, and the first child of each (one in a row
+            // that wraps is its line's first).
+            // (Every child counts, as in Rive's list: one placed `absolute`, which starts nowhere, too.)
+            // ponytail: in the order they are laid out, which is the order they start in but where
+            // a margin below 0 puts one before the last; sorted by where they start, if one does.
+            let mut lines: Vec<(f32, usize)> =
+                ab.nodes[l as usize].draws.iter().enumerate().map(|(at, c)| (self.starts[*c as usize], at)).filter(|line| line.0.is_finite()).collect();
+            lines.dedup_by_key(|line| line.0);
+            let index = self.f(l, p::SCROLL_INDEX);
+            if index != self.index[l as usize] && index.is_finite() && !lines.is_empty() {
+                // `scrollIndex` was set since it was last written here: to that child's line, and
+                // so far toward the next.
+                let (start, first) = lines[lines.iter().rposition(|line| line.1 as f32 <= index).unwrap_or(0)];
+                let to = lines
+                    .iter()
+                    .find(|line| line.1 > first)
+                    .map_or(start, |&(next, then)| start + (index - first as f32) / (then - first) as f32 * (next - start));
+                self.scroll_to(l, geom::within(to, 0.0, self.far[l as usize]));
+            }
             let (far, part) = (self.far[l as usize], self.f(l, p::SCROLL_PROGRESS));
             let set = part != self.part[l as usize];
             if set && far > 0.0 && (0.0..=1.0).contains(&part) {
@@ -2117,6 +2141,15 @@ impl Instance {
                 self.scroll_to(l, geom::within(if set { part * far } else { self.f(l, p::SCROLLED) }, 0.0, far));
             }
             let (gone, down) = (self.f(l, p::SCROLLED), self.tall(l));
+            // (What `scrollIndex` says of where it is now.)
+            if !lines.is_empty() {
+                let i = lines.iter().rposition(|line| line.0 <= gone).unwrap_or(0);
+                let (start, first) = lines[i];
+                // (None below 0: where the first starts further in, a margin, or `justify`.)
+                let index = (first as f32 + lines.get(i + 1).map_or(0.0, |&(next, then)| (gone - start) / (next - start) * (then - first) as f32)).max(0.0);
+                self.index[l as usize] = index;
+                self.set(l, p::SCROLL_INDEX, PVal::F(index));
+            }
             for &c in &ab.nodes[l as usize].draws {
                 if self.starts[c as usize].is_finite() {
                     let slot = &mut self.slots[c as usize];
@@ -3691,7 +3724,8 @@ impl Instance {
     /// Whether a Layout is there at `at` to be scrolled by hand: it has somewhere to go.
     fn scrolls(&self, l: u32, at: P) -> bool {
         // (One whose `scrolled` a Property is bound to, or what is playing keys, is where that says.)
-        let bound = self.def().binds.iter().any(|b| b.node == l && matches!(b.prop, p::SCROLLED | p::SCROLL_PROGRESS) && b.dir == 0) || self.keyed(l);
+        let bound =
+            self.def().binds.iter().any(|b| b.node == l && matches!(b.prop, p::SCROLLED | p::SCROLL_PROGRESS | p::SCROLL_INDEX) && b.dir == 0) || self.keyed(l);
         // (Nor where its artboard, or one around that, cuts it off.)
         let there = self.open(at);
         // (One that is `elastic` bounces where it all fits, too.)
@@ -3706,7 +3740,7 @@ impl Instance {
     // every step; and so is one that an animation posed by a joystick keys, always.
     fn keyed(&self, l: u32) -> bool {
         let ab = self.def();
-        let keys = |a: usize| ab.anims[a].tracks.iter().any(|t| t.node == l && matches!(t.prop, p::SCROLLED | p::SCROLL_PROGRESS));
+        let keys = |a: usize| ab.anims[a].tracks.iter().any(|t| t.node == l && matches!(t.prop, p::SCROLLED | p::SCROLL_PROGRESS | p::SCROLL_INDEX));
         match &self.player {
             Player::None => false,
             Player::Anim { idx, .. } => keys(*idx),

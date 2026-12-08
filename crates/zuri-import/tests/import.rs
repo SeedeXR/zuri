@@ -7010,7 +7010,7 @@ fn a_rive_scroll_constraint_comes_in_as_a_layout_that_scrolls() {
         [
             "elastic scroll physics that give past 0 to 1 at their ends (Zuri's keeps to it)",
             "scroll constraints of an artboard (it does not scroll)",
-            "scroll physics with no friction (it stops where it is let go)"
+            "scroll physics with no friction, or less (it stops where it is let go)"
         ]
     );
     // A scroll bar: a track (6) beside the view, its thumb (7) with a ScrollBarConstraint (522)
@@ -7038,4 +7038,25 @@ fn a_rive_scroll_constraint_comes_in_as_a_layout_that_scrolls() {
     let thumb = all(&source, "Layout").into_iter().find(|l| l["name"] == "thumb").unwrap();
     assert_eq!(thumb.get("scrollBar"), None);
     assert!(notes.contains(&"scroll bars of a layout that is not in the document (thumbs of their own size)".to_string()), "{notes:?}");
+    // The view model's `x` (435, 431) bound to its `scrollIndex` (763) and `y` to its offset down
+    // (760, the other way): Binds of the list's `scrollIndex` and `scrolled`.
+    let bind = |key: u64, property: u8| (447, vec![(586, U(key)), (588, D(vec![0, property])), (587, U(0))]);
+    let mut more = objects((525, vec![]), vec![(726, U(0))]);
+    more.splice(1..1, [(435, vec![(557, S("vm"))]), (431, vec![(557, S("x"))]), (431, vec![(557, S("y"))])]);
+    more[5].1.push((583, U(0)));
+    more.splice(9..9, [bind(763, 0), bind(760, 1)]);
+    let (source, notes) = import_bytes("scroll.riv", &riv_bytes(7, &[], &more)).unwrap();
+    zuri_import::build(&source, &assets()).unwrap();
+    let list = all(&source, "Layout").into_iter().find(|l| l["name"] == "list").unwrap();
+    let binds: Vec<_> = list["children"].as_array().unwrap().iter().filter(|c| c["type"] == "Bind").cloned().collect();
+    assert_eq!(
+        binds,
+        [json!({ "type": "Bind", "source": "x", "property": "scrollIndex" }), json!({ "type": "Bind", "source": "y", "property": "scrolled", "mul": -1.0 })],
+        "{source} {notes:?}"
+    );
+    // Both ways (722: 2): Zuri's goes down its column, and the binds are still of that.
+    more[8].1.push((722, U(2)));
+    let (source, _) = import_bytes("scroll.riv", &riv_bytes(7, &[], &more)).unwrap();
+    let list = all(&source, "Layout").into_iter().find(|l| l["name"] == "list").unwrap();
+    assert_eq!(list["children"].as_array().unwrap().iter().filter(|c| c["type"] == "Bind").count(), 2, "{source}");
 }

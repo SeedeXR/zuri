@@ -312,7 +312,9 @@ and can paint its own box:
   set somewhere else meanwhile (a key, a Bind, the host), it is there. What it brings
   under a mouse that stays where it let go is entered, and what it takes away is left.
   `scrollProgress` says what `scrolled` says as a part of the way, from 0 to 1: bind
-  it for a page indicator, or set it. A scroll bar's thumb is a Layout inside its track (a
+  it for a page indicator, or set it. `scrollIndex` says it by the children: which is at the
+  start, and how far toward the next (1.5 is halfway from the second to the third; in a row
+  that wraps, a line counts as its first child); set it to bring a child to the start. A scroll bar's thumb is a Layout inside its track (a
   Layout: the thumb takes room in it as any child does, so keep it the only one there, or
   make it `absolute`) with `"scrollBar": "list"`: it goes along its track as
   far as the list has gone and is as long as the part of the list that shows (`"ownLength":

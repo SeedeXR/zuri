@@ -5,6 +5,39 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 12:53:37 - Session 5 (continued): layout gaps, stage 4 (a scroll index)
+
+**Done.** `scrollIndex` (228) on a Layout that scrolls, as Rive's: which child is at its start
+and how far toward the next. In the scroll loop of `lay_out`: its children's lines (each
+start, with the first child there; every child counts, `absolute` ones too, as in Rive's list),
+an index set since it was last written (and a number) scrolls to that line and so far toward the
+next, and the index is written back from where it is (never below 0). Like `scrolled` and
+`scrollProgress`: bound one way or keyed, the pointer does not take it, and writing it keeps the
+outline. The importer: binds and keys of a ScrollConstraint's offset (the other way), percent and
+index are the content's `scrolled`, `scrollProgress` and `scrollIndex` (`keyed`), the offset and
+percent of the axis its content's flow scrolls, as `scrolling` decides it.
+
+**Reviews.** Ponytail: the lines by `collect` and `dedup_by_key`, the dead clamp and check
+gone, the one-use closure inlined; its `partition_point` taken back for `rposition` (below).
+Measured: the hand loops and the stdlib forms come within brotli's noise of each other (94,957
+to 95,106 with the code's layout alone): the shorter is kept. Code review (high), all taken: a
+one-way bound or keyed index was dragged and snapped back every frame; the index read below 0
+where the first child starts further in; the importer lost every bind of a constraint that
+scrolls both ways, and took the offset's axis from Rive's direction, not the flow Zuri scrolls
+along; an index that is no number blanked the list (a host's `set_number` refuses NaN, so a
+converter or a script's is what reaches it: not tested); children out of order (a margin below
+0) broke `partition_point`, so `rposition`, and a `ponytail:` on the order; `scrollIndex` left
+the outline cache each frame; `absolute` children were not counted; friction below 0 said as
+none; the size note.
+
+**Verified.** `features.rs: a_scroll_index_says_which_child_is_at_the_start` (read and set, a
+grid's lines, centred and fitting reads 0, an absolute header counted, bound one way not wheeled;
+mutants without the set, the lines, the clamp at 0, the absolute count or the bound check fail);
+`import.rs: a_rive_scroll_constraint...` (binds of the index and the offset, and both ways). Lite
+95,062: `LITE_LIMIT` 95,300.
+
+---
+
 ## 2026-12-08 12:36:17 - Session 5 (continued): layout gaps, stage 3 (a scroll bar's thumb)
 
 **Done.** `scrollBar` (226, a Ref) and `ownLength` (227) on a Layout inside a Layout (its
