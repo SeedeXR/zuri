@@ -1277,6 +1277,31 @@ fn a_text_input_keeps_to_its_lines_its_box_and_its_view() {
     inst.pointer(Pointer::Up, 2.0, 15.0);
     inst.advance(0.0);
     assert!(inst.selected_text().len() > 2 && inst.caret_place().unwrap()[0] < 3.0, "{}", inst.selected_text());
+    // In an `elastic` column springing back from past its start, a press on one of its
+    // TextInputs: it comes to rest all the same (the press lets it go as a let go would).
+    let rows = r##"{ "type": "TextInput", "asset": "Outfit", "size": 20, "text": "row", "children": [ { "type": "Focus" } ] }"##;
+    let column = format!(
+        r##"{{ "type": "Layout", "width": 100, "height": 60, "flow": "column", "scroll": true, "elastic": 1, "children": [ {rows}, {rows}, {rows}, {rows} ] }}"##
+    );
+    let mut list = Instance::new(&input(&column), 0).unwrap();
+    list.autoplay();
+    drop(frame(&mut list, 200, 100));
+    list.pointer(Pointer::Down, 80.0, 10.0);
+    list.pointer(Pointer::Move, 80.0, 50.0);
+    list.pointer(Pointer::Up, 80.0, 50.0);
+    list.advance(0.02);
+    list.pointer(Pointer::Down, 10.0, 40.0);
+    list.pointer(Pointer::Up, 10.0, 40.0);
+    // (Springing back still, the pressed one's caret lower than where it comes to rest.)
+    list.advance(0.02);
+    drop(frame(&mut list, 200, 100));
+    let springing = list.caret_place().unwrap()[1];
+    for _ in 0..40 {
+        list.advance(0.1);
+    }
+    drop(frame(&mut list, 200, 100));
+    let rest = list.caret_place().unwrap()[1];
+    assert!(springing > rest + 1.0, "{springing} {rest}");
     // Padded 10 at its end, the caret is kept clear of that.
     let padded = long.replace(r#""scroll": true,"#, r#""scroll": true, "paddingRight": 10,"#);
     let mut inst = Instance::new(&input(&padded), 0).unwrap();

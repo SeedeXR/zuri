@@ -2948,9 +2948,7 @@ impl<'a> Riv<'a> {
                 o.insert("snap".into(), json!(true));
             }
         }
-        if from.f("dragMultiplier", 1.0) != 1.0 {
-            self.leave("scroll constraints that go further or less far than the pointer (with it)");
-        }
+        put(o, "dragRate", num(from.f("dragMultiplier", 1.0)), 1.0);
         // (Round, a carousel: not where it wraps, which Zuri's does not take round.)
         if from.u("infinite", 0) != 0 {
             if o.get("wrap").is_some_and(|wrap| wrap == true) {
@@ -2959,8 +2957,11 @@ impl<'a> Riv<'a> {
                 o.insert("loops".into(), json!(true));
             }
         }
-        if from.u("interactive", 1) == 0 {
-            self.leave("scroll constraints that the pointer does not move (it does)");
+        // (Rive's `scrollFlags`' first bit: the wheel's.)
+        for (key, on) in [("interactive", from.u("interactive", 1)), ("wheel", from.u("scrollFlags", 1) & 1)] {
+            if on == 0 {
+                o.insert(key.into(), json!(false));
+            }
         }
     }
 

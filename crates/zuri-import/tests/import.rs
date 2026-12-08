@@ -7060,6 +7060,12 @@ fn a_rive_scroll_constraint_comes_in_as_a_layout_that_scrolls() {
             "scroll physics with no friction, or less (it stops where it is let go)"
         ]
     );
+    // Twice as far as the pointer (its `dragMultiplier`, 1029), and neither the pointer
+    // (`interactive`, 891) nor the wheel (`scrollFlags`' first bit, 466) moving it.
+    let (source, notes) = import_bytes("scroll.riv", &riv_bytes(7, &[], &objects((524, vec![]), vec![(1029, F(2.0)), (891, B(false)), (466, U(0))]))).unwrap();
+    let list = all(&source, "Layout").into_iter().find(|l| l["name"] == "list").unwrap();
+    assert_eq!(["dragRate", "interactive", "wheel"].map(|key| list[key].clone()), [json!(2.0), json!(false), json!(false)]);
+    assert!(notes.is_empty(), "{notes:?}");
     // A scroll bar: a track (6) beside the view, its thumb (7) with a ScrollBarConstraint (522)
     // that names the list's ScrollConstraint (3) and does not size itself.
     let mut more = objects((525, vec![]), vec![(726, U(0))]);

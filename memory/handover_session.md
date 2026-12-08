@@ -5,6 +5,31 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 20:23:02 - Session 5 (continued): small items 6 (a Layout's drag rate, `interactive`, `wheel`)
+
+**Done.** As Rive's ScrollConstraint (`scroll_constraint.cpp`: `dragView`, `scrollBy`,
+`wheelEnabled`): a Layout that scrolls goes `dragRate` (233, Rive's `dragMultiplier`) times as
+far as the pointer drags it or the wheel turns it (0 not at all, less than 0 the other way: the
+drag threshold's "against an end" check scaled too); not `interactive` (234), neither the pointer,
+the wheel nor its scroll bar's thumb moves it; without `wheel` (235, Rive's `wheelInteractive`),
+the wheel does not. The importer maps all three (`scrollFlags`' first bit, 466, default 1, is
+the wheel's: Rive's `deserialize` reads only that, 467 being a bit of it) instead of saying
+them. Lite 97,251.
+
+**Reviews.** Ponytail, taken: a comment that said its line again. Code review (high), taken: a
+press on a TextInput in a moving list wiped its hold (it stopped between rows, or past its end):
+each is let go of as a let go would, and the host's too where the TextInput is a nested copy's;
+the thumb of a Layout that is not `interactive` is not taken; the handover. Declined: the wheel
+read from 467 (Rive's file has 466 alone, checked in the generated `deserialize`); Alt and the
+right arrow (Rive's, as before).
+
+**Verified.** `features.rs: a_layout_scrolls_at_its_drag_rate_and_only_as_it_is_let` (twice, none,
+the other way, not interactive, no wheel), the thumb of one not interactive, `runtime.rs`'s
+elastic column of TextInputs pressed while springing back (still springing); `import.rs`'s
+scroll constraint. Mutants of the drag's rate, the wheel's, the threshold's check, `interactive`,
+`wheel`, the thumb's check and the let go each fail a test. Seen, not looked into (in the todo):
+a twoWay Bind of `scrolled` read 0 right after a drag past an end in `runtime.rs`'s harness.
+
 ## 2026-12-08 20:04:44 - Session 5 (continued): small items 5 (Rive's Yoga's two passes)
 
 **Found.** The queue's "Yoga's stop at what a child holds when it shrinks" is today's

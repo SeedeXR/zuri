@@ -477,9 +477,10 @@ What is imported:
   events a second (`momentum`), and snaps to its items where Rive's snaps; with the clamped
   physics, or none, it stops where it is let go (as Rive's). Binds and keys of its offset,
   percent and index, the way it scrolls, are of the Layout's `scrolled` (the other way),
-  `scrollProgress` and `scrollIndex`. Said: one that scrolls both ways
-  or across its flow (it goes along it), further or less far than the pointer, round where
-  it is a grid (one that goes round otherwise `loops`), or not by the pointer, one whose layout no layout holds, or on the artboard
+  `scrollProgress` and `scrollIndex`; its `dragMultiplier` is `dragRate`, and `interactive`
+  and its wheel's flag are `interactive` and `wheel` (since 2026-12-08). Said: one that scrolls
+  both ways or across its flow (it goes along it), round where it is a grid (one that goes
+  round otherwise `loops`), one whose layout no layout holds, or on the artboard
   itself; elastic physics past 0 to 1 (Zuri's keeps to it) or of no friction or less (no momentum).
   A scroll bar (its ScrollBarConstraint) is the thumb's `scrollBar`, naming the content, its
   track the layout around it (`ownLength` where it does not size itself); one of no scroll

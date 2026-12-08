@@ -53,7 +53,13 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
      `yoga.ref`, has no stop at what a child holds: that is today's facebook/yoga, behind an
      errata; Rive's stops a child at its least and most and its own padding, holds it there, and
      shares the rest again; what is left is `justify`'s).
-  6. The importer's ScrollConstraint leftovers: a drag multiplier, `interactive` off.
+  6. (in since 2026-12-08: `features.rs: a_layout_scrolls_at_its_drag_rate_and_only_as_it_is_let`)
+     The importer's ScrollConstraint leftovers: `dragRate`, `interactive`, `wheel` (Rive's
+     `dragMultiplier`, `interactive`, `wheelInteractive`), in the runtime too.
+     Seen then, not looked into: an `elastic` column of TextInputs, made by `Instance::new` and
+     `autoplay` in `runtime.rs`, with `scrolled` bound both ways to a Property, read 0 right after a
+     drag past its start (the drag took it to -32; with no Bind it shows there; `features.rs`'s
+     `play` reads such a Bind past an end): find which writes 0 back.
   7. Unreal's seamless sound loop (a transient copy of the wave with `bLooping`).
   Scripting past converters is large: after these, before Milestone 2, ask.
 - Text input on phones and with input methods (the owner's choice, 2026-12-08), in stages: (1, in
@@ -121,8 +127,8 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   and speed multiplier are Zuri's `momentum`); (2, in since 2026-12-08:
   `import.rs: a_rive_scroll_constraint_comes_in_as_a_layout_that_scrolls`; six of Rive's scroll
   test files imported and built) Rive's ScrollConstraint imported: its content a Layout that
-  scrolls, filling the viewport; left: both ways, across the flow, `dragMultiplier`,
-  `interactive`, scrollPercent / scrollIndex binds; (3, in since 2026-12-08:
+  scrolls, filling the viewport; left: both ways, across the flow (`dragMultiplier` and
+  `interactive` came in 2026-12-08), scrollPercent / scrollIndex binds; (3, in since 2026-12-08:
   `features.rs: a_scroll_bar_thumb_shows_how_far_and_how_much`, and in the import test) a
   thumb sized to what shows, `scrollBar` (Rive's ScrollBarConstraint; left: dragging the thumb,
   a press on the track); (4, in since 2026-12-08: `features.rs:

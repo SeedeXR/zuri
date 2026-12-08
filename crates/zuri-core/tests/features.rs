@@ -4992,12 +4992,64 @@ fn a_scroll_bar_thumb_dragged_scrolls_its_layout() {
         inst.advance(0.1);
     }
     assert_eq!(inst.number("pos"), Some(0.0));
+    // One that is not `interactive`: its thumb is not taken either.
+    let mut inst = play(&load(&file_source.replace(r#""scroll": true,"#, r#""scroll": true, "interactive": false,"#)));
+    drop(pixels(&mut inst));
+    inst.pointer(Pointer::Down, 95.0, 85.0);
+    inst.pointer(Pointer::Up, 95.0, 85.0);
+    assert_eq!(pos(&mut inst), 0.0);
     // One whose `scrolled` a Property sets (one way) is where that says: its thumb is not taken.
     let mut inst = play(&load(&file_source.replace(r#", "direction": "twoWay" }"#, " }")));
     drop(pixels(&mut inst));
     inst.pointer(Pointer::Down, 95.0, 20.0);
     inst.pointer(Pointer::Move, 95.0, 40.0);
     assert_eq!(pos(&mut inst), 0.0);
+}
+
+#[test]
+fn a_layout_scrolls_at_its_drag_rate_and_only_as_it_is_let() {
+    // A column 100 tall of four rows 50 tall (100 to scroll), its `scrolled` read by `pos`.
+    let row = r##"{ "type": "Shape", "children": [ { "type": "Rectangle", "width": 80, "height": 50 }, { "type": "Fill", "color": "#00ff00" } ] }"##;
+    let list = |more: &str| {
+        let mut inst = play(&load(&format!(
+            r##"{{ "type": "Artboard", "width": 100, "height": 100, "children": [
+              {{ "type": "ViewModel", "name": "vm", "children": [ {{ "type": "Property", "name": "pos", "valueType": "number" }} ] }},
+              {{ "type": "Layout", "width": 80, "height": 100, "flow": "column", "scroll": true{more}, "children": [
+                {{ "type": "Bind", "source": "pos", "property": "scrolled", "direction": "twoWay" }}, {row}, {row}, {row}, {row} ] }} ] }}"##
+        )));
+        drop(pixels(&mut inst));
+        inst
+    };
+    let pos = |inst: &mut Instance| {
+        inst.advance(0.0);
+        inst.number("pos").unwrap()
+    };
+    // Dragged up 28 (20 past the drag threshold), and the wheel turned 10: at twice its rate,
+    // 40 and 20; at none, nothing.
+    let drag = |inst: &mut Instance| {
+        inst.pointer(Pointer::Down, 40.0, 60.0);
+        inst.pointer(Pointer::Move, 40.0, 32.0);
+        inst.pointer(Pointer::Up, 40.0, 32.0);
+        pos(inst)
+    };
+    let wheel = |inst: &mut Instance| {
+        inst.wheel(40.0, 50.0, 0.0, 10.0);
+        pos(inst)
+    };
+    let mut twice = list(r#", "dragRate": 2"#);
+    assert_eq!((drag(&mut twice), wheel(&mut twice)), (40.0, 60.0));
+    let mut none = list(r#", "dragRate": 0"#);
+    assert_eq!((drag(&mut none), wheel(&mut none)), (0.0, 0.0));
+    // Less than 0, the other way: dragged down from its start, it goes in.
+    let mut back = list(r#", "dragRate": -1"#);
+    back.pointer(Pointer::Down, 40.0, 32.0);
+    back.pointer(Pointer::Move, 40.0, 60.0);
+    assert_eq!(pos(&mut back), 20.0);
+    // Not `interactive`: neither moves it. Without `wheel`: the wheel does not, a drag does.
+    let mut still = list(r#", "interactive": false"#);
+    assert_eq!((drag(&mut still), wheel(&mut still)), (0.0, 0.0));
+    let mut dragged = list(r#", "wheel": false"#);
+    assert_eq!((wheel(&mut dragged), drag(&mut dragged)), (0.0, 20.0));
 }
 
 #[test]

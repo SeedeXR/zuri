@@ -3151,8 +3151,9 @@ impl Instance {
             Some(n) => {
                 self.set_focus(Some(n));
                 let (place, obscured) = (self.input_place(n, at), self.u(n, p::OBSCURED) != 0);
-                // (Its press selects as it is dragged: no Layout around it scrolls with it, as Rive's.)
-                self.drag = [None; 2];
+                // (Its press selects as it is dragged: no Layout around it scrolls with it, as Rive's;
+                // each is let go of, to come to rest as it would.)
+                (0..2).for_each(|i| self.let_go(i));
                 // (A second press, or a third, selects its word, or its line; a fourth is a first.)
                 let ((when, was, count, on), here) = (self.clicks, self.view.apply(at));
                 // (Time has to have gone by: a scene whose clock stands still, paused or not played,
@@ -3185,8 +3186,13 @@ impl Instance {
                 if let Some(child) = focus.and_then(|n| self.copy_mut(n, copy)) {
                     let had = child.focused;
                     child.press_input(x, y, had);
-                    if had.is_some() && child.focused.is_none() {
+                    let (lost, took) = (had.is_some() && child.focused.is_none(), child.selecting != 0);
+                    if lost {
                         self.set_focus(None);
+                    }
+                    // (Its TextInput's press: no Layout here scrolls with it either.)
+                    if took {
+                        (0..2).for_each(|i| self.let_go(i));
                     }
                 }
             }
@@ -3873,7 +3879,8 @@ impl Instance {
             for i in 0..self.bars.len() {
                 let (t, l, start, way, long) = self.bars[i];
                 let (track, far) = (self.def().nodes[t as usize].parent, self.far[l as usize]);
-                let Some(now) = along(self, track, l).filter(|_| way > 0.0 && far > 0.0 && !self.driven(l) && self.shown(t) && self.pressable(track, at))
+                let Some(now) = along(self, track, l)
+                    .filter(|_| way > 0.0 && far > 0.0 && !self.driven(l) && self.u(l, p::INTERACTIVE) != 0 && self.shown(t) && self.pressable(track, at))
                 else {
                     continue;
                 };
@@ -3948,13 +3955,13 @@ impl Instance {
                             continue;
                         }
                         let held = grip - slop.copysign(grip - now);
-                        if (grip - now).abs() <= slop || self.give(l, from + held - now, false) == self.f(l, p::SCROLLED) {
+                        if (grip - now).abs() <= slop || self.give(l, from + (held - now) * self.f(l, p::DRAG_RATE), false) == self.f(l, p::SCROLLED) {
                             continue;
                         }
                         grip = held;
                         self.drag[i] = Some((l, grip, from, true));
                     }
-                    let to = self.give(l, from + grip - now, false);
+                    let to = self.give(l, from + (grip - now) * self.f(l, p::DRAG_RATE), false);
                     moved |= to != self.f(l, p::SCROLLED);
                     self.scroll_to(l, to);
                 }
@@ -4062,7 +4069,7 @@ impl Instance {
     fn scrolls(&self, l: u32, at: P) -> bool {
         // (One that is `elastic` bounces where it all fits, too.)
         let room = self.far.get(l as usize).is_some_and(|far| *far > 0.0 || (self.f(l, p::ELASTIC) > 0.0 && self.u(l, p::SCROLL) != 0));
-        !self.driven(l) && room && self.pressable(l, at)
+        !self.driven(l) && room && self.u(l, p::INTERACTIVE) != 0 && self.pressable(l, at)
     }
 
     /// Whether a Layout's `scrolled` is where something else says: a Property bound to it one
@@ -4137,15 +4144,15 @@ impl Instance {
         self.each_nested(Pointer::Move, at, true, &mut |child, kind| moved |= kind == Pointer::Move && child.roll(x, y, by));
         let file = self.file.clone();
         for &l in file.artboards[self.ab].layouts.iter().rev() {
-            if !self.scrolls(l, at) {
+            if !self.scrolls(l, at) || self.u(l, p::WHEEL) == 0 {
                 continue;
             }
-            // It takes the part of the wheel that is along the way it scrolls.
+            // It takes the part of the wheel that is along the way it scrolls (times its `dragRate`).
             let (_, mx, my) = self.way(l);
             let (was, part) = (self.f(l, p::SCROLLED), (by.0 * mx + by.1 * my) / (mx * mx + my * my));
             // (Past an end of one that is `elastic`, it brings it in, and takes it no further out.)
             let (lo, far) = self.ends(l);
-            let to = geom::within(was + part, was.min(lo), was.max(far));
+            let to = geom::within(was + part * self.f(l, p::DRAG_RATE), was.min(lo), was.max(far));
             if part.is_finite() && to != was {
                 self.scroll_to(l, to);
                 *by = (by.0 - part * mx, by.1 - part * my);
