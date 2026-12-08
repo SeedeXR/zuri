@@ -5,6 +5,39 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 20:04:44 - Session 5 (continued): small items 5 (Rive's Yoga's two passes)
+
+**Found.** The queue's "Yoga's stop at what a child holds when it shrinks" is today's
+facebook/yoga (`computeAutoMinMainSize`, behind `Errata::MinSizeUndefinedInsteadOfAuto`), not
+Rive's: rive-runtime 717dc5b pins rive-app/yoga `rive_yoga_b40b7659aa14` (2026-11-05, the old
+`Yoga.cpp` with grid; a copy in `target/scratch/yoga-src/rive-Yoga.cpp`), whose
+`YGDistributeFreeSpaceFirstPass`/`SecondPass` hold a child at its min and max and its own padding
+and border (`YGNodeBoundAxis`), never at what it holds. So the item is Rive's two passes.
+
+**Done.** In a line, the room to spare is shared out (to what grows, or taken from what shrinks by
+its size) as Rive's Yoga does: one a share would take past its least or most, or below its own
+padding, is held there, and the rest is shared among the others; what is left over is
+`justify`'s (it was dropped: a line that grew short just ended short). The shrink total is the
+children's own sizes, not their outline boxes. Lite 97,322: `LITE_LIMIT` 97,700 (a list of the
+flexible children, collected once, came to more: 97,490).
+
+**Reviews.** Ponytail, taken: `wants` named once, the test's settings plain literals; declined:
+dropping the `total > 0` guard in the second pass (a box can come out other than its size).
+Code review (high), taken: a TextInput's double press timed by a clock that stands still (a scene
+not played or paused counted slow presses as doubles: time has to have gone by now); a press
+elsewhere between resets the count; the shrink total from the children's parts (with their boxes
+it left some of the overflow to `justify`). Declined, as Rive's own rules: Alt and the right arrow
+from the caret, Ctrl and an arrow a character, a drag after a double press moving the caret only
+(`moveCursorTo` with select), a double press past a trailing symbol selecting nothing (Rive's
+`selectWord` gives the same empty range).
+
+**Verified.** `features.rs: layouts_that_shrink_take_back_what_their_line_is_too_long_by` (held
+at its least, at its padding, at its most with the rest to the other, both held with what is left
+at the end); the old code puts `c` at 246.67 where Rive's is 200. Mutants of the first pass, the
+padding floor, what is left to `justify` and the total each fail it; `runtime.rs`'s presses with a
+still clock and a press elsewhere between, and their mutants. Not checked by a test: the shrink
+total from parts (a child whose content overflows its box).
+
 ## 2026-12-08 19:44:55 - Session 5 (continued): small items 4, stage 2 (the caret in view, a TextInput's box, `maxLines`)
 
 **Done.** As Rive's TextInput (`text_input.cpp`: `update`'s scroll to the caret,

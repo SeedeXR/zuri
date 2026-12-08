@@ -1177,9 +1177,11 @@ fn a_text_input_is_typed_into() {
     // of does not.
     assert!(inst.set_string("name", "hello world"));
     inst.advance(0.0);
+    // (Each press a frame after the one before: a scene whose clock stands still has no second.)
     let press = |inst: &mut Instance, x: f32| {
         inst.pointer(Pointer::Down, x, 20.0);
         inst.pointer(Pointer::Up, x, 20.0);
+        inst.advance(0.02);
         inst.selected_text()
     };
     inst.pointer(Pointer::Down, 11.0, 20.0);
@@ -1194,6 +1196,18 @@ fn a_text_input_is_typed_into() {
     let presses: Vec<String> = (0..5).map(|_| press(&mut inst, 150.0)).collect();
     assert_eq!(presses, ["", "world", "hello world", "", "world"]);
     inst.advance(0.6);
+    assert_eq!(press(&mut inst, 150.0), "");
+    // With no time gone by between (a scene whose clock stands still), or a press elsewhere
+    // between, a press is a first.
+    inst.advance(1.0);
+    for _ in 0..2 {
+        inst.pointer(Pointer::Down, 150.0, 20.0);
+        inst.pointer(Pointer::Up, 150.0, 20.0);
+    }
+    assert_eq!(inst.selected_text(), "");
+    inst.advance(1.0);
+    press(&mut inst, 150.0);
+    press(&mut inst, 195.0);
     assert_eq!(press(&mut inst, 150.0), "");
     // A press that only trembles (less than the drag threshold) keeps what it selected: here a
     // second press's word.

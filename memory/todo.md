@@ -48,7 +48,11 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
      `runtime.rs: a_text_input_keeps_to_its_lines_its_box_and_its_view`) the caret kept in view
      (by the Layout that scrolls around it), `height` and `verticalAlign`, `maxLines`; the
      importer's width and height from a fixed scroll viewport (elsewhere Rive's layout's: left).
-  5. Layout: Yoga's stop at what a child holds when it shrinks.
+  5. (in since 2026-12-08: `features.rs: layouts_that_shrink_take_back_what_their_line_is_too_long_by`)
+     Layout: Rive's Yoga's two passes (its fork, rive-app/yoga at rive-runtime 717dc5b's
+     `yoga.ref`, has no stop at what a child holds: that is today's facebook/yoga, behind an
+     errata; Rive's stops a child at its least and most and its own padding, holds it there, and
+     shares the rest again; what is left is `justify`'s).
   6. The importer's ScrollConstraint leftovers: a drag multiplier, `interactive` off.
   7. Unreal's seamless sound loop (a transient copy of the wave with `bLooping`).
   Scripting past converters is large: after these, before Milestone 2, ask.
@@ -128,8 +132,8 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   goes round, `loops`; (6, in since 2026-12-08: `features.rs: two_layouts_let_go_of_both_go_on`) two scrolling layouts
   going on at once (`glide` a list); (6b, in since 2026-12-08: `features.rs:
   the_pointer_goes_by_the_order_draw_rules_draw_in`) the pointer by draw rules' order (`veil` walks
-  `draw.rs: painted`, what can shield `mark`ed in one walk of the tree). All six stages in. Left of layout: Yoga's stop
-  at what a child holds (`shrink` came in 2026-12-04), dragging a scroll bar's thumb.
+  `draw.rs: painted`, what can shield `mark`ed in one walk of the tree). All six stages in. Layout's left pieces came in
+  2026-12-08 (a scroll bar's thumb dragged; Yoga's two passes).
 - Audio gaps (the owner's choice, 2026-12-08; Rive's audio read that day at rive-runtime 717dc5b:
   its AudioEvent only plays, at the asset's volume times the artboard's; stopping is its Luau
   scripts', looping and pitch are none of Rive's): (1a, in since 2026-12-08: `features.rs:

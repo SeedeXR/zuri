@@ -7789,6 +7789,26 @@ fn layouts_that_shrink_take_back_what_their_line_is_too_long_by() {
         inst.advance(0.0);
         assert_eq!((x_of(&inst, "b"), x_of(&inst, "c")), (200.0, 300.0), "{how}");
     }
+    // As Rive's Yoga, in two passes: one that its share would take below its least (`a`, 180),
+    // or its own padding (`b`, 80), is held there, and the other takes back the rest.
+    let row = |how: &str, a: &str, b: &str| {
+        let mut inst = play(&load(&format!(
+            r##"{{ "type": "Artboard", "width": 300, "height": 10, "children": [
+              {{ "type": "Layout", "width": 300, "height": 10{how}, "children": [
+                {{ "type": "Layout", "name": "a", "height": 10{a} }}, {{ "type": "Layout", "name": "b", "height": 10{b} }},
+                {{ "type": "Layout", "name": "c", "width": 100, "height": 10 }} ] }} ] }}"##
+        )));
+        inst.advance(0.0);
+        (x_of(&inst, "b"), x_of(&inst, "c"))
+    };
+    let (shrinks, wider) = (r#", "shrink": 1, "width": 100"#, r#", "shrink": 1, "width": 200"#);
+    assert_eq!(row("", r#", "shrink": 1, "width": 200, "minWidth": 180"#, shrinks), (180.0, 200.0));
+    assert_eq!(row("", wider, r#", "shrink": 1, "width": 100, "padding": 40"#), (120.0, 200.0));
+    // And one that would grow past its most (`a`, 70) is held there, the other taking the rest
+    // of the 100 to spare; held both, what is left is `justify`'s (here at the end).
+    assert_eq!(row("", r#", "grow": 1, "width": 50, "maxWidth": 70"#, r#", "grow": 1, "width": 50"#), (70.0, 200.0));
+    let held = r#", "grow": 1, "width": 50, "maxWidth": 60"#;
+    assert_eq!(row(r#", "justify": "end""#, held, held), (140.0, 200.0));
 }
 
 #[test]

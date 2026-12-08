@@ -110,8 +110,11 @@ mkdirSync(dist, { recursive: true });
 // for a scroll bar's thumb dragged and its track pressed (2026-12-08): 96,458, about 500 more.
 // Raised to 97,200 for IK chains that overlap in Rive's order (a bone's own chain's turn apart
 // from those it passes on) and the thumb's reviews' fixes (the drag threshold, an `elastic` list
-// held where it is): 96,867, 409 more than 96,458.
-const LITE_LIMIT = 97_200; // bytes, brotli: a tripwire, not the budget (100 KB)
+// held where it is): 96,867, 409 more than 96,458. Raised to 97,700 for Rive's Yoga's two
+// passes in a line (one a share would take past its least or most, or below its padding, held
+// there and the rest shared again; what is left `justify`'s, 2026-12-08): 97,322 after its reviews (97,341 before), 543 more than
+// 96,779 (a list of the flexible children, once, came to more: 97,490).
+const LITE_LIMIT = 97_700; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

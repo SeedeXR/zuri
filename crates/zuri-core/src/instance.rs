@@ -2106,15 +2106,14 @@ impl Instance {
                     from = end;
                     // The room to spare along the flow, the `grow` of the Layouts that share
                     // it, and the room across: all of it, or in a Layout that wraps what
-                    // the largest child on this line takes; and what those that `shrink` weigh.
-                    let (mut spare, mut shares, mut tall, mut weighs) = (room.0 - gap * line.len().saturating_sub(1) as f32, 0.0, 0.0f32, 0.0);
+                    // the largest child on this line takes.
+                    let (mut spare, mut shares, mut tall) = (room.0 - gap * line.len().saturating_sub(1) as f32, 0.0, 0.0f32);
                     for &(c, b) in line {
                         let around = margins(self, c, column).1;
                         let size = axes(column, (b[2] - b[0], b[3] - b[1]));
                         (spare, tall) = (spare - size.0 - around.0, tall.max(size.1 + around.1));
                         if scale(self, c).is_some() {
                             shares += self.f(c, p::GROW).max(0.0);
-                            weighs += self.f(c, p::SHRINK).max(0.0) * size.0;
                         }
                     }
                     if !wraps {
@@ -2124,27 +2123,49 @@ impl Instance {
                     if scrolls {
                         spare = spare.max(0.0);
                     }
-                    let mut share = 0.0;
-                    if shares > 0.0 {
-                        (share, spare) = (spare.max(0.0) / shares, spare.min(0.0));
+                    // The room to spare shared out (to those that `grow`, or taken from those that
+                    // `shrink`, by their size), as Rive's Yoga does in two passes: one that a share
+                    // would take past its least or most, or below its own padding, is held there
+                    // and the rest shared among the others; what is left is `justify`'s.
+                    let (grows, shrinks) = (spare > 0.0 && shares > 0.0, spare < 0.0);
+                    // (Each one's size along, in the parent's units, and its part of the total: none
+                    // where there is nothing to share.)
+                    let flex = |this: &Instance, c: u32| -> Option<(f32, f32, f32)> {
+                        let by = scale(this, c)?.0;
+                        let basis = axes(column, this.sizes[c as usize]).0 * by;
+                        let part = if grows { this.f(c, p::GROW).max(0.0) } else { this.f(c, p::SHRINK).max(0.0) * basis * f32::from(u8::from(shrinks)) };
+                        (part > 0.0).then_some((basis, part, by))
+                    };
+                    let mut total: f32 = line.iter().filter_map(|&(c, _)| flex(self, c)).map(|f| f.1).sum();
+                    // (Where a size lands, kept to its least and most and its padding: Yoga's.)
+                    let bound = |this: &Instance, c: u32, v: f32, by: f32| fit(this, c, v / by, column).max(pads(this, c, column).1 .0) * by;
+                    let mut sized = vec![None; line.len()];
+                    if total > 0.0 {
+                        let mut given = 0.0;
+                        for (k, &(c, _)) in line.iter().enumerate() {
+                            let Some((basis, part, by)) = flex(self, c) else { continue };
+                            let wants = basis + spare / total * part;
+                            let gets = bound(self, c, wants, by);
+                            if wants != gets {
+                                (given, sized[k]) = (given + gets - basis, Some(gets));
+                                total -= part;
+                            }
+                        }
+                        let free = spare - given;
+                        for (k, &(c, _)) in line.iter().enumerate() {
+                            let Some((basis, part, by)) = flex(self, c) else { continue };
+                            let size = sized[k].unwrap_or_else(|| if total > 0.0 { bound(self, c, basis + free / total * part, by) } else { basis });
+                            (sized[k], spare) = (Some(size / by), spare - (size - basis));
+                        }
                     }
-                    // ponytail: what shrinks goes below what it holds too, where Yoga stops at that,
-                    // and what its least size takes back is not shared out again nor seen by
-                    // `justify` (the line runs on from where it starts); clamp each and share the
-                    // rest again in rounds, as Yoga does, if that matters (it costs the lite bytes).
-                    let squeeze = if spare < 0.0 && weighs > 0.0 { spare / weighs } else { 0.0 };
-                    spare -= squeeze * weighs;
                     let between = if justify == 3 && line.len() > 1 { gap + spare.max(0.0) / (line.len() - 1) as f32 } else { gap };
                     let mut at = lead.0 + [0.0, spare * 0.5, spare, 0.0][justify.min(3) as usize];
-                    for &(c, mut b) in line {
+                    for (k, &(c, mut b)) in line.iter().enumerate() {
                         let (lead_m, around) = margins(self, c, column);
                         if let Some(by) = scale(self, c) {
                             // Its share of the room to spare, and with `stretch` all of the room across.
-                            // ponytail: what its least or most takes back from that share is
-                            // not handed to the other Layouts that grow, nor seen by `justify`:
-                            // the line just ends short. Flexbox shares it out again in rounds.
                             let mut size = axes(column, self.sizes[c as usize]);
-                            size.0 += share * self.f(c, p::GROW).max(0.0) / by.0 + squeeze * self.f(c, p::SHRINK).max(0.0) * size.0;
+                            size.0 = sized[k].unwrap_or(size.0);
                             if align == 3 {
                                 size.1 = ((tall - around.1) / by.1).max(0.0);
                             }
@@ -3122,6 +3143,10 @@ impl Instance {
         let held = |n: u32| self.claim.is_some_and(|c| n != c && within_node(ab, n, c));
         let reached = |n: u32| self.open(at) && !self.veiled(n) && !self.cut(n, at) && !held(n) && self.hits(n, at);
         let hit = (0..ab.nodes.len() as u32).rev().find(|n| ab.nodes[*n as usize].ty == t::TEXT_INPUT && focusable(*n) && self.shown(*n) && reached(*n));
+        // (A press elsewhere between makes the next on it a first.)
+        if hit.is_none() {
+            self.clicks.2 = 0;
+        }
         match hit {
             Some(n) => {
                 self.set_focus(Some(n));
@@ -3130,7 +3155,9 @@ impl Instance {
                 self.drag = [None; 2];
                 // (A second press, or a third, selects its word, or its line; a fourth is a first.)
                 let ((when, was, count, on), here) = (self.clicks, self.view.apply(at));
-                let near = on == n && self.time - when <= 0.5 && (here.x - was.x).hypot(here.y - was.y) <= 16.0;
+                // (Time has to have gone by: a scene whose clock stands still, paused or not played,
+                // has no second press.)
+                let near = on == n && self.time > when && self.time - when <= 0.5 && (here.x - was.x).hypot(here.y - was.y) <= 16.0;
                 let count = if near && count < 3 { count + 1 } else { 1 };
                 (self.clicks, self.selecting) = ((self.time, here, count, n), 1);
                 if let Some((_, editing, since)) = &mut self.editing {
