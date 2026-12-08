@@ -34,6 +34,13 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   whole fonts weigh too much), and with GSUB kept, what its lookups (but those only optional
   features name) make of the kept glyphs kept too (`font.rs: substitutes`); (4, in since 2026-12-07) the
   importer's measure of a Text placed by a point: each run shaped (rustybuzz), as Rive's.
+- Text input on phones and with input methods (the owner's choice, 2026-12-08), in stages: (1, in
+  since 2026-12-08: web `browser.mjs`, `examples/field.json`) the web player's hidden text box
+  (a `<textarea>` that has the page's focus while a TextInput has the scene's: `input`, a
+  composition's end, keys; Safari's after-the-fact repeat left out); (2) the box at the caret
+  (an input method's window beside it: the caret's place from the runtime); (3) Unity
+  (TouchScreenKeyboard, `Input.imeCompositionMode` / `compositionString`); (4) Unreal (the
+  virtual keyboard, the text input method system).
 - Gamepad listeners, all four stages in (the owner's choice, 2026-12-08; Rive's read that day: rive-runtime
   `gamepad_listener_group.cpp`, `listener_input_type_gamepad.cpp`, `gamepad_batch.cpp`,
   `standard_gamepad.hpp`; copies in `target/scratch/rive-src/gamepad/`): (1, in since 2026-12-08) the runtime: a

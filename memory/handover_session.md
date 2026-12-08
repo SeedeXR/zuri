@@ -5,6 +5,37 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 16:13:51 - Session 5 (continued): text input on phones and IME, stage 1 (the web's hidden text box)
+
+**Owner's choice** after the audio gaps (stage 3, f5ec002, in CI): text input on phones and with
+input methods. Stages in `memory/todo.md`.
+
+**Done.** The web player makes a hidden `<textarea>` beside the canvas (fixed, 1 px, see-through,
+16 px font so Safari on a phone does not zoom, out of Tab's order). While a TextInput has the
+scene's focus the page's is in it (`sync`, after a press or a release and after keys), so a phone
+shows its keyboard and an input method composes there: `input` types (a line break is Enter,
+deleting Backspace or Delete), a composition types as it ends (what Safari reports again after is
+left out; the mark clears at the next composition or key), keys go to the same handler (not what
+an input method is composing; inside <zuri-player> the element's own handler skips the box's).
+Off the TextInput the page's focus goes back to the element (or the box lets it go, which is
+marked, so the scene's new focus stays); a tap's mouse press does not take it from the box.
+`examples/field.json`: a text field bound to `name`, and a button with a Focus.
+
+**Reviews.** Ponytail, taken: `sync` not on a move, the box's styles cut to what matters, no
+`insertParagraph`; its bugs (the box's blur cleared the scene's new focus; Safari's zoom) fixed.
+Code review (high), taken (with stage 3's sounds, in CI): keys twice inside <zuri-player>; a
+phone's tap ending in a mouse press that took the focus (not testable from a page: a made event
+moves no focus); the box in Tab's order; the web's loops doubled by a second `muted = false` or a
+`play()` after a tick (a `silenced` mark, as Unreal's); Unity's loops restarted by any Inspector
+edit (`_hushed`); a composition's text left out later; the Unity CHANGELOG's order.
+
+**Verified.** web `browser.mjs` (a press gives the box the focus; typed and composed text in the
+field, Safari's repeat and a composing input left out, deleting; Shift-Tab to the button keeps the
+scene's focus; a press off takes the box's: mutants without the repeat's skip or the blur's mark
+fail); `verify-engines.sh` and `verify.sh` (below).
+
+---
+
 ## 2026-12-08 15:26:44 - Session 5 (continued): audio gaps, stage 3 (a cooked Unreal game), and the loops' review fixes
 
 **Done.** `scripts/verify-engines.sh unreal` ends by cooking a Zuri File for Mac: `Zuri.SaveForCook`

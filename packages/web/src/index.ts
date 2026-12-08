@@ -1048,19 +1048,27 @@ export class ZuriPlayer {
   private sounds: Sounds;
   private quiet = false;
   /** The sounds the scene has asked to play over and over (until an event stops one), by id: what plays
-   * while the player plays and is not muted. */
+   * while the player plays and is not muted; and whether a pause or muting has stopped them. */
   private loops = new Map<number, { volume: number; pitch: number }>();
+  private silenced = false;
   /** Keep the sounds of the file's events quiet (what plays over and over stops, and plays again when unmuted). */
   get muted(): boolean {
     return this.quiet;
   }
   set muted(on: boolean) {
     this.quiet = on;
-    if (on) this.sounds.stopLoops();
+    if (on) this.hush();
     else if (this.running) this.resound();
   }
-  /** What the scene plays over and over sounds again. */
+  /** What the scene plays over and over stops, to sound again. */
+  private hush(): void {
+    this.sounds.stopLoops();
+    this.silenced = true;
+  }
+  /** What a pause or muting stopped sounds again. */
   private resound(): void {
+    if (!this.silenced) return;
+    this.silenced = false;
     for (const [id, { volume, pitch }] of this.loops) this.sounds.play(id, volume, pitch, true);
   }
 
@@ -1116,6 +1124,8 @@ export class ZuriPlayer {
         }
       }
       this.stale = true;
+      // (A press or its release moves the scene's focus; a move does not.)
+      if (kind !== 'move') sync();
     };
     canvas.addEventListener('pointermove', send('move'), { signal });
     canvas.addEventListener('pointerdown', send('down'), { signal });
@@ -1152,8 +1162,78 @@ export class ZuriPlayer {
     const held = new Set<string>();
     // (The system's key: Cmd on Apple's, Ctrl elsewhere.)
     const system = /Mac|iPhone|iPad/.test(navigator.platform) ? 8 : 2;
+    // A TextInput that has the scene's focus has the page's in a hidden text box over the canvas,
+    // so that a phone shows its keyboard and an input method composes in it: what is typed in it
+    // is typed into the TextInput (`input`, and what a composition ends with); keys go on as below.
+    const typist = document.createElement('textarea');
+    typist.setAttribute('aria-label', 'Text');
+    typist.setAttribute('autocorrect', 'off');
+    Object.assign(typist, { autocapitalize: 'off', autocomplete: 'off', spellcheck: false });
+    // (Of 16px: Safari on a phone zooms the page to a field of a smaller font as it is focused.)
+    Object.assign(typist.style, { position: 'fixed', width: '1px', height: '1px', opacity: '0', fontSize: '16px', pointerEvents: 'none' });
+    typist.tabIndex = -1; // (not Tab's: the scene's focus is)
+    canvas.after(typist);
+    // (A tap on a phone ends in a mouse press, which would take the page's focus from the box and
+    // close the keyboard.)
+    canvas.addEventListener('mousedown', (e) => instance.typing() && e.preventDefault(), { signal });
+    signal.addEventListener('abort', () => typist.remove());
+    // The page's focus follows the scene's: into the box for a TextInput, back to the element
+    // when it has gone (a press elsewhere, Tab). The box stands at the canvas, where an input
+    // method shows what it composes.
+    let leaving = false;
+    const sync = () => {
+      const [on, here] = [instance.typing(), typist.matches(':focus')];
+      if (on && !here) {
+        const r = canvas.getBoundingClientRect();
+        Object.assign(typist.style, { left: `${r.left}px`, top: `${r.top}px` });
+        typist.focus({ preventScroll: true });
+      } else if (!on && here) {
+        // (Back to the element, where it can have the page's focus: from one without `tabindex`,
+        // which cannot, the box lets it go, which is no blur of the scene's.)
+        (focused as HTMLElement).focus({ preventScroll: true });
+        if (typist.matches(':focus')) {
+          leaving = true;
+          typist.blur();
+          leaving = false;
+        }
+      }
+    };
+    // (What a composition ends with is typed then: a browser that also reports it as typed after
+    // the composition, as Safari does, has it left out.)
+    let composed: string | null = null;
+    typist.addEventListener('compositionstart', () => (composed = null), { signal });
+    typist.addEventListener(
+      'compositionend',
+      (e) => {
+        const { data } = e as CompositionEvent;
+        if (data && instance.typeText(data)) this.stale = true;
+        [composed, typist.value] = [data, ''];
+      },
+      { signal },
+    );
+    typist.addEventListener(
+      'input',
+      (e) => {
+        const { isComposing, inputType, data } = e as InputEvent;
+        if (isComposing) return;
+        const again = data !== null && data === composed;
+        composed = null;
+        if (inputType === 'insertLineBreak') instance.editKey('Enter', 0, system);
+        else if (inputType === 'deleteContentBackward') instance.editKey('Backspace', 0, system);
+        else if (inputType === 'deleteContentForward') instance.editKey('Delete', 0, system);
+        else if (data && !again) instance.typeText(data);
+        typist.value = '';
+        this.stale = true;
+      },
+      { signal },
+    );
     const keys = (e: Event) => {
       const { key, type, repeat, ctrlKey, metaKey, altKey, shiftKey } = e as KeyboardEvent;
+      // (What an input method is composing is its own, until the composition ends. Inside
+      // <zuri-player> the box is in the element: the element's own hears its keys after it.)
+      if ((e as KeyboardEvent).isComposing || key === 'Process') return;
+      if (e.currentTarget === focused && e.composedPath()[0] === typist) return;
+      if (type === 'keydown') composed = null;
       // A TextInput that has the focus: a letter is typed into it (not with Ctrl / Cmd: those
       // are shortcuts, and copy and paste below; but with AltGr, which Windows reports as Ctrl
       // and Alt), and its key goes on to the key Listeners too, as Rive's; the keys it edits
@@ -1176,13 +1256,16 @@ export class ZuriPlayer {
       // Tab moves the scene's focus while it has somewhere to go (objects with a Focus); past
       // the last (or with Shift the first) it leaves the scene, and the page's focus moves on.
       if (key === 'Tab' && type === 'keydown' && instance.focusNext(shiftKey)) e.preventDefault();
+      sync();
     };
-    focused.addEventListener('keydown', keys, { signal });
-    focused.addEventListener('keyup', keys, { signal });
+    for (const to of [focused, typist]) {
+      to.addEventListener('keydown', keys, { signal });
+      to.addEventListener('keyup', keys, { signal });
+    }
     // Copy, cut and paste, while a TextInput in the scene has the focus and the page's is here.
     const clip = (e: Event) => {
       const { type, clipboardData } = e as ClipboardEvent;
-      if (!clipboardData || !instance.typing() || !focused.matches(':focus')) return;
+      if (!clipboardData || !instance.typing() || !(focused.matches(':focus') || typist.matches(':focus'))) return;
       if (type === 'paste') instance.typeText(clipboardData.getData('text/plain'));
       else {
         const text = instance.selectedText();
@@ -1196,12 +1279,14 @@ export class ZuriPlayer {
     // A key still down when the focus leaves would never be released.
     // (Nor does the scene keep its focus when the page's has gone to another element; it
     // does when the window has only gone to the back.)
-    const release = () => {
+    // (From the element to its text box and back the focus is still the scene's.)
+    const release = (e: Event) => {
       for (const key of held) instance.key(key, false);
       held.clear();
-      if (document.hasFocus()) instance.focus(null);
+      const to = (e as FocusEvent).relatedTarget;
+      if (document.hasFocus() && to !== typist && to !== focused && !leaving) instance.focus(null);
     };
-    focused.addEventListener('blur', release, { signal });
+    for (const from of [focused, typist]) from.addEventListener('blur', release, { signal });
     // Tab from the page into the element goes on to the scene's first object, and Shift-Tab
     // (from what follows the element) to its last. Not a press (the browser's `:focus-visible`
     // tells the keyboard from it): Listeners give focus then.
@@ -1332,7 +1417,7 @@ export class ZuriPlayer {
   pause(): void {
     this.running = false;
     cancelAnimationFrame(this.frame);
-    this.sounds.stopLoops();
+    this.hush();
   }
 
   /** Stop, detach every listener and release the wasm memory. */

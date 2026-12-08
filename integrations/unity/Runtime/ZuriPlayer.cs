@@ -163,9 +163,17 @@ namespace Zuri
             }
         }
 
-        /// <summary>Muted, what plays over and over stops; unmuted, what the scene plays over and over plays again.</summary>
+        /// <summary>Whether muting has stopped what the scene plays over and over.</summary>
+        bool _hushed;
+
+        /// <summary>Muted, what plays over and over stops; unmuted again, what the scene plays over and over plays again.</summary>
         void Hush()
         {
+            if (muted == _hushed)
+            {
+                return; // (as it was: nothing to stop or start again)
+            }
+            _hushed = muted;
             StopSounds(null, true);
             if (!muted && _instance != null)
             {
@@ -581,6 +589,7 @@ namespace Zuri
             // (What this instance plays over and over goes with it.)
             StopSounds(null, true);
             _loops.Clear();
+            _hushed = muted;
             _instance?.Dispose();
             _instance = null;
             if (_texture != null)

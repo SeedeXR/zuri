@@ -88,8 +88,10 @@ the keys it edits with (with Shift, Alt, Ctrl and Cmd as held: the system key is
 systems and Ctrl elsewhere; AltGr's letters are typed) and copy, cut and paste; from code, `instance.typing()` says one has the
 focus, `instance.typeText(text)` types or pastes, `instance.editKey(key, mods, system)`
 gives it a key's press with the keys held (true where it took it: give the rest to `key`) (Rive's bits: Shift 1, Ctrl 2, Alt 4, Meta 8), and
-`instance.selectedText()` is what to copy. (Not yet: a keyboard on a phone's screen, and
-composing in an input method.) The page's gamepads reach the scene's `gamepad` Listeners: the
+`instance.selectedText()` is what to copy. While a TextInput has the scene's focus the player
+gives the page's to a hidden text box over the canvas (since 2026-12-08): a phone shows its
+keyboard for it, and an input method composes in it; what is typed there is typed into the
+TextInput, a composition as it ends. A press off the TextInput takes the page's focus back. The page's gamepads reach the scene's `gamepad` Listeners: the
 player reads the Gamepad API each frame it plays and reports a gamepad that came, what changed on
 each, and one that went (`instance.gamepadConnected`, `gamepadUpdate`, `gamepadDisconnected` do
 it from code). Every player that plays hears them (a scene's `gamepad` Listeners only while its

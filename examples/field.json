@@ -1,0 +1,22 @@
+{
+  "zuri": 1,
+  "children": [
+    { "type": "FontAsset", "name": "Outfit", "bytes": "@assets/Outfit.ttf",
+      "glyphs": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,:;!?'-@éèàüöçñ" },
+    {
+      "type": "Artboard", "name": "Field", "width": 300, "height": 80,
+      "children": [
+        { "type": "Fill", "color": "#11131a" },
+        { "type": "ViewModel", "name": "vm", "children": [
+          { "type": "Property", "name": "name", "valueType": "string" } ] },
+        { "type": "Shape", "name": "box", "x": 125, "y": 40, "children": [
+          { "type": "Rectangle", "width": 230, "height": 48, "radius": 8 }, { "type": "Fill", "color": "#1d2230" } ] },
+        { "type": "Shape", "name": "send", "x": 272, "y": 40, "children": [
+          { "type": "Ellipse", "width": 40, "height": 40 }, { "type": "Fill", "color": "#4f7cff" }, { "type": "Focus" } ] },
+        { "type": "TextInput", "name": "field", "asset": "Outfit", "size": 24, "width": 206, "x": 22, "y": 25, "children": [
+          { "type": "Fill", "color": "#e8ecf6" }, { "type": "Focus" },
+          { "type": "Bind", "source": "name", "property": "text", "direction": "twoWay" } ] }
+      ]
+    }
+  ]
+}

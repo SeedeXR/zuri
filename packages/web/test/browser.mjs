@@ -61,6 +61,10 @@ check(same(r.soundBeforeTouch, [1, 0]), 'before anyone has touched the page an e
 check(same(r.sounds.heard, ['tapped', 'tapped', 'tapped', 'tapped']), 'each tap reports the event');
 check(same(r.ownSound, [[5000, 0.5]]) && same(r.ownStopped, [1, 1, 1]), '`Sounds` on its own plays a sound asked for while it is decoding (and none for an unknown id), and `stop` cuts it off once');
 check(same(r.sounds.started, [[60, 0.8], [60, 0.8]]), 'the player plays the event\'s sound at its volume, once per tap (nothing held over), and not while muted');
+check(same(r.typist, ['textarea', true]), `a press on a TextInput gives the page's focus to a text box: ${JSON.stringify(r.typist)}`);
+check(r.typed === 'hé日', `what is typed in it (and composed) is the field's: ${JSON.stringify(r.typed)}`);
+check(same(r.tabbed, ['send', true]), `Tab from the field moves the scene's focus on, and it stays: ${JSON.stringify(r.tabbed)}`);
+check(r.typedAway === true, 'a press off the field takes the focus from the text box');
 check(r.cancelled === 0, `a sound stopped before it could start does not start: ${r.cancelled}`);
 check(same(r.looped, [2, true, [true, false]]), `a sound played twice as fast, over and over, and stopped by its id (not by another's): ${JSON.stringify(r.looped)}`);
 check(r.elementBackground[3] === 255, '<zuri-player> loads and renders');

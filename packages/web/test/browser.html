@@ -7,6 +7,7 @@
 <canvas id="text" style="width: 400px; height: 200px"></canvas>
 <canvas id="model" style="width: 200px; height: 200px"></canvas>
 <canvas id="sound" style="width: 200px; height: 200px"></canvas>
+<canvas id="field" style="width: 300px; height: 80px"></canvas>
 <canvas id="link" style="width: 240px; height: 120px"></canvas>
 <canvas id="shy" style="width: 240px; height: 120px"></canvas>
 <canvas id="list" style="width: 240px; height: 200px"></canvas>
@@ -314,6 +315,45 @@
     await click(told.player, 60);
     window.open = open;
     out.links = { asked, opened };
+    // Typing: a press on the field gives its TextInput the scene's focus, and the page's to a
+    // hidden text box beside the canvas: what is typed there (a phone's keyboard, an input
+    // method) is the field's. A composition is typed as it ends (and not again where a browser
+    // reports it after, as Safari does); what comes while it composes waits.
+    {
+      const field = await create('field', 'field.zur');
+      await frames(2);
+      const r = field.canvas.getBoundingClientRect();
+      const touch = (type, x, y) => field.canvas.dispatchEvent(new PointerEvent(type, { clientX: r.left + x, clientY: r.top + y, bubbles: true, pointerId: 7, isPrimary: true }));
+      touch('pointerdown', 100, 40);
+      touch('pointerup', 100, 40);
+      await frames(2);
+      const box = field.canvas.nextElementSibling;
+      out.typist = [box?.localName, document.activeElement === box];
+      const input = (data, inputType, isComposing = false) => box.dispatchEvent(new InputEvent('input', { data, inputType, isComposing, bubbles: true }));
+      input('hé', 'insertText');
+      box.dispatchEvent(new CompositionEvent('compositionend', { data: '日本', bubbles: true }));
+      input('日本', 'insertText');
+      input('x', 'insertCompositionText', true);
+      input(null, 'deleteContentBackward');
+      await frames(2);
+      out.typed = field.instance.getString('name');
+      // Shift-Tab: the scene's focus goes back to the button (before the field), and stays there as the box lets the page's go.
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+      await frames(2);
+      out.tabbed = [field.instance.focused(), document.activeElement !== box];
+      field.instance.focus('field');
+      await frames(1);
+      // A press off the field: the page's focus goes back to the canvas.
+      touch('pointerdown', 100, 40);
+      touch('pointerup', 100, 40);
+      await frames(2);
+      touch('pointerdown', 5, 5);
+      touch('pointerup', 5, 5);
+      await frames(2);
+      out.typedAway = document.activeElement !== box;
+      field.destroy();
+    }
+
     // A sound outlives the player that started it: destroying one does not close the output.
     sound.destroy();
     players.splice(players.indexOf(sound), 1);
