@@ -111,9 +111,12 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   Fill/Stroke children, in one line unless it is `multiline` (then it wraps at its `width`, and
   Enter makes a new line); `obscured` shows bullets; `maxCharacters` is the most it holds. With a
   Focus child, a press on it gives it the focus and puts the caret there, and a press elsewhere
-  takes it away; then what the host types goes in (`type_text`, a paste too), and the arrows,
-  Home, End, Backspace, Delete, Shift to select and the system key's A work on it (`key_with`
-  gives the keys held). A `Caret` child draws the caret with its own paints (blinking every half
+  takes it away; a press held and moved selects (once past the drag threshold), a second press
+  within half a second selects the word there and a third its line. Then what the host types
+  goes in (`type_text`, a paste too), and the arrows, Home, End, Backspace, Delete, Shift to
+  select, Alt and an arrow (a word; with Ctrl too, a word's part: `HTML|Parser`), Cmd and an
+  arrow (the line's end) and the system key's A work on it (`key_with` gives the keys held), as
+  Rive's. A `Caret` child draws the caret with its own paints (blinking every half
   second), a `Selection` child what is selected, behind the letters. Its `text` is what is in
   it: a Bind with `"direction": "twoWay"` gives it to the view model, and text set from there is
   typed into afresh. Only in a build with text.

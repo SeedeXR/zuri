@@ -5,6 +5,32 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 19:21:58 - Session 5 (continued): small items 4, stage 1 (a drag's selection, double and triple presses, words)
+
+**Done.** As Rive's TextInput (rive-runtime 717dc5b `text_input_listener_group.cpp`,
+`raw_text_input.cpp`, read 2026-12-08; copies in `target/scratch/rive-src/textinput/`): a press
+held and moved selects from where it began; a second press within half a second and 16 pixels on
+the same TextInput selects its word (or the word ending there, or a run of spaces), a third its
+line, a fourth is a first; Alt and an arrow go by words (Rive's `classify`/`find`: a symbol is a
+word of its own, `_` is in one, spaces are passed), Alt and Ctrl by a word's parts (`HTML|Parser`).
+Obscured, the bullets are one word (nothing is told). `edit.rs`: `class`, `find`, `word`,
+`select_word`, `select_line`; `instance.rs`: `clicks`, `selecting`, `input_place`, `select_to`.
+Left of item 4: the caret kept in view, vertical alignment, `maxLines`, the importer's width.
+
+**Reviews.** Ponytail, taken: `select_to` reaches the copy through `editor()`, the line closures
+gone. Code review (high), taken: a press that trembles kept its word (a drag selects only past the
+drag threshold, on the surface); a press let go of while the focus was away no longer leaves
+hovering to select (a held press is the root's `press`); presses counted on one TextInput, in the
+surface's pixels; `format.md`. Declined: Alt and the right arrow from the caret, not a selection's
+end, and Ctrl and an arrow a character (Windows' word step): both are Rive's own
+(`cursorHorizontal`'s `m_cursor.end()`, `cursorBoundary`); a host can map Ctrl to Alt if it wants.
+
+**Verified.** `edit.rs: words_go_by_alt_and_by_a_double_press_as_rives` (positions counted by hand
+from Rive's rules), `runtime.rs: a_text_input_is_typed_into` (drag, presses one to five, the
+tremble, the hover), `a_press_on_another_text_input_is_a_first_press`. Mutants of the count's wrap,
+the half second, the threshold, the held press, the TextInput's own count, the line select and
+the end of a drag each fail a test.
+
 ## 2026-12-08 19:05:29 - Session 5 (continued): small items 3 (overlapping IK chains in Rive's order)
 
 **Done.** A bone that is one chain's tip and further up in another: its own chain's turn goes in

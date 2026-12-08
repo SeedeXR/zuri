@@ -12,18 +12,117 @@ pub const CTRL: u8 = 2;
 pub const ALT: u8 = 4;
 pub const META: u8 = 8;
 
-/// The characters, the caret (before the character of that number) and the selection's other end.
+/// What a character is to a word, as Rive's `RawTextInput::Delineator`.
+const LOWER: u8 = 1;
+const UPPER: u8 = 2;
+const SYMBOL: u8 = 4;
+const UNDER: u8 = 8;
+const SPACE: u8 = 16;
+const WORD: u8 = LOWER | UPPER | UNDER;
+
+/// The characters, the caret (before the character of that number) and the selection's other
+/// end; and whether it is `obscured` (its words are then one run of bullets: none is told).
 #[derive(Clone, Debug)]
 pub struct Editing {
     pub text: Vec<char>,
     pub caret: usize,
     pub anchor: usize,
+    pub obscured: bool,
 }
 
 impl Editing {
     /// Text set from outside: the caret at its start, nothing selected (as Rive's).
     pub fn new(text: &str) -> Self {
-        Editing { text: text.chars().collect(), caret: 0, anchor: 0 }
+        Editing { text: text.chars().collect(), caret: 0, anchor: 0, obscured: false }
+    }
+
+    fn line_start(&self, at: usize) -> usize {
+        self.text[..at].iter().rposition(|c| *c == '\n').map_or(0, |n| n + 1)
+    }
+
+    fn line_end(&self, at: usize) -> usize {
+        self.text[at..].iter().position(|c| *c == '\n').map_or(self.text.len(), |n| at + n)
+    }
+
+    /// What the character at `at` is to a word (past the end: a space), as Rive's `classify`.
+    fn class(&self, at: usize) -> u8 {
+        let Some(&c) = self.text.get(at) else { return SPACE };
+        match if self.obscured { '\u{2022}' } else { c } {
+            c if c.is_whitespace() => SPACE,
+            '_' => UNDER,
+            '\0'..='/' | ':'..='@' | '['..='`' | '{'..='\u{7f}' => SYMBOL,
+            'A'..='Z' => UPPER,
+            _ => LOWER,
+        }
+    }
+
+    /// From `at` a place at a time the way `dir` goes, to where the character passed is of
+    /// `mask` (or an end): what that character is (Rive's `find`).
+    fn find(&self, mask: u8, at: &mut usize, dir: isize) -> u8 {
+        let mut last = 0;
+        while let Some(next) = at.checked_add_signed(dir).filter(|next| *next <= self.text.len()) {
+            *at = next;
+            last = self.class(if dir < 0 { next.saturating_sub(1) } else { next });
+            if last & mask != 0 {
+                break;
+            }
+        }
+        last
+    }
+
+    /// From `at` a word the way `dir` goes, past what is between (or, `sub`, to where its case
+    /// changes too: `HTML|Parser`), as Rive's word and sub-word steps.
+    fn word(&self, mut at: usize, dir: isize, sub: bool) -> usize {
+        let mut class = self.class(if dir < 0 { at.saturating_sub(1) } else { at });
+        if class == SPACE || class == UNDER {
+            class = self.find(!class, &mut at, dir);
+        }
+        match class {
+            LOWER if sub => {
+                if self.find(!LOWER, &mut at, dir) == UPPER && dir < 0 {
+                    at = at.saturating_sub(1);
+                }
+            }
+            UPPER if sub => {
+                let start = at;
+                if self.find(!UPPER, &mut at, dir) == LOWER && dir > 0 {
+                    at -= 1;
+                    if at == start {
+                        self.find(!LOWER, &mut at, dir);
+                    }
+                }
+            }
+            LOWER | UPPER => _ = self.find(!WORD, &mut at, dir),
+            _ => _ = self.find(!class, &mut at, dir),
+        }
+        at
+    }
+
+    /// The word at the selection's start selected (from the one ending there where it is
+    /// none), or the run of what else is there: a double press, as Rive's `selectWord`.
+    pub fn select_word(&mut self) {
+        let mut at = self.anchor;
+        let mut class = self.class(at);
+        if class & WORD == 0 && self.class(at.saturating_sub(1)) & WORD != 0 {
+            at = at.saturating_sub(1);
+            class = self.class(at);
+        }
+        if class & WORD != 0 {
+            class = WORD;
+        }
+        let reach = |dir: isize| {
+            let mut to = at;
+            while let Some(next) = to.checked_add_signed(dir).filter(|next| *next < self.text.len() && self.class(*next) & !class == 0) {
+                to = next;
+            }
+            to
+        };
+        (self.anchor, self.caret) = (reach(-1), (reach(1) + 1).min(self.text.len()));
+    }
+
+    /// The line at the selection's start selected: a triple press.
+    pub fn select_line(&mut self) {
+        (self.anchor, self.caret) = (self.line_start(self.anchor), self.line_end(self.anchor));
     }
 
     pub fn string(&self) -> String {
@@ -68,8 +167,6 @@ impl Editing {
     /// fit, too); in one it is not taken (it goes on to what holds the input).
     pub fn key(&mut self, key: &str, mods: u8, system: u8, multiline: bool, most: usize) -> bool {
         let (shift, edge, all) = (mods & SHIFT != 0, mods & META != 0, mods & system != 0);
-        let line_start = |at: usize| self.text[..at].iter().rposition(|c| *c == '\n').map_or(0, |n| n + 1);
-        let line_end = |at: usize| self.text[at..].iter().position(|c| *c == '\n').map_or(self.text.len(), |n| at + n);
         let to = match key {
             "Backspace" | "Delete" => {
                 let mut cut = self.selection();
@@ -86,24 +183,27 @@ impl Editing {
                 (self.anchor, self.caret) = (0, self.text.len());
                 return true;
             }
+            // With Alt a word (and Ctrl too, a part of one), from a selection's start leftwards.
+            "ArrowLeft" if mods & ALT != 0 && !edge => self.word(if shift { self.caret } else { self.selection().start }, -1, mods & CTRL != 0),
+            "ArrowRight" if mods & ALT != 0 && !edge => self.word(self.caret, 1, mods & CTRL != 0),
             // Without Shift, a selection's arrow goes to its side first.
             "ArrowLeft" if !shift && !edge && self.caret != self.anchor => self.selection().start,
             "ArrowRight" if !shift && !edge && self.caret != self.anchor => self.selection().end,
-            "ArrowLeft" if edge => line_start(self.caret),
-            "ArrowRight" if edge => line_end(self.caret),
+            "ArrowLeft" if edge => self.line_start(self.caret),
+            "ArrowRight" if edge => self.line_end(self.caret),
             "ArrowLeft" => self.caret.saturating_sub(1),
             "ArrowRight" => (self.caret + 1).min(self.text.len()),
-            "Home" => line_start(self.caret),
-            "End" => line_end(self.caret),
+            "Home" => self.line_start(self.caret),
+            "End" => self.line_end(self.caret),
             // (The first line's up is its start; the last's down its end.)
             "ArrowUp" | "ArrowDown" => {
-                let (start, end) = (line_start(self.caret), line_end(self.caret));
+                let (start, end) = (self.line_start(self.caret), self.line_end(self.caret));
                 let column = self.caret - start;
                 match key {
                     "ArrowUp" if start == 0 => 0,
-                    "ArrowUp" => (line_start(start - 1) + column).min(start - 1),
+                    "ArrowUp" => (self.line_start(start - 1) + column).min(start - 1),
                     _ if end == self.text.len() => end,
-                    _ => (end + 1 + column).min(line_end(end + 1)),
+                    _ => (end + 1 + column).min(self.line_end(end + 1)),
                 }
             }
             _ => return false,
@@ -118,7 +218,45 @@ impl Editing {
 
 #[cfg(test)]
 mod tests {
-    use super::{Editing, CTRL, META, SHIFT};
+    use super::{Editing, ALT, CTRL, META, SHIFT};
+
+    #[test]
+    fn words_go_by_alt_and_by_a_double_press_as_rives() {
+        let mut e = Editing::new("say  helloWorld, HTMLParser_x");
+        let right = |e: &mut Editing, mods: u8| {
+            e.key("ArrowRight", mods, META, false, 0);
+            e.caret
+        };
+        // Alt: to a word's end, past what is between; a symbol is a word of its own; `_` is in one.
+        let steps: Vec<usize> = (0..4).map(|_| right(&mut e, ALT)).collect();
+        assert_eq!(steps, [3, 15, 16, 29]);
+        assert!(e.key("ArrowLeft", ALT, META, false, 0) && e.caret == 17);
+        // Alt and Ctrl: where the case changes too (`HTML|Parser`, `Parser|_x`, `hello|World`).
+        assert_eq!((right(&mut e, ALT | CTRL), right(&mut e, ALT | CTRL)), (21, 27));
+        (e.caret, e.anchor) = (15, 15);
+        assert!(e.key("ArrowLeft", ALT | CTRL, META, false, 0) && e.caret == 10);
+        // With Shift it selects; without, leftwards it goes from a selection's start.
+        (e.caret, e.anchor) = (0, 0);
+        assert!(e.key("ArrowRight", ALT | SHIFT, META, false, 0) && e.selection() == (0..3));
+        (e.anchor, e.caret) = (5, 15);
+        assert!(e.key("ArrowLeft", ALT, META, false, 0) && (e.caret, e.anchor) == (0, 0));
+        // A double press: the word there, the one ending there, or the run of spaces.
+        let word = |e: &mut Editing, at: usize| {
+            (e.anchor, e.caret) = (at, at);
+            e.select_word();
+            e.selection()
+        };
+        assert_eq!([word(&mut e, 7), word(&mut e, 15), word(&mut e, 3), word(&mut e, 4)], [5..15, 5..15, 0..3, 3..5]);
+        // Obscured, it is one run of bullets: nothing of its words is told.
+        e.obscured = true;
+        assert_eq!(word(&mut e, 7), 0..29);
+        assert!(e.key("ArrowLeft", ALT, META, false, 0) && e.caret == 0 && right(&mut e, ALT) == 29);
+        // A triple press: the line.
+        let mut lines = Editing::new("one\ntwo\nthree");
+        lines.anchor = 5;
+        lines.select_line();
+        assert_eq!(lines.selection(), 4..7);
+    }
 
     #[test]
     fn editing_types_selects_and_moves_as_rives_text_input() {

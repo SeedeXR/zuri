@@ -1173,6 +1173,74 @@ fn a_text_input_is_typed_into() {
     inst.pointer(Pointer::Up, 195.0, 55.0);
     assert_eq!(inst.focused(), None);
     assert!(!inst.type_text("x"));
+    // A press held and moved selects from where it began (Rive's drag); a move once it is let go
+    // of does not.
+    assert!(inst.set_string("name", "hello world"));
+    inst.advance(0.0);
+    let press = |inst: &mut Instance, x: f32| {
+        inst.pointer(Pointer::Down, x, 20.0);
+        inst.pointer(Pointer::Up, x, 20.0);
+        inst.selected_text()
+    };
+    inst.pointer(Pointer::Down, 11.0, 20.0);
+    inst.pointer(Pointer::Move, 150.0, 20.0);
+    assert_eq!(inst.selected_text(), "hello world");
+    inst.pointer(Pointer::Up, 150.0, 20.0);
+    inst.pointer(Pointer::Move, 11.0, 20.0);
+    assert_eq!(inst.selected_text(), "hello world");
+    // Pressed again at once (past its end): its last word; a third time, its line; a fourth is a
+    // press of its own (and a fifth its second). Half a second after, a press is a first again.
+    inst.advance(1.0);
+    let presses: Vec<String> = (0..5).map(|_| press(&mut inst, 150.0)).collect();
+    assert_eq!(presses, ["", "world", "hello world", "", "world"]);
+    inst.advance(0.6);
+    assert_eq!(press(&mut inst, 150.0), "");
+    // A press that only trembles (less than the drag threshold) keeps what it selected: here a
+    // second press's word.
+    // (Pressed just inside its end, and trembling 5 further in.)
+    inst.advance(1.0);
+    drop(frame(&mut inst, 200, 60));
+    let end = inst.caret_place().unwrap()[0];
+    press(&mut inst, end - 2.0);
+    inst.pointer(Pointer::Down, end - 2.0, 20.0);
+    inst.pointer(Pointer::Move, end - 7.0, 20.0);
+    inst.pointer(Pointer::Up, end - 7.0, 20.0);
+    assert_eq!(inst.selected_text(), "world");
+    // The focus taken away while a press is held, and given back after it is let go of: the
+    // pointer only passing over selects nothing.
+    inst.advance(1.0);
+    inst.pointer(Pointer::Down, 150.0, 20.0);
+    assert!(inst.focus(None));
+    inst.pointer(Pointer::Up, 150.0, 20.0);
+    assert!(inst.focus(Some("field")));
+    inst.pointer(Pointer::Move, 11.0, 20.0);
+    assert_eq!(inst.selected_text(), "");
+}
+
+#[test]
+#[cfg(feature = "text")]
+fn a_press_on_another_text_input_is_a_first_press() {
+    // Two side by side: a press on `b` just after one on `a`, 10 pixels on, places its caret: it
+    // is no second press (which would select its word).
+    let input = |name: &str, x: f32| {
+        format!(
+            r##"{{ "type": "TextInput", "name": "{name}", "asset": "Outfit", "text": "x", "size": 20, "width": 60, "x": {x}, "y": 5, "children": [ {{ "type": "Focus" }} ] }}"##
+        )
+    };
+    let file = compile(&format!(
+        r##"{{ "zuri": 1, "children": [ {{ "type": "FontAsset", "name": "Outfit", "bytes": "@assets/Outfit.ttf" }},
+          {{ "type": "Artboard", "width": 200, "height": 40, "children": [ {}, {} ] }} ] }}"##,
+        input("a", 10.0),
+        input("b", 75.0)
+    ));
+    let mut inst = Instance::new(&file, 0).unwrap();
+    inst.advance(0.0);
+    for x in [68.0, 78.0] {
+        inst.pointer(Pointer::Down, x, 15.0);
+        inst.pointer(Pointer::Up, x, 15.0);
+    }
+    assert_eq!(inst.selected_text(), "");
+    assert_eq!(inst.focused(), Some("b"));
 }
 
 #[test]

@@ -372,6 +372,15 @@ pub struct Instance {
     /// Where its caret was laid out, in its own space: across, its top and its bottom.
     #[cfg(feature = "text")]
     caret: [f32; 3],
+    /// The last press that placed a caret: when, where on the surface, how many came each within
+    /// half a second and 16 pixels of the one before on the same TextInput (a double press, a
+    /// triple: Rive's), and on which.
+    #[cfg(feature = "text")]
+    clicks: (f64, P, u8, u32),
+    /// That press: 0 let go of, 1 held, 2 held and moved further than the drag threshold (its
+    /// moves select).
+    #[cfg(feature = "text")]
+    selecting: u8,
     /// What a `stopPropagation` press holds till it is let go: nothing in it hears the pointer.
     // ponytail: a Layout under it may still scroll with the press (of this artboard, or of a
     // nested one that took the press before the hold: it follows the drag till the release);
@@ -492,6 +501,10 @@ impl Instance {
             editing: None,
             #[cfg(feature = "text")]
             caret: [0.0; 3],
+            #[cfg(feature = "text")]
+            clicks: (f64::NEG_INFINITY, pt(0.0, 0.0), 0, NONE),
+            #[cfg(feature = "text")]
+            selecting: 0,
             claim: None,
             shades: ab.nodes.iter().any(|n| n.ty == t::SHADER_PAINT),
             short: false,
@@ -2984,6 +2997,7 @@ impl Instance {
         self.sync_editing();
         let Some((n, mut editing, since)) = self.editing.take() else { return false };
         let before = (editing.caret, editing.anchor);
+        editing.obscured = self.u(n, p::OBSCURED) != 0;
         let taken = change(&mut editing, self.u(n, p::MULTILINE) != 0, self.u(n, p::MAX_CHARACTERS) as usize);
         let now = editing.string();
         if now != self.s(n, p::TEXT) {
@@ -3038,11 +3052,19 @@ impl Instance {
         match hit {
             Some(n) => {
                 self.set_focus(Some(n));
-                let local = self.world[n as usize].invert().map_or(at, |inv| inv.apply(at));
-                let (shown, frame) = self.input_text(n);
-                let place = crate::text::places(&[self.input_span(n, &shown)], frame).at(local.x, local.y);
+                let (place, obscured) = (self.input_place(n, at), self.u(n, p::OBSCURED) != 0);
+                // (A second press, or a third, selects its word, or its line; a fourth is a first.)
+                let ((when, was, count, on), here) = (self.clicks, self.view.apply(at));
+                let near = on == n && self.time - when <= 0.5 && (here.x - was.x).hypot(here.y - was.y) <= 16.0;
+                let count = if near && count < 3 { count + 1 } else { 1 };
+                (self.clicks, self.selecting) = ((self.time, here, count, n), 1);
                 if let Some((_, editing, since)) = &mut self.editing {
-                    (editing.caret, editing.anchor, *since) = (place, place, self.time);
+                    (editing.caret, editing.anchor, editing.obscured, *since) = (place, place, obscured, self.time);
+                    match count {
+                        2 => editing.select_word(),
+                        3 => editing.select_line(),
+                        _ => {}
+                    }
                 }
                 self.geo[n as usize] = None;
             }
@@ -3066,6 +3088,39 @@ impl Instance {
                     }
                 }
             }
+        }
+    }
+
+    /// The place in TextInput `n`'s text nearest the artboard's point `at`.
+    #[cfg(feature = "text")]
+    fn input_place(&self, n: u32, at: P) -> usize {
+        let local = self.world[n as usize].invert().map_or(at, |inv| inv.apply(at));
+        let (shown, frame) = self.input_text(n);
+        crate::text::places(&[self.input_span(n, &shown)], frame).at(local.x, local.y)
+    }
+
+    /// The pointer moved with the press that placed a caret held, once further than the drag
+    /// threshold (`slop`, on the surface: a press that only trembles keeps what it selected):
+    /// what is selected goes from where the press began to it (Rive's drag); let go of, or taken
+    /// by a scroll, it stops. Where the focus is in a nested copy, that copy's press.
+    #[cfg(feature = "text")]
+    fn select_to(&mut self, kind: Pointer, x: f32, y: f32, slop: f32) {
+        let Some(inst) = self.editor().filter(|inst| inst.selecting != 0) else { return };
+        let n = inst.editing.as_ref().expect("an editor edits").0;
+        let (Pointer::Move, at) = inst.seen(kind, x, y) else {
+            inst.selecting = 0;
+            return;
+        };
+        let (on, from) = (inst.view.apply(at), inst.clicks.1);
+        if inst.selecting == 1 && (on.x - from.x).hypot(on.y - from.y) <= slop {
+            return;
+        }
+        inst.selecting = 2;
+        let place = inst.input_place(n, at);
+        if let Some((_, editing, since)) = inst.editing.as_mut().filter(|e| e.1.caret != place) {
+            (editing.caret, *since) = (place, inst.time);
+            inst.geo[n as usize] = None;
+            inst.dirty = true;
         }
     }
 
@@ -3411,10 +3466,13 @@ impl Instance {
             (true, true, Pointer::Up) => self.hear(Pointer::Move, x, y, edge),
             _ => {} // the scroll goes on
         }
-        // (A press on a TextInput, after the Listeners: a capture one may hold it.)
+        // (A press on a TextInput, after the Listeners: a capture one may hold it. Its moves
+        // select, till it is let go or a scroll takes it.)
         #[cfg(feature = "text")]
-        if kind == Pointer::Down && !self.swiped {
-            self.press_input(x, y, before);
+        match kind {
+            Pointer::Down if !self.swiped => self.press_input(x, y, before),
+            Pointer::Down => {}
+            _ => self.select_to(if self.swiped || self.press.is_none() { Pointer::Exit } else { kind }, x, y, self.slop),
         }
         self.swiped &= self.press.is_some();
         // Let go of with something still going: that moves under the pointer from here on.

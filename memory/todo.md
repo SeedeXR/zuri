@@ -42,8 +42,9 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
      models four levels down.
   3. (in since 2026-12-08: `features.rs: constraints_are_worked_out_after_what_they_follow`)
      Overlapping IK chains in Rive's order: a bone's own chain's turn where its `ik` is.
-  4. Text input's smaller pieces: a drag that selects, a double press a word and a triple a
-     line, words with Alt, the caret kept in view, vertical alignment, `maxLines`; the importer's
+  4. Text input's smaller pieces: (in since 2026-12-08: `runtime.rs: a_text_input_is_typed_into`,
+     `edit.rs: words_go_by_alt...`) a drag that selects, a double press a word and a triple a
+     line, words with Alt (and Alt and Ctrl: a word's parts); left: the caret kept in view, vertical alignment, `maxLines`; the importer's
      TextInput width from Rive's layout.
   5. Layout: Yoga's stop at what a child holds when it shrinks.
   6. The importer's ScrollConstraint leftovers: a drag multiplier, `interactive` off.
@@ -88,7 +89,8 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   paste; Unity's and Unreal's the same day: `EditKey`, `TypeText`, `Typing`, `SelectedText`,
   Unreal's widget typing, its edit keys and the clipboard; left: a phone's keyboard and input methods); (4, in since 2026-12-07: `import.rs: a_rive_text_input_comes_in_as_zuris`, Rive's `text_input.riv`
   imported and drawn) the importer: Rive's 569 to 575 and their properties; left: its width from
-  Rive's layout. Later: words (Alt), undo, a drag's selection, a double or triple press,
+  Rive's layout. Later (words with Alt, a drag's selection, a double or triple press came in
+  2026-12-08): undo (Rive's has it: the system key and Z, with Shift to redo),
   TextInputSelectedText, `maxLines`, scrolling the caret into view, vertical alignment.
 - Rich text: shaping in the web's default builds (a shaped build, `zuri-shaped.wasm`, the
   engines' and the editor's, shape as HarfBuzz since 2026-12-07: complex scripts, contextual
