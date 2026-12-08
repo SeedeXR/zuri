@@ -113,7 +113,9 @@ unreal() {
     # unattended (a test that crashes), with its log and so the paths of this machine, and sends usage data.
     mkdir -p "$project/Config"
     printf '[/Script/UnrealEd.CrashReportsPrivacySettings]\nbSendUnattendedBugReports=False\n\n[/Script/UnrealEd.AnalyticsPrivacySettings]\nbSendUsageData=False\n' > "$project/Config/DefaultEditorSettings.ini"
-    "$engine/Engine/Binaries/Mac/UnrealEditor-Cmd" "$project/ZuriTest.uproject" -ExecCmds="Automation RunTests Zuri; Quit" \
+    # (Zuri.SaveForCook saves the asset the cook below reads: afresh, as one from an earlier run, loaded only in part, is not saved over.)
+    rm -rf "$project/Content/ZuriCook"
+    "$engine/Engine/Binaries/Mac/UnrealEditor-Cmd" "$project/ZuriTest.uproject" -ExecCmds="Automation RunTests Zuri; Quit" -ZuriCook \
         -unattended -RenderOffscreen -nosplash -stdout -FullStdOutLogOutput > "$out" 2>&1 || true
     grep -E "Test Completed|TEST COMPLETE" "$out" | sed 's/^.*Display: //' || true
     grep -m1 -o "Zuri GPU tests run on the .* RHI" "$out" || fail "the Unreal tests that draw did not run; see $out"
@@ -126,6 +128,20 @@ unreal() {
     [ "${found:-0}" -gt 0 ] || fail "Unreal found no Zuri tests; see $out"
     [ "$passed" = "$found" ] || fail "$passed of $found Unreal tests succeeded; see $out"
     grep -q "TEST COMPLETE. EXIT CODE: 0" "$out" || fail "the Unreal test run did not finish cleanly; see $out"
+
+    # A Zuri File's sounds survive cooking (a packaged game has no importer to make them): Zuri.SaveForCook
+    # saved sound.zur as /Game/ZuriCook/Sound; cooked for Mac (loose files, not into the Zen store, to be
+    # read), its Sound Wave holds the sound encoded for the platform. (Playing it is Zuri.Sound's part.)
+    step "unreal: a Zuri File's sounds cooked"
+    local cooked="$project/Saved/Cooked/Mac/ZuriTest/Content/ZuriCook" format
+    rm -rf "$cooked"
+    "$engine/Engine/Binaries/Mac/UnrealEditor-Cmd" "$project/ZuriTest.uproject" -run=cook -TargetPlatform=Mac \
+        -PACKAGE=/Game/ZuriCook/Sound -cooksinglepackage -unattended -nosplash -stdout \
+        -ini:Game:[/Script/UnrealEd.ProjectPackagingSettings]:bUseZenStore=False > "$WORK/unreal/cook.log" 2>&1 || true
+    # (Bink Audio on a Mac, by default; ADPCM, Ogg or Opus by a project's settings.)
+    format=$(LC_ALL=C grep -aohE "BINKA|ADPCM|OGG|OPUS" "$cooked"/Sound.* 2>/dev/null | head -1 || true)
+    [ -n "$format" ] || fail "no cooked Sound Wave with its audio; see $WORK/unreal/cook.log"
+    echo "cooked: the Zuri File with its Sound Wave, its audio as $format"
 }
 
 case "${1:-all}" in

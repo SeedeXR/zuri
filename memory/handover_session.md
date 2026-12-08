@@ -5,6 +5,38 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 15:26:44 - Session 5 (continued): audio gaps, stage 3 (a cooked Unreal game), and the loops' review fixes
+
+**Done.** `scripts/verify-engines.sh unreal` ends by cooking a Zuri File for Mac: `Zuri.SaveForCook`
+(only with `-ZuriCook`, which the gate passes) saves sound.zur as /Game/ZuriCook/Sound in the test
+project; `-run=cook -PACKAGE=... -cooksinglepackage`, loose files (UE 5.8 cooks into its Zen store
+unless `bUseZenStore=False`); the cooked package must name an encoded format: it holds the Zuri
+File, its Sound Wave, and Bink Audio. A packaged game itself was not run (playing in a game world
+is `Zuri.Sound`'s). All three audio stages are in.
+
+**Reviews.** Ponytail, taken: the cook a step of the gate, not a script of its own (its engine,
+`fail` and project found once), the redundant checks and listing gone (and with them a `grep -q`
+in a pipe that `pipefail` could fail). Code review (high), all taken, of stage 2's code (c817cd0,
+in CI) too: the held loops are replaced by what the scene wants played over and over, in each host
+(web `loops`, Unity `_loops`, Unreal `Wanted` with `bSilenced`): a loop event adds one, a stop
+removes one (also while muted: before, unmuting brought back a sound the scene had stopped, a
+loop that began while muted never sounded, one still decoding was lost, and Unity's came back
+quieter each time, its volume multiplied again); muting, a pause or a widget off the screen
+(`HushLoops`) stops what sounds and keeps what is wanted; unmuting plays that; letting the instance
+go (`StopLoops`, Unity's `Release`) forgets it. A FLAC header is not believed past what its bytes
+could hold, and one that does not decode to its count is none (no 8 GB allocation, no silent
+clip). Unity carries more of its `AudioSource`'s settings (its pitch, a custom rolloff curve,
+spatialize, reverb, the listener's pause and volume). The Unity CHANGELOG says what changed,
+`TryGetEventSound` among it. `Zuri.SaveForCook` writes nothing into another project.
+
+**Verified.** `verify-engines.sh` exit 0: Unity EditMode 27, PlayMode 8 + 8
+(`Player_LoopsAndStopsASound`: stopped while muted stays stopped); Unreal 15 (`Zuri.Sound`: the
+same, and its event starts it again; `Zuri.SaveForCook`), the cook step (Bink Audio). The first run
+crashed Unreal: the asset an earlier run saved, loaded only in part, cannot be saved over (the
+gate now deletes it first). `verify.sh` exit 0; web `browser.mjs`; `zuri-ffi/tests/flac.rs`.
+
+---
+
 ## 2026-12-08 15:10:44 - Session 5 (continued): audio gaps, stage 2 (FLAC in Unity), and 1b's review fixes
 
 **Done.** `zuri_file_sound_flac` (zuri-ffi's `flac` feature: claxon 0.4.3, Apache-2.0, a new

@@ -196,7 +196,8 @@ is an `FName`, so comparing it ignores case. While it is being broadcast, the in
 An event can carry a sound (an `AudioAsset` in the file, see the
 [format guide](../../../docs/user/format.md)). Importing the `.zur` makes a Sound Wave of each
 one with Unreal's own sound importer and keeps it inside the Zuri File asset (`Sounds`), so a
-packaged game needs no decoder. `Advance` then plays the sound of each event as a 2D sound at
+packaged game needs no decoder (they are cooked with it: `scripts/verify-engines.sh` cooks
+one for Mac and finds its Sound Wave, as Bink Audio; a packaged game was not run). `Advance` then plays the sound of each event as a 2D sound at
 the event's volume and `pitch` (as far as the project's audio settings let it go, 0.4 to 2 by
 default), over and over where it says `loop` (until an event that `stops` it, an `Advance`
 while muted, or the instance's end), and an event that `stops` a sound stops it; in a game world only: not in the UMG designer, and not for an instance

@@ -90,6 +90,11 @@ void UZuriWidget::ReleaseSlateResources(bool bReleaseChildren)
 {
 	Super::ReleaseSlateResources(bReleaseChildren);
 	MyWidget.Reset();
+	// (Off the screen, what it plays over and over stops: shown again, its next Advance plays it again.)
+	if (Instance)
+	{
+		Instance->HushLoops();
+	}
 }
 
 #if WITH_EDITOR

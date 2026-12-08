@@ -223,7 +223,7 @@ pub unsafe extern "C" fn zuri_file_sound_flac(file: *const ZuriFile, id: u32, ou
         }
         // (Asked how many, where its header says: nothing decoded.)
         if let Some(frames) = info.samples.filter(|_| out.is_null()) {
-            return frames as usize * info.channels as usize;
+            return usize::try_from(frames.saturating_mul(u64::from(info.channels))).unwrap_or(0);
         }
         // (Each is a whole number of its bits: a sample of 16 bits is over 32768.)
         let (scale, mut n) = (1.0 / (1u64 << (info.bits_per_sample - 1)) as f32, 0);

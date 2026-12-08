@@ -399,8 +399,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Zuri")
 	void StopLoops()
 	{
-		Held.Reset();
+		Wanted.Reset();
 		StopSounds(nullptr, true);
+	}
+
+	/** Stops what plays over and over until the next Advance that is not muted, which plays it again (a widget off the screen). */
+	void HushLoops()
+	{
+		StopSounds(nullptr, true);
+		bSilenced = true;
 	}
 
 	/**
@@ -449,8 +456,12 @@ private:
 	/** What plays the sounds of its events, each with its wave and whether it plays over and over: an event that stops a sound stops these. */
 	TArray<TTuple<USoundWave*, TWeakObjectPtr<UAudioComponent>, bool>> Playing;
 
-	/** What plays over and over that muting stopped, with its volume and pitch: played again unmuted. */
-	TArray<TTuple<USoundWave*, float, float>> Held;
+	/** The sounds the scene asked to play over and over (until an event stops one), each with its volume and
+	 * pitch: what plays while the instance is not muted. */
+	TMap<USoundWave*, TPair<float, float>> Wanted;
+
+	/** Whether what the scene plays over and over is stopped (muted, or its widget off the screen), to play again. */
+	bool bSilenced = false;
 
 	/** Plays Sound as a 2D sound, kept in Playing (and, over and over, in Loops). */
 	void Spawn(const UWorld* World, USoundWave* Sound, float Volume, float Pitch, bool bLoop);

@@ -312,6 +312,16 @@ namespace Zuri.Tests
             yield return null;
             Own();
             Assert.IsTrue(own.Count == 1 && own[0].loop, "back when unmuted");
+
+            // Stopped while muted, it stays stopped.
+            player.Muted = true;
+            player.Fire("hush");
+            yield return null;
+            yield return null;
+            player.Muted = false;
+            yield return null;
+            Own();
+            Assert.AreEqual(0, own.Count, "stopped while muted");
         }
 
         // Finds the view with the scene's raycasters and sends it what an input module sends

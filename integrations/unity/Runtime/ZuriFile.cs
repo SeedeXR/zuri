@@ -152,21 +152,22 @@ namespace Zuri
             }
             uint rate, count;
             nuint n = ZuriNative.zuri_file_sound_flac(Ptr, id, null, 0, &rate, &count);
-            if (n > int.MaxValue)
+            // (No more than its header could hold of samples: FLAC packs silence to about a
+            // four-thousandth, no tighter, so a header claiming more is not believed.)
+            if (n == 0 || count == 0 || n > int.MaxValue || n > (nuint)encoded.Length * 4096)
             {
                 return false;
             }
             samples = new float[(int)n];
+            nuint decoded;
             fixed (float* to = samples)
             {
-                if (n > 0)
-                {
-                    ZuriNative.zuri_file_sound_flac(Ptr, id, to, n, null, null);
-                }
+                decoded = ZuriNative.zuri_file_sound_flac(Ptr, id, to, n, null, null);
             }
             GC.KeepAlive(this);
             (channels, sampleRate) = ((int)count, (int)rate);
-            return n > 0 && count > 0;
+            // (One that does not decode to what its header says plays as none, said.)
+            return decoded == n;
         }
 
         /// <summary>

@@ -8,6 +8,14 @@ All notable changes to this package are documented here. The format follows
 
 ### Added
 
+- An event's sound at its `pitch`, over and over (`loop`), or stopped by an event that `stops` it: `ZuriInstance.GetEventSoundHow`; what plays over and over stops while `Muted` (the Inspector's box too) and plays again when unmuted.
+- FLAC sounds, decoded at once by Zuri's library (`ZuriFile.TryDecodeFlac`).
+
+### Changed
+
+- Each sound of an event plays on an `AudioSource` of its own beside the player's `AudioSource`, set as it is when the sound starts (where it is, how loud, its mixer group and distances), so that an event can stop it; before, `PlayOneShot` on that source.
+- `ZuriInstance.TryGetEventSound` is true for an event that stops its sound too: `GetEventSoundHow` says which (code that plays every sound it reports would play the sound such an event stops).
+
 - Sounds in MP3 and Ogg Vorbis, decoded by Unity in the background (`ZuriAsset.PrepareSounds`, which a player calls as it starts in play mode; `ZuriWav.Compressed`). The package now depends on `com.unity.modules.unitywebrequestaudio`.
 
 ## [0.1.0] - 2026-11-15

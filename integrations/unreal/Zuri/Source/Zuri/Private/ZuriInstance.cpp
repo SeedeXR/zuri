@@ -229,35 +229,34 @@ bool UZuriInstance::Advance(float DeltaSeconds)
 
 	// Sounds first, so that a handler which ends the instance does not cut off the sound of its own event.
 	const UWorld* World = GetWorld();
-	// (Muted, what plays over and over is held and stops, to play again unmuted; what plays once ends by itself.)
+	// (Muted, what plays over and over stops; unmuted, what the scene plays over and over plays again. What plays
+	// once ends by itself.)
 	const bool bSounds = !bMuted && World && World->IsGameWorld();
-	if (bMuted)
+	if (bMuted && !bSilenced)
 	{
-		for (const auto& [Of, Weak, bLoop] : Playing)
-		{
-			if (const UAudioComponent* Component = Weak.Get(); bLoop && IsValid(Component))
-			{
-				Held.Emplace(Of, Component->VolumeMultiplier, Component->PitchMultiplier);
-			}
-		}
-		StopSounds(nullptr, true);
+		HushLoops();
 	}
-	else if (bSounds)
+	else if (bSounds && bSilenced)
 	{
-		for (const auto& [Of, Volume, Pitch] : Held)
+		for (const auto& [Of, How] : Wanted)
 		{
-			Spawn(World, Of, Volume, Pitch, true);
+			Spawn(World, Of, How.Key, How.Value, true);
 		}
-		Held.Reset();
+		bSilenced = false;
 	}
 	for (const FPlayed& Sound : Played)
 	{
 		OnZuriSoundHow.Broadcast(Sound.Sound, Sound.Volume, Sound.Pitch, Sound.bLoop, Sound.bStops);
-		// An event that stops its sound plays none.
+		// An event that stops its sound plays none; what the scene plays over and over is kept, to play again unmuted.
 		if (Sound.bStops)
 		{
+			Wanted.Remove(Sound.Sound);
 			StopSounds(Sound.Sound, false);
 			continue;
+		}
+		if (Sound.bLoop)
+		{
+			Wanted.Add(Sound.Sound, { Sound.Volume, Sound.Pitch });
 		}
 		if (bSounds)
 		{

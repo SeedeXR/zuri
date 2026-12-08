@@ -458,11 +458,44 @@ bool FZuriSoundTest::RunTest(const FString& Parameters)
 	Humming->GetInstance()->bMuted = false;
 	Run(0.5f);
 	TestTrue(TEXT("unmuted, it plays again"), Hum->IsGeneratingAudio());
+	// Stopped while muted, it stays stopped.
+	Humming->GetInstance()->bMuted = true;
+	Run(0.3f);
+	Humming->GetInstance()->FireTrigger(TEXT("hush"));
+	Run(0.3f);
+	Humming->GetInstance()->bMuted = false;
+	Run(0.5f);
+	TestFalse(TEXT("stopped while muted, it stays stopped"), Hum->IsGeneratingAudio());
+	Humming->GetInstance()->FireTrigger(TEXT("hum"));
+	Run(0.5f);
+	TestTrue(TEXT("and starts again on its event"), Hum->IsGeneratingAudio());
 	Humming->GetInstance()->FireTrigger(TEXT("hush"));
 	Run(0.5f);
 	TestFalse(TEXT("an event that stops it stops it"), Hum->IsGeneratingAudio());
 	AddInfo(TEXT("Zuri sound test played on the audio device"));
 	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZuriSaveForCookTest, "Zuri.SaveForCook", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/**
+ * sound.zur imported and saved in the project's content as /Game/ZuriCook/Sound, for scripts/verify-engines.sh to cook;
+ * only with -ZuriCook on the command line (which that passes), so as to write nothing into another project.
+ */
+bool FZuriSaveForCookTest::RunTest(const FString& Parameters)
+{
+	if (!FParse::Param(FCommandLine::Get(), TEXT("ZuriCook")))
+	{
+		AddInfo(TEXT("left out: no -ZuriCook"));
+		return true;
+	}
+	const TCHAR* Name = TEXT("/Game/ZuriCook/Sound");
+	UPackage* Package = CreatePackage(Name);
+	UZuriFile* File = ImportScene(*this, TEXT("sound.zur"), Package, TEXT("Sound"), RF_Public | RF_Standalone);
+	FSavePackageArgs Args;
+	Args.TopLevelFlags = RF_Public | RF_Standalone;
+	const FString Path = FPackageName::LongPackageNameToFilename(Name, FPackageName::GetAssetPackageExtension());
+	return TestNotNull(TEXT("imported"), File) && TestEqual(TEXT("its sound"), File->Sounds.Num(), 1) && TestTrue(TEXT("saved"), UPackage::SavePackage(Package, File, *Path, Args));
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZuriScrollTest, "Zuri.Scroll", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

@@ -971,9 +971,9 @@ export const wheelPixels = (e: WheelEvent, width: number, height: number): [numb
 export class Sounds {
   /** Each sound by audio asset id, decoded or on its way; nothing for one the browser cannot decode. */
   private decoded = new Map<number, Promise<AudioBuffer | void>>();
-  /** What is playing, each with its sound's id and loudness; and what is still to start (decoding,
-   * or the output waking), each with its id and whether it plays over and over: a stop takes it out. */
-  private playing = new Map<AudioBufferSourceNode, { id: number; volume: number }>();
+  /** What is playing, each with its sound's id; and what is still to start (decoding, or the
+   * output waking), each with its id and whether it plays over and over: a stop takes it out. */
+  private playing = new Map<AudioBufferSourceNode, number>();
   private pending = new Set<{ id: number; loop: boolean }>();
 
   /** Decoding starts here, in the background: nothing waits for it. */
@@ -1008,28 +1008,22 @@ export class Sounds {
         gain.gain.value = volume;
         source.connect(gain).connect(out.destination);
         source.onended = () => this.playing.delete(source);
-        this.playing.set(source, { id, volume });
+        this.playing.set(source, id);
         source.start();
       },
       () => this.pending.delete(ticket),
     );
   }
 
-  /** Cut off what plays over and over (what plays once ends by itself): what was playing is returned, to `play` again. */
-  stopLoops(): { id: number; volume: number; pitch: number }[] {
-    const stopped = [];
-    for (const [source, { id, volume }] of this.playing) {
-      if (!source.loop) continue;
-      stopped.push({ id, volume, pitch: source.playbackRate.value });
-      this.cut(source);
-    }
+  /** Cut off what plays over and over (what plays once ends by itself). */
+  stopLoops(): void {
+    for (const source of this.playing.keys()) if (source.loop) this.cut(source);
     for (const ticket of this.pending) if (ticket.loop) this.pending.delete(ticket);
-    return stopped;
   }
 
   /** Cut off what is playing: all of it, or each playing of the sound with this id. */
   stop(id?: number): void {
-    for (const [source, of] of this.playing) if (id === undefined || of.id === id) this.cut(source);
+    for (const [source, of] of this.playing) if (id === undefined || of === id) this.cut(source);
     for (const ticket of this.pending) if (id === undefined || ticket.id === id) this.pending.delete(ticket);
   }
 
@@ -1053,20 +1047,21 @@ export class ZuriPlayer {
   private running = false;
   private sounds: Sounds;
   private quiet = false;
-  /** What plays over and over that a pause or muting stopped: played again on `play` or unmuting. */
-  private held: { id: number; volume: number; pitch: number }[] = [];
+  /** The sounds the scene has asked to play over and over (until an event stops one), by id: what plays
+   * while the player plays and is not muted. */
+  private loops = new Map<number, { volume: number; pitch: number }>();
   /** Keep the sounds of the file's events quiet (what plays over and over stops, and plays again when unmuted). */
   get muted(): boolean {
     return this.quiet;
   }
   set muted(on: boolean) {
     this.quiet = on;
-    if (on) this.held.push(...this.sounds.stopLoops());
+    if (on) this.sounds.stopLoops();
     else if (this.running) this.resound();
   }
-  /** What was held plays again. */
+  /** What the scene plays over and over sounds again. */
   private resound(): void {
-    for (const { id, volume, pitch } of this.held.splice(0)) this.sounds.play(id, volume, pitch, true);
+    for (const [id, { volume, pitch }] of this.loops) this.sounds.play(id, volume, pitch, true);
   }
 
   private constructor(readonly canvas: HTMLCanvasElement, readonly file: ZuriFile, readonly instance: Instance, private options: PlayerOptions) {
@@ -1260,6 +1255,8 @@ export class ZuriPlayer {
     // Always drain, so events do not pile up in the runtime when nobody listens.
     for (const event of instance.reports()) {
       if (event.sound !== null) {
+        if (event.stops) this.loops.delete(event.sound);
+        else if (event.loop) this.loops.set(event.sound, { volume: event.volume, pitch: event.pitch });
         if (event.stops) this.sounds.stop(event.sound);
         else if (!this.muted) this.sounds.play(event.sound, event.volume, event.pitch, event.loop);
       }
@@ -1335,7 +1332,7 @@ export class ZuriPlayer {
   pause(): void {
     this.running = false;
     cancelAnimationFrame(this.frame);
-    this.held.push(...this.sounds.stopLoops());
+    this.sounds.stopLoops();
   }
 
   /** Stop, detach every listener and release the wasm memory. */

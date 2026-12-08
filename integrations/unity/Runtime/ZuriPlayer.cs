@@ -150,8 +150,9 @@ namespace Zuri
             }
         }
 
-        /// <summary>What muting left off: played again on unmuting.</summary>
-        readonly List<(uint sound, float volume, float pitch)> _held = new List<(uint, float, float)>();
+        /// <summary>The sounds the scene has asked to play over and over (until an event stops one), each
+        /// with its volume and pitch: what plays while the player is not muted.</summary>
+        readonly Dictionary<uint, (float volume, float pitch)> _loops = new Dictionary<uint, (float, float)>();
 
         // (The Inspector's box sets the field itself.)
         void OnValidate()
@@ -162,26 +163,16 @@ namespace Zuri
             }
         }
 
-        /// <summary>Muted, what plays over and over is held; unmuted, it plays again.</summary>
+        /// <summary>Muted, what plays over and over stops; unmuted, what the scene plays over and over plays again.</summary>
         void Hush()
         {
-            if (muted)
+            StopSounds(null, true);
+            if (!muted && _instance != null)
             {
-                foreach (var (sound, source) in _playing)
+                foreach (var loop in _loops)
                 {
-                    if (source != null && source.loop)
-                    {
-                        _held.Add((sound, source.volume, source.pitch));
-                    }
+                    PlaySound(loop.Key, loop.Value.volume, loop.Value.pitch, true);
                 }
-                StopSounds(null, true);
-                return;
-            }
-            var held = _held.ToArray();
-            _held.Clear();
-            foreach (var (sound, volume, pitch) in held)
-            {
-                PlaySound(sound, volume, pitch, true);
             }
         }
 
@@ -294,13 +285,22 @@ namespace Zuri
                 if (_instance.TryGetEventSound(i, out uint sound, out float volume))
                 {
                     _instance.GetEventSoundHow(i, out float pitch, out bool loop, out bool stops);
+                    // (What the scene plays over and over is kept, to play again when it is unmuted.)
                     if (stops)
                     {
+                        _loops.Remove(sound);
                         StopSounds(sound, false);
                     }
-                    else if (!muted)
+                    else
                     {
-                        PlaySound(sound, volume, pitch, loop);
+                        if (loop)
+                        {
+                            _loops[sound] = (volume, pitch);
+                        }
+                        if (!muted)
+                        {
+                            PlaySound(sound, volume, pitch, loop);
+                        }
                     }
                 }
                 if (openUrls && _instance.TryGetEventUrl(i, out string url) && (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
@@ -580,6 +580,7 @@ namespace Zuri
         {
             // (What this instance plays over and over goes with it.)
             StopSounds(null, true);
+            _loops.Clear();
             _instance?.Dispose();
             _instance = null;
             if (_texture != null)
@@ -614,7 +615,13 @@ namespace Zuri
             (source.playOnAwake, source.outputAudioMixerGroup, source.mute, source.priority) = (false, audioSource.outputAudioMixerGroup, audioSource.mute, audioSource.priority);
             (source.spatialBlend, source.panStereo, source.rolloffMode, source.minDistance, source.maxDistance) = (audioSource.spatialBlend, audioSource.panStereo, audioSource.rolloffMode, audioSource.minDistance, audioSource.maxDistance);
             (source.dopplerLevel, source.spread, source.bypassEffects) = (audioSource.dopplerLevel, audioSource.spread, audioSource.bypassEffects);
-            (source.clip, source.volume, source.pitch, source.loop) = (clip, volume * audioSource.volume, pitch, loop);
+            (source.spatialize, source.reverbZoneMix, source.ignoreListenerPause, source.ignoreListenerVolume) = (audioSource.spatialize, audioSource.reverbZoneMix, audioSource.ignoreListenerPause, audioSource.ignoreListenerVolume);
+            if (audioSource.rolloffMode == AudioRolloffMode.Custom)
+            {
+                source.SetCustomCurve(AudioSourceCurveType.CustomRolloff, audioSource.GetCustomCurve(AudioSourceCurveType.CustomRolloff));
+            }
+            // (Set as it is when the sound starts: a later change to it reaches the next sound.)
+            (source.clip, source.volume, source.pitch, source.loop) = (clip, volume * audioSource.volume, pitch * audioSource.pitch, loop);
             source.Play();
             _playing.Add((sound, source));
         }
