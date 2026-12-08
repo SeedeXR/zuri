@@ -54,6 +54,7 @@ moved; `inst.canScroll` says whether it is worth listening.
 | `background` | Color behind the artboard (default transparent) |
 | `maxPixelRatio` | Cap on `devicePixelRatio` (default 2) |
 | `wasm` | A different runtime build or location (`zuri-shaped.wasm` for Arabic, Hebrew, Indic scripts: "Choosing a build") |
+| `sandbox` | Where `luau-guest.wasm` is, for a file with scripts, where it is not beside the module (a bundler's or a CDN's address: "Scripts") |
 | `onEvent` | Called with each emitted event's name and its report (`{ name, from, sound, volume, url, target }`). `from` is which nested artboard reported it, as a path the setters take: `rows/2` is the third copy of the list `rows`, `''` the artboard's own. A row that was clicked is answered with `instance.setString(event.from + '/title', ...)` (a path may begin with `/`, so the same line serves the artboard's own events) |
 | `openUrls` | Open the address of an event that has a `url` (`http` and `https` only), where its `urlTarget` says. Default `false`. Set it for files you trust: an event can be reported without a click. On `<zuri-player>` it is the attribute `open-urls` |
 

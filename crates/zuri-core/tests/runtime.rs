@@ -1271,6 +1271,13 @@ fn a_text_input_keeps_to_its_lines_its_box_and_its_view() {
     inst.advance(0.0);
     let x = inst.caret_place().unwrap()[0];
     assert!((0.0..1.0).contains(&x), "{x}");
+    // As Rive's, also in one that is not `interactive` (that is the pointer's and the wheel's).
+    let mut fixed = Instance::new(&input(&long.replace(r#""scroll": true"#, r#""scroll": true, "interactive": false"#)), 0).unwrap();
+    fixed.advance(0.0);
+    assert!(fixed.focus(Some("f")));
+    fixed.advance(0.0);
+    let x = fixed.caret_place().unwrap()[0];
+    assert!((40.0..=50.0).contains(&x), "{x}");
     // A press on it dragged across selects; the Layout does not scroll with it.
     inst.pointer(Pointer::Down, 40.0, 15.0);
     inst.pointer(Pointer::Move, 2.0, 15.0);

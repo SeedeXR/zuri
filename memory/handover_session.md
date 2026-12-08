@@ -5,6 +5,39 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 01:52:06 - Session 5 (continued): Milestone 2 begun (the renderer trait); review fixes
+
+**Done.** Scripting past converters is in, every kind (stages 1 to 6; of 5, Unreal's Linux and
+the mobile and WebGL builds are not verifiable here), so Milestone 2, as the owner ordered.
+Its first step: `draw.rs` draws through `raster::Renderer`, the five calls it makes of a target
+(`scissor`, `set_scissor`, `push_clip`, `pop_clip`, `fill`), monomorphized (one impl: the lite
+is the same code). `raster::Cpu::new(raster, px, w, h)` (begun, its pixels checked: fields
+private) is the first; `Instance::render_with(r, view)` draws through a host's own, `render` as
+before. Next in Milestone 2: sparse strips, then WebGL2.
+
+**Reviews.** Ponytail: one clippy allow gone (`paint_shape`); the trait kept (step 1 of the plan,
+and `render_with` uses it). Code review (high), all taken; four were in the scripting commits
+not yet pushed (stages 3, 4a, 6 and small items 6), fixed here:
+- a Key or Transition a file says is 6 with no script eased through another use's script (the
+  early return skipped the "no other way is 6" check); the test now has two scripted keys, so
+  the plain key's ease names a real use (a mutant that drops the check fails it; before, the
+  use it named did not exist and the mutant passed);
+- `ZuriPlayer.create` had no way to say where `luau-guest.wasm` is: `sandbox` in
+  `PlayerOptions` (docs/user/web.md); not tested (a pass-through);
+- a ScriptedNode whose script the host keeps off kept the scene active: active only while it may
+  run (`features.rs`, a mutant fails it);
+- `keep_caret` checked `interactive`, at the last review's word: Rive's `TextInput` scrolls its
+  field to the caret whatever `interactive` says (`text_input.cpp`, the scroll after an edit;
+  only `scroll_constraint_proxy.cpp`, the pointer, reads it), so the check is gone
+  (`runtime.rs`, a mutant fails it);
+- `Cpu`'s size check; this entry.
+
+**Verified.** `features.rs: a_host_draws_through_a_renderer_of_its_own` (a renderer that says
+each call and passes it on: scissor, clip, fill, unclip, scissor; the pixels `render`'s; too few
+pixels refused), the suites with and without scripting, `verify.sh`.
+
+---
+
 ## 2026-12-09 01:35:11 - Session 5 (continued): scripting past converters, stage 4b (a layout)
 
 **Done.** A `ScriptedLayout` (type 68), a ScriptedNode in a Layout, as Rive's scripted

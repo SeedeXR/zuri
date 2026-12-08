@@ -172,8 +172,9 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   libraries only; MP3 and Ogg Vorbis came in on 2026-12-05); (3, in since 2026-12-08:
   `scripts/verify-engines.sh`'s last step, `Zuri.SaveForCook`) a cooked Unreal game: the Zuri File's Sound
   Wave cooks with it (Bink Audio on Mac); a packaged game itself not run. All three stages in.
-- Not started or open: skinning's rest (weights in the editor; the bone overlay came in on 2026-12-05); scripting
-  past converters (the other script kinds, the plugins' mobile and web builds); the editor's
+- Not started or open: skinning's rest (weights in the editor; the bone overlay came in on 2026-12-05); scripting's
+  rest (every kind in since 2026-12-09; left: the plugins' mobile builds and Unreal's Linux, a
+  drawing's gradients, clips and transforms, the importer's answer for a `.riv`'s scripts); the editor's
   unexplained bone; the lite budget (95.8 KB of 100 KB after the HashMaps went, 96,160 in the gate with a nested
   artboard's `speed` on 2026-12-04; 96,591 with a Bind into one both ways, tripwire 96,800; kept under it by savings
   first: the owner, 2026-12-03; 97,127 with Listeners for an event reported, 2026-12-04, about
@@ -217,9 +218,9 @@ clipping by what has no Shape that shows came in on 2026-12-05 (a Clip to a grou
 Stroke, CustomProperty keys; cubic value eases that bulge came in the same day), then each partly done item's lack above, smallest player cost first, each
 measured against the lite budget.
 
-**Milestone 2 (GPU rendering).** Not started: the renderer trait or draw list, sparse strips,
+**Milestone 2 (GPU rendering).** Begun 2026-12-09 with the renderer trait. Not started: sparse strips,
 the WebGL2 / WebGPU compositor, the engines' GPU backends, vello_hybrid, a worker. The way
-forward: the draw list first (the list drawing of 2026-12-03 is its seed), then WebGL2.
+forward: sparse strips next, then WebGL2.
 
 **Milestone 3 (Reach).** Done: `zuri mcp`, the Unity and Unreal players. Not done: the
 engines' shader paints, 3D textures and skinning, the Lottie and `.riv` importers' rest
@@ -460,7 +461,7 @@ never committed) and from measurements of the lite wasm (2026-12-02, `zuri-lite.
   (examples: 238 KB raw, 110 KB brotli), said in the web docs (2026-12-02)
 
 ## Milestone 2 - GPU rendering (see `docs/dev/rendering.md`)
-- [ ] Lift the three raster calls in `draw.rs` into a renderer trait (or a draw list: a cleared, reused list of those commands, which a worker can record and the main thread replay; the GPU is what lifts a 2000 px frame, 28 ms on the CPU, measured 2026-12-02)
+- [x] (2026-12-09: `features.rs: a_host_draws_through_a_renderer_of_its_own`) Lift the raster calls in `draw.rs` into a renderer trait: `raster::Renderer` (scissor, set_scissor, push_clip, pop_clip, fill), `raster::Cpu` the first, `Instance::render_with`. A draw list (recorded by a worker, replayed on the main thread) is a Renderer of its own when the worker mode comes (the GPU is what lifts a 2000 px frame, 28 ms on the CPU, measured 2026-12-02)
 - [ ] Sparse-strip coverage on the CPU path (only tiles near edges: bandwidth). Memory: a paint's coverage is held 64 rows at a time since 2026-12-02 (`badge` at 2000 px: 37 MB to 17 MB, the pixels the same); clips are covered in bands too (`list` at 2000 px: 37 MB to 21 MB); still whole: a feathered paint's box, and a clip's mask, of its box since 2026-12-02 (`list` 21 to 19 MB)
 - [ ] WebGL2 / WebGPU compositor in `packages/web`; shader paints run in place
 - [ ] Unity backend (command buffer + HLSL) and Unreal backend (RDG + .usf)

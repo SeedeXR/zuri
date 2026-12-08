@@ -923,7 +923,8 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
     let eased = |owner: u32, interp: u32, mut ease: [f32; 4]| -> Result<(u32, [f32; 4])> {
         #[cfg(any(scripts, feature = "json"))]
         {
-            let Some(r) = o(owner).uint(p::SCRIPT) else { return inputs_of(owner, false, &[], &out.vm).map(|_| (interp, ease)) };
+            // (One with no script is no other way 6 either: see below.)
+            let Some(r) = o(owner).uint(p::SCRIPT) else { return inputs_of(owner, false, &[], &out.vm).map(|_| (if interp >= 6 { 0 } else { interp }, ease)) };
             if objects.get(r as usize).is_none_or(|s| s.type_key != t::SCRIPT_ASSET) {
                 bail!("{}: a 'script' that eases names a ScriptAsset", describe(objects, owner as usize));
             }

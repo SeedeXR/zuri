@@ -1740,7 +1740,8 @@ impl Instance {
                 self.drawn.remove(&n);
                 continue;
             }
-            any = true;
+            // (Active while it may run: one the host keeps off draws nothing and settles.)
+            any |= file.may_run(used.script).is_ok();
             let (name, user, inputs) =
                 (file.objects[used.script as usize].str(p::NAME).unwrap_or("script"), ab.binds.len() + i, self.script_inputs(&used.inputs));
             let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
@@ -2181,12 +2182,7 @@ impl Instance {
             l = ab.nodes[l as usize].parent;
         }
         let tall = l != NONE && self.tall(l);
-        if l == NONE
-            || tall != (self.u(n, p::MULTILINE) != 0)
-            || self.driven(l)
-            || self.u(l, p::INTERACTIVE) == 0
-            || self.editing.as_ref().is_none_or(|e| e.0 != n)
-        {
+        if l == NONE || tall != (self.u(n, p::MULTILINE) != 0) || self.driven(l) || self.editing.as_ref().is_none_or(|e| e.0 != n) {
             return false;
         }
         if self.geo[n as usize].is_none() {
@@ -5205,12 +5201,16 @@ impl Instance {
     /// Draw into a premultiplied RGBA8 surface of `w * h * 4` bytes. `view` maps artboard
     /// units to pixels (see `fit`). The surface is drawn over, not cleared.
     pub fn render(&mut self, raster: &mut Raster, px: &mut [u8], w: u32, h: u32, view: Mat) {
-        if px.len() < (w as usize) * (h as usize) * 4 {
-            return;
+        if let Some(mut cpu) = crate::raster::Cpu::new(raster, px, w, h) {
+            self.render_with(&mut cpu, view);
         }
-        raster.begin(w, h);
+    }
+
+    /// Draw through `r`, a renderer of the host's own (see `raster::Renderer`), ready for
+    /// the frame; `view` as `render`'s.
+    pub fn render_with(&mut self, r: &mut impl crate::raster::Renderer, view: Mat) {
         self.requests.clear();
-        self.draw(raster, px, view, 1.0);
+        self.draw(r, view, 1.0);
     }
 
     /// Shader paints seen by the last `render`, with the pixel size each needs. The host

@@ -25,6 +25,57 @@ pub enum Paint<'a> {
     Image { px: &'a [u8], w: u32, h: u32, inv: Mat, slice: Option<[(f32, f32, f32); 2]> },
 }
 
+/// What drawing needs of a target, and all it asks of one (`draw.rs`): a backend implements
+/// it. `Cpu` is this crate's own, a `Raster` into premultiplied RGBA8 pixels.
+pub trait Renderer {
+    /// The pixel rectangle drawing is kept to, (x0, y0, x1, y1).
+    fn scissor(&self) -> [i32; 4];
+    /// Keep drawing to `s`, within the surface and the clip that is on.
+    fn set_scissor(&mut self, s: [i32; 4]);
+    /// Clip to the interior of `cs` (device pixels) by the fill rule `rule` (see
+    /// `Raster::push_clip`), or with `invert` to all but it, within the clip that is on.
+    fn push_clip(&mut self, cs: &[Contour], rule: u32, invert: bool);
+    /// Back to the clip before the last `push_clip`.
+    fn pop_clip(&mut self);
+    /// Paint the interior of `cs` (see `Raster::fill`).
+    #[allow(clippy::too_many_arguments)]
+    fn fill(&mut self, cs: &[Contour], rule: u32, paint: &Paint, opacity: f32, blend: u32, feather: f32, inner: Option<P>);
+}
+
+/// A `Raster` drawing into `px`, which it was begun for (`Cpu::new`).
+pub struct Cpu<'a> {
+    raster: &'a mut Raster,
+    px: &'a mut [u8],
+}
+
+impl<'a> Cpu<'a> {
+    /// `raster`, begun for `w` by `h` pixels, into `px`; none where `px` holds fewer.
+    pub fn new(raster: &'a mut Raster, px: &'a mut [u8], w: u32, h: u32) -> Option<Self> {
+        (px.len() >= (w as usize) * (h as usize) * 4).then(|| {
+            raster.begin(w, h);
+            Cpu { raster, px }
+        })
+    }
+}
+
+impl Renderer for Cpu<'_> {
+    fn scissor(&self) -> [i32; 4] {
+        self.raster.scissor()
+    }
+    fn set_scissor(&mut self, s: [i32; 4]) {
+        self.raster.set_scissor(s);
+    }
+    fn push_clip(&mut self, cs: &[Contour], rule: u32, invert: bool) {
+        self.raster.push_clip(cs, rule, invert);
+    }
+    fn pop_clip(&mut self) {
+        self.raster.pop_clip();
+    }
+    fn fill(&mut self, cs: &[Contour], rule: u32, paint: &Paint, opacity: f32, blend: u32, feather: f32, inner: Option<P>) {
+        self.raster.fill(self.px, cs, rule, paint, opacity, blend, feather, inner);
+    }
+}
+
 #[derive(Default)]
 pub struct Raster {
     w: usize,

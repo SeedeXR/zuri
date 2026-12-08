@@ -1,13 +1,13 @@
 //! Scene traversal: turns an instance into raster calls.
 //!
-// ponytail: draws straight into the CPU `Raster`. When the first GPU backend lands, lift the
-// calls made here (push_clip / pop_clip / fill) into a trait; this file is the only caller.
+// Draws through a `Renderer` (the five calls it makes of one), monomorphized: the CPU
+// `raster::Cpu` is the one there is.
 
 use crate::file::{Artboard, Image};
 use crate::geom::{self, bounds, pt, Cap, Contour, Join, Mat};
 use crate::instance::{Instance, ShaderRequest};
 use crate::model;
-use crate::raster::{Paint, Raster};
+use crate::raster::{Paint, Renderer};
 use crate::schema::{self, p, t};
 use std::sync::Arc;
 
@@ -39,7 +39,7 @@ fn box_to_pixels(w: f32, h: f32, iw: f32, ih: f32) -> Mat {
 }
 
 impl Instance {
-    pub(crate) fn draw(&mut self, r: &mut Raster, px: &mut [u8], view: Mat, opacity: f32) {
+    pub(crate) fn draw(&mut self, r: &mut impl Renderer, view: Mat, opacity: f32) {
         self.view = view;
         let file = self.file.clone();
         let ab = &file.artboards[self.ab];
@@ -77,7 +77,7 @@ impl Instance {
                     self.geo[n as usize] = Some(self.geometry(n));
                 }
             }
-            self.draw_list(ab, r, px, &view, opacity);
+            self.draw_list(ab, r, &view, opacity);
         }
         if clipped {
             r.pop_clip();
@@ -150,7 +150,7 @@ impl Instance {
     /// of the tree, measured 2026-12-03, and one way of drawing is 400 bytes less wasm).
     // ponytail: rules over (or under) one target go in the document's order (Rive's sorts
     // them by what holds whose targets); follow Rive's if a file shows the difference.
-    fn draw_list(&mut self, ab: &Artboard, r: &mut Raster, px: &mut [u8], view: &Mat, opacity: f32) {
+    fn draw_list(&mut self, ab: &Artboard, r: &mut impl Renderer, view: &Mat, opacity: f32) {
         let (list, alpha) = self.painted(ab, opacity);
         // The clips that last, by what pushed them, each with how many: its Clips, and, after
         // it is painted, a Layout's scroll clip for what is in it.
@@ -180,7 +180,7 @@ impl Instance {
             for &a in &chain[keep..] {
                 let (mut clips, m) = (self.clip_to(ab, a, view, r), view.mul(&self.world[a as usize]));
                 if a == n {
-                    clips += self.paint_self(ab, n, r, px, &m, alpha[n as usize]);
+                    clips += self.paint_self(ab, n, r, &m, alpha[n as usize]);
                 }
                 held.push((a, clips + self.scroll_clip(ab, a, &m, r)));
             }
@@ -193,7 +193,7 @@ impl Instance {
     }
 
     /// Pushes the Clips of `n`, which clip it and all that is in it; how many.
-    fn clip_to(&mut self, ab: &Artboard, n: u32, view: &Mat, r: &mut Raster) -> u32 {
+    fn clip_to(&mut self, ab: &Artboard, n: u32, view: &Mat, r: &mut impl Renderer) -> u32 {
         let mut clips = 0;
         for &c in &ab.nodes[n as usize].children {
             // (One whose `clip` is off clips nothing.)
@@ -233,7 +233,7 @@ impl Instance {
     // artboard out of it is passed over, but a shape in it is outlined before its fill
     // gives up); a box that is upright with square corners needs no mask at all, as
     // the artboard has none.
-    fn scroll_clip(&mut self, ab: &Artboard, n: u32, m: &Mat, r: &mut Raster) -> u32 {
+    fn scroll_clip(&mut self, ab: &Artboard, n: u32, m: &Mat, r: &mut impl Renderer) -> u32 {
         if ab.nodes[n as usize].ty != t::LAYOUT || self.u(n, p::SCROLL) == 0 {
             return 0;
         }
@@ -245,10 +245,10 @@ impl Instance {
 
     /// Paints `n` itself (not what is in it), placed by `m`; how many clips it leaves for
     /// what is in it to be drawn under.
-    fn paint_self(&mut self, ab: &Artboard, n: u32, r: &mut Raster, px: &mut [u8], m: &Mat, opacity: f32) -> u32 {
+    fn paint_self(&mut self, ab: &Artboard, n: u32, r: &mut impl Renderer, m: &Mat, opacity: f32) -> u32 {
         let (node, m, mut clips) = (&ab.nodes[n as usize], *m, 0);
         match node.ty {
-            t::ARTBOARD | t::SHAPE | t::LAYOUT => self.paint_shape(ab, &[n], n, r, px, &m, opacity),
+            t::ARTBOARD | t::SHAPE | t::LAYOUT => self.paint_shape(ab, &[n], n, r, &m, opacity),
             // Without the text feature a Text has no outline: nothing to paint.
             t::TEXT_NODE if cfg!(feature = "text") => {
                 // The Text's paints paint the Runs that have none of their own (all of the
@@ -274,9 +274,9 @@ impl Instance {
                 // Letters that a Modifier fades one by one are painted in stretches of one opacity.
                 let tints: Vec<_> = self.tints.iter().filter(|(of, ..)| *of == n || ab.nodes[*of as usize].parent == n).cloned().collect();
                 if tints.is_empty() {
-                    self.paint_shape(ab, &plain, n, r, px, &m, opacity);
+                    self.paint_shape(ab, &plain, n, r, &m, opacity);
                     for run in &own {
-                        self.paint_shape(ab, &[*run], *run, r, px, &m, opacity);
+                        self.paint_shape(ab, &[*run], *run, r, &m, opacity);
                     }
                 }
                 // The same way round: the Text's paints for the stretches of the Runs that
@@ -294,7 +294,7 @@ impl Instance {
                         }
                     }
                     if let (Some(lb), false) = (bounds(&self.contours(by, tol)), local.is_empty()) {
-                        self.paint(ab, local, &pieces, lb, by, r, px, &m);
+                        self.paint(ab, local, &pieces, lb, by, r, &m);
                     }
                 }
             }
@@ -303,12 +303,12 @@ impl Instance {
             t::TEXT_INPUT => {
                 let of = |ty: u16| ab.nodes[n as usize].children.iter().copied().filter(move |c| ab.nodes[*c as usize].ty == ty);
                 for c in of(t::SELECTION) {
-                    self.paint_shape(ab, &[c], c, r, px, &m, opacity);
+                    self.paint_shape(ab, &[c], c, r, &m, opacity);
                 }
-                self.paint_shape(ab, &[n], n, r, px, &m, opacity);
+                self.paint_shape(ab, &[n], n, r, &m, opacity);
                 let shown = self.caret_shown(n);
                 for c in of(t::CARET).filter(|_| shown) {
-                    self.paint_shape(ab, &[c], c, r, px, &m, opacity);
+                    self.paint_shape(ab, &[c], c, r, &m, opacity);
                 }
             }
             // What its script drew, each path with its paint, in its place.
@@ -327,7 +327,7 @@ impl Instance {
                         cs
                     };
                     geom::transform_contours(&mut outline, &m);
-                    r.fill(px, &outline, 0, &Source::Solid(d.color).paint(), opacity, 0, 0.0, None);
+                    r.fill(&outline, 0, &Source::Solid(d.color).paint(), opacity, 0, 0.0, None);
                 }
             }
             t::IMAGE => {
@@ -348,7 +348,7 @@ impl Instance {
                     // Without slices the box is simply the whole image.
                     let (bw, bh) = if slice.is_some() { (w * fx, h * fy) } else { (img.w as f32, img.h as f32) };
                     let inv = box_to_pixels(w, h, bw, bh).mul(&inv);
-                    r.fill(px, &cs, 0, &Paint::Image { px: &img.px, w: img.w, h: img.h, inv, slice }, opacity, 0, 0.0, None);
+                    r.fill(&cs, 0, &Paint::Image { px: &img.px, w: img.w, h: img.h, inv, slice }, opacity, 0, 0.0, None);
                 }
             }
             t::MODEL => {
@@ -359,7 +359,7 @@ impl Instance {
                         let (x0, y0, x1, y1) = (out.x as f32, out.y as f32, (out.x + out.w as i32) as f32, (out.y + out.h as i32) as f32);
                         let cs = [Contour { pts: vec![pt(x0, y0), pt(x1, y0), pt(x1, y1), pt(x0, y1)], closed: true }];
                         let inv = Mat { tx: -x0, ty: -y0, ..Mat::IDENTITY };
-                        r.fill(px, &cs, 0, &Paint::Image { px: &out.px, w: out.w, h: out.h, inv, slice: None }, opacity, 0, 0.0, None);
+                        r.fill(&cs, 0, &Paint::Image { px: &out.px, w: out.w, h: out.h, inv, slice: None }, opacity, 0, 0.0, None);
                     }
                 }
             }
@@ -376,7 +376,7 @@ impl Instance {
                         // ponytail: instances of one component share a texture per ShaderPaint (the
                         // first one's size); key by instance path if they must differ.
                         std::mem::swap(&mut child.textures, &mut self.textures);
-                        child.draw(r, px, m.mul(&at), opacity);
+                        child.draw(r, m.mul(&at), opacity);
                         std::mem::swap(&mut child.textures, &mut self.textures);
                         for req in child.requests.drain(..) {
                             if !self.requests.iter().any(|q| q.paint == req.paint) {
@@ -394,8 +394,7 @@ impl Instance {
     }
 
     /// Paint the outlines of `outlines`, taken together, with the Fill and Stroke children of `n`, in order.
-    #[allow(clippy::too_many_arguments)]
-    fn paint_shape(&mut self, ab: &Artboard, outlines: &[u32], n: u32, r: &mut Raster, px: &mut [u8], m: &Mat, opacity: f32) {
+    fn paint_shape(&mut self, ab: &Artboard, outlines: &[u32], n: u32, r: &mut impl Renderer, m: &Mat, opacity: f32) {
         let tol = TOLERANCE / m.max_scale().max(1e-6);
         let mut local = Vec::new();
         for &o in outlines {
@@ -406,7 +405,7 @@ impl Instance {
         let lb = if outlines == [n] { bounds(&local) } else { bounds(&self.contours(n, tol)) };
         let (Some(lb), false) = (lb, local.is_empty()) else { return };
         let all = [(0, local.len(), opacity)];
-        self.paint(ab, local, &all, lb, n, r, px, m);
+        self.paint(ab, local, &all, lb, n, r, m);
     }
 
     /// Paint the outline `local` with the Fill and Stroke children of `n`, in order; `lb`
@@ -425,7 +424,7 @@ impl Instance {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint(&mut self, ab: &Artboard, local: Vec<Contour>, pieces: &[(usize, usize, f32)], lb: [f32; 4], n: u32, r: &mut Raster, px: &mut [u8], m: &Mat) {
+    fn paint(&mut self, ab: &Artboard, local: Vec<Contour>, pieces: &[(usize, usize, f32)], lb: [f32; 4], n: u32, r: &mut impl Renderer, m: &Mat) {
         let (scale, blend) = (m.max_scale().max(1e-6), self.u(n, p::BLEND_MODE));
         let tol = TOLERANCE / scale;
         for &c in &ab.nodes[n as usize].children {
@@ -502,7 +501,7 @@ impl Instance {
                     (outline, 0, None)
                 };
                 geom::transform_contours(&mut outline, &pm);
-                r.fill(px, &outline, rule, &source.paint(), opacity, blend, feather, inner);
+                r.fill(&outline, rule, &source.paint(), opacity, blend, feather, inner);
             }
         }
     }

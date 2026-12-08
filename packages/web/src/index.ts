@@ -1039,6 +1039,8 @@ export interface PlayerOptions {
   maxPixelRatio?: number;
   /** Custom wasm build or location. */
   wasm?: WasmSource;
+  /** Where the script sandbox (`luau-guest.wasm`) is, with a `wasm` of a build that runs scripts. Default: beside this module. */
+  sandbox?: WasmSource;
   /** Called for each event the artboard emits, with its name and what it asks for (a sound, an address). */
   onEvent?: (name: string, event: Report) => void;
   /**
@@ -1216,7 +1218,7 @@ export class ZuriPlayer {
   }
 
   static async create(canvas: HTMLCanvasElement, options: PlayerOptions): Promise<ZuriPlayer> {
-    const runtime = loadRuntime(options.wasm);
+    const runtime = loadRuntime(options.wasm, options.sandbox);
     const { src } = options;
     const bytes = typeof src === 'string' || src instanceof URL
       ? fetch(src).then((r) => {

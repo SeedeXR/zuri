@@ -91,8 +91,10 @@ The research in `research/` agrees on the destination: the core emits an engine-
 stream and thin backends draw it with each engine's own device, so consoles and render
 pipelines come for free. The plan, in order:
 
-1. **Lift the seam.** `draw.rs` calls exactly three things on `Raster` (`push_clip`,
-   `pop_clip`, `fill`). Make that a trait; the CPU renderer is the first implementation.
+1. **Lift the seam** (done 2026-12-09). `draw.rs` draws through `raster::Renderer`: five
+   calls (`scissor`, `set_scissor`, `push_clip`, `pop_clip`, `fill`), monomorphized.
+   `raster::Cpu` (a `Raster` and its pixels) is the first implementation; a host passes its
+   own to `Instance::render_with` (`features.rs: a_host_draws_through_a_renderer_of_its_own`).
 2. **Sparse coverage.** Change the coverage stage to emit strips (coverage only near
    edges, solid spans elsewhere) instead of a full mask. This speeds up the CPU path and
    is the input a GPU compositor wants.

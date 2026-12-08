@@ -2,6 +2,7 @@
 //! as done in docs/parity.md, a test here (or in runtime.rs) drives it.
 
 use std::sync::Arc;
+use zuri_core::geom::{self, Mat};
 use zuri_core::schema::p;
 use zuri_core::{format, json, raster, File, Fit, Instance, Pointer, Raster};
 
@@ -27,6 +28,51 @@ fn pixels(inst: &mut Instance) -> impl Fn(u32, u32) -> [u8; 4] {
     inst.render(&mut Raster::default(), &mut px, w, h, view);
     raster::unpremultiply(&mut px);
     move |x, y| px[((y * w + x) * 4) as usize..][..4].try_into().unwrap()
+}
+
+#[test]
+fn a_host_draws_through_a_renderer_of_its_own() {
+    // A renderer that says each call and passes it on to the CPU one: it is given the clip, the
+    // fill and the end of the clip, in order, and draws what `render` draws.
+    struct Said<'a>(raster::Cpu<'a>, Vec<&'static str>);
+    impl raster::Renderer for Said<'_> {
+        fn scissor(&self) -> [i32; 4] {
+            self.0.scissor()
+        }
+        fn set_scissor(&mut self, s: [i32; 4]) {
+            self.1.push("scissor");
+            self.0.set_scissor(s);
+        }
+        fn push_clip(&mut self, cs: &[geom::Contour], rule: u32, invert: bool) {
+            self.1.push("clip");
+            self.0.push_clip(cs, rule, invert);
+        }
+        fn pop_clip(&mut self) {
+            self.1.push("unclip");
+            self.0.pop_clip();
+        }
+        fn fill(&mut self, cs: &[geom::Contour], rule: u32, paint: &raster::Paint, opacity: f32, blend: u32, feather: f32, inner: Option<geom::P>) {
+            self.1.push("fill");
+            self.0.fill(cs, rule, paint, opacity, blend, feather, inner);
+        }
+    }
+    let file = load(
+        r##"{ "type": "Artboard", "width": 100, "height": 100, "children": [
+          { "type": "Shape", "name": "mask", "x": 50, "y": 50, "children": [ { "type": "Ellipse", "width": 40, "height": 40 } ] },
+          { "type": "Node", "children": [
+            { "type": "Clip", "source": "mask" },
+            { "type": "Shape", "x": 50, "y": 50, "children": [ { "type": "Rectangle", "width": 100, "height": 100 }, { "type": "Fill", "color": "#ff0000" } ] } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    let (mut raster, mut px) = (Raster::default(), vec![0u8; 100 * 100 * 4]);
+    assert!(raster::Cpu::new(&mut Raster::default(), &mut px, 101, 100).is_none(), "too few pixels");
+    let mut said = Said(raster::Cpu::new(&mut raster, &mut px, 100, 100).unwrap(), Vec::new());
+    inst.render_with(&mut said, Mat::IDENTITY);
+    // (Kept to the artboard's box, and given back the scissor after.)
+    assert_eq!(said.1, ["scissor", "clip", "fill", "unclip", "scissor"]);
+    let mut rendered = vec![0u8; 100 * 100 * 4];
+    inst.render(&mut Raster::default(), &mut rendered, 100, 100, Mat::IDENTITY);
+    assert!(px == rendered && px.iter().any(|b| *b != 0));
 }
 
 fn object(file: &File, name: &str) -> u32 {
@@ -6633,6 +6679,12 @@ fn a_scripted_node_draws_what_its_script_draws() {
     assert!(inst.advance(1.0));
     let px = pixels(&mut inst);
     assert_eq!((px(15, 20), px(35, 20)), ([0; 4], RED));
+    // One the host keeps off draws nothing and lets the scene settle.
+    assert!(file.set_scripts(zuri_core::file::SCRIPTS_OFF));
+    let mut off = play(&file);
+    off.advance(0.1);
+    assert!(!off.advance(0.1));
+    assert_eq!(pixels(&mut off)(20, 20), [0; 4]);
 }
 
 #[cfg(scripts)]
@@ -6762,14 +6814,16 @@ fn a_script_eases_a_key_and_a_fade() {
     inst.advance(0.5);
     assert!((x_of(&inst, "dot") - 25.0).abs() < 1e-3, "{}", x_of(&inst, "dot"));
     // A key a file says is eased by a script (6) with none goes at a constant rate: it is no other
-    // use's script (here `other`'s key's, the artboard's first).
+    // use's script (here `other`'s and `third`'s keys', which its ease would name).
     let plain = format!(
         r#"{{ "zuri": 1, "children": [ {asset}
           {{ "type": "Artboard", "width": 100, "height": 10, "children": [ {{ "type": "Node", "name": "dot" }},
-            {{ "type": "Node", "name": "other" }},
+            {{ "type": "Node", "name": "other" }}, {{ "type": "Node", "name": "third" }},
             {{ "type": "Animation", "fps": 60, "duration": 60, "children": [ {{ "type": "Track", "target": "dot", "property": "x", "children": [
               {{ "type": "Key", "frame": 0, "value": 0, "interp": "hold" }}, {{ "type": "Key", "frame": 60, "value": 100 }} ] }},
               {{ "type": "Track", "target": "other", "property": "x", "children": [
+                {{ "type": "Key", "frame": 0, "value": 0, "script": "power", "children": [ {input} ] }}, {{ "type": "Key", "frame": 60, "value": 100 }} ] }},
+              {{ "type": "Track", "target": "third", "property": "x", "children": [
                 {{ "type": "Key", "frame": 0, "value": 0, "script": "power", "children": [ {input} ] }}, {{ "type": "Key", "frame": 60, "value": 100 }} ] }} ] }} ] }} ] }}"#
     );
     let mut objects = json::compile(&plain, &|_| unreachable!()).unwrap();
