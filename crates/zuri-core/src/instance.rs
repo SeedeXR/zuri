@@ -347,6 +347,11 @@ pub struct Instance {
     /// set on its `self`.
     #[cfg(scripts)]
     fed: Vec<Option<Vec<Held>>>,
+    /// Per Condition with a script (by its number): its inputs as they were last set on its
+    /// `self`, what it last said, and whether it was not asked in the frame before (a frame's
+    /// time for scripts spent).
+    #[cfg(scripts)]
+    judged: std::collections::HashMap<usize, (crate::script::Inputs, bool, bool)>,
     /// Per Bind with a script: whether its script's work was put off in the frame before (a
     /// frame's time for scripts spent): it goes first in this one, whatever is spent.
     #[cfg(scripts)]
@@ -491,6 +496,8 @@ impl Instance {
             reversed: ab.binds.iter().map(|_| None).collect(),
             #[cfg(scripts)]
             fed: ab.binds.iter().map(|_| None).collect(),
+            #[cfg(scripts)]
+            judged: std::collections::HashMap::new(),
             #[cfg(scripts)]
             waited: ab.binds.iter().map(|_| false).collect(),
             time: 0.0,
@@ -1165,38 +1172,61 @@ impl Instance {
             // Bounded so a cycle of unconditional transitions cannot hang the frame.
             for _ in 0..8 {
                 let candidates = layer.any.iter().flat_map(|s| &layer.states[*s].transitions).filter(|tr| tr.to != rt.cur);
-                let mut ready = candidates.chain(&layer.states[rt.cur].transitions).filter(|tr| {
-                    let waited = tr.exit_time <= 0.0
+                let waited = |tr: &crate::file::Transition| {
+                    tr.exit_time <= 0.0
                         || layer.states[rt.cur].anim.is_none_or(|a| {
                             let a = &ab.anims[a];
                             a.duration <= 0.0 || (rt.time * (a.fps * a.speed / a.duration) as f64).abs() >= tr.exit_time as f64
-                        });
-                    waited
-                        && tr.conds.iter().all(|c| {
-                            if c.kind == 5 {
-                                return focused.is_some_and(|f| within_node(ab, f, c.slot as u32)) == (c.op == 0);
-                            }
-                            let v = &self.vm[c.slot];
-                            if ab.vm[c.slot].ty == 2 {
-                                return v.fired && !spent.contains(&c.slot);
-                            }
-                            // A string or a color is the same or not; no more (Rive's).
-                            match c.kind {
-                                3 => return c.op < 2 && (v.color == c.with.map_or(c.color, |s| self.vm[s].color)) == (c.op == 0),
-                                4 => return c.op < 2 && (v.text == *c.with.map_or(&c.text, |s| &self.vm[s].text)) == (c.op == 0),
-                                _ => {}
-                            }
-                            let value = c.with.map_or(c.value, |s| self.vm[s].num);
-                            match c.op {
-                                0 => v.num == value,
-                                1 => v.num != value,
-                                2 => v.num < value,
-                                3 => v.num <= value,
-                                4 => v.num > value,
-                                _ => v.num >= value,
-                            }
                         })
-                });
+                };
+                // Whether a Condition that is not a script's holds.
+                let plain = |vm: &[VmVal], c: &crate::file::Cond| {
+                    if c.kind == 5 {
+                        return focused.is_some_and(|f| within_node(ab, f, c.slot as u32)) == (c.op == 0);
+                    }
+                    let v = &vm[c.slot];
+                    if ab.vm[c.slot].ty == 2 {
+                        return v.fired && !spent.contains(&c.slot);
+                    }
+                    // A string or a color is the same or not; no more (Rive's).
+                    match c.kind {
+                        3 => return c.op < 2 && (v.color == c.with.map_or(c.color, |s| vm[s].color)) == (c.op == 0),
+                        4 => return c.op < 2 && (v.text == *c.with.map_or(&c.text, |s| &vm[s].text)) == (c.op == 0),
+                        _ => {}
+                    }
+                    let value = c.with.map_or(c.value, |s| vm[s].num);
+                    match c.op {
+                        0 => v.num == value,
+                        1 => v.num != value,
+                        2 => v.num < value,
+                        3 => v.num <= value,
+                        4 => v.num > value,
+                        _ => v.num >= value,
+                    }
+                };
+                // (The Conditions whose scripts say they hold, asked once in this step as Rive's
+                // are: of a transition whose wait is over, where those before it hold.)
+                #[cfg(scripts)]
+                let said: Vec<*const crate::file::Cond> = {
+                    let mut said = Vec::new();
+                    for tr in candidates.clone().chain(&layer.states[rt.cur].transitions).filter(|tr| waited(tr)) {
+                        for c in &tr.conds {
+                            if !(if c.kind == 6 { self.evaluate(c) } else { plain(&self.vm, c) }) {
+                                break;
+                            }
+                            if c.kind == 6 {
+                                said.push(c as *const _);
+                            }
+                        }
+                    }
+                    said
+                };
+                #[cfg(not(scripts))]
+                let said: [*const crate::file::Cond; 0] = [];
+                // (A script's: what it said; in a build that runs none, it does not hold.)
+                let mut ready = candidates
+                    .chain(&layer.states[rt.cur].transitions)
+                    .filter(|tr| waited(tr) && tr.conds.iter().all(|c| if c.kind == 6 { said.contains(&(c as *const _)) } else { plain(&self.vm, c) }));
                 let Some(mut tr) = ready.next() else { break };
                 if tr.chance > 0.0 {
                     // A draw among the transitions that could fire now and take part in it:
@@ -1213,7 +1243,7 @@ impl Instance {
                         }
                     }
                 }
-                spent.extend(tr.conds.iter().filter(|c| c.kind != 5).map(|c| c.slot).filter(|s| ab.vm[*s].ty == 2));
+                spent.extend(tr.conds.iter().filter(|c| c.kind < 5).map(|c| c.slot).filter(|s| ab.vm[*s].ty == 2));
                 self.act(&tr.acts, true);
                 // What a fade starts from. Normally the state being left keeps playing
                 // underneath. A fade that interrupts one already on screen starts from the
@@ -1481,7 +1511,7 @@ impl Instance {
         let value = scripted(src, from);
         let file = self.file.clone();
         let (name, bytecode) = (file.objects[script as usize].str(p::NAME).unwrap_or("script"), file.scripts.get(&script)?);
-        let (held, mut out, inputs) = (src.value(), src.clone(), self.script_inputs(b));
+        let (held, mut out, inputs) = (src.value(), src.clone(), self.script_inputs(&b.inputs));
         let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
         let mut back = vm.call(i, name, bytecode, &inputs, "convert", value, &|| file.may_run(script));
         // What it gives back must be what the property holds: a text takes anything (a
@@ -1555,7 +1585,7 @@ impl Instance {
                 };
                 let file = self.file.clone();
                 let (name, bytecode) = (file.objects[script as usize].str(p::NAME).unwrap_or("script"), file.scripts.get(&script));
-                let inputs = self.script_inputs(b);
+                let inputs = self.script_inputs(&b.inputs);
                 let (slot, vm) = (&self.vm[b.slot], self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone())));
                 let (num, color, text) = slot.value();
                 // What comes back must be what the Property holds: a number or a bool, a
@@ -1599,9 +1629,10 @@ impl Instance {
         None
     }
 
-    /// The inputs of Bind `b`'s script as they are now: each a Property's value, or its own.
+    /// The inputs of a Bind's or a Condition's script as they are now: each a Property's value,
+    /// or its own.
     #[cfg(scripts)]
-    fn script_inputs(&self, b: &crate::file::BindDef) -> crate::script::Inputs {
+    fn script_inputs(&self, inputs: &[crate::file::ScriptInput]) -> crate::script::Inputs {
         use crate::script::Value;
         let vm = &self.file.artboards[self.ab].vm;
         let value = |input: &crate::file::ScriptInput| match (input.slot, &input.text, input.color) {
@@ -1610,7 +1641,34 @@ impl Instance {
             (_, _, Some(color)) => Value::Number(f64::from(color)),
             _ => Value::Number(f64::from(input.num)),
         };
-        b.inputs.iter().map(|input| (input.name.clone(), value(input))).collect()
+        inputs.iter().map(|input| (input.name.clone(), value(input))).collect()
+    }
+
+    /// Whether Condition `c`'s script says it holds: its `evaluate()` gives back `true` (Rive's
+    /// condition script). Its inputs are set on its `self` again, and its `update` called,
+    /// where a Property behind one has changed since it last said. With this frame's time for
+    /// scripts spent, it says what it said last, and the next frame asks it whatever is spent
+    /// (none is starved, as a Bind's is not). Its `self` is keyed after the Binds', by its number.
+    #[cfg(scripts)]
+    fn evaluate(&mut self, c: &crate::file::Cond) -> bool {
+        use crate::script::{Scripts, Value};
+        let file = self.file.clone();
+        let script = c.slot as u32;
+        let Some(bytecode) = file.scripts.get(&script) else { return false };
+        let user = file.artboards[self.ab].binds.len() + c.op as usize;
+        let (name, inputs) = (file.objects[script as usize].str(p::NAME).unwrap_or("script"), self.script_inputs(&c.inputs));
+        let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
+        let last = self.judged.get_mut(&user);
+        if let Some((_, said, waited)) = last.filter(|last| vm.out_of_frame() && !last.2) {
+            (*waited, self.dirty) = (true, true);
+            return *said;
+        }
+        if self.judged.get(&user).is_some_and(|(seen, ..)| *seen != inputs) {
+            vm.feed(user, name, &inputs);
+        }
+        let holds = vm.call(user, name, bytecode, &inputs, "evaluate", Value::Bool(false), &|| file.may_run(script)) == Some(Value::Bool(true));
+        self.judged.insert(user, (inputs, holds, false));
+        holds
     }
 
     /// Where an input of Bind `i`'s script that a Property gives has changed: sets them on
@@ -1624,7 +1682,7 @@ impl Instance {
             if slots.clone().zip(seen).all(|(at, held)| self.vm[at].value() == *held) {
                 return;
             }
-            let (file, now) = (self.file.clone(), self.script_inputs(b));
+            let (file, now) = (self.file.clone(), self.script_inputs(&b.inputs));
             let name = file.objects[script as usize].str(p::NAME).unwrap_or("script");
             if let Some(vm) = self.scripts.as_mut() {
                 vm.feed(i, name, &now);

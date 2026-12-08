@@ -657,7 +657,7 @@ Leaves the parent State for `to` when all its Condition children hold. Action ch
 
 ## Condition
 
-A test on a view-model Property (or, with `focused`, on where the keyboard's focus is). One of a string or a color is `eq` or `ne` its `value` (a string, a #color) or its `with`; other tests of them are false, as in Rive. Lives inside Transition.
+A test on a view-model Property (or, with `focused`, on where the keyboard's focus is; or, with `script`, what a script says). One of a string or a color is `eq` or `ne` its `value` (a string, a #color) or its `with`; other tests of them are false, as in Rive. Lives inside Transition.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
@@ -668,6 +668,7 @@ A test on a view-model Property (or, with `focused`, on where the keyboard's foc
 | `textValue` | string |  | String value of a Key, a Property, a Start, a ScriptInput or a Condition (also path data for `d` tracks). |
 | `with` | reference |  | Condition: compare `input` against this view-model Property instead of against `value`. Listener with event `change`: the Property to watch. |
 | `focused` | reference |  | Condition, in place of an `input`: holds while the keyboard's focus is on this object (which has a Focus) or inside it; with `op` `ne`, while it is not. Rive's focus condition. |
+| `script` | reference |  | Bind: the ScriptAsset (a converter) its value goes through: the script's `convert` is called with the Property's value when that changes, and what it gives back is written to the object; on a Bind that writes back, its `reverseConvert` with what the object holds, and what that gives back goes into the Property. Condition: the ScriptAsset (a condition, as Rive's) whose `evaluate()` says whether it holds, called each time its transition is weighed: only `true` holds (an error, a script past its time limit, a build that runs no scripts: it does not). |
 
 ## Action
 
@@ -865,7 +866,7 @@ Writes a view-model Property into `property` of the parent object every frame, o
 | `trim` | boolean | `false` | Bind of a string onto a string property: without the spaces and line ends at its two ends. |
 | `commas` | boolean | `false` | Bind of a number onto a string property: a comma before every three digits of the whole part (1,234,567). |
 | `trimZeros` | boolean | `false` | Bind of a number onto a string property: without the zeros that end its decimals, and the point where none is left (2.50 is 2.5, and 3.00 is 3). |
-| `script` | reference |  | Bind: the ScriptAsset (a converter) its value goes through: the script's `convert` is called with the Property's value when that changes, and what it gives back is written to the object; on a Bind that writes back, its `reverseConvert` with what the object holds, and what that gives back goes into the Property. |
+| `script` | reference |  | Bind: the ScriptAsset (a converter) its value goes through: the script's `convert` is called with the Property's value when that changes, and what it gives back is written to the object; on a Bind that writes back, its `reverseConvert` with what the object holds, and what that gives back goes into the Property. Condition: the ScriptAsset (a condition, as Rive's) whose `evaluate()` says whether it holds, called each time its transition is weighed: only `true` holds (an error, a script past its time limit, a build that runs no scripts: it does not). |
 | `whenChanged` | boolean | `false` | Bind to the object: writes only when what it writes changes (at first, and after a play or a seek), and before the keys, as Rive's bind writes when its Property changes and before its layers apply, so that what an animation keys wins and stays. Otherwise it writes every frame. |
 
 ## ImageAsset
@@ -931,7 +932,7 @@ A Luau script (see docs/dev/scripting.md): its top level gives back a function t
 
 ## ScriptInput
 
-An input of the script of the Bind it is in: a field of the script's `self` by its `name`, set before `init`; a number, a #color (as `0xAARRGGBB`) or a string in `value`, or the view-model Property `source` names, whose changes set it again (and call the script's `update`, and convert the Bind's value afresh). Lives inside Bind.
+An input of the script of the Bind (or Condition) it is in: a field of the script's `self` by its `name`, set before `init`; a number, a #color (as `0xAARRGGBB`) or a string in `value`, or the view-model Property `source` names, whose changes set it again (and call the script's `update`, and convert the Bind's value afresh). Lives inside Bind, Condition.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|

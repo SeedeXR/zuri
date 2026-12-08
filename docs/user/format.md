@@ -508,6 +508,15 @@ A state machine decides which animations play, in response to data.
   is spelled `textValue`, as a Key's is); `lt` and the rest of them are false, as in Rive.
   One that says neither (a number `value`, none, or a number Property, as files made
   before 2026-12-02 have) compares the string's or the color's number, as it did.
+  One with a `script` (a ScriptAsset, in a build with scripting: see Data binding) holds
+  where the script's `evaluate(self)` gives back `true`, asked each time its Transition is
+  weighed, and compares nothing else; its `ScriptInput` children are its inputs, as a
+  Bind's are (not named `init`, `evaluate` or `update`). Anything else it gives back, an
+  error, a script past its time limit, or a build that runs no scripts: it does not hold.
+  As Rive's, it is asked only where the Conditions before it hold. (A runtime from before
+  2026-12-08 refuses a file with one: it needs an `input`.)
+  `{ "type": "Condition", "script": "over", "children": [ { "type": "ScriptInput", "name":
+  "n", "source": "n" } ] }`.
 - `chance` makes a choice random: when the first Transition that could fire has a
   `chance`, one is drawn from those that could fire and have one, in proportion (1 and 3
   = one time in four, three in four). The draw is repeatable: the same file and the same

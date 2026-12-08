@@ -114,7 +114,10 @@ mkdirSync(dist, { recursive: true });
 // passes in a line (one a share would take past its least or most, or below its padding, held
 // there and the rest shared again; what is left `justify`'s, 2026-12-08): 97,322 after its reviews (97,341 before), 543 more than
 // 96,779 (a list of the flexible children, once, came to more: 97,490).
-const LITE_LIMIT = 97_700; // bytes, brotli: a tripwire, not the budget (100 KB)
+// Raised to 97,900 for a Condition with a script (2026-12-08; in the lite, one that never holds,
+// its fields and checks compiled out: 97,323) and Rive's order of asking (the wait and a plain
+// Condition's test shared by the two passes over a step's transitions): 97,510.
+const LITE_LIMIT = 97_900; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

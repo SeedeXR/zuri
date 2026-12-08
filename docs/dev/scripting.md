@@ -270,8 +270,16 @@ Then the C ABI (built 2026-12-02): `zuri-ffi`'s `scripting` feature, and
 `zuri_instance_poll_script_messages` / `zuri_instance_script_message` for what the scripts
 said (`abi.rs: what_a_script_says_is_polled`).
 
+Then a transition's condition (built 2026-12-08): a Condition's `script`, whose
+`evaluate()` is asked each time its Transition is weighed (only `true` holds), with its
+own ScriptInputs (`features.rs: a_condition_holds_as_its_script_says`). As Rive's, it is
+asked only where its transition's wait is over and the Conditions before it hold; once a
+frame's time for scripts is spent it says what it said last, and is asked in the next
+frame whatever is spent. Its `self` is keyed after the Binds', by its number among the
+artboard's scripted Conditions.
+
 Not yet: a script `into` a nested artboard or on a list's `count`, the host's own time
 limit, the hosts (the engine plugins and the web packages are built without scripting:
-a native library grows by about 940 KB with it, and links the system C++ runtime), the editor's preview (its wasm has none), then a condition, an
+a native library grows by about 940 KB with it, and links the system C++ runtime), the editor's preview (its wasm has none), then an
 action, a node that draws, a layout, a path effect, an interpolator, the web build, and
 the importer's answer for a `.riv`'s scripts.

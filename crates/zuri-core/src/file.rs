@@ -98,9 +98,10 @@ pub struct Anim {
     pub cues: Vec<(f32, u32, u32)>,
 }
 
+#[derive(Default)]
 pub struct Cond {
     /// What it compares: a color (3), a string (4), or numbers (0); or where the focus is (5,
-    /// with the node in `slot`).
+    /// with the node in `slot`); or what a script says (6).
     pub kind: u32,
     pub slot: usize,
     pub op: u32,
@@ -110,6 +111,10 @@ pub struct Cond {
     pub text: Arc<str>,
     /// Compare against this slot's number instead of `value`.
     pub with: Option<usize>,
+    /// Of kind 6 (its ScriptAsset in `slot`, its number among the artboard's in `op`): its
+    /// script's inputs (not in a player without scripting, where it never holds).
+    #[cfg(any(scripts, feature = "json"))]
+    pub inputs: Vec<ScriptInput>,
 }
 /// A change to a view-model Property: `action` indexes the schema's enum (set, toggle, fire, add).
 #[derive(Clone, Copy)]
@@ -241,8 +246,8 @@ pub struct BindDef {
     pub inputs: Vec<ScriptInput>,
 }
 
-/// An input of a Bind's script: the field `name` of its `self`, the Property of `slot`
-/// where it has one, or else a value (a string, a color, or the number).
+/// An input of a Bind's or a Condition's script: the field `name` of its `self`, the Property
+/// of `slot` where it has one, or else a value (a string, a color, or the number).
 pub struct ScriptInput {
     pub name: Arc<str>,
     pub slot: Option<usize>,
@@ -830,6 +835,30 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
             },
         }
     };
+    // The ScriptInputs of `owner` (a Bind or a Condition), whose script (`scripted`) calls the
+    // `methods`, which a field of that name would hide.
+    #[cfg(any(scripts, feature = "json"))]
+    let inputs_of = |owner: u32, scripted: bool, methods: &[&str], vm: &[VmProp]| -> Result<Vec<ScriptInput>> {
+        let mut inputs: Vec<ScriptInput> = Vec::new();
+        for input in kids(owner, t::SCRIPT_INPUT) {
+            let name = o(input).str(p::NAME).unwrap_or("");
+            if !scripted {
+                bail!("{}: a ScriptInput is for a Bind or a Condition with a script", describe(objects, input as usize));
+            }
+            if name.is_empty() || methods.contains(&name) || inputs.iter().any(|seen| &*seen.name == name) {
+                bail!("{}: a ScriptInput has a name of its own, not a method's ({})", describe(objects, input as usize), methods.join(", "));
+            }
+            let (color, text, source) = (o(input).color(p::COLOR_VALUE), o(input).str(p::TEXT_VALUE).map(Arc::from), slot(input, p::SOURCE)?);
+            // ponytail: a trigger's input, which would call the script's method of its name,
+            // when one is needed.
+            let given = [o(input).get(p::VALUE).is_some(), color.is_some(), text.is_some(), source.is_some()];
+            if source.is_some_and(|at| vm[at].ty == 2) || given.into_iter().filter(|given| *given).count() > 1 {
+                bail!("{}: a ScriptInput is one value of its own or a Property's (`source`, not a trigger)", describe(objects, input as usize));
+            }
+            inputs.push(ScriptInput { name: name.into(), slot: source, num: f(o(input), p::VALUE), color, text });
+        }
+        Ok(inputs)
+    };
 
     let mut anim_of = Ids::new();
     for a in kids(ab, t::ANIMATION) {
@@ -966,6 +995,9 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         Ok(list)
     };
 
+    // (Each Condition with a script is numbered among the artboard's: its script's `self`.)
+    #[cfg(any(scripts, feature = "json"))]
+    let mut scripted = 0;
     for m in kids(ab, t::STATE_MACHINE) {
         let mut layers = Vec::new();
         for l in kids(m, t::LAYER) {
@@ -982,13 +1014,36 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                         // object with a Focus, the same or not.
                         if let Some(r) = o(c).uint(p::FOCUSED) {
                             let node = out.local.get(&(r as u32)).copied().filter(|n| out.focus.iter().any(|f| f.0 == *n));
-                            let compares = [p::INPUT, p::WITH, p::VALUE, p::COLOR_VALUE, p::TEXT_VALUE].iter().any(|k| o(c).get(*k).is_some());
+                            let compares = [p::INPUT, p::WITH, p::VALUE, p::COLOR_VALUE, p::TEXT_VALUE, p::SCRIPT].iter().any(|k| o(c).get(*k).is_some());
                             let (Some(node), false, op @ 0..=1) = (node, compares, u(o(c), p::OP)) else {
                                 bail!("{}: a Condition on the focus names an object of this artboard with a Focus ('focused'), compares nothing else (no 'input', value or 'with'), and is `eq` or `ne`", describe(objects, s as usize));
                             };
-                            conds.push(Cond { kind: 5, slot: node as usize, op, value: 0.0, color: 0, text: "".into(), with: None });
+                            conds.push(Cond { kind: 5, slot: node as usize, op, ..Default::default() });
                             continue;
                         }
+                        // By a script (kind 6): what its `evaluate()` says, and nothing else. (A
+                        // player that runs none takes it as it is: it never holds.)
+                        if o(c).get(p::SCRIPT).is_some() {
+                            #[allow(unused_mut)]
+                            let mut cond = Cond { kind: 6, ..Default::default() };
+                            #[cfg(any(scripts, feature = "json"))]
+                            {
+                                let script = o(c).uint(p::SCRIPT).filter(|r| objects.get(*r as usize).is_some_and(|s| s.type_key == t::SCRIPT_ASSET));
+                                let compares = [p::INPUT, p::WITH, p::VALUE, p::COLOR_VALUE, p::TEXT_VALUE, p::OP].iter().any(|k| o(c).get(*k).is_some());
+                                let Some(script) = script.filter(|_| !compares) else {
+                                    bail!(
+                                        "{}: a Condition's 'script' names a ScriptAsset, and it compares nothing else (no 'input', 'op', value or 'with')",
+                                        describe(objects, c as usize)
+                                    );
+                                };
+                                (cond.slot, cond.op, cond.inputs) = (script as usize, scripted, inputs_of(c, true, &["init", "evaluate", "update"], &out.vm)?);
+                                scripted += 1;
+                            }
+                            conds.push(cond);
+                            continue;
+                        }
+                        #[cfg(any(scripts, feature = "json"))]
+                        inputs_of(c, false, &[], &out.vm)?;
                         let Some(input) = slot(c, p::INPUT)? else { bail!("{}: a Condition needs an 'input'", describe(objects, s as usize)) };
                         let with = slot(c, p::WITH)?;
                         // (`with` is a number, a bool or an enum, as ever, or a string or a color
@@ -1021,6 +1076,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                             color: o(c).color(p::COLOR_VALUE).unwrap_or(schema::DEFAULT_COLOR),
                             text: o(c).str(p::TEXT_VALUE).unwrap_or("").into(),
                             with,
+                            ..Default::default()
                         });
                     }
                     transitions.push(Transition {
@@ -1157,28 +1213,10 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                 bail!("{}: 'into' is for a Bind inside a NestedArtboard", describe(objects, b as usize));
             }
             let script = bind_script(objects, b as usize)?;
-            #[allow(unused_mut)]
-            let mut inputs: Vec<ScriptInput> = Vec::new();
             #[cfg(any(scripts, feature = "json"))]
-            for input in kids(b, t::SCRIPT_INPUT) {
-                let name = o(input).str(p::NAME).unwrap_or("");
-                // (Not one of the methods the runtime calls, which a field of that name would hide.)
-                let methods = ["init", "convert", "reverseConvert", "update"];
-                if script.is_none() {
-                    bail!("{}: a ScriptInput is for a Bind with a script", describe(objects, input as usize));
-                }
-                if name.is_empty() || methods.contains(&name) || inputs.iter().any(|seen| &*seen.name == name) {
-                    bail!("{}: a ScriptInput has a name of its own, not a method's (init, convert, reverseConvert, update)", describe(objects, input as usize));
-                }
-                let (color, text, source) = (o(input).color(p::COLOR_VALUE), o(input).str(p::TEXT_VALUE).map(Arc::from), slot(input, p::SOURCE)?);
-                // ponytail: a trigger's input, which would call the script's method of its name,
-                // when one is needed.
-                let given = [o(input).get(p::VALUE).is_some(), color.is_some(), text.is_some(), source.is_some()];
-                if source.is_some_and(|at| out.vm[at].ty == 2) || given.into_iter().filter(|given| *given).count() > 1 {
-                    bail!("{}: a ScriptInput is one value of its own or a Property's (`source`, not a trigger)", describe(objects, input as usize));
-                }
-                inputs.push(ScriptInput { name: name.into(), slot: source, num: f(o(input), p::VALUE), color, text });
-            }
+            let inputs = inputs_of(b, script.is_some(), &["init", "convert", "reverseConvert", "update"], &out.vm)?;
+            #[cfg(not(any(scripts, feature = "json")))]
+            let inputs: Vec<ScriptInput> = Vec::new();
             let (Some(slot), Some(prop)) = (slot(b, p::SOURCE)?, o(b).uint(p::PROPERTY)) else { continue };
             // A Bind that writes back needs a Property that can hold what the object holds.
             let (holds, kind) = match schema::prop(prop as u16).map(|d| d.kind) {

@@ -62,7 +62,13 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   7. (in since 2026-12-08: `Zuri.Sound`, no time round ended and started again) Unreal's
      seamless sound loop: a Sound Cue of one Wave Player that loops, made at run time (the wave
      left as it is; a copy of a cooked wave may not keep its data).
-  Scripting past converters is large: after these, before Milestone 2, ask.
+  Scripting past converters is large: after these, before Milestone 2, ask. (Asked 2026-12-08:
+  the owner chose scripting first, then Milestone 2.) Its stages: (1, in since 2026-12-08:
+  `features.rs: a_condition_holds_as_its_script_says`) a transition's condition; (2) a
+  Listener's action (`performAction`), with a script's writes to Properties; (3) an
+  interpolator (`transform`); (4) a node that draws, a layout, a path effect, each with
+  what it needs of the scene; (5) the hosts' builds with scripting (the engine plugins'
+  others, mobile); (6) the web's WASI build, and the editor's preview.
 - Text input on phones and with input methods (the owner's choice, 2026-12-08), in stages: (1, in
   since 2026-12-08: web `browser.mjs`, `examples/field.json`) the web player's hidden text box
   (a `<textarea>` that has the page's focus while a TextInput has the scene's: `input`, a

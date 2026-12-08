@@ -6603,6 +6603,110 @@ fn an_event_names_the_sound_the_host_plays() {
 
 #[cfg(scripts)]
 #[test]
+fn a_condition_holds_as_its_script_says() {
+    // `idle` goes to `high` where the condition script `over` says so: its `evaluate()` reads
+    // its inputs, `n` (the Property) and `limit` (5 of its own). Its `update` counts each time
+    // `n` changes; `init` gives it `seen`.
+    let source = |code: &str| {
+        let code = serde_json::to_string(code).unwrap();
+        format!(
+            r#"{{ "type": "ScriptAsset", "name": "over", "code": {code} }},
+            {{ "type": "Artboard", "width": 10, "height": 10, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", "valueType": "number" }} ] }},
+              {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [
+                {{ "type": "State", "name": "entry", "kind": "entry", "children": [ {{ "type": "Transition", "to": "idle" }} ] }},
+                {{ "type": "State", "name": "idle", "children": [ {{ "type": "Transition", "to": "high", "children": [
+                  {{ "type": "Condition", "script": "over", "children": [
+                    {{ "type": "ScriptInput", "name": "n", "source": "n" }}, {{ "type": "ScriptInput", "name": "limit", "value": 5 }} ] }} ] }} ] }},
+                {{ "type": "State", "name": "high" }} ] }} ] }} ] }}"#
+        )
+    };
+    let at = |inst: &Instance, name: &str| inst.states() == [object(inst.file(), name)];
+    let script = |body: &str| format!("return function(context) return {{ {body} }} end");
+    let over = script("evaluate = function(self) return self.n > self.limit end");
+    let mut inst = play(&load(&source(&over)));
+    inst.advance(0.1);
+    assert!(at(&inst, "idle"));
+    // (Its inputs set again as `n` changes: past the limit, it holds.)
+    assert!(inst.set_number("n", 7.0));
+    inst.advance(0.1);
+    assert!(at(&inst, "high"));
+    // Only `true` holds: a number, nothing, an error do not; nor one whose `init` turned it off.
+    for body in [
+        "evaluate = function(self) return 1 end",
+        "evaluate = function(self) end",
+        "evaluate = function(self) error(\"no\") end",
+        "init = function(self) return false end, evaluate = function(self) return true end",
+    ] {
+        let mut inst = play(&load(&source(&script(body))));
+        assert!(inst.set_number("n", 7.0));
+        inst.advance(0.1);
+        assert!(at(&inst, "idle"), "{body}");
+    }
+    // As Rive's, a script is asked only where the Conditions before it hold: behind `gate`, one
+    // that holds on its first call alone is not spent while `gate` is shut.
+    let machine = |scripts: &str, transitions: &str, limits: Option<(u32, u32)>| {
+        let file = load(&format!(
+            r#"{scripts}
+            {{ "type": "Artboard", "width": 10, "height": 10, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "gate", "valueType": "number" }} ] }},
+              {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [
+                {{ "type": "State", "name": "entry", "kind": "entry", "children": [ {{ "type": "Transition", "to": "idle" }} ] }},
+                {{ "type": "State", "name": "idle", "children": [ {transitions} ] }},
+                {{ "type": "State", "name": "slow" }}, {{ "type": "State", "name": "high" }} ] }} ] }} ] }}"#
+        ));
+        if let Some((call, frame)) = limits {
+            assert!(file.set_script_limits(call, frame, 64));
+        }
+        let mut inst = Instance::new(&file, 0).unwrap();
+        inst.autoplay();
+        inst
+    };
+    let asset = |name: &str, body: &str| {
+        let code = serde_json::to_string(&script(body)).unwrap();
+        format!(r#"{{ "type": "ScriptAsset", "name": "{name}", "code": {code} }},"#)
+    };
+    let once = asset("once", "init = function(self) self.calls = 0 end, evaluate = function(self) self.calls += 1 return self.calls == 1 end");
+    let gated = r#"{ "type": "Transition", "to": "high", "children": [ { "type": "Condition", "input": "gate", "op": "eq", "value": 1 },
+        { "type": "Condition", "script": "once" } ] }"#;
+    let mut inst = machine(&once, gated, None);
+    for _ in 0..3 {
+        inst.advance(0.1);
+    }
+    assert!(at(&inst, "idle") && inst.set_number("gate", 1.0));
+    inst.advance(0.1);
+    assert!(at(&inst, "high"));
+    // A frame's time for scripts (1 ms) spent by `slow`, weighed first: `twice`, which holds on
+    // its second call, says what it said last in the next frame, and is asked in the one after
+    // (none is starved); with no such time, in the next.
+    let both = [
+        asset("slow", "evaluate = function(self) for _ = 1, 300000 do end return false end"),
+        asset("twice", "init = function(self) self.calls = 0 end, evaluate = function(self) self.calls += 1 return self.calls >= 2 end"),
+    ]
+    .concat();
+    let two = r#"{ "type": "Transition", "to": "slow", "children": [ { "type": "Condition", "script": "slow" } ] },
+        { "type": "Transition", "to": "high", "children": [ { "type": "Condition", "script": "twice" } ] }"#;
+    let frames = |limits| {
+        let mut inst = machine(&both, two, limits);
+        (1..=4).find(|_| {
+            inst.advance(0.0);
+            at(&inst, "high")
+        })
+    };
+    assert_eq!((frames(Some((10_000, 1))), frames(None)), (Some(3), Some(2)));
+    // A Condition's script compares nothing else; and a ScriptInput is for one with a script.
+    let refused = |doc: &str| {
+        let objects = json::compile(&format!(r#"{{ "zuri": 1, "children": [ {doc} ] }}"#), &|_| unreachable!()).unwrap();
+        File::load(&format::write(&objects, 0).unwrap()).map(|_| ()).unwrap_err().0
+    };
+    let with_input = source(&over).replace(r#""script": "over","#, r#""script": "over", "input": "n","#);
+    assert!(refused(&with_input).contains("compares nothing else"), "{}", refused(&with_input));
+    let unscripted = source(&over).replace(r#""script": "over","#, r#""input": "n","#);
+    assert!(refused(&unscripted).contains("a ScriptInput is for a Bind or a Condition with a script"), "{}", refused(&unscripted));
+}
+
+#[cfg(scripts)]
+#[test]
 fn a_bind_goes_through_its_script() {
     use std::time::{Duration, Instant};
     // A Property `n` bound to a text and to `dot`'s x through the converter `conv`, whose
@@ -6915,7 +7019,7 @@ fn a_script_has_inputs() {
         File::load(&format::write(&objects, 0).unwrap()).map(|_| ()).unwrap_err().0
     };
     let unscripted = source("return function() return {} end", r#"{ "type": "ScriptInput", "name": "a", "value": 1 }"#).replace(r#", "script": "scale""#, "");
-    assert!(refused(&unscripted).contains("a ScriptInput is for a Bind with a script"));
+    assert!(refused(&unscripted).contains("a ScriptInput is for a Bind or a Condition with a script"));
     for doc in [
         source("return function() return {} end", r#"{ "type": "ScriptInput", "value": 1 }"#),
         source("return function() return {} end", r#"{ "type": "ScriptInput", "name": "a", "value": 1 }, { "type": "ScriptInput", "name": "a", "value": 2 }"#),

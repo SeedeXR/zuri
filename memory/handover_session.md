@@ -5,6 +5,34 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 21:56:30 - Session 5 (continued): scripting past converters, stage 1 (a transition's condition)
+
+**The owner** (2026-12-08, asked after the small items): scripting past converters first, then
+Milestone 2. The stages are in `memory/todo.md` (condition, action, interpolator, a node that
+draws / a layout / a path effect, the hosts' builds, the web's WASI build).
+
+**Done.** A Condition may name a `script` (a ScriptAsset): it holds where the script's
+`evaluate()` gives back `true` (anything else, an error, past its time, a build that runs none:
+it does not), with ScriptInputs of its own as a Bind's (shared `inputs_of` in `file.rs`). As
+Rive's, it is asked only where its transition's wait is over and the Conditions before it hold
+(`advance_machine`: `waited` and `plain` shared by the pass that asks the scripts, once a step,
+and the filter); with a frame's time for scripts spent it says what it said last and is asked
+the next frame whatever is spent (as a Bind's put off). Its `self` is keyed after the Binds', by
+its number among the artboard's scripted Conditions (in `op`; its ScriptAsset in `slot`). In the
+lite its fields and checks are compiled out (it never holds). Lite 97,510: `LITE_LIMIT` 97,900.
+
+**Reviews.** Ponytail, taken: the script in `slot`, `Cond: Default`, `said` of those that hold
+only, one `candidates`. Code review (high), taken: the frame's time for scripts (conditions ran
+past it), the key (an address cut to 32 bits in the isolated build could meet a Bind's), the
+schema's ref types (a `script` names a ScriptAsset), `focused` with `script` refused, Rive's
+order of asking, a note that an older runtime refuses such a file, this entry.
+
+**Verified.** `features.rs: a_condition_holds_as_its_script_says` (inputs and `update`, only
+`true`, an `init` that turns it off, refusals; behind a shut gate a script is not spent; a
+frame's time spent by a slow script: the other asked the frame after next, not starved), in the
+native and the isolated builds. Mutants of `true` alone, the feed, the lookup, the order, the
+budget and the no-starving rule each fail it.
+
 ## 2026-12-08 20:46:11 - Session 5 (continued): small items 7 (Unreal's seamless loop); the small items queue done
 
 **Done.** Unreal plays a sound an event loops through a Sound Cue made at run time, of one Wave
