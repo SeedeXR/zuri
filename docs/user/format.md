@@ -73,8 +73,8 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   [ { "type": "DrawTarget", "target": "door" }, ... ] }` draws the group over `door`.
   What is moved keeps its place on screen, its clips and its fading; what is in a
   smaller one with DrawTargets of its own goes by that one's `drawAt`. (Rive's draw rules.)
-  The pointer still goes by the document's order: where a moved thing is drawn over
-  another, a press on both is the other's first.
+  The pointer goes by the drawn order too: what a rule draws over something is over it for
+  an `opaque` one (since 2026-12-08).
 - A **Clip** child clips its parent to another shape: `{ "type": "Clip", "source": "mask" }`.
   A `source` that is a group (a Node or Bone) clips to all the Shapes drawn in it, each
   where it stands, as one; a group with none drawn clips all away (as Rive's does).
@@ -550,7 +550,8 @@ A state machine decides which animations play, in response to data.
 - A pointer event is for everything under the pointer: every Listener whose `target`
   is there hears it, and so does every nested artboard there. `"opaque": true` on
   something drawn (Rive's "Opaque Target") keeps the pointer from what is drawn under
-  it: where the pointer is on it, the Listeners of what is under hear the pointer leave
+  it (in the order things are drawn: a `drawAt` that draws a group over something puts it
+  over that for the pointer too): where the pointer is on it, the Listeners of what is under hear the pointer leave
   (a press of theirs that is open stays open), a nested artboard under it has none of
   the pointer, and a Layout under it is not scrolled, by a drag or by the wheel: not
   even the Layout it is in (a header over a list). On a group it is that of everything

@@ -5016,6 +5016,44 @@ fn a_scroll_bar_thumb_shows_how_far_and_how_much() {
 }
 
 #[test]
+fn two_layouts_let_go_of_both_go_on() {
+    // The list of `a_layout_let_go_of_goes_on_and_snaps` twice, one under the other (the second
+    // 60 lower), each with `momentum`: flicked alone, the first rests at 11.5.
+    let row = r##"{ "type": "Shape", "children": [ { "type": "Rectangle", "width": 50, "height": 20 }, { "type": "Fill", "color": "#00ff00" } ] }"##;
+    let list = |name: &str, y: f32| {
+        format!(
+            r##"{{ "type": "Layout", "name": "{name}", "x": 10, "y": {y}, "width": 60, "height": 50, "padding": 5, "gap": 5, "flow": "column", "scroll": true, "momentum": 0.5, "children": [
+              {{ "type": "Bind", "source": "{name}", "property": "scrolled", "direction": "twoWay" }}, {row}, {row}, {row}, {row} ] }}"##
+        )
+    };
+    let file = load(&format!(
+        r##"{{ "type": "Artboard", "width": 80, "height": 140, "children": [
+          {{ "type": "ViewModel", "name": "vm", "children": [ {{ "type": "Property", "name": "a", "valueType": "number" }}, {{ "type": "Property", "name": "b", "valueType": "number" }} ] }},
+          {}, {} ] }}"##,
+        list("a", 10.0),
+        list("b", 70.0)
+    ));
+    let mut inst = play(&file);
+    drop(pixels(&mut inst));
+    let flick = |inst: &mut Instance, y: f32| {
+        inst.pointer(Pointer::Down, 30.0, y);
+        inst.advance(0.0);
+        for to in [y - 10.0, y - 12.0] {
+            inst.pointer(Pointer::Move, 30.0, to);
+            inst.advance(0.1);
+        }
+        inst.pointer(Pointer::Up, 30.0, y - 12.0);
+    };
+    flick(&mut inst, 50.0);
+    flick(&mut inst, 110.0);
+    for _ in 0..40 {
+        inst.advance(0.5);
+    }
+    let (a, b) = (inst.number("a").unwrap(), inst.number("b").unwrap());
+    assert!((a - 11.5).abs() < 0.06 && (b - 11.5).abs() < 0.06, "{a} {b}");
+}
+
+#[test]
 fn an_elastic_layout_goes_past_its_ends_and_springs_back() {
     // The list of `a_layout_let_go_of_goes_on_and_snaps` (55 to scroll), `elastic` at 0.5: what
     // is past an end shows as its square root.
@@ -7377,6 +7415,32 @@ fn a_host_sets_how_long_and_how_much_scripts_may_take() {
     assert!(said.is_empty() && x_of(&roomy, "b") == 6.0, "{said:?}");
     // A call limit or a memory of 0 is none.
     assert!(!file.set_script_limits(0, 0, 64) && !file.set_script_limits(200, 0, 0));
+}
+
+#[test]
+fn the_pointer_goes_by_the_order_draw_rules_draw_in() {
+    // `a` (opaque, in a group) and `b` overlap from 40 to 60; `b`, later, is on top unless the
+    // group's `drawAt` (1) draws `a` over it. A press there is `b`'s only where `b` is on top.
+    let scene = |at: u32| {
+        load(&format!(
+            r##"{{ "type": "Artboard", "width": 100, "height": 40, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", "valueType": "number" }} ] }},
+              {{ "type": "Node", "name": "group", "drawAt": {at}, "children": [ {{ "type": "DrawTarget", "target": "b" }},
+                {{ "type": "Shape", "name": "a", "opaque": true, "x": 30, "y": 20, "children": [ {{ "type": "Rectangle", "width": 60, "height": 40 }}, {{ "type": "Fill", "color": "#ff0000" }} ] }} ] }},
+              {{ "type": "Shape", "name": "b", "x": 70, "y": 20, "children": [ {{ "type": "Rectangle", "width": 60, "height": 40 }}, {{ "type": "Fill", "color": "#0000ff" }} ] }},
+              {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [ {{ "type": "State", "name": "idle" }} ] }},
+                {{ "type": "Listener", "event": "down", "target": "b", "input": "n", "action": "add", "value": 1 }} ] }} ] }}"##
+        ))
+    };
+    let presses = |at: u32| {
+        let mut inst = play(&scene(at));
+        drop(pixels(&mut inst));
+        inst.pointer(Pointer::Move, 50.0, 20.0);
+        inst.pointer(Pointer::Down, 50.0, 20.0);
+        inst.advance(0.0);
+        inst.number("n").unwrap()
+    };
+    assert_eq!([presses(0), presses(1)], [1.0, 0.0]);
 }
 
 #[test]

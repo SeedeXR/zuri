@@ -5,6 +5,31 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 13:28:13 - Session 5 (continued): layout gaps, stage 6 (two at once; the pointer by draw order)
+
+**Done.** (a) `glide` is a list, one entry for each Layout let go of (`go` puts one in, a press
+takes the held one out): two that scroll the same way both go on, where the second used to stop
+the first. (b) The pointer by the drawn order: `draw.rs: painted` (the start of `draw_list`:
+every node, each before what it holds, draw rules applied, with each one's opacity) is what
+`veil` walks backwards, so what a rule draws over something is over it for an `opaque` one;
+`mark` says in one walk of the tree what can shield (not cut away, faded or not shown) and
+whether it is in something opaque. With it, all six stages of the layout gaps are in; left of
+layout: dragging a thumb, a press on a track, Yoga's stop at what a child holds.
+
+**Reviews.** Ponytail, taken: one walk for every artboard (its `veil_node` gone, which also made
+the lite smaller), one `go` for the glide's two pushes, the stale note in `draw.rs`. Code review
+(high), all taken: the docs that still said the pointer goes by the document's order
+(`format.md`'s draw rules, `docs/parity.md`, the todo); the cost of looking up what holds each
+node at every move (`mark`, one walk of the tree, instead); the two-at-once test asserts both
+come to rest; `painted`'s doc says what `veil` needs of it. No correctness bugs found.
+
+**Verified.** `features.rs: two_layouts_let_go_of_both_go_on` (fails on the old glide: the first
+stopped at 6.29), `the_pointer_goes_by_the_order_draw_rules_draw_in` (fails on the old walk); the
+rest of `features.rs` unchanged (111). Lite 95,994: `LITE_LIMIT` 96,400 (raised for the list,
+95,813, and then for this).
+
+---
+
 ## 2026-12-08 13:13:17 - Session 5 (continued): layout gaps, stage 5 (a carousel that goes round)
 
 **Done.** `loops` (229) on a Layout that scrolls and does not wrap: a time round (`laps`: its

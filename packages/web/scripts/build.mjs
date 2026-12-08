@@ -104,8 +104,10 @@ mkdirSync(dist, { recursive: true });
 // the code's layout alone). Raised to 95,700 for `loops` (a carousel: its ends gone, its children
 // placed round, snapped round, 2026-12-08): 95,472; with `f32::rem_euclid` 95,939 (libm's fmodf),
 // so a time round is taken off by `floor`, which wasm has. Raised to 96,000 for its reviews'
-// fixes (an index set round, the padding, the line after the last): 95,686.
-const LITE_LIMIT = 96_000; // bytes, brotli: a tripwire, not the budget (100 KB)
+// fixes (an index set round, the padding, the line after the last): 95,686. Raised to 96,200 for
+// the Layouts let go of as a list (each goes on, not one each way): 95,813. Raised to 96,400
+// for the pointer by draw rules' order (`veil` walks what `painted` lists): 95,953.
+const LITE_LIMIT = 96_400; // bytes, brotli: a tripwire, not the budget (100 KB)
 const variants = [
   ['zuri-lite.wasm', ['--no-default-features']],
   ['zuri.wasm', []],

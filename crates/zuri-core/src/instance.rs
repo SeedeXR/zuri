@@ -235,7 +235,7 @@ pub struct Instance {
     /// how fast it was going (units a second); and the Layouts let go of that are still
     /// going (`momentum`, `snap`), each with where it comes to rest and where it was put last.
     pace: [(f32, f32); 2],
-    glide: [Option<(u32, f32, f32)>; 2],
+    glide: Vec<(u32, f32, f32)>,
     /// The Layouts a pointer is dragging, one that scrolls sideways and one that scrolls
     /// up and down: each with where the pointer took hold along what it scrolls (in the
     /// Layout's space), how far it was scrolled then, and whether the pointer has gone
@@ -422,7 +422,7 @@ impl Instance {
             drag: [None; 2],
             took: pt(0.0, 0.0),
             pace: [(0.0, 0.0); 2],
-            glide: [None; 2],
+            glide: Vec::new(),
             slop: SLOP,
             press: None,
             beside: Vec::new(),
@@ -824,9 +824,7 @@ impl Instance {
     }
     /// Whether a Layout that was let go of is still going, here or in what is nested.
     fn going(&self) -> bool {
-        self.glide.iter().any(Option::is_some)
-            || self.wheeled.iter().any(Option::is_some)
-            || self.nested.iter().flat_map(|(_, copies)| copies).any(Instance::going)
+        !self.glide.is_empty() || self.wheeled.iter().any(Option::is_some) || self.nested.iter().flat_map(|(_, copies)| copies).any(Instance::going)
     }
 
     /// `advance`, with how many more instances the lists in here may make between them.
@@ -919,7 +917,7 @@ impl Instance {
             }
             let at = self.f(l, p::SCROLLED);
             let rest = self.snapped(l, at);
-            self.glide[i] = (rest != at).then_some((l, rest, at));
+            self.go(l, rest, at);
         }
         // (Before the Binds, so that a Property bound to where it is has that in this step.)
         for i in 0..2 {
@@ -931,9 +929,10 @@ impl Instance {
                 let now = (at - was) / dt;
                 self.pace[i] = (at, if now * speed < 0.0 { now } else { (speed + now) * 0.5 });
             }
-            // One that was let go of goes on, unless something else has moved it or said
-            // where it is since (the wheel, a key, a Bind): then it is where that put it.
-            let Some((l, rest, was)) = self.glide[i].take() else { continue };
+        }
+        // Each that was let go of goes on, unless something else has moved it or said where it
+        // is since (the wheel, a key, a Bind): then it is where that put it.
+        for (l, rest, was) in std::mem::take(&mut self.glide) {
             if self.f(l, p::SCROLLED) != was || self.f(l, p::SCROLL_PROGRESS) != self.part[l as usize] {
                 continue;
             }
@@ -948,7 +947,7 @@ impl Instance {
             let to = if (rest - to).abs() < 0.05 { rest } else { to };
             self.scroll_to(l, to);
             let back = geom::within(rest, lo, far);
-            self.glide[i] = if to != rest { Some((l, rest, to)) } else { (back != rest).then_some((l, back, to)) };
+            self.go(l, if to != rest { rest } else { back }, to);
         }
         active |= self.apply_binds(dt, false);
         // Joysticks pose last: where a handle is, from -1 to 1, is how far into its
@@ -3392,7 +3391,20 @@ impl Instance {
         self.inside = kind == Pointer::Move && self.within(at);
         // (What an artboard cuts off at its box is not there to be opaque.)
         if kind == Pointer::Move && self.open(at) {
-            self.veil_node(0, at, false, &mut under, &mut covered);
+            // In the order it is drawn (draw rules too), from the top: each over what comes
+            // after it, and a group's own outline under what is in it.
+            // ponytail: the list is made at every move of the pointer: keep it from the last
+            // move if a scene with many opaque things lags.
+            let mut marks = vec![None; self.def().nodes.len()];
+            self.mark(0, false, at, &mut marks);
+            for &n in self.painted(self.def(), 1.0).0.iter().rev() {
+                if let Some(opaque) = marks[n as usize] {
+                    under[n as usize] = covered;
+                    covered = covered
+                        || (opaque && self.hits(n, at))
+                        || self.nested.iter().any(|(node, copies)| *node == n && copies.iter().any(|c| c.covers || (opaque && c.inside)));
+                }
+            }
         }
         // A nested artboard under something opaque has none of the pointer, at any level.
         for (node, copies) in &mut self.nested {
@@ -3407,23 +3419,20 @@ impl Instance {
         self.under.resize(self.def().nodes.len(), true);
         self.nested.iter_mut().flat_map(|(_, copies)| copies).for_each(Instance::smother);
     }
-    /// `opaque`: `n` is in something opaque (a group's `opaque` is that of all in it).
-    fn veil_node(&self, n: u32, at: P, mut opaque: bool, under: &mut [bool], covered: &mut bool) {
-        // What is not drawn shields nothing: scrolled out of its Layout, or faded away.
+    /// What can shield the pointer at `at` (`Some`, with whether it is in something opaque: a
+    /// group's `opaque` is that of all in it): not what is cut away (scrolled out of its
+    /// Layout), faded away, or not shown, nor what is in that.
+    fn mark(&self, n: u32, mut opaque: bool, at: P, marks: &mut [Option<bool>]) {
         if self.cut(n, at) || (schema::is_drawable(self.def().nodes[n as usize].ty) && self.f(n, p::OPACITY) <= 0.0) {
             return;
         }
         opaque |= self.u(n, p::OPAQUE_TARGET) != 0;
-        for &c in self.drawn_children(self.def(), n).iter().rev() {
-            self.veil_node(c, at, opaque, under, covered);
+        marks[n as usize] = Some(opaque);
+        for &c in self.drawn_children(self.def(), n).iter() {
+            self.mark(c, opaque, at, marks);
         }
-        // Its own outline is under what is in it, and over what comes after. A nested
-        // artboard is what is opaque in it, or its box.
-        under[n as usize] = *covered;
-        *covered = *covered
-            || (opaque && self.hits(n, at))
-            || self.nested.iter().any(|(node, copies)| *node == n && copies.iter().any(|c| c.covers || (opaque && c.inside)));
     }
+
     /// Whether a point of the artboard is in its box.
     fn within(&self, at: P) -> bool {
         at.x >= 0.0 && at.y >= 0.0 && at.x <= self.width() && at.y <= self.height()
@@ -3626,17 +3635,15 @@ impl Instance {
                             // A press on one that was still going stops it where it is, also
                             // where one inside it is what the press holds; not one that only
                             // bounces and is not held (below), which springs back on.
-                            // ponytail: one going at a time each way: another let go of
-                            // meanwhile stops this one short; a list of them if that is ever seen.
-                            if self.far[l as usize] > 0.0 && self.glide[tall as usize].is_some_and(|glide| glide.0 == l) {
-                                self.glide[tall as usize] = None;
+                            if self.far[l as usize] > 0.0 {
+                                self.glide.retain(|going| going.0 != l);
                             }
                         }
                     }
                 }
-                for i in 0..2 {
-                    if held[i].is_none() && bounce[i].zip(self.glide[i]).is_some_and(|(held, glide)| held.0 == glide.0) {
-                        self.glide[i] = None;
+                for (held, bounce) in held.iter().zip(&bounce) {
+                    if let (None, Some(bounce)) = (held, bounce) {
+                        self.glide.retain(|going| going.0 != bounce.0);
                     }
                 }
                 let held = [held[0].or(bounce[0]), held[1].or(bounce[1])];
@@ -3708,8 +3715,16 @@ impl Instance {
             if snap {
                 rest = self.snapped(l, rest);
             }
-            // (Where it is that already, nothing is going.)
-            self.glide[i] = (rest != at).then_some((l, rest, at));
+            self.go(l, rest, at);
+        }
+    }
+
+    /// A Layout at `at` goes on to `rest` (where it is that already, nothing is going), as each
+    /// other one that is going goes on.
+    fn go(&mut self, l: u32, rest: f32, at: f32) {
+        self.glide.retain(|going| going.0 != l);
+        if rest != at {
+            self.glide.push((l, rest, at));
         }
     }
 
@@ -3734,7 +3749,7 @@ impl Instance {
     /// Whether a Layout's content may be past its ends now: it is `elastic`, and a pointer
     /// holds it or it was let go of and is going.
     fn stretched(&self, l: u32) -> bool {
-        self.f(l, p::ELASTIC) > 0.0 && (self.drag.iter().flatten().any(|held| held.0 == l) || self.glide.iter().flatten().any(|going| going.0 == l))
+        self.f(l, p::ELASTIC) > 0.0 && (self.drag.iter().flatten().any(|held| held.0 == l) || self.glide.iter().any(|going| going.0 == l))
     }
 
     /// The nearest of where a Layout's children start to `rest` (none further than it can go;

@@ -85,18 +85,11 @@ impl Instance {
         r.set_scissor(saved);
     }
 
-    /// An artboard is drawn from a list, as Rive's is: all that is in it in drawing order
-    /// (how opaque each is where it stands: 0 where it is faded away, or not what a `solo`
-    /// shows), with what each draw rule that is on moves taken out and put back just over
-    /// (or under) its target and all that is in that. A rule whose target another moves goes
-    /// after that one, to follow its target there; one whose target is in what it moves is
-    /// not kept. Each thing is drawn under the clips of all it is in, which are kept from
-    /// one thing to the next as far as they share them (a list costs about 2 % over a walk
-    /// of the tree, measured 2026-12-03, and one way of drawing is 400 bytes less wasm).
-    // ponytail: rules over (or under) one target go in the document's order (Rive's sorts
-    // them by what holds whose targets), and the pointer goes by the document's order, not
-    // the drawn one; follow Rive's if a file shows the difference.
-    fn draw_list(&mut self, ab: &Artboard, r: &mut Raster, px: &mut [u8], view: &Mat, opacity: f32) {
+    /// What is painted, in its order (draw rules applied), and how opaque each is under
+    /// `opacity`: every node, groups too, each before what it holds (unless a rule moves
+    /// that), and with 0 where it is faded away or not what a `solo` shows. `veil` walks it
+    /// backwards for what is over what: keep it whole.
+    pub(crate) fn painted(&self, ab: &Artboard, opacity: f32) -> (Vec<u32>, Vec<f32>) {
         // (Loops rather than iterator chains here: each chain is code of its own in the wasm.)
         let (mut list, mut alpha, mut todo) = (Vec::new(), vec![0.0f32; ab.nodes.len()], vec![(0u32, opacity)]);
         while let Some((n, under)) = todo.pop() {
@@ -144,6 +137,21 @@ impl Instance {
             list.extend_from_slice(&moved);
             list.extend_from_slice(&rest[at..]);
         }
+        (list, alpha)
+    }
+
+    /// An artboard is drawn from a list, as Rive's is: all that is in it in drawing order
+    /// (how opaque each is where it stands: 0 where it is faded away, or not what a `solo`
+    /// shows), with what each draw rule that is on moves taken out and put back just over
+    /// (or under) its target and all that is in that. A rule whose target another moves goes
+    /// after that one, to follow its target there; one whose target is in what it moves is
+    /// not kept. Each thing is drawn under the clips of all it is in, which are kept from
+    /// one thing to the next as far as they share them (a list costs about 2 % over a walk
+    /// of the tree, measured 2026-12-03, and one way of drawing is 400 bytes less wasm).
+    // ponytail: rules over (or under) one target go in the document's order (Rive's sorts
+    // them by what holds whose targets); follow Rive's if a file shows the difference.
+    fn draw_list(&mut self, ab: &Artboard, r: &mut Raster, px: &mut [u8], view: &Mat, opacity: f32) {
+        let (list, alpha) = self.painted(ab, opacity);
         // The clips that last, by what pushed them, each with how many: its Clips, and, after
         // it is painted, a Layout's scroll clip for what is in it.
         let (mut held, mut chain): (Vec<(u32, u32)>, Vec<u32>) = (Vec::new(), Vec::new());
