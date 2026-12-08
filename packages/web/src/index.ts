@@ -1204,13 +1204,16 @@ export class ZuriPlayer {
       Object.assign(typist.style, { left: `${left}px`, top: `${top}px`, height: `${height}px` });
     };
     // (At each frame drawn the page's focus follows the scene's too: one that code, a Listener or
-    // the machine moved; and the box, the caret. Not from a field of the page's own the person
-    // is typing in: there the scene's is let go, what is typed going to that field.)
+    // the machine moved; and the box, the caret. Into the box only from the player, or from
+    // nothing; from a field of the page's own the person is typing in, the scene's is let go,
+    // what is typed going to that field; from anything else (a frame, a button) it waits.)
     this.atCaret = () => {
       // (The element the page's focus is on, inside shadow roots too.)
       let active = document.activeElement;
       while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-      sync(!active || active === typist || !active.matches(':read-write, select'));
+      if (active && active !== typist && active.matches(':read-write, select')) {
+        if (instance.typing()) instance.focus(null);
+      } else sync(!active || active === document.body || active === focused || active === typist);
       if (typist.matches(':focus')) place();
     };
     // (And as the page scrolls or its view changes size, as a phone's does for its keyboard.)
@@ -1221,8 +1224,6 @@ export class ZuriPlayer {
       if (on && !here && into) {
         place();
         typist.focus({ preventScroll: true });
-      } else if (on && !here) {
-        instance.focus(null);
       } else if (!on && here) {
         // (Back to the element, where it can have the page's focus: from one without `tabindex`,
         // which cannot, the box lets it go, which is no blur of the scene's.)

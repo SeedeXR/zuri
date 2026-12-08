@@ -292,7 +292,7 @@ Text set in a FontAsset, painted by its Fill/Stroke children. `width` > 0 wraps 
 | `width` | number | `0.0` | Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds. |
 | `height` | number | `0.0` | Height in artboard units. |
 | `align` | `left` `center` `right` `justify` | `left` | Horizontal text alignment. `justify`: each line of a paragraph but its last (and one an ellipsis ends) as wide as the box, the room shared among its spaces before its last letter (whose letter spacing is left at the end, as Rive's). |
-| `verticalAlign` | `top` `middle` `bottom` | `top` | Text with a `height`: where its lines are in the box. |
+| `verticalAlign` | `top` `middle` `bottom` | `top` | Text, or TextInput, with a `height`: where its lines are in the box. |
 | `overflow` | `visible` `hidden` `clipped` `ellipsis` `fit` | `visible` | Text with a `height`: what becomes of what does not fit its box. `hidden` leaves out the lines that do not fit; `clipped` cuts the text off at the box; `ellipsis` leaves the lines out and ends the last one in an ellipsis (as it does a line too wide for the box); `fit` sets the text smaller until it fits. |
 | `noWrap` | boolean | `false` | Text with a `width`: its lines are not broken to fit (the width is still what `align` and `overflow` work within). |
 | `lineHeight` | number | `1.2000000476837158` | Line height as a multiple of the font size. |
@@ -704,7 +704,7 @@ A further range of its Modifier, of its own `units` or else its Modifier's: how 
 
 ## TextInput
 
-Text that can be typed into (Rive's TextInput): set as a Text is, painted by its Fill/Stroke children; with a Focus child it takes the keyboard's focus (a press on it gives it, a press elsewhere takes it away), and then what is typed, the arrows, Home, End, Backspace and Delete, Shift to select. Its `text` is what is in it: a Bind both ways gives it to the view model. Its Caret and Selection children draw those. (A runtime from before it skips it.) Lives inside Artboard, Node, Shape, Bone, Layout.
+Text that can be typed into (Rive's TextInput): set as a Text is, painted by its Fill/Stroke children; with a Focus child it takes the keyboard's focus (a press on it gives it, a press elsewhere takes it away), and then what is typed, the arrows, Home, End, Backspace and Delete, Shift to select. Its `text` is what is in it: a Bind both ways gives it to the view model. Its Caret and Selection children draw those. In a Layout that scrolls (its way: across for one line, down for many), that Layout keeps its caret in view. A `height` is the box `verticalAlign` sets its lines in. (A runtime from before it skips it.) Lives inside Artboard, Node, Shape, Bone, Layout.
 
 | Property | Kind | Default | Description |
 |---|---|---|---|
@@ -723,7 +723,9 @@ Text that can be typed into (Rive's TextInput): set as a Text is, painted by its
 | `asset` | reference |  | The ImageAsset, FontAsset, MeshAsset or ShaderAsset this object uses, or the AudioAsset an Event plays. |
 | `size` | number | `16.0` | Font size in artboard units. |
 | `width` | number | `0.0` | Width in artboard units. Geometry is centered on its position; an Artboard and a Layout start at 0,0. A Layout with width (or height) 0 is as large as what it holds. |
+| `height` | number | `0.0` | Height in artboard units. |
 | `align` | `left` `center` `right` `justify` | `left` | Horizontal text alignment. `justify`: each line of a paragraph but its last (and one an ellipsis ends) as wide as the box, the room shared among its spaces before its last letter (whose letter spacing is left at the end, as Rive's). |
+| `verticalAlign` | `top` `middle` `bottom` | `top` | Text, or TextInput, with a `height`: where its lines are in the box. |
 | `lineHeight` | number | `1.2000000476837158` | Line height as a multiple of the font size. |
 | `letterSpacing` | number | `0.0` | Text or Run: more room after each letter but the last of a line, in artboard units (less, with a negative number). |
 | `weight` | number | `400.0` | Font weight (100..900) for variable fonts; ignored by static fonts. Animatable. |
@@ -731,6 +733,7 @@ Text that can be typed into (Rive's TextInput): set as a Text is, painted by its
 | `multiline` | boolean | `false` | TextInput: Enter makes a new line, and a line break typed or pasted is one; else it is a space, and Enter goes on to what holds the input (Rive's `multiline`). |
 | `obscured` | boolean | `false` | TextInput: what is typed shows as bullets, as a password does (Rive's `obscured`). |
 | `maxCharacters` | integer | `0.0` | TextInput: no more characters than this can be typed or pasted in (0: any). |
+| `maxLines` | integer | `0.0` | TextInput: what is typed or pasted that would set its text in more lines than this (each line it wraps to counts) does not go in (0: any). What is in it already, or deleted, is left as it is. |
 
 ## Caret
 

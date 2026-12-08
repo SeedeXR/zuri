@@ -2125,9 +2125,10 @@ impl<'a> Riv<'a> {
     /// alignment; its TextInputText's paints as its own, its TextInputCursor a Caret and its
     /// TextInputSelection a Selection, each with its paints. None (said) where its font is not
     /// in the file.
-    // ponytail: no width: Rive's layout gives one, which is not worked out here (a multiline
-    // one breaks at its line breaks alone, said); nor a TextInputSelectedText's own paints, the
-    // vertical alignment, `maxLines` or `selectAllOnFocus` (said where set).
+    // ponytail: its width and height are its scroll viewport's, where that is of a fixed size;
+    // elsewhere Rive's layout gives them, which is not worked out here (a multiline one breaks at
+    // its line breaks alone, said). No TextInputSelectedText's own paints, nor
+    // `selectAllOnFocus` (said where set).
     fn text_input(&mut self, i: usize) -> Option<Map<String, J>> {
         let (objects, from) = (self.objects, &self.objects[i]);
         let kids = self.inside[i].clone();
@@ -2153,26 +2154,45 @@ impl<'a> Riv<'a> {
         o.insert("lineHeight".into(), num(if apart >= 0.0 && size > 0.0 { apart / size } else { natural }));
         put(&mut o, "letterSpacing", num(objects[style].f("letterSpacing", 0.0)), 0.0);
         self.axes(style, &mut o, false);
+        // In a scroll viewport (the content its parent, with a ScrollConstraint, in a Layout of a
+        // fixed size), its lines are set in that Layout's box, less its padding, as Rive's.
+        let content = place_of(from, "parentId", &self.places).filter(|c| self.inside[*c].iter().any(|k| objects[*k].name() == "ScrollConstraint"));
+        let viewport = content.and_then(|c| place_of(&objects[c], "parentId", &self.places)).filter(|v| objects[*v].name() == "LayoutComponent");
+        if let Some(v) = viewport {
+            let style = self.style(v);
+            for (side, scale, units, pads) in [
+                ("width", "layoutWidthScaleType", "widthUnitsValue", ["paddingLeft", "paddingRight"]),
+                ("height", "layoutHeightScaleType", "heightUnitsValue", ["paddingTop", "paddingBottom"]),
+            ] {
+                if style.is_none_or(|style| style.u(scale, 0) == 0 && style.u(units, 1) == 1) {
+                    let pad = style.map_or(0.0, |style| self.points(style, pads[0]) + self.points(style, pads[1]));
+                    put(&mut o, side, num((objects[v].f(side, 0.0) - pad).max(0.0)), 0.0);
+                }
+            }
+        }
         if from.u("multiline", 1) != 0 {
             o.insert("multiline".into(), json!(true));
-            self.leave("text inputs in many lines (their width, which Rive's layout gives, is not: they break at line breaks alone)");
+            if !o.contains_key("width") {
+                self.leave("text inputs in many lines (their width, which Rive's layout gives, is not: they break at line breaks alone)");
+            }
         }
         if from.u("obscured", 0) != 0 {
             o.insert("obscured".into(), json!(true));
         }
-        if let Some(most) = Some(from.u("maxCharacters", 0)).filter(|most| *most > 0) {
-            o.insert("maxCharacters".into(), json!(most));
+        for key in ["maxCharacters", "maxLines"] {
+            if let Some(most) = Some(from.u(key, 0)).filter(|most| *most > 0) {
+                o.insert(key.into(), json!(most));
+            }
         }
         let align = from.u("alignValue", 0);
         Self::name_of(&mut o, "align", align, &["", "right", "center", "justify"]);
-        for (key, why) in [
-            ("verticalAlignValue", "the vertical alignment of text inputs"),
-            ("maxLines", "the most lines of a text input"),
-            ("selectAllOnFocus", "text inputs that select all as they take the focus"),
-        ] {
-            if from.u(key, 0) != 0 {
-                self.leave(why);
-            }
+        Self::name_of(&mut o, "verticalAlign", from.u("verticalAlignValue", 0), &["top", "bottom", "middle"]);
+        // (Which only a height, its scroll viewport's, has room for.)
+        if o.contains_key("verticalAlign") && !o.contains_key("height") {
+            self.leave("the vertical alignment of text inputs not in a scroll viewport of a fixed size");
+        }
+        if from.u("selectAllOnFocus", 0) != 0 {
+            self.leave("text inputs that select all as they take the focus");
         }
         // Its parts: the text's paints its own, the caret's and the selection's in theirs.
         let mut children = Vec::new();

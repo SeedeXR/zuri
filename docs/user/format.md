@@ -109,7 +109,10 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
 - **TextInput**: text that can be typed into, as Rive's. Set as a Text in one Run (`asset`,
   `size`, `width`, `align`, `lineHeight`, `letterSpacing`, `weight`, `axes`), painted by its
   Fill/Stroke children, in one line unless it is `multiline` (then it wraps at its `width`, and
-  Enter makes a new line); `obscured` shows bullets; `maxCharacters` is the most it holds. With a
+  Enter makes a new line); `obscured` shows bullets; `maxCharacters` is the most it holds, and
+  `maxLines` the most lines what is typed may set it in; a `height` is the box its lines are set
+  in as `verticalAlign` says. In a Layout that scrolls its way (across for one line, down for
+  many), that Layout keeps its caret in view as it moves. With a
   Focus child, a press on it gives it the focus and puts the caret there, and a press elsewhere
   takes it away; a press held and moved selects (once past the drag threshold), a second press
   within half a second selects the word there and a third its line. Then what the host types

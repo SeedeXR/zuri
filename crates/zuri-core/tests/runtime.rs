@@ -1219,6 +1219,62 @@ fn a_text_input_is_typed_into() {
 
 #[test]
 #[cfg(feature = "text")]
+fn a_text_input_keeps_to_its_lines_its_box_and_its_view() {
+    use zuri_core::edit::META;
+    let input = |more: &str| {
+        compile(&format!(
+            r##"{{ "zuri": 1, "children": [ {{ "type": "FontAsset", "name": "Outfit", "bytes": "@assets/Outfit.ttf" }},
+              {{ "type": "Artboard", "width": 200, "height": 100, "children": [ {more} ] }} ] }}"##
+        ))
+    };
+    // Of two lines at most, 60 wide: what would wrap to a third does not go in, nor a third line's
+    // Enter (taken all the same); what is deleted is.
+    let field = r##"{ "type": "TextInput", "name": "f", "asset": "Outfit", "size": 20, "width": 60, "multiline": true, "maxLines": 2, "children": [ { "type": "Focus" } ] }"##;
+    let mut inst = Instance::new(&input(field), 0).unwrap();
+    assert!(inst.focus(Some("f")) && inst.type_text("ab") && inst.key_with("Enter", true, 0, META) && inst.type_text("cd"));
+    assert!(!inst.type_text(" efgh ijkl mnop") && inst.key_with("Enter", true, 0, META));
+    assert!(inst.key_with("Backspace", true, 0, META) && inst.type_text("x"));
+    assert!(inst.key_with("a", true, META, META));
+    assert_eq!(inst.selected_text(), "ab\ncx");
+    // 60 tall, its lines at its bottom: so is its caret.
+    let low = field.replace(r#""maxLines": 2,"#, r#""height": 60, "verticalAlign": "bottom","#);
+    let mut inst = Instance::new(&input(&low), 0).unwrap();
+    assert!(inst.focus(Some("f")));
+    inst.advance(0.0);
+    let [_, top, height] = inst.caret_place().unwrap();
+    assert!(top > 30.0 && top + height <= 61.0, "{top} {height}");
+    // In a Layout 50 wide that scrolls across, one line longer than that: taking the focus, its
+    // caret at the end is brought into view, and Home brings the start back.
+    let long = r##"{ "type": "Layout", "width": 50, "height": 30, "scroll": true, "children": [
+        { "type": "TextInput", "name": "f", "asset": "Outfit", "size": 20, "text": "a long line of text", "children": [ { "type": "Focus" } ] } ] }"##;
+    let mut inst = Instance::new(&input(long), 0).unwrap();
+    inst.advance(0.0);
+    assert!(inst.focus(Some("f")));
+    inst.advance(0.0);
+    let x = inst.caret_place().unwrap()[0];
+    assert!((40.0..=50.0).contains(&x), "{x}");
+    assert!(inst.key_with("Home", true, 0, META));
+    inst.advance(0.0);
+    let x = inst.caret_place().unwrap()[0];
+    assert!((0.0..1.0).contains(&x), "{x}");
+    // A press on it dragged across selects; the Layout does not scroll with it.
+    inst.pointer(Pointer::Down, 40.0, 15.0);
+    inst.pointer(Pointer::Move, 2.0, 15.0);
+    inst.pointer(Pointer::Up, 2.0, 15.0);
+    inst.advance(0.0);
+    assert!(inst.selected_text().len() > 2 && inst.caret_place().unwrap()[0] < 3.0, "{}", inst.selected_text());
+    // Padded 10 at its end, the caret is kept clear of that.
+    let padded = long.replace(r#""scroll": true,"#, r#""scroll": true, "paddingRight": 10,"#);
+    let mut inst = Instance::new(&input(&padded), 0).unwrap();
+    inst.advance(0.0);
+    assert!(inst.focus(Some("f")));
+    inst.advance(0.0);
+    let x = inst.caret_place().unwrap()[0];
+    assert!((30.0..=40.0).contains(&x), "{x}");
+}
+
+#[test]
+#[cfg(feature = "text")]
 fn a_press_on_another_text_input_is_a_first_press() {
     // Two side by side: a press on `b` just after one on `a`, 10 pixels on, places its caret: it
     // is no second press (which would select its word).

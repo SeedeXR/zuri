@@ -312,10 +312,12 @@ What is imported:
   listener that hears more than the gamepad, its other Listeners set the act's own value: said).
 - Text inputs: a TextInput is Zuri's (since 2026-12-07), in its TextStyle's font, size,
   weight and axes, with its `text`, `multiline` (Rive's is unless it says not), `obscured`,
-  `maxCharacters` and alignment; its TextInputText's paints are its own, its TextInputCursor
-  its Caret and its TextInputSelection its Selection, each with its paints, and its FocusData
-  its Focus. Said: its width, which Rive's layout gives it (one in many lines breaks at its line
-  breaks alone), its selected letters' own paints, its vertical alignment, `maxLines` and
+  `maxCharacters`, `maxLines` and alignment across and down (since 2026-12-08); its
+  TextInputText's paints are its own, its TextInputCursor its Caret and its TextInputSelection
+  its Selection, each with its paints, and its FocusData its Focus. In a scroll viewport of a
+  fixed size (since 2026-12-08), its width and height are that viewport's, less its padding, as
+  Rive's sets its lines there. Said: its width elsewhere, which Rive's layout gives it (one in
+  many lines breaks at its line breaks alone), its selected letters' own paints and
   `selectAllOnFocus`.
 - Text modifiers: each group of a Text is a Modifier of it (of a Run, where its range
   is of one run), by its first range, the others Ranges of it with their mode and clamp

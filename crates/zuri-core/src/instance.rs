@@ -381,6 +381,10 @@ pub struct Instance {
     /// moves select).
     #[cfg(feature = "text")]
     selecting: u8,
+    /// A TextInput whose caret moved, or that took the focus: the Layout that scrolls around it
+    /// brings its caret into view once the world is next worked out.
+    #[cfg(feature = "text")]
+    keep: Option<u32>,
     /// What a `stopPropagation` press holds till it is let go: nothing in it hears the pointer.
     // ponytail: a Layout under it may still scroll with the press (of this artboard, or of a
     // nested one that took the press before the hold: it follows the drag till the release);
@@ -505,6 +509,8 @@ impl Instance {
             clicks: (f64::NEG_INFINITY, pt(0.0, 0.0), 0, NONE),
             #[cfg(feature = "text")]
             selecting: 0,
+            #[cfg(feature = "text")]
+            keep: None,
             claim: None,
             shades: ab.nodes.iter().any(|n| n.ty == t::SHADER_PAINT),
             short: false,
@@ -1022,6 +1028,10 @@ impl Instance {
         // Transforms follow from properties: nothing was set, or only colors and opacities,
         // nothing moved.
         self.moved |= self.placed_anew();
+        #[cfg(feature = "text")]
+        {
+            self.moved |= self.keep.is_some();
+        }
         if std::mem::take(&mut self.moved) {
             self.update_world();
             // A Joystick that follows an object has its handle where that object now is
@@ -1867,6 +1877,52 @@ impl Instance {
         if cfg!(feature = "text") {
             self.refresh_bent(ab);
         }
+        // (A caret brought into view moves what is around it: worked out again.)
+        #[cfg(feature = "text")]
+        if self.keep.take().is_some_and(|n| self.keep_caret(ab, n)) {
+            self.update_world();
+        }
+    }
+
+    /// The Layout that scrolls nearest around TextInput `n`, its way (across for one line, down
+    /// for many), scrolled as little as brings its caret into view, as Rive's TextInput does its
+    /// scroll viewport: true where it moved. Not one that something else says where it is.
+    // ponytail: as the caret moves, not as a press is dragged past the Layout's edge (Rive's
+    // scrolls on toward it, faster the further it is).
+    #[cfg(feature = "text")]
+    fn keep_caret(&mut self, ab: &Artboard, n: u32) -> bool {
+        let mut l = ab.nodes[n as usize].parent;
+        while l != NONE && !(ab.nodes[l as usize].ty == t::LAYOUT && self.u(l, p::SCROLL) != 0) {
+            l = ab.nodes[l as usize].parent;
+        }
+        let tall = l != NONE && self.tall(l);
+        if l == NONE || tall != (self.u(n, p::MULTILINE) != 0) || self.driven(l) || self.editing.as_ref().is_none_or(|e| e.0 != n) {
+            return false;
+        }
+        if self.geo[n as usize].is_none() {
+            self.lay_input(n);
+        }
+        let Some(back) = self.world[l as usize].invert() else { return false };
+        let ([x, top, bottom], m) = (self.caret, back.mul(&self.world[n as usize]));
+        let (a, b) = (m.apply(pt(x, top)), m.apply(pt(x, bottom)));
+        // (Where it is along the Layout, from its start, and the room it shows within its padding:
+        // a caret is a unit wide.)
+        let ((lo, hi), room) = if tall { ((a.y.min(b.y), a.y.max(b.y)), self.sizes[l as usize].1) } else { ((a.x, a.x + 1.0), self.sizes[l as usize].0) };
+        let ((lead, _), (both, _)) = self.sides(l, [p::PADDING, p::PADDING_LEFT, p::PADDING_TOP, p::PADDING_RIGHT, p::PADDING_BOTTOM], tall);
+        let (first, last) = (lead, room - (both - lead));
+        let at = self.f(l, p::SCROLLED);
+        let to = if lo < first {
+            at + lo - first
+        } else if hi > last {
+            at + hi - last
+        } else {
+            return false;
+        };
+        let (start, far) = self.ends(l);
+        let to = geom::within(to, start, far);
+        self.glide.retain(|going| going.0 != l);
+        self.scroll_to(l, to);
+        to != at
     }
 
     /// The outlines of `n` and of what is inside it and drawn, through `m`: what a Layout
@@ -2898,7 +2954,7 @@ impl Instance {
     /// go, and a letter's key (its letter comes by `type_text`), as Rive's do.
     pub fn key_with(&mut self, key: &str, down: bool, mods: u8, system: u8) -> bool {
         #[cfg(feature = "text")]
-        if down && self.editor().is_some_and(|inst| inst.edited(|editing, multiline, most| editing.key(key, mods, system, multiline, most))) {
+        if down && self.editor().is_some_and(|inst| inst.edited(|editing, multiline, most| editing.key(key, mods, system, multiline, most), false)) {
             return true;
         }
         #[cfg(not(feature = "text"))]
@@ -2911,7 +2967,7 @@ impl Instance {
     /// not take to `key` (Tab to `focus_next`), as it would with no TextInput.
     pub fn edit_key(&mut self, key: &str, mods: u8, system: u8) -> bool {
         #[cfg(feature = "text")]
-        return self.editor().is_some_and(|inst| inst.edited(|editing, multiline, most| editing.key(key, mods, system, multiline, most)));
+        return self.editor().is_some_and(|inst| inst.edited(|editing, multiline, most| editing.key(key, mods, system, multiline, most), false));
         #[cfg(not(feature = "text"))]
         {
             let _ = (key, mods, system);
@@ -2923,7 +2979,7 @@ impl Instance {
     /// in place of what is selected there. False where none has it, or none of the text fits.
     pub fn type_text(&mut self, typed: &str) -> bool {
         #[cfg(feature = "text")]
-        return self.editor().is_some_and(|inst| inst.edited(|editing, multiline, most| editing.type_in(typed, multiline, most)));
+        return self.editor().is_some_and(|inst| inst.edited(|editing, multiline, most| editing.type_in(typed, multiline, most), true));
         #[cfg(not(feature = "text"))]
         {
             let _ = typed;
@@ -2993,12 +3049,28 @@ impl Instance {
     /// `maxCharacters`): its `text` set to what it comes to, the caret shown from now. Text that
     /// was set from outside since (a Bind, a key) is typed into afresh, from its start (Rive's).
     #[cfg(feature = "text")]
-    fn edited(&mut self, change: impl FnOnce(&mut crate::edit::Editing, bool, usize) -> bool) -> bool {
+    fn edited(&mut self, change: impl FnOnce(&mut crate::edit::Editing, bool, usize) -> bool, typing: bool) -> bool {
         self.sync_editing();
         let Some((n, mut editing, since)) = self.editing.take() else { return false };
         let before = (editing.caret, editing.anchor);
         editing.obscured = self.u(n, p::OBSCURED) != 0;
-        let taken = change(&mut editing, self.u(n, p::MULTILINE) != 0, self.u(n, p::MAX_CHARACTERS) as usize);
+        let most = self.u(n, p::MAX_LINES) as usize;
+        let kept = (most > 0).then(|| editing.clone());
+        let mut taken = change(&mut editing, self.u(n, p::MULTILINE) != 0, self.u(n, p::MAX_CHARACTERS) as usize);
+        // (What would set it in more lines than `maxLines`, and more than it was in, does not go
+        // in; a key that would have put it in is still taken, as Rive's Enter is.)
+        // ponytail: a paste that goes over is left out whole; Rive's puts in as much of it as fits.
+        if let Some(kept) = kept.filter(|kept| kept.text != editing.text) {
+            let lines = |editing: &crate::edit::Editing| {
+                let (shown, frame) = self.input_text(n, &editing.string());
+                crate::text::places(&[self.input_span(n, &shown)], frame).lines.len()
+            };
+            let count = lines(&editing);
+            if count > most && count > lines(&kept) {
+                editing = kept;
+                taken &= !typing;
+            }
+        }
         let now = editing.string();
         if now != self.s(n, p::TEXT) {
             self.set(n, p::TEXT, PVal::S(now.into()));
@@ -3008,6 +3080,7 @@ impl Instance {
         if moved {
             self.geo[n as usize] = None;
             self.dirty = true;
+            self.keep = Some(n);
         }
         self.editing = Some((n, editing, if moved { self.time } else { since }));
         taken
@@ -3053,6 +3126,8 @@ impl Instance {
             Some(n) => {
                 self.set_focus(Some(n));
                 let (place, obscured) = (self.input_place(n, at), self.u(n, p::OBSCURED) != 0);
+                // (Its press selects as it is dragged: no Layout around it scrolls with it, as Rive's.)
+                self.drag = [None; 2];
                 // (A second press, or a third, selects its word, or its line; a fourth is a first.)
                 let ((when, was, count, on), here) = (self.clicks, self.view.apply(at));
                 let near = on == n && self.time - when <= 0.5 && (here.x - was.x).hypot(here.y - was.y) <= 16.0;
@@ -3095,7 +3170,7 @@ impl Instance {
     #[cfg(feature = "text")]
     fn input_place(&self, n: u32, at: P) -> usize {
         let local = self.world[n as usize].invert().map_or(at, |inv| inv.apply(at));
-        let (shown, frame) = self.input_text(n);
+        let (shown, frame) = self.input_text(n, self.s(n, p::TEXT));
         crate::text::places(&[self.input_span(n, &shown)], frame).at(local.x, local.y)
     }
 
@@ -3124,18 +3199,18 @@ impl Instance {
         }
     }
 
-    /// The text a TextInput shows (bullets for what is `obscured`), its one span and its frame:
-    /// set as a Text in one Run, and in one line unless it is `multiline` (Rive's grows across).
+    /// What TextInput `n` shows of `text` (bullets for what is `obscured`), and its frame: set as
+    /// a Text in one Run, and in one line unless it is `multiline` (Rive's grows across), its
+    /// lines set in its `height` as `verticalAlign` says.
     #[cfg(feature = "text")]
-    fn input_text(&self, n: u32) -> (String, crate::text::Frame) {
-        let text = self.s(n, p::TEXT);
+    fn input_text(&self, n: u32, text: &str) -> (String, crate::text::Frame) {
         let shown = if self.u(n, p::OBSCURED) != 0 { "\u{2022}".repeat(text.chars().count()) } else { text.to_string() };
         let multiline = self.u(n, p::MULTILINE) != 0;
         let frame = crate::text::Frame {
             width: self.f(n, p::WIDTH),
-            height: 0.0,
+            height: self.f(n, p::HEIGHT),
             align: self.u(n, p::ALIGN),
-            vertical: 0,
+            vertical: self.u(n, p::VERTICAL_ALIGN),
             line_height: self.f(n, p::LINE_HEIGHT),
             paragraph: 0.0,
             overflow: 0,
@@ -3163,7 +3238,7 @@ impl Instance {
     #[cfg(feature = "text")]
     pub(crate) fn lay_input(&mut self, n: u32) {
         self.sync_editing();
-        let (shown, frame) = self.input_text(n);
+        let (shown, frame) = self.input_text(n, self.s(n, p::TEXT));
         let span = self.input_span(n, &shown);
         let (outline, lines, _) = crate::text::layout(&[span], frame, &[], None);
         let places = crate::text::places(&[span], frame);
@@ -3201,10 +3276,11 @@ impl Instance {
             }
         }
         self.geo[n as usize] = Some(Arc::new(outline.concat()));
-        // (An empty one, in one line, is a caret wide: something to press.)
-        let wide = self.f(n, p::WIDTH).max(lines[2]).max(1.0);
+        // (An empty one, in one line, is a caret wide: something to press. One with a `height` is
+        // that tall, wherever its lines are in it.)
+        let (wide, tall) = (self.f(n, p::WIDTH).max(lines[2]).max(1.0), self.f(n, p::HEIGHT));
         if let Some(kept) = self.lines.get_mut(n as usize) {
-            *kept = [0.0f32.min(lines[0]), lines[1], wide, lines[3]];
+            *kept = [0.0f32.min(lines[0]), if tall > 0.0 { lines[1].min(0.0) } else { lines[1] }, wide, lines[3].max(tall)];
         }
     }
 
@@ -3785,6 +3861,8 @@ impl Instance {
                 if !self.hits(t, at) {
                     self.scroll_to(l, geom::within((now - start - long * 0.5) / way, 0.0, 1.0) * far);
                 }
+                // (A hold of a Layout whose release was lost is let go of.)
+                (0..2).for_each(|i| self.let_go(i));
                 (self.thumb, self.took) = (Some((track, l, now, self.f(l, p::SCROLLED), far / way, false)), at);
                 // (Not a scroll yet: the Listeners of what is pressed hear their press.)
                 return false;
@@ -4164,6 +4242,7 @@ impl Instance {
                 (editing.caret, editing.anchor) = (editing.text.len(), editing.text.len());
                 (n, editing, self.time)
             });
+            self.keep = self.editing.as_ref().map(|e| e.0);
             for n in [from, to].into_iter().flatten() {
                 self.geo[n as usize] = None;
             }

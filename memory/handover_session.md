@@ -5,6 +5,41 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-08 19:44:55 - Session 5 (continued): small items 4, stage 2 (the caret in view, a TextInput's box, `maxLines`)
+
+**Done.** As Rive's TextInput (`text_input.cpp`: `update`'s scroll to the caret,
+`updateAlignment`; `raw_text_input.cpp`: `fittingCount`): the Layout that scrolls nearest around a
+TextInput, its way (across for one line, down for many), is scrolled as little as brings its caret
+into view, within its padding, as the caret moves or it takes the focus (`keep`, at the end of
+`update_world`, which a pending one runs; then worked out again). A TextInput has a `height` its
+lines are set in as `verticalAlign` says (its box that tall), and `maxLines` (new key 232): what is
+typed that would set it in more lines than that, and more than it was in, is left out (a key that
+would have, Enter, still taken). The importer: `maxLines`, `verticalAlign`, and its width and
+height from a scroll viewport of a fixed size, less its padding (said where no height holds its
+vertical alignment). A press on a TextInput holds no Layout around it: its drag selects, as Rive's.
+Left of item 4: its width elsewhere from Rive's layout (with Yoga's measure, a bigger piece).
+
+**Reviews.** Ponytail, taken: the importer's `wide` flag (the width it has), the fixed-length
+test as one chain, `maxCharacters` and `maxLines` in one loop, `Editing::string`. (A cfg on a
+compound assignment is not stable Rust: its braces stay.) Code review (high), taken: a drag over
+a TextInput in a Layout that scrolls scrolled the Layout (no Layout is held by its press now);
+the web player took the page's focus from an iframe or a button since the last commit's
+`:read-write` (it takes it from nothing, the body, the player or the box again, and lets the
+scene's go only for a field of the page's); the schema reference regenerated; the importer says a
+vertical alignment with no height; the caret kept clear of the Layout's padding; a thumb's press
+lets go of a Layout hold whose release was lost. Declined: Alt and the right arrow from the caret
+(Rive's, as before); presses counted by the scene's clock, which a paused player does not move (a
+paused scene is seldom typed into; the host has no time of a press to give); a thumb taken on an
+`elastic` list past its end goes, at its first move, to where the thumb says (a thumb has no
+place past an end to start from).
+
+**Verified.** `runtime.rs: a_text_input_keeps_to_its_lines_its_box_and_its_view` (maxLines with a
+wrap and an Enter, a bottom-aligned caret, the caret brought into view at the end and back at
+Home, a drag that selects in the Layout, the padding), `import.rs: a_rive_text_input_comes_in_as_zuris`
+(a padded viewport, 90 by 30). Mutants of each part fail a test (the lag without the second
+`update_world`, the run without `keep`, `maxLines`, `typing`, `verticalAlign`, the drag hold, the
+padding, the importer's padding and note).
+
 ## 2026-12-08 19:21:58 - Session 5 (continued): small items 4, stage 1 (a drag's selection, double and triple presses, words)
 
 **Done.** As Rive's TextInput (rive-runtime 717dc5b `text_input_listener_group.cpp`,

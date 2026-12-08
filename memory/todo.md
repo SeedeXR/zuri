@@ -44,8 +44,10 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
      Overlapping IK chains in Rive's order: a bone's own chain's turn where its `ik` is.
   4. Text input's smaller pieces: (in since 2026-12-08: `runtime.rs: a_text_input_is_typed_into`,
      `edit.rs: words_go_by_alt...`) a drag that selects, a double press a word and a triple a
-     line, words with Alt (and Alt and Ctrl: a word's parts); left: the caret kept in view, vertical alignment, `maxLines`; the importer's
-     TextInput width from Rive's layout.
+     line, words with Alt (and Alt and Ctrl: a word's parts); (in since 2026-12-08:
+     `runtime.rs: a_text_input_keeps_to_its_lines_its_box_and_its_view`) the caret kept in view
+     (by the Layout that scrolls around it), `height` and `verticalAlign`, `maxLines`; the
+     importer's width and height from a fixed scroll viewport (elsewhere Rive's layout's: left).
   5. Layout: Yoga's stop at what a child holds when it shrinks.
   6. The importer's ScrollConstraint leftovers: a drag multiplier, `interactive` off.
   7. Unreal's seamless sound loop (a transient copy of the wave with `bLooping`).
@@ -91,7 +93,7 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   imported and drawn) the importer: Rive's 569 to 575 and their properties; left: its width from
   Rive's layout. Later (words with Alt, a drag's selection, a double or triple press came in
   2026-12-08): undo (Rive's has it: the system key and Z, with Shift to redo),
-  TextInputSelectedText, `maxLines`, scrolling the caret into view, vertical alignment.
+  TextInputSelectedText, a drag past a scroll viewport's edge scrolling it (Rive's), a paste over `maxLines` fitting in part.
 - Rich text: shaping in the web's default builds (a shaped build, `zuri-shaped.wasm`, the
   engines' and the editor's, shape as HarfBuzz since 2026-12-07: complex scripts, contextual
   alternates, right to left; standard ligatures came in

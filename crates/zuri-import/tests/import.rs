@@ -6873,7 +6873,7 @@ fn a_rive_text_input_comes_in_as_zuris() {
         (141, vec![(203, S("Outfit"))]),
         (106, vec![(212, D(font))]),
         (1, vec![(7, F(200.0)), (8, F(100.0))]),
-        (569, vec![(5, U(0)), (13, F(20.0)), (14, F(10.0)), (817, S("hi")), (979, U(0)), (1095, U(1)), (489, U(8))]),
+        (569, vec![(5, U(0)), (13, F(20.0)), (14, F(10.0)), (817, S("hi")), (979, U(0)), (1095, U(1)), (489, U(8)), (490, U(3)), (1094, U(2))]),
         (573, vec![(5, U(1)), (274, F(20.0)), (279, U(0))]),
         (572, vec![(5, U(1))]),
         (20, vec![(5, U(3))]),
@@ -6891,10 +6891,34 @@ fn a_rive_text_input_comes_in_as_zuris() {
         (&input["asset"], &input["size"], &input["text"], &input["obscured"], &input["maxCharacters"], input.get("multiline")),
         (&json!("Outfit"), &json!(20.0), &json!("hi"), &json!(true), &json!(8), None)
     );
+    // (Of 3 lines at most, in the middle of its box: Rive's 2; with no box, which only a scroll
+    // viewport gives it, said.)
+    assert_eq!((&input["maxLines"], &input["verticalAlign"]), (&json!(3), &json!("middle")));
     assert_eq!(
         (types, &input["children"][0]["color"], &input["children"][1]["children"][0]["color"]),
         (vec!["Fill", "Caret", "Focus"], &json!("#ff0000"), &json!("#0000ff"))
     );
+    assert_eq!(notes, ["the vertical alignment of text inputs not in a scroll viewport of a fixed size"]);
+    // In many lines, in a scroll viewport: `view` (1), 100 by 40, padded 5 each side by its style
+    // (2), holding `list` (3) with its ScrollConstraint (4); the input (5) in `list` is set in
+    // `view`'s box less its padding, 90 by 30, and so not said.
+    let font = std::fs::read(assets().join("Outfit.ttf")).unwrap();
+    let padded: Vec<(u64, Rv)> = [(512, 617), (513, 618), (514, 619), (515, 620)].into_iter().flat_map(|(key, units)| [(key, F(5.0)), (units, U(1))]).collect();
+    let viewed = vec![
+        (23, vec![]),
+        (141, vec![(203, S("Outfit"))]),
+        (106, vec![(212, D(font))]),
+        (1, vec![(7, F(200.0)), (8, F(100.0))]),
+        (409, vec![(5, U(0)), (4, S("view")), (7, F(100.0)), (8, F(40.0))]),
+        (420, [vec![(5, U(1))], padded].concat()),
+        (409, vec![(5, U(1)), (4, S("list")), (7, F(100.0)), (8, F(200.0))]),
+        (521, vec![(5, U(3))]),
+        (569, vec![(5, U(3)), (817, S("hi"))]),
+        (573, vec![(5, U(5)), (274, F(20.0)), (279, U(0))]),
+    ];
+    let (source, notes) = import_bytes("viewed.riv", &riv_bytes(7, &[], &viewed)).unwrap();
+    let input = all(&source, "TextInput").remove(0);
+    assert_eq!((&input["width"], &input["height"], &input["multiline"]), (&json!(90.0), &json!(30.0), &json!(true)), "{source}");
     assert!(notes.is_empty(), "{notes:?}");
 }
 
