@@ -290,7 +290,12 @@ Luau), frozen, and each script's own reads through to it (what it keeps there is
 (`ACT`), with the view model's values in and what was written and fired back. A Condition's
 and an Action's scripts are an artboard's `uses`, their `self`s numbered after the Binds'.
 
+Then an interpolator (built 2026-12-08): a Key's or a Transition's `script`, whose
+`transform(t)` eases the segment or the fade (interp 6, its use's place in `ease[0]`; past a
+frame's time for scripts, at a constant rate): `features.rs: a_script_eases_a_key_and_a_fade`.
+Keys and Transitions are `uses` too.
+
 Not yet: a script `into` a nested artboard or on a list's `count`, the host's own time
 limit, the hosts (the engine plugins and the web packages are built without scripting:
-a native library grows by about 940 KB with it, and links the system C++ runtime), the editor's preview (its wasm has none), then a node that draws, a layout, a path effect, an interpolator, the web build, and
+a native library grows by about 940 KB with it, and links the system C++ runtime), the editor's preview (its wasm has none), then a node that draws, a layout, a path effect, the web build, and
 the importer's answer for a `.riv`'s scripts.

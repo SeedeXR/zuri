@@ -1108,7 +1108,11 @@ impl Instance {
         // hundredth, and the allowance does nothing; a step-sized one if timelines are that long.
         let frame = if a.quantize && frame < a.duration { (frame + (frame.abs().max(1.0) * 1e-6).min(0.01)).floor() } else { frame };
         for tr in &a.tracks {
-            let Some(mut v) = sample(tr, frame) else { continue };
+            #[cfg(scripts)]
+            let v = sample(tr, frame, |i, t| self.interpolate(i, t));
+            #[cfg(not(scripts))]
+            let v = sample(tr, frame, |_, t| t);
+            let Some(mut v) = v else { continue };
             // A view-model Property's value: a number mixed as any (a fade from what it started
             // at, `pose`; a blend's second over its first; a direct state's over its design
             // value), a bool's or an enum's whole and one it has, from half way. (In a blend
@@ -1209,14 +1213,20 @@ impl Instance {
                 #[cfg(scripts)]
                 let said: Vec<*const crate::file::Cond> = {
                     let mut said = Vec::new();
+                    // (Up to the first that holds, which fires; all of them, where it is a draw.)
                     for tr in candidates.clone().chain(&layer.states[rt.cur].transitions).filter(|tr| waited(tr)) {
+                        let mut holds = true;
                         for c in &tr.conds {
                             if !(if c.kind == 6 { self.evaluate(c) } else { plain(&self.vm, c) }) {
+                                holds = false;
                                 break;
                             }
                             if c.kind == 6 {
                                 said.push(c as *const _);
                             }
+                        }
+                        if holds && tr.chance <= 0.0 {
+                            break;
                         }
                     }
                     said
@@ -1302,6 +1312,8 @@ impl Instance {
                 let mix = match rt.interp {
                     1 => 0.0,                                         // hold: the new state appears when the fade ends
                     2 => cubic_ease(rt.ease, rt.mix).clamp(0.0, 1.0), // an overshooting curve cannot over-mix
+                    #[cfg(scripts)]
+                    6 => self.interpolate(rt.ease[0] as usize, rt.mix).clamp(0.0, 1.0),
                     _ => rt.mix,
                 };
                 self.apply_state(ab, layer, rt.cur, rt.time, mix);
@@ -1677,9 +1689,36 @@ impl Instance {
         holds
     }
 
+    /// How far a Key, or a Transition's fade, eased by script use `i` has gone at `t` (0 to 1):
+    /// its script's `transform(t)` (Rive's interpolator), a finite number; else, or with this
+    /// frame's time for scripts spent, `t` (at a constant rate). Its inputs are set on its
+    /// `self` again, and its `update` called, where one has changed since it last ran.
+    #[cfg(scripts)]
+    fn interpolate(&mut self, i: usize, t: f32) -> f32 {
+        use crate::script::{Scripts, Value};
+        let file = self.file.clone();
+        let ab = &file.artboards[self.ab];
+        let Some((used, bytecode)) = ab.uses.get(i).and_then(|used| Some((used, file.scripts.get(&used.script)?))) else { return t };
+        let (name, user, inputs) = (file.objects[used.script as usize].str(p::NAME).unwrap_or("script"), ab.binds.len() + i, self.script_inputs(&used.inputs));
+        let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
+        if vm.out_of_frame() {
+            self.dirty = true;
+            return t;
+        }
+        if self.judged.get(&user).is_some_and(|(seen, ..)| *seen != inputs) {
+            vm.feed(user, name, &inputs);
+        }
+        let eased = vm.call(user, name, bytecode, &inputs, "transform", Value::Number(f64::from(t)), &|| file.may_run(used.script));
+        self.judged.insert(user, (inputs, false, false));
+        match eased {
+            Some(Value::Number(n)) if n.is_finite() => n as f32,
+            _ => t,
+        }
+    }
+
     /// Runs Action `i`'s script (the artboard's script use `i`): its `performAction()`, which
     /// reads the view model as it is (`context:viewModel()`), and then what it wrote is written
-    /// to each Property of that name that can hold it (an enum's Option by name or position,
+    /// to the (first) Property of that name, where it can hold it (an enum's Option by name or position,
     /// a color as a number), and what it fired fires (`next_frame`, as a Transition's
     /// Action). What a Property cannot hold is said. Its inputs are set on its `self` again,
     /// and its `update` called, where one has changed since it last ran.
@@ -5307,8 +5346,9 @@ pub fn cubic_ease([x1, y1, x2, y2]: [f32; 4], x: f32) -> f32 {
     at(t, k(y1, y2))
 }
 
-/// Value of a track at `frame`.
-fn sample(tr: &Track, frame: f32) -> Option<PVal> {
+/// Value of a track at `frame`: a key eased by a script, by `scripted` (its use's place, and
+/// how far it is from its key to the next).
+fn sample(tr: &Track, frame: f32, mut scripted: impl FnMut(usize, f32) -> f32) -> Option<PVal> {
     let (first, last) = (tr.keys.first()?, tr.keys.last()?);
     // A frame that is not a number (a handle that overflowed, say) has the first key too.
     if frame <= first.frame || frame.is_nan() {
@@ -5328,6 +5368,7 @@ fn sample(tr: &Track, frame: f32) -> Option<PVal> {
         1 => return Some(k0.val.clone()),
         2 => cubic_ease(k0.ease, t),
         0 => t,
+        6 => scripted(k0.ease[0] as usize, t),
         way => elastic_ease(k0.ease, way - 3, t),
     };
     Some(match (&k0.val, &k1.val) {

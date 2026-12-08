@@ -853,7 +853,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         for input in kids(owner, t::SCRIPT_INPUT) {
             let name = o(input).str(p::NAME).unwrap_or("");
             if !scripted {
-                bail!("{}: a ScriptInput is for a Bind or a Condition with a script", describe(objects, input as usize));
+                bail!("{}: a ScriptInput is for a Bind, a Condition, an Action, a Key or a Transition with a script", describe(objects, input as usize));
             }
             if name.is_empty() || methods.contains(&name) || inputs.iter().any(|seen| &*seen.name == name) {
                 bail!("{}: a ScriptInput has a name of its own, not a method's ({})", describe(objects, input as usize), methods.join(", "));
@@ -871,6 +871,36 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
     };
 
     let mut anim_of = Ids::new();
+    // (What else runs a script: Keys, Conditions, Actions and Transitions, in the order they come.)
+    #[cfg(any(scripts, feature = "json"))]
+    let uses = std::cell::RefCell::new(Vec::<ScriptUse>::new());
+    // An eased by a script (interp 6): its `transform(t)`, its use's place in `ease[0]`. (A
+    // player that runs none eases it at a constant rate.)
+    #[allow(unused_mut)]
+    let eased = |owner: u32, interp: u32, mut ease: [f32; 4]| -> Result<(u32, [f32; 4])> {
+        #[cfg(any(scripts, feature = "json"))]
+        {
+            let Some(r) = o(owner).uint(p::SCRIPT) else { return inputs_of(owner, false, &[], &out.vm).map(|_| (interp, ease)) };
+            if objects.get(r as usize).is_none_or(|s| s.type_key != t::SCRIPT_ASSET) {
+                bail!("{}: a 'script' that eases names a ScriptAsset", describe(objects, owner as usize));
+            }
+            let inputs = inputs_of(owner, true, &["init", "transform", "update"], &out.vm)?;
+            let mut uses = uses.borrow_mut();
+            uses.push(ScriptUse { script: r as u32, inputs });
+            ease = [(uses.len() - 1) as f32, 0.0, 0.0, 0.0];
+        }
+        // (And no other way is 6, as a file not made by the compiler may say: at a constant rate.)
+        Ok((
+            if o(owner).get(p::SCRIPT).is_some() {
+                6
+            } else if interp >= 6 {
+                0
+            } else {
+                interp
+            },
+            ease,
+        ))
+    };
     for a in kids(ab, t::ANIMATION) {
         let mut tracks = Vec::new();
         for tr in kids(a, t::TRACK) {
@@ -906,6 +936,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                 } else {
                     [f(ko, p::EASE_X1), f(ko, p::EASE_Y1), f(ko, p::EASE_X2), f(ko, p::EASE_Y2)]
                 };
+                let (interp, ease) = eased(k, interp, ease)?;
                 keys.push(Key { frame, val, interp, ease });
             }
             tracks.push(Track { node, prop: def.key, keys, slot });
@@ -967,9 +998,6 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         }
     }
     // The changes an object makes when it fires: its own `input` / `action` (a Listener's), then its Action children.
-    // (What else runs a script: Conditions and Actions, in the order they come.)
-    #[cfg(any(scripts, feature = "json"))]
-    let uses = std::cell::RefCell::new(Vec::<ScriptUse>::new());
     let acts = |owner: u32| -> Result<Vec<Act>> {
         let mut list = Vec::new();
         for a in std::iter::once(owner).chain(children[owner as usize].iter().copied()) {
@@ -1115,13 +1143,15 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
                             with,
                         });
                     }
+                    let (interp, ease) =
+                        eased(tr, u(o(tr), p::INTERP), [f(o(tr), p::EASE_X1), f(o(tr), p::EASE_Y1), f(o(tr), p::EASE_X2), f(o(tr), p::EASE_Y2)])?;
                     transitions.push(Transition {
                         to,
                         blend: f(o(tr), p::BLEND).max(0.0),
                         exit_time: f(o(tr), p::EXIT_TIME),
                         conds,
-                        interp: u(o(tr), p::INTERP),
-                        ease: [f(o(tr), p::EASE_X1), f(o(tr), p::EASE_Y1), f(o(tr), p::EASE_X2), f(o(tr), p::EASE_Y2)],
+                        interp,
+                        ease,
                         pause: u(o(tr), p::PAUSE) != 0,
                         chance: f(o(tr), p::CHANCE),
                         acts: acts(tr)?

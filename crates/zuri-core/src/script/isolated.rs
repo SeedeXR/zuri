@@ -246,12 +246,22 @@ impl Vm {
         let mut r = In(&answer);
         let value = r.value();
         if let Some(board) = board {
-            let most = board.values.len();
-            for _ in (0..r.u32()).take(most) {
+            // (No more of either than the view model has Properties: a guest that says more is
+            // done with, as one that traps.)
+            let most = board.values.len() as u32;
+            let writes = r.u32();
+            for _ in 0..writes.min(most) {
                 let field = r.str().into();
                 board.writes.extend(r.value().map(|value| (field, value)));
             }
-            for _ in (0..r.u32()).take(most) {
+            let fired = if writes > most { u32::MAX } else { r.u32() };
+            if fired > most {
+                self.guest = None;
+                self.limits.held.fetch_sub(std::mem::take(&mut self.held), Relaxed);
+                self.said("scripts: stopped, their sandbox answered more than it was asked".into());
+                return None;
+            }
+            for _ in 0..fired {
                 board.fired.push(r.str().into());
             }
         }

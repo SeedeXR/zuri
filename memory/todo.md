@@ -67,8 +67,9 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   `features.rs: a_condition_holds_as_its_script_says`) a transition's condition; (2, in since
   2026-12-08: `an_action_runs_its_script`) a Listener's action (`performAction`), with a
   script's writes to Properties through Rive's `context:viewModel()` (top-level Properties by
-  name; paths into nested view models, lists, images: later); (3) an
-  interpolator (`transform`); (4) a node that draws, a layout, a path effect, each with
+  name; paths into nested view models, lists, images: later); (3, in since 2026-12-08:
+  `a_script_eases_a_key_and_a_fade`) an interpolator (`transform`) of a Key or a
+  Transition's fade (Rive's `transformValue(from, to, t)`: later, if a file needs it); (4) a node that draws, a layout, a path effect, each with
   what it needs of the scene; (5) the hosts' builds with scripting (the engine plugins'
   others, mobile); (6) the web's WASI build, and the editor's preview.
 - Text input on phones and with input methods (the owner's choice, 2026-12-08), in stages: (1, in

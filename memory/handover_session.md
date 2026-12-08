@@ -5,6 +5,35 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 00:16:11 - Session 5 (continued): scripting past converters, stage 3 (an interpolator)
+
+**Done.** A Key or a Transition may name a `script` (Rive's interpolator): its `transform(t)`
+eases the segment, or the fade (held to 0 to 1), in place of `interp` (interp 6, the script
+use's place in `ease[0]`); anything but a finite number, a frame's time for scripts spent, or a
+build that runs none: a constant rate. `file.rs: eased` (the `uses` list now made before the
+animations: Keys, Conditions, Actions and Transitions), `instance.rs: interpolate`, `sample`
+takes an `impl FnMut` for it (a constant rate in the lite). Lite 97,657 (brotli's layout: the
+same 294,326 bytes as 97,506 before the review's reshaping).
+
+**Also.** CI's macOS job failed d454aa8: the committed Luau guest was not what its source built
+(its zuri-core change reached the guest). The six commits after it were rebuilt, each with its
+own guest (`git rebase --exec` with `build-luau-guest.sh`, then amended); saved to memory: check
+the guest for every zuri-core commit.
+
+**Reviews.** Ponytail, taken: `impl FnMut`, `eased` gives back the pair, a blank line; declined:
+one preamble for `evaluate`, `perform` and `interpolate` (they feed at different points). Code
+review (high), taken: a raw `interp` 6 with no script ran another use's script (now a constant
+rate; its mutant is equivalent here: a raw 6 takes the elastic branch for its ease); scripts of
+transitions after the first that holds were asked (Rive takes the first: no more are asked, but
+for a draw); the stray ScriptInput's message names all its owners; the docs say "the first
+Property of a name"; a guest that answers more writes or fires than there are Properties is
+done with; this entry.
+
+**Verified.** `features.rs: a_script_eases_a_key_and_a_fade` (a key a quarter of the way at
+half, a fade the same; a raw 6 with no script at a constant rate), `a_condition_holds...` (a
+script after a transition that holds is not asked), native and isolated. Mutants of the key's
+arm, the fade's arm, the number given back and the first-that-holds stop each fail a test.
+
 ## 2026-12-08 23:56:31 - Session 5 (continued): scripting past converters, stage 2 (an action)
 
 **Done.** An Action may name a `script`: its `performAction(self)` runs when its Listener or

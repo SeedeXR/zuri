@@ -424,6 +424,13 @@ and can paint its own box:
   distance each way). `period` is how long one swing takes, as a part of the way to
   the next key (0.5 by default, and for 0); `amplitude` is how far it goes (1 by
   default; under 1 the first swing still goes all the way, the rest so far). A color does not go past the next key's: it waits there while the curve is beyond.
+  A `script` (a ScriptAsset, in a build with scripting: see Data binding) eases it in
+  place of its `interp`, as Rive's interpolator does: its `transform(self, t)` is given how
+  far the segment has gone (0 to 1) and gives how far its value is (a number past 0 or 1
+  overshoots); its `ScriptInput` children are its inputs (not named `init`, `transform` or
+  `update`). Anything but a number, a frame's time for scripts spent, or a build that runs
+  no scripts: at a constant rate. A Transition's `script` eases its fade the same way (held
+  to 0 to 1). A runtime from before 2026-12-08 refuses a file with one.
 - `value` may be a number, a `#color`, or a string. Keying a Path's `d` morphs the path
   when both keys have the same commands.
 - A **Cue** reports an Event when playback passes its frame:
@@ -507,7 +514,7 @@ A state machine decides which animations play, in response to data.
   (nil where there is none), whose `value` is read and written (a trigger's `fire()`)
   within `performAction` (the view model is the action's: a converter's or a condition's
   context gives none).
-  What it wrote is written when it ends, to each Property that can hold it (an enum also
+  What it wrote is written when it ends, to the (first) Property of its name, where it can hold it (an enum also
   takes an Option's position; what one cannot hold is said), even where it then failed; what
   it fired fires (a Transition's on the next frame). A script's context is its own, reading
   through to the runtime's, which none can change. A build that runs no scripts

@@ -6603,6 +6603,66 @@ fn an_event_names_the_sound_the_host_plays() {
 
 #[cfg(scripts)]
 #[test]
+fn a_script_eases_a_key_and_a_fade() {
+    // `power` eases as t to its input `p` (2): `dot`'s x from 0 to 100 over a second goes a
+    // quarter of the way by half of it.
+    let power = serde_json::to_string("return function(context) return { transform = function(self, t) return t ^ self.p end } end").unwrap();
+    let asset = format!(r#"{{ "type": "ScriptAsset", "name": "power", "code": {power} }},"#);
+    let input = r#"{ "type": "ScriptInput", "name": "p", "value": 2 }"#;
+    let keyed = load(&format!(
+        r#"{asset}
+        {{ "type": "Artboard", "width": 100, "height": 10, "children": [ {{ "type": "Node", "name": "dot" }},
+          {{ "type": "Animation", "fps": 60, "duration": 60, "children": [ {{ "type": "Track", "target": "dot", "property": "x", "children": [
+            {{ "type": "Key", "frame": 0, "value": 0, "script": "power", "children": [ {input} ] }}, {{ "type": "Key", "frame": 60, "value": 100 }} ] }} ] }} ] }}"#
+    ));
+    let mut inst = play(&keyed);
+    inst.advance(0.5);
+    assert!((x_of(&inst, "dot") - 25.0).abs() < 1e-3, "{}", x_of(&inst, "dot"));
+    // A key a file says is eased by a script (6) with none goes at a constant rate: it is no other
+    // use's script (here `other`'s key's, the artboard's first).
+    let plain = format!(
+        r#"{{ "zuri": 1, "children": [ {asset}
+          {{ "type": "Artboard", "width": 100, "height": 10, "children": [ {{ "type": "Node", "name": "dot" }},
+            {{ "type": "Node", "name": "other" }},
+            {{ "type": "Animation", "fps": 60, "duration": 60, "children": [ {{ "type": "Track", "target": "dot", "property": "x", "children": [
+              {{ "type": "Key", "frame": 0, "value": 0, "interp": "hold" }}, {{ "type": "Key", "frame": 60, "value": 100 }} ] }},
+              {{ "type": "Track", "target": "other", "property": "x", "children": [
+                {{ "type": "Key", "frame": 0, "value": 0, "script": "power", "children": [ {input} ] }}, {{ "type": "Key", "frame": 60, "value": 100 }} ] }} ] }} ] }} ] }}"#
+    );
+    let mut objects = json::compile(&plain, &|_| unreachable!()).unwrap();
+    for (key, value) in objects.iter_mut().flat_map(|o| &mut o.props) {
+        if *key == p::INTERP {
+            *value = zuri_core::format::Value::Uint(6);
+        }
+    }
+    let mut inst = play(&File::load(&format::write(&objects, 0).unwrap()).unwrap());
+    inst.advance(0.5);
+    assert!((x_of(&inst, "dot") - 50.0).abs() < 1e-3, "{}", x_of(&inst, "dot"));
+    // A Transition's fade, from `left` (0) to `right` (100) over a second, the same way.
+    let faded = load(&format!(
+        r#"{asset}
+        {{ "type": "Artboard", "width": 100, "height": 10, "children": [ {{ "type": "Node", "name": "dot" }},
+          {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "go", "valueType": "trigger" }} ] }},
+          {{ "type": "Animation", "name": "left", "fps": 60, "duration": 60, "children": [ {{ "type": "Track", "target": "dot", "property": "x", "children": [
+            {{ "type": "Key", "frame": 0, "value": 0 }} ] }} ] }},
+          {{ "type": "Animation", "name": "right", "fps": 60, "duration": 60, "children": [ {{ "type": "Track", "target": "dot", "property": "x", "children": [
+            {{ "type": "Key", "frame": 0, "value": 100 }} ] }} ] }},
+          {{ "type": "StateMachine", "children": [ {{ "type": "Layer", "children": [
+            {{ "type": "State", "name": "entry", "kind": "entry", "children": [ {{ "type": "Transition", "to": "a" }} ] }},
+            {{ "type": "State", "name": "a", "animation": "left", "children": [ {{ "type": "Transition", "to": "b", "blend": 1, "script": "power", "children": [
+              {{ "type": "Condition", "input": "go" }}, {input} ] }} ] }},
+            {{ "type": "State", "name": "b", "animation": "right" }} ] }} ] }} ] }}"#
+    ));
+    let mut inst = play(&faded);
+    inst.advance(0.1);
+    inst.fire("go");
+    inst.advance(0.0);
+    inst.advance(0.5);
+    assert!((x_of(&inst, "dot") - 25.0).abs() < 1.0, "{}", x_of(&inst, "dot"));
+}
+
+#[cfg(scripts)]
+#[test]
 fn an_action_runs_its_script() {
     // A press on `btn` runs the Action's script `bump`: through the context its `init` was
     // given (Rive's `context:viewModel()`), it adds its input `by` to `score`, writes `label`,
@@ -6783,6 +6843,13 @@ fn a_condition_holds_as_its_script_says() {
         })
     };
     assert_eq!((frames(Some((10_000, 1))), frames(None)), (Some(3), Some(2)));
+    // Nor once a transition before it holds, which fires (as Rive's takes the first).
+    let loud = asset("loud", "evaluate = function(self) print(\"asked\") return false end");
+    let first = r#"{ "type": "Transition", "to": "high", "children": [ { "type": "Condition", "input": "gate", "op": "eq", "value": 0 } ] },
+        { "type": "Transition", "to": "slow", "children": [ { "type": "Condition", "script": "loud" } ] }"#;
+    let mut inst = machine(&loud, first, None);
+    inst.advance(0.1);
+    assert!(at(&inst, "high") && !inst.script_errors().iter().any(|e| e.contains("asked")), "{:?}", inst.script_errors());
     // A Condition's script compares nothing else; and a ScriptInput is for one with a script.
     let refused = |doc: &str| {
         let objects = json::compile(&format!(r#"{{ "zuri": 1, "children": [ {doc} ] }}"#), &|_| unreachable!()).unwrap();
@@ -6791,7 +6858,11 @@ fn a_condition_holds_as_its_script_says() {
     let with_input = source(&over).replace(r#""script": "over","#, r#""script": "over", "input": "n","#);
     assert!(refused(&with_input).contains("compares nothing else"), "{}", refused(&with_input));
     let unscripted = source(&over).replace(r#""script": "over","#, r#""input": "n","#);
-    assert!(refused(&unscripted).contains("a ScriptInput is for a Bind or a Condition with a script"), "{}", refused(&unscripted));
+    assert!(
+        refused(&unscripted).contains("a ScriptInput is for a Bind, a Condition, an Action, a Key or a Transition with a script"),
+        "{}",
+        refused(&unscripted)
+    );
 }
 
 #[cfg(scripts)]
@@ -7108,7 +7179,7 @@ fn a_script_has_inputs() {
         File::load(&format::write(&objects, 0).unwrap()).map(|_| ()).unwrap_err().0
     };
     let unscripted = source("return function() return {} end", r#"{ "type": "ScriptInput", "name": "a", "value": 1 }"#).replace(r#", "script": "scale""#, "");
-    assert!(refused(&unscripted).contains("a ScriptInput is for a Bind or a Condition with a script"));
+    assert!(refused(&unscripted).contains("a ScriptInput is for a Bind, a Condition, an Action, a Key or a Transition with a script"));
     for doc in [
         source("return function() return {} end", r#"{ "type": "ScriptInput", "value": 1 }"#),
         source("return function() return {} end", r#"{ "type": "ScriptInput", "name": "a", "value": 1 }, { "type": "ScriptInput", "name": "a", "value": 2 }"#),
