@@ -352,6 +352,9 @@ pub struct Instance {
     /// not asked in the frame before (a frame's time for scripts spent).
     #[cfg(scripts)]
     judged: std::collections::HashMap<usize, (crate::script::Inputs, bool, bool)>,
+    /// What each ScriptedNode's script drew this frame, by node.
+    #[cfg(scripts)]
+    pub(crate) drawn: std::collections::HashMap<u32, Vec<crate::script::Drawn>>,
     /// Per Bind with a script: whether its script's work was put off in the frame before (a
     /// frame's time for scripts spent): it goes first in this one, whatever is spent.
     #[cfg(scripts)]
@@ -498,6 +501,8 @@ impl Instance {
             fed: ab.binds.iter().map(|_| None).collect(),
             #[cfg(scripts)]
             judged: std::collections::HashMap::new(),
+            #[cfg(scripts)]
+            drawn: std::collections::HashMap::new(),
             #[cfg(scripts)]
             waited: ab.binds.iter().map(|_| false).collect(),
             time: 0.0,
@@ -1083,6 +1088,9 @@ impl Instance {
         // (A TextInput with the focus too: its caret blinks.)
         #[cfg(feature = "text")]
         let active = active || self.editing.is_some();
+        // (What the scripts of ScriptedNodes draw: each frame, as Rive's, while one is shown.)
+        #[cfg(scripts)]
+        let active = self.draw_scripts(dt) || active;
         std::mem::take(&mut self.dirty) || active || self.wheeled.iter().any(Option::is_some) || (self.has_shader && !self.textures.is_empty())
     }
 
@@ -1687,6 +1695,41 @@ impl Instance {
         let holds = vm.call(user, name, bytecode, &inputs, "evaluate", Value::Bool(false), &|| file.may_run(script)) == Some(Value::Bool(true));
         self.judged.insert(user, (inputs, holds, false));
         holds
+    }
+
+    /// Each shown ScriptedNode's script draws (`advance(seconds)`, then `draw(renderer)`), kept
+    /// for the frame by node: true where one is shown (it goes on each frame, as Rive's does).
+    /// Its inputs are set on its `self` again, and its `update` called, where one has changed.
+    #[cfg(scripts)]
+    fn draw_scripts(&mut self, dt: f32) -> bool {
+        use crate::script::Scripts;
+        let file = self.file.clone();
+        let ab = &file.artboards[self.ab];
+        let mut any = false;
+        for &(n, i) in &ab.scripted {
+            let Some((used, bytecode)) = ab.uses.get(i).and_then(|used| Some((used, file.scripts.get(&used.script)?))) else { continue };
+            if !self.shown(n) {
+                self.drawn.remove(&n);
+                continue;
+            }
+            any = true;
+            let (name, user, inputs) =
+                (file.objects[used.script as usize].str(p::NAME).unwrap_or("script"), ab.binds.len() + i, self.script_inputs(&used.inputs));
+            let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
+            // (With the frame's time for scripts spent, it shows what it drew last, and draws
+            // the next frame whatever is spent: none is starved.)
+            if let Some((.., waited)) = self.judged.get_mut(&user).filter(|last| vm.out_of_frame() && !last.2) {
+                *waited = true;
+                continue;
+            }
+            if self.judged.get(&user).is_some_and(|(seen, ..)| *seen != inputs) {
+                vm.feed(user, name, &inputs);
+            }
+            let drawn = vm.draw(user, name, bytecode, &inputs, dt, &|| file.may_run(used.script));
+            self.judged.insert(user, (inputs, false, false));
+            self.drawn.insert(n, drawn);
+        }
+        any
     }
 
     /// How far a Key, or a Transition's fade, eased by script use `i` has gone at `t` (0 to 1):

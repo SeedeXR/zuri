@@ -5,6 +5,32 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 00:59:35 - Session 5 (continued): scripting past converters, stage 4a (a node that draws)
+
+**Done.** A `ScriptedNode` (type 66) draws what its script draws, as Rive's scripted drawable:
+each frame its `advance(seconds)` then its `draw(renderer)`; `Vector`, `Path` (`moveTo`,
+`lineTo`, `quadTo`, `cubicTo`, `close`, `reset`) and `Paint` (`new`, `with{ style, color,
+thickness, cap, join }`) are globals (`script.rs: DRAWING`, set before the sandbox), the renderer
+keeps each `drawPath` (a copy of the path, its paint: `script::Drawn`), and `draw.rs` paints them
+in the node's place, filled or stroked in a color (`drawn_path`, `pen`). In the sandbox it is a
+request of its own (`DRAW`, `Exchange::Drawn`), no more than 4096 paths of 2^18 numbers; on the
+web the same (`runtime.test.mjs`). A VM holds about half a megabyte of its own; the memory test's
+budget went from 2 to 3 MB to leave it room (its point stands: the first instance fits, the
+second does not), and the VM collects after making its preludes.
+
+**Reviews.** Ponytail, taken: no synthetic first move (`flatten` begins at the origin), `P::lerp`
+for the quad, `pen` for the caps and joins of both, `seconds` sent raw; the shared preamble of
+`evaluate`, `perform`, `interpolate` and `draw_scripts` waits for a cleanup of its own. Code
+review (high), taken: a ScriptedNode keeps to the frame's time for scripts (it shows what it
+drew last, and draws the next frame whatever is spent); Binds in a ScriptedNode; the texts that
+list a script's owners; this entry. Documented, not built: no outline of its own (the pointer,
+`opaque`, a Layout's measure).
+
+**Verified.** `features.rs: a_scripted_node_draws_what_its_script_draws` (a red square by an
+input, a quad, a green line stroked 4 wide, moved by `advance` a second on), native and
+isolated; `runtime.test.mjs` on the web. Mutants of the stroke and of the paint each fail it.
+Untested: a ScriptedNode put off by a spent frame.
+
 ## 2026-12-09 00:37:41 - Session 5 (continued): scripting past converters, stage 6 (the web)
 
 **Done.** Every web build but the lite runs a file's scripts in a sandbox of the page's

@@ -242,6 +242,19 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   is outside the range unless inverted, which here is `"opacity": 0` with
   `"invert": true`. Not there yet: a variable font's axes, and a path of the Modifier's own.
 
+- A **ScriptedNode** draws what its `script` (a ScriptAsset, in a build with scripting: see
+  Data binding) draws, as Rive's scripted drawable: each frame its `advance(self, seconds)`,
+  then its `draw(self, renderer)`, where `renderer:drawPath(path, paint)` draws a `Path` (`Path.new()`, then
+  `moveTo`, `lineTo`, `quadTo`, `cubicTo` and `close` of points `Vector.xy(x, y)`, and `reset`)
+  with a `Paint` (`Paint.new()`, or `Paint.with{ style = "fill" | "stroke", color =
+  0xAARRGGBB, thickness, cap = "butt" | "round" | "square", join = "miter" | "round" | "bevel" }`),
+  in the node's own place, in the order drawn (4096 paths a frame at most). Its
+  `ScriptInput` children are its inputs (not named `init`, `advance`, `draw` or `update`).
+  A build that runs no scripts draws nothing of it; a runtime from before 2026-12-09 skips it.
+  Not yet: gradients, a blend mode, clipping, `save`/`restore`/`transform`, pictures and text;
+  an outline of its own (what it draws is not hit by the pointer, shields none as `opaque`,
+  and takes no room in a Layout).
+
 ## Layout
 
 A **Layout** arranges what is inside it in a row or a column, like a CSS flex container,

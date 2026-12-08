@@ -6603,6 +6603,40 @@ fn an_event_names_the_sound_the_host_plays() {
 
 #[cfg(scripts)]
 #[test]
+fn a_scripted_node_draws_what_its_script_draws() {
+    // `art` draws a red square `size` (its input, 20) across from (10, 10), and a green line
+    // across at y 40, stroked 4 wide; after its `advance` has had a second, the square is 10 on.
+    let code = serde_json::to_string(
+        r#"return function(context) return {
+          advance = function(self, seconds) self.on = (self.on or 0) + seconds * 10 end,
+          draw = function(self, renderer)
+            local x, s = 10 + (self.on or 0), self.size
+            local square = Path.new()
+            square:moveTo(Vector.xy(x, 10)) square:lineTo(Vector.xy(x + s, 10)) square:quadTo(Vector.xy(x + s, 10 + s), Vector.xy(x + s, 10 + s))
+            square:lineTo(Vector.xy(x, 10 + s)) square:close()
+            renderer:drawPath(square, Paint.with({ color = 0xffff0000 }))
+            local line = Path.new()
+            line:moveTo(Vector.xy(0, 40)) line:lineTo(Vector.xy(50, 40))
+            renderer:drawPath(line, Paint.with({ style = "stroke", color = 0xff00ff00, thickness = 4 }))
+          end } end"#,
+    )
+    .unwrap();
+    let file = load(&format!(
+        r#"{{ "type": "ScriptAsset", "name": "art", "code": {code} }},
+        {{ "type": "Artboard", "width": 50, "height": 50, "children": [
+          {{ "type": "ScriptedNode", "name": "drawn", "script": "art", "children": [ {{ "type": "ScriptInput", "name": "size", "value": 20 }} ] }} ] }}"#
+    ));
+    let mut inst = play(&file);
+    let px = pixels(&mut inst);
+    assert_eq!((px(20, 20), px(25, 40), px(5, 5), px(25, 45)), (RED, [0, 255, 0, 255], [0; 4], [0; 4]), "{:?}", inst.script_errors());
+    // (Asked each frame: a second on, 10 to the right.)
+    assert!(inst.advance(1.0));
+    let px = pixels(&mut inst);
+    assert_eq!((px(15, 20), px(35, 20)), ([0; 4], RED));
+}
+
+#[cfg(scripts)]
+#[test]
 fn a_script_eases_a_key_and_a_fade() {
     // `power` eases as t to its input `p` (2): `dot`'s x from 0 to 100 over a second goes a
     // quarter of the way by half of it.
@@ -6859,7 +6893,7 @@ fn a_condition_holds_as_its_script_says() {
     assert!(refused(&with_input).contains("compares nothing else"), "{}", refused(&with_input));
     let unscripted = source(&over).replace(r#""script": "over","#, r#""input": "n","#);
     assert!(
-        refused(&unscripted).contains("a ScriptInput is for a Bind, a Condition, an Action, a Key or a Transition with a script"),
+        refused(&unscripted).contains("a ScriptInput is for a Bind, a Condition, an Action, a Key, a Transition or a ScriptedNode with a script"),
         "{}",
         refused(&unscripted)
     );
@@ -7179,7 +7213,7 @@ fn a_script_has_inputs() {
         File::load(&format::write(&objects, 0).unwrap()).map(|_| ()).unwrap_err().0
     };
     let unscripted = source("return function() return {} end", r#"{ "type": "ScriptInput", "name": "a", "value": 1 }"#).replace(r#", "script": "scale""#, "");
-    assert!(refused(&unscripted).contains("a ScriptInput is for a Bind, a Condition, an Action, a Key or a Transition with a script"));
+    assert!(refused(&unscripted).contains("a ScriptInput is for a Bind, a Condition, an Action, a Key, a Transition or a ScriptedNode with a script"));
     for doc in [
         source("return function() return {} end", r#"{ "type": "ScriptInput", "value": 1 }"#),
         source("return function() return {} end", r#"{ "type": "ScriptInput", "name": "a", "value": 1 }, { "type": "ScriptInput", "name": "a", "value": 2 }"#),
@@ -7820,9 +7854,10 @@ fn a_host_sets_how_long_and_how_much_scripts_may_take() {
         assert!(a == 2.0 * n as f32 && (b == 2.0 * n as f32 || b == 2.0 * (n - 1) as f32), "frame {n}: {a} {b}");
     }
     // The memory of all a file's instances: each holds 0.8 MB for each of its two Binds,
-    // 1.6 MB in all, in a budget of 2 MB: the first instance's fit, the second's do not.
+    // 1.6 MB in all, and its VM about half a megabyte of its own (Luau's libraries and the
+    // runtime's), in a budget of 3 MB: the first instance's fit, the second's do not.
     let file = scene(0, "self.kept = self.kept or string.rep('x', 800000)");
-    assert!(file.set_script_limits(200, 0, 2));
+    assert!(file.set_script_limits(200, 0, 3));
     let (mut first, mut second) = (play(&file), play(&file));
     let said = first.script_errors();
     assert!(said.is_empty() && x_of(&first, "b") == 6.0, "{said:?}");

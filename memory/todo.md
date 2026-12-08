@@ -76,7 +76,10 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
   toolchains are not on this Mac (not verifiable here); (6, in since 2026-12-09:
   `runtime.test.mjs`, `browser.mjs`) the web: every build but the lite runs scripts in the
   page's sandbox (`scripting-hosted`: the same `luau-guest.wasm`, through imports from `zuri`;
-  `Runtime.open` / `Runtime.scripts()`), the editor's preview too.
+  `Runtime.open` / `Runtime.scripts()`), the editor's preview too. Stage 4 in parts: (4a, in since
+  2026-12-09: `a_scripted_node_draws_what_its_script_draws`) a node that draws (`ScriptedNode`:
+  paths filled or stroked in a color; left: gradients, blend modes, clips, save/restore/transform,
+  pictures, text); (4b) a layout (`measure`, `resize`); (4c) a path effect (`update(path)`).
 - Text input on phones and with input methods (the owner's choice, 2026-12-08), in stages: (1, in
   since 2026-12-08: web `browser.mjs`, `examples/field.json`) the web player's hidden text box
   (a `<textarea>` that has the page's focus while a TextInput has the scene's: `input`, a

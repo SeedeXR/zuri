@@ -7,7 +7,7 @@
 //! for what Luau does not interrupt. What a guest gives back is read as untrusted, and one
 //! that traps is done with: its instance's scripts stop.
 
-use super::{keep, Board, In, Limits, Out, Value, ACT, CALL, COMPILE, FEED, KEPT};
+use super::{keep, Board, Drawn, In, Limits, Out, Value, ACT, CALL, COMPILE, DRAW, FEED, KEPT};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
@@ -245,6 +245,13 @@ pub fn compile(source: &str) -> Result<Vec<u8>, String> {
     }
 }
 
+/// What an answer carries past its value: nothing more, what an action wrote, what a draw drew.
+enum Exchange<'a> {
+    None,
+    Board(&'a mut Board),
+    Drawn(&'a mut Vec<Drawn>),
+}
+
 /// The scripts of one instance, run in a guest: the same as `script::Vm`, whose calls this
 /// passes on, with the host's policy asked here (once for each user, as there).
 pub(crate) struct Vm {
@@ -313,9 +320,9 @@ impl Vm {
     /// The guest's answer to `request`: what it gave back, with what it holds counted for the
     /// file and what it said kept. Past the guest's deadline (twice its time limit, and a
     /// little), or anything else that traps, it is done with.
-    /// (For an action, `board` takes what the guest says the script wrote and fired: no more of
-    /// them than the view model has Properties.)
-    fn exchange(&mut self, request: Out, board: Option<&mut Board>) -> Option<Value> {
+    /// (For an action, its board takes what the guest says the script wrote and fired: no more
+    /// of them than the view model has Properties; for a draw, what it drew.)
+    fn exchange(&mut self, request: Out, more: Exchange) -> Option<Value> {
         let began = now();
         let call = Duration::from_nanos(self.limits.call.load(Relaxed));
         let answer = self.guest.as_mut()?.ask(&request.0, call * 2 + TICK * 4);
@@ -331,7 +338,9 @@ impl Vm {
         };
         let mut r = In(&answer);
         let value = r.value();
-        if let Some(board) = board {
+        if let Exchange::Drawn(drawn) = more {
+            *drawn = r.drawn();
+        } else if let Exchange::Board(board) = more {
             // (No more of either than the view model has Properties: a guest that says more is
             // done with, as one that traps.)
             let most = board.values.len() as u32;
@@ -376,7 +385,7 @@ impl Vm {
         let mut out = self.made(CALL, user, name, bytecode, inputs, allowed)?;
         out.str(method);
         out.value(Some(&value));
-        self.exchange(out, None)
+        self.exchange(out, Exchange::None)
     }
 
     pub(crate) fn act(
@@ -390,7 +399,24 @@ impl Vm {
     ) {
         let Some(mut out) = self.made(ACT, user, name, bytecode, inputs, allowed) else { return };
         out.board(&board.values);
-        self.exchange(out, Some(board));
+        self.exchange(out, Exchange::Board(board));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw(
+        &mut self,
+        user: usize,
+        name: &str,
+        bytecode: &[u8],
+        inputs: &[(Arc<str>, Value)],
+        seconds: f32,
+        allowed: &dyn Fn() -> Result<(), &'static str>,
+    ) -> Vec<Drawn> {
+        let Some(mut out) = self.made(DRAW, user, name, bytecode, inputs, allowed) else { return Vec::new() };
+        out.u32(seconds.to_bits());
+        let mut drawn = Vec::new();
+        self.exchange(out, Exchange::Drawn(&mut drawn));
+        drawn
     }
 
     /// A request that calls `user`'s script, where the host lets it run: the bytecode and the
@@ -415,7 +441,7 @@ impl Vm {
         if self.asked.get(&user) == Some(&true) {
             let mut out = self.request(FEED, user, name);
             out.inputs(inputs);
-            self.exchange(out, None);
+            self.exchange(out, Exchange::None);
         }
     }
 }
@@ -435,7 +461,7 @@ mod tests {
         out.u8(COMPILE);
         out.str(&"local a = { 1, 2, 3 }\n".repeat(200_000));
         let at = std::time::Instant::now();
-        assert_eq!(vm.exchange(out, None), None);
+        assert_eq!(vm.exchange(out, Exchange::None), None);
         assert!(at.elapsed() < Duration::from_millis(500), "{:?}", at.elapsed());
         assert!(vm.guest.is_none() && vm.held == 0);
         let said = vm.said.lock().unwrap().clone();

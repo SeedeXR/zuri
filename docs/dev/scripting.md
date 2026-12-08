@@ -309,6 +309,16 @@ Luau does not interrupt, a long `string.rep`, or compiling a source, runs on). `
 `browser.mjs` (Chrome, on the main thread) run a converter so. The editor readies its sandbox
 at startup (`apps/editor/src/runtime.ts`).
 
+Then a node that draws (built 2026-12-09): a `ScriptedNode`, whose script's `advance` and
+`draw(renderer)` run each frame while it is shown; `Vector`, `Path` and `Paint` are globals
+(`DRAWING`, Luau, set before the sandbox), the renderer keeps each `drawPath` (a copy of the
+path, its paint), and the runtime draws them in the node's place (`draw.rs: drawn_path`); in the
+sandbox a request of its own (`DRAW`) brings back what was drawn, no more than 4096 paths
+(`features.rs: a_scripted_node_draws_what_its_script_draws`, and on the web
+`runtime.test.mjs`). A VM holds about half a megabyte of its own (Luau's libraries, the
+context, the drawing globals), which a file's memory budget counts.
+
 Not yet: a script `into` a nested artboard or on a list's `count`, the host's own time
-limit, the hosts that run none (Unreal's Linux library, the mobile and WebGL builds), a node
-that draws, a layout, a path effect, and the importer's answer for a `.riv`'s scripts.
+limit, the hosts that run none (Unreal's Linux library, the mobile and WebGL builds), a
+drawing's gradients, clipping and transforms, a layout, a path effect, and the importer's answer
+for a `.riv`'s scripts.

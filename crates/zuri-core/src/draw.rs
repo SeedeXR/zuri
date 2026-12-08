@@ -311,6 +311,25 @@ impl Instance {
                     self.paint_shape(ab, &[c], c, r, px, &m, opacity);
                 }
             }
+            // What its script drew, each path with its paint, in its place.
+            #[cfg(scripts)]
+            t::SCRIPTED_NODE => {
+                let tol = TOLERANCE / m.max_scale().max(1e-6);
+                for d in self.drawn.get(&n).into_iter().flatten() {
+                    let mut cs = Vec::new();
+                    geom::flatten(&drawn_path(&d.verbs), &Mat::IDENTITY, tol, &mut cs);
+                    let mut outline = if d.stroke {
+                        let (cap, join) = pen(u32::from(d.cap), u32::from(d.join));
+                        let mut stroked = Vec::new();
+                        geom::stroke(&cs, d.thickness.max(0.0), cap, join, tol, &mut stroked);
+                        stroked
+                    } else {
+                        cs
+                    };
+                    geom::transform_contours(&mut outline, &m);
+                    r.fill(px, &outline, 0, &Source::Solid(d.color).paint(), opacity, 0, 0.0, None);
+                }
+            }
             t::IMAGE => {
                 let img = self.file.images.lock().unwrap_or_else(|e| e.into_inner()).get(&self.u(n, p::ASSET)).cloned();
                 let (w, h) = self.box_size(n);
@@ -465,8 +484,7 @@ impl Instance {
                     } else {
                         path
                     };
-                    let cap = [Cap::Butt, Cap::Round, Cap::Square][self.u(c, p::CAP).min(2) as usize];
-                    let join = [Join::Miter, Join::Round, Join::Bevel][self.u(c, p::JOIN).min(2) as usize];
+                    let (cap, join) = pen(self.u(c, p::CAP), self.u(c, p::JOIN));
                     let mut outline = Vec::new();
                     // Stroke in the shape's own space so non-uniform scale stretches the pen too.
                     geom::stroke(path, self.f(c, p::THICKNESS), cap, join, tol, &mut outline);
@@ -528,4 +546,43 @@ impl Instance {
         }
         Some(Source::Solid(color))
     }
+}
+
+/// A stroke's cap and join, by their numbers (0 butt or miter, 1 round, 2 square or bevel).
+fn pen(cap: u32, join: u32) -> (Cap, Join) {
+    ([Cap::Butt, Cap::Round, Cap::Square][cap.min(2) as usize], [Join::Miter, Join::Round, Join::Bevel][join.min(2) as usize])
+}
+
+/// A script's path (`script::Drawn::verbs`) as Zuri's: a quad as the cubic it is; one that does
+/// not begin with a move begins at its origin (as `flatten` takes it); what is cut short ends there.
+#[cfg(scripts)]
+fn drawn_path(verbs: &[f32]) -> geom::Path {
+    use geom::El;
+    let (mut path, mut at, mut start, mut i) = (Vec::new(), pt(0.0, 0.0), pt(0.0, 0.0), 0);
+    let take = |i: &mut usize| -> Option<geom::P> {
+        let p = pt(*verbs.get(*i)?, *verbs.get(*i + 1)?);
+        *i += 2;
+        Some(p)
+    };
+    while let Some(&verb) = verbs.get(i) {
+        i += 1;
+        let el = match verb as u8 {
+            0 => take(&mut i).map(|p| {
+                start = p;
+                El::M(p)
+            }),
+            1 => take(&mut i).map(El::L),
+            2 => take(&mut i).zip(take(&mut i)).map(|(c, p)| El::C(at.lerp(c, 2.0 / 3.0), p.lerp(c, 2.0 / 3.0), p)),
+            3 => take(&mut i).zip(take(&mut i)).zip(take(&mut i)).map(|((a, b), p)| El::C(a, b, p)),
+            4 => Some(El::Z),
+            _ => None,
+        };
+        let Some(el) = el else { break };
+        at = match el {
+            El::M(p) | El::L(p) | El::C(_, _, p) => p,
+            El::Z => start,
+        };
+        path.push(el);
+    }
+    path
 }

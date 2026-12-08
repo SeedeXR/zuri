@@ -489,6 +489,14 @@ test('a script runs in the page\'s sandbox, fetched when a file first has one', 
   instance.advance(0);
   assert.equal(instance.getString('out'), '7');
   assert.deepEqual(instance.scriptMessages(), ['print: hi']);
+  // A ScriptedNode draws there too: a red square from (10, 10), 20 across.
+  const art = JSON.stringify('return function(context) return { draw = function(self, renderer) local p = Path.new() p:moveTo(Vector.xy(10, 10)) p:lineTo(Vector.xy(30, 10)) p:lineTo(Vector.xy(30, 30)) p:lineTo(Vector.xy(10, 30)) p:close() renderer:drawPath(p, Paint.with({ color = 0xffff0000 })) end } end');
+  const drawn = (await runtime.open(editor.compile(`{ "zuri": 1, "children": [ { "type": "ScriptAsset", "name": "art", "code": ${art} },
+    { "type": "Artboard", "width": 40, "height": 40, "children": [ { "type": "ScriptedNode", "script": "art" } ] } ] }`))).instantiate();
+  drawn.advance(0);
+  const px = drawn.render(40, 40);
+  assert.deepEqual([...px.subarray((20 * 40 + 20) * 4, (20 * 40 + 20) * 4 + 4)], [255, 0, 0, 255]);
+  assert.equal(px[(5 * 40 + 5) * 4 + 3], 0);
   // The lite runs none: it refuses such a file, and has no sandbox to ready (none is fetched).
   const lite = await loadRuntime(new URL('../dist/zuri-lite.wasm', import.meta.url), new URL('./nowhere.wasm', import.meta.url));
   await lite.scripts();

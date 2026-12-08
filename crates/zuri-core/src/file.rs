@@ -325,6 +325,9 @@ pub struct Artboard {
     /// without scripting).
     #[cfg(any(scripts, feature = "json"))]
     pub uses: Vec<ScriptUse>,
+    /// Each ScriptedNode, and its script's use.
+    #[cfg(any(scripts, feature = "json"))]
+    pub scripted: Vec<(u32, usize)>,
     /// Names of the Events this artboard declares.
     pub events: Vec<String>,
     /// NestedArtboard nodes that point at an artboard, in node order.
@@ -699,6 +702,8 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         binds: Vec::new(),
         #[cfg(any(scripts, feature = "json"))]
         uses: Vec::new(),
+        #[cfg(any(scripts, feature = "json"))]
+        scripted: Vec::new(),
         events: kids(ab, t::EVENT_NODE).filter_map(|e| o(e).str(p::NAME)).map(String::from).collect(),
         nests: Vec::new(),
         order: Vec::new(),
@@ -853,7 +858,10 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
         for input in kids(owner, t::SCRIPT_INPUT) {
             let name = o(input).str(p::NAME).unwrap_or("");
             if !scripted {
-                bail!("{}: a ScriptInput is for a Bind, a Condition, an Action, a Key or a Transition with a script", describe(objects, input as usize));
+                bail!(
+                    "{}: a ScriptInput is for a Bind, a Condition, an Action, a Key, a Transition or a ScriptedNode with a script",
+                    describe(objects, input as usize)
+                );
             }
             if name.is_empty() || methods.contains(&name) || inputs.iter().any(|seen| &*seen.name == name) {
                 bail!("{}: a ScriptInput has a name of its own, not a method's ({})", describe(objects, input as usize), methods.join(", "));
@@ -874,6 +882,21 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
     // (What else runs a script: Keys, Conditions, Actions and Transitions, in the order they come.)
     #[cfg(any(scripts, feature = "json"))]
     let uses = std::cell::RefCell::new(Vec::<ScriptUse>::new());
+    // A ScriptedNode's script: what it draws.
+    #[cfg(any(scripts, feature = "json"))]
+    {
+        let drawing: Vec<(u32, u32)> =
+            out.nodes.iter().enumerate().filter(|(_, node)| node.ty == t::SCRIPTED_NODE).map(|(n, node)| (n as u32, node.obj)).collect();
+        for (n, obj) in drawing {
+            let Some(script) = o(obj).uint(p::SCRIPT).filter(|r| objects.get(*r as usize).is_some_and(|s| s.type_key == t::SCRIPT_ASSET)) else {
+                bail!("{}: a ScriptedNode's 'script' names a ScriptAsset", describe(objects, obj as usize));
+            };
+            let inputs = inputs_of(obj, true, &["init", "advance", "draw", "update"], &out.vm)?;
+            let mut uses = uses.borrow_mut();
+            uses.push(ScriptUse { script: script as u32, inputs });
+            out.scripted.push((n, uses.len() - 1));
+        }
+    }
     // An eased by a script (interp 6): its `transform(t)`, its use's place in `ease[0]`. (A
     // player that runs none eases it at a constant rate.)
     #[allow(unused_mut)]

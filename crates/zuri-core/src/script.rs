@@ -47,6 +47,71 @@ pub struct Board {
     pub fired: Vec<Arc<str>>,
 }
 
+/// A path a script drew (`renderer:drawPath`): its verbs, each a number followed by its
+/// points' coordinates (0 move, 1 line, 2 quad, 3 cubic, 4 close), and its paint: filled or
+/// stroked, its color (0xAARRGGBB), the stroke's thickness, cap and join (0 butt or miter, 1
+/// round, 2 square or bevel).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drawn {
+    pub verbs: Vec<f32>,
+    pub stroke: bool,
+    pub color: u32,
+    pub thickness: f32,
+    pub cap: u8,
+    pub join: u8,
+}
+
+/// The most paths a draw gives (the rest are left out), and the most numbers in one path.
+pub const DRAWN: usize = 4096;
+const VERBS: usize = 1 << 18;
+
+/// The Luau that gives scripts `Vector`, `Path` and `Paint` (Rive's shape: `Vector.xy(x, y)`;
+/// `Path.new()`, its `moveTo`, `lineTo`, `quadTo`, `cubicTo`, `close` and `reset`; `Paint.new()`
+/// and `Paint.with{ style, color, thickness, cap, join }`), and a renderer that keeps what is
+/// drawn (`drawPath(path, paint)`) for the runtime to read after a node's `draw`.
+#[cfg(feature = "scripting")]
+const DRAWING: &str = r##"
+return function()
+  local Vector = {}
+  function Vector.xy(x, y) return { x = x, y = y } end
+  local Path = {}
+  Path.__index = Path
+  function Path.new() return setmetatable({ cmds = {} }, Path) end
+  local function put(path, verb, ...)
+    local c = path.cmds
+    c[#c + 1] = verb
+    for i = 1, select("#", ...) do
+      local p = select(i, ...)
+      c[#c + 1] = p.x
+      c[#c + 1] = p.y
+    end
+  end
+  function Path:moveTo(p) put(self, 0, p) end
+  function Path:lineTo(p) put(self, 1, p) end
+  function Path:quadTo(c, p) put(self, 2, c, p) end
+  function Path:cubicTo(a, b, p) put(self, 3, a, b, p) end
+  function Path:close() put(self, 4) end
+  function Path:reset() self.cmds = {} end
+  local Paint = {}
+  Paint.__index = Paint
+  function Paint.new() return setmetatable({ style = "fill", color = 0xff000000, thickness = 1, cap = "butt", join = "miter" }, Paint) end
+  function Paint.with(fields)
+    local paint = Paint.new()
+    for field, value in pairs(fields) do paint[field] = value end
+    return paint
+  end
+  local function renderer()
+    local drawn = {}
+    local r = {}
+    function r:drawPath(path, paint)
+      drawn[#drawn + 1] = { cmds = table.clone(path.cmds), style = paint.style, color = paint.color, thickness = paint.thickness, cap = paint.cap, join = paint.join }
+    end
+    return table.freeze(r), drawn
+  end
+  return table.freeze(Vector), table.freeze(Path), table.freeze(Paint), renderer
+end
+"##;
+
 /// The Luau that makes the scripts' `context`, one for a VM, frozen (each script's own reads
 /// through to it), and the table of what it is given and what it wrote, which the runtime
 /// fills before an action's call and reads after. The view model is an action's: its handles
@@ -154,6 +219,8 @@ pub(crate) struct Vm {
     /// The scripts' context and its state (`CONTEXT`), and the metatable by which a script's
     /// own context reads through to it.
     context: (Table, Table, Table),
+    /// What makes a renderer that keeps what a node's `draw` draws (`DRAWING`).
+    renderer: Function,
     /// What went wrong, and what the scripts printed, oldest first, for the host.
     pub(crate) said: Arc<Mutex<Vec<String>>>,
     /// The file's limits; what this VM held at its last count; when the call that runs
@@ -208,6 +275,14 @@ impl Vm {
         for reach in ["getfenv", "setfenv", "loadstring", "require"] {
             let _ = lua.globals().set(reach, mlua::Value::Nil);
         }
+        // (Drawing's globals, before the sandbox makes the globals read-only.)
+        deadline.store(u64::MAX, Ordering::Relaxed);
+        let drawing = lua.load(DRAWING).set_name("drawing").eval::<Function>().and_then(|make| make.call::<(Table, Table, Table, Function)>(()));
+        let (vector, path, paint, renderer) = drawing.expect("drawing's Luau runs");
+        for (name, table) in [("Vector", vector), ("Path", path), ("Paint", paint)] {
+            let _ = lua.globals().set(name, table);
+        }
+        deadline.store(0, Ordering::Relaxed);
         let _ = lua.sandbox(true);
         let _ = lua.set_memory_limit(MEMORY_LIMIT);
         // (Made with the interrupt's deadline open: no call runs yet.)
@@ -218,8 +293,10 @@ impl Vm {
         through.set("__index", shared.clone()).expect("a field");
         through.set_readonly(true);
         let context = (shared, state, through);
+        // (What making these left behind is not the scripts' to count.)
+        let _ = lua.gc_collect();
         deadline.store(0, Ordering::Relaxed);
-        Vm { lua, deadline, start, selves: HashMap::new(), context, said, limits, held: 0, began: start, spent: 0 }
+        Vm { lua, deadline, start, selves: HashMap::new(), context, renderer, said, limits, held: 0, began: start, spent: 0 }
     }
 
     pub(crate) fn said(&mut self, what: String) {
@@ -445,6 +522,55 @@ impl Vm {
         }
     }
 
+    /// What `user`'s script draws this frame: its `advance(seconds)`, where it has one, then its
+    /// `draw(renderer)`, each path it draws with its paint (no more than `DRAWN`, of no more than
+    /// `VERBS` numbers each; a paint's style "stroke" is a stroke, any other a fill). Nothing
+    /// where it fails.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw(
+        &mut self,
+        user: usize,
+        name: &str,
+        bytecode: &[u8],
+        inputs: &[(Arc<str>, Value)],
+        seconds: f32,
+        allowed: &dyn Fn() -> std::result::Result<(), &'static str>,
+    ) -> Vec<Drawn> {
+        let Some(this) = self.this(user, name, bytecode, inputs, allowed) else { return Vec::new() };
+        self.timed();
+        let out = (|| {
+            if let Some(advance) = this.get::<Option<Function>>("advance")? {
+                advance.call::<mlua::Value>((this.clone(), seconds))?;
+            }
+            let Some(draw) = this.get::<Option<Function>>("draw")? else { return Ok(Vec::new()) };
+            let (renderer, list): (Table, Table) = self.renderer.call(())?;
+            draw.call::<()>((this, renderer))?;
+            let mut drawn = Vec::new();
+            for item in list.sequence_values::<Table>().take(DRAWN) {
+                let item = item?;
+                let verbs: Vec<f32> =
+                    item.get::<Table>("cmds")?.sequence_values::<f64>().take(VERBS).map(|n| n.map(|n| n as f32)).collect::<mlua::Result<_>>()?;
+                let word = |field: &str| item.get::<Option<String>>(field).map(|word| word.unwrap_or_default());
+                let at = |word: String, names: [&str; 3]| names.iter().position(|name| *name == word).unwrap_or(0) as u8;
+                drawn.push(Drawn {
+                    verbs,
+                    stroke: word("style")? == "stroke",
+                    color: item.get::<Option<f64>>("color")?.filter(|c| c.is_finite()).map_or(0xff00_0000, |c| c as i64 as u32),
+                    thickness: item.get::<Option<f64>>("thickness")?.filter(|t| t.is_finite()).map_or(1.0, |t| t as f32),
+                    cap: at(word("cap")?, ["butt", "round", "square"]),
+                    join: at(word("join")?, ["miter", "round", "bevel"]),
+                });
+            }
+            Ok(drawn)
+        })();
+        self.counted();
+        out.unwrap_or_else(|e: mlua::Error| {
+            let off = self.timed_out(user);
+            self.said(format!("{name}: draw: {e}{off}"));
+            Vec::new()
+        })
+    }
+
     /// Sets `user`'s inputs, which have changed, on its `self`, where it has been made, and
     /// calls its `update`.
     pub(crate) fn feed(&mut self, user: usize, name: &str, inputs: &[(Arc<str>, Value)]) {
@@ -510,6 +636,12 @@ pub fn serve(request: &[u8]) -> Vec<u8> {
             board.writes.iter().for_each(|(field, value)| (out.str(field), out.value(Some(value))).1);
             out.u32(board.fired.len() as u32);
             board.fired.iter().for_each(|field| out.str(field));
+        } else if op == DRAW {
+            let (bytecode, inputs) = (r.bytes(), r.inputs());
+            let seconds = f32::from_bits(r.u32());
+            let drawn = vm.draw(user, name, bytecode, &inputs, seconds, &|| Ok(()));
+            out.value(None);
+            out.drawn(&drawn);
         } else {
             vm.feed(user, name, &r.inputs());
             out.value(None);
@@ -529,6 +661,7 @@ const CALL: u8 = 1;
 #[cfg(guest)]
 const FEED: u8 = 2;
 const ACT: u8 = 3;
+const DRAW: u8 = 4;
 
 /// What the host and the guest send each other: numbers little-endian; a string, or bytes,
 /// after its length (4 bytes); a value after its kind (0 none, 1 number, 2 bool, 3 text).
@@ -566,6 +699,19 @@ impl Out {
         for (field, value) in inputs {
             self.str(field);
             self.value(Some(value));
+        }
+    }
+    #[cfg(feature = "scripting")]
+    fn drawn(&mut self, drawn: &[Drawn]) {
+        self.u32(drawn.len() as u32);
+        for d in drawn {
+            self.u8(u8::from(d.stroke));
+            self.u32(d.color);
+            self.u32(d.thickness.to_bits());
+            self.u8(d.cap);
+            self.u8(d.join);
+            self.u32(d.verbs.len() as u32);
+            d.verbs.iter().for_each(|n| self.u32(n.to_bits()));
         }
     }
     #[cfg(guest)]
@@ -616,6 +762,20 @@ impl<'a> In<'a> {
     #[cfg(feature = "scripting")]
     fn inputs(&mut self) -> Inputs {
         (0..self.u32()).map_while(|_| Some((self.str().into(), self.value()?))).collect()
+    }
+    /// What a draw gave, as `Out::drawn` wrote it: no more paths than `DRAWN`, nor numbers
+    /// than are there.
+    #[cfg(guest)]
+    fn drawn(&mut self) -> Vec<Drawn> {
+        let n = (self.u32() as usize).min(DRAWN);
+        let mut drawn = Vec::new();
+        for _ in 0..n {
+            let (stroke, color, thickness, cap, join) = (self.u8() != 0, self.u32(), f32::from_bits(self.u32()), self.u8(), self.u8());
+            let len = (self.u32() as usize).min(VERBS).min(self.0.len() / 4);
+            let verbs = (0..len).map(|_| f32::from_bits(self.u32())).collect();
+            drawn.push(Drawn { verbs, stroke, color, thickness, cap, join });
+        }
+        drawn
     }
     #[cfg(feature = "scripting")]
     fn board(&mut self) -> Vec<(Arc<str>, u8, Value)> {

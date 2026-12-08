@@ -14,7 +14,7 @@ pub fn pt(x: f32, y: f32) -> P {
 }
 
 impl P {
-    fn lerp(self, o: P, t: f32) -> P {
+    pub(crate) fn lerp(self, o: P, t: f32) -> P {
         pt(self.x + (o.x - self.x) * t, self.y + (o.y - self.y) * t)
     }
 }
