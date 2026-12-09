@@ -5,6 +5,39 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-10 02:40:25 - Session 5 (continued): morph targets, unit 2 of 2 (FBX blend shapes)
+
+**Done.**
+- `mesh.rs: fbx()`: the first mesh with a blend deformer: each channel's full shape (its
+  `target_shape`), its offsets by vertex, each at its own weight (`offset_weights`, a vertex
+  group's) and the shape over the weight it is full at (the channel's last keyframe's
+  `target_weight`); each corner's moves through the mesh's world, a normal's over its normal's
+  length (`normal_move`, shared with glTF: none for a normal of no length). Morphs named as the
+  channels, their weights at rest the channels'.
+- `fbx_skeleton()` builds joints only (and their map); `fbx_clips()` bakes each stack (only where
+  there is a skin or blend shapes), the joints' keys as before, and the channels' weights by
+  `ufbx::evaluate_blend_weight` at every baked DeformPercent key any channel has, in one weight
+  channel.
+- glTF morphs named by the mesh's `targetNames` (Blender's shape keys; `gltf`'s `extras` feature).
+- `examples/assets/morph.fbx` committed (written with `morph.glb` by `make-morph-fixture.py`).
+
+**Verified.** `verify.sh`; `import.rs: an_fbx_blend_shape_moves_as_its_glb` (one morph "tall", a
+weight channel, 2 high to 3, silhouettes with the GLB's within 40 pixels at 0, 0.5, 0.95 s);
+`a_gltf_morph_target_moves_its_vertices` now checks the name "tall". Mutation: DeformPercent not
+over 100 failed it. Not tried on a file: vertex-group weights, FullWeights other than 100,
+in-between shapes (left out), a zero-length normal.
+
+**Reviews.** Ponytail: `evaluate_blend_weight` in place of a hand-made mix and the weights at rest;
+the channels passed whole; a doc line of how, not what: done. Code review (1 important, 6 nits):
+offset weights; stacks baked with nothing to play; FullWeights; a zero-length normal's move;
+dense moves at import (a ponytail note naming the ceiling); glTF names; the trail and the
+fixture: done.
+
+**Next.** Milestone 3's rest: GPU model rendering, the mobile wrappers, the importers' rest
+(ask the owner which, as on 2026-12-10).
+
+---
+
 ## 2026-12-10 02:25:49 - Session 5 (continued): morph targets, unit 1 of 2 (core and glTF)
 
 **Asked.** The owner chose morph targets next (over GPU model rendering, the mobile wrappers, the

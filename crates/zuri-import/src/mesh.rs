@@ -6,7 +6,7 @@
 //! texture a model, so one whose materials are painted with more than one, or some with none,
 //! comes in without it, and says so. A glTF's or FBX's first skin comes in as the mesh's
 //! skeleton, with the file's animations of its joints as clips; a glTF's first mesh's morph
-//! targets come in as its morphs, their weights' animations as clips too.
+//! targets, or an FBX's blend shapes, come in as its morphs, their weights' animations as clips.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -15,7 +15,19 @@ use zuri_core::{Error, Result};
 
 const GREY: [u8; 4] = [200, 200, 200, 255];
 /// A morph's moves: each vertex's, and each vertex's normal's.
+// ponytail: every vertex's moves for every morph, kept whole until welded (52 shapes on 120k
+// corners is about 150 MB at import); kept sparse (the vertices a morph moves) if a face's file shows it.
 type Moves = (Vec<[f32; 3]>, Vec<[f32; 3]>);
+
+/// A normal's move as long as the normal it moves (`len`, its length in the scene): the node's
+/// scale out, as `finish` takes it out of the normals; none for a normal of no length.
+fn normal_move(d: [f32; 3], len: f32) -> [f32; 3] {
+    if len > 1e-12 {
+        d.map(|c| c / len)
+    } else {
+        [0.0; 3]
+    }
+}
 const IDENTITY4: Mat4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
 
 fn color(rgba: [f32; 4]) -> [u8; 4] {
@@ -299,10 +311,15 @@ pub fn gltf(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
     let mut bound: Vec<Option<([u16; 4], [f32; 4])>> = Vec::new();
     // The morph targets of its first mesh that has them (the node it is on, how many, their
     // weights at rest): each vertex's moves toward each, none for the rest's vertices.
-    let morphed: Option<(usize, usize, Vec<f32>)> = in_scene.iter().find_map(|n| {
+    // (Their names, where the mesh's extras give them: Blender's `targetNames`, its shape keys'.)
+    let morphed: Option<(usize, usize, Vec<f32>, Vec<String>)> = in_scene.iter().find_map(|n| {
         let m = n.mesh()?;
         let targets = m.primitives().map(|p| p.morph_targets().len()).max().filter(|t| *t > 0)?;
-        Some((n.index(), targets, n.weights().or(m.weights()).unwrap_or_default().to_vec()))
+        let extras = m.extras().as_ref().and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok());
+        let names = extras
+            .and_then(|v| v["targetNames"].as_array().map(|a| a.iter().map(|n| n.as_str().unwrap_or_default().to_string()).collect()))
+            .unwrap_or_default();
+        Some((n.index(), targets, n.weights().or(m.weights()).unwrap_or_default().to_vec(), names))
     });
     let mut moves: Vec<Moves> = vec![(Vec::new(), Vec::new()); morphed.as_ref().map_or(0, |m| m.1)];
     let mut worlds: HashMap<usize, Mat4> = HashMap::new();
@@ -363,8 +380,8 @@ pub fn gltf(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
                     to.push(direction(&world, target.and_then(|t| t.0.get(i)).copied().unwrap_or([0.0; 3])));
                     // (A normal's move as long as the normal it moves: the node's scale out, as
                     // `finish` takes it out of the normals.)
-                    let scale = direction(&world, normals.get(i).copied().unwrap_or([0.0, 0.0, 1.0])).iter().map(|c| c * c).sum::<f32>().sqrt().max(1e-20);
-                    toward.push(direction(&world, target.and_then(|t| t.1.get(i)).copied().unwrap_or([0.0; 3])).map(|c| c / scale));
+                    let len = direction(&world, normals.get(i).copied().unwrap_or([0.0, 0.0, 1.0])).iter().map(|c| c * c).sum::<f32>().sqrt();
+                    toward.push(normal_move(direction(&world, target.and_then(|t| t.1.get(i)).copied().unwrap_or([0.0; 3])), len));
                 }
             }
             mesh.idx.extend(indices.iter().map(|i| base + i));
@@ -383,12 +400,12 @@ pub fn gltf(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
         }
         None => Default::default(),
     };
-    if let Some((_, _, rest)) = &morphed {
+    if let Some((_, _, rest, names)) = &morphed {
         sk.morphs = moves
             .into_iter()
             .enumerate()
             .map(|(k, (positions, normals))| zuri_core::skin::Morph {
-                name: format!("morph {}", k + 1),
+                name: names.get(k).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| format!("morph {}", k + 1)),
                 weight: rest.get(k).copied().unwrap_or(0.0),
                 positions,
                 normals,
@@ -567,8 +584,30 @@ pub fn fbx(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
     // (Where the skinned mesh's geometry is in the scene, as it was bound: its vertices are
     // there, so its skin takes them back to its geometry before binding them.)
     let mut skinned_at = None;
+    // (The blend shapes of the first mesh with any: each channel's full shape, its offsets by
+    // the mesh's vertex; each vertex's moves toward each, none for the rest's vertices.)
+    let blend: Option<&ufbx::BlendDeformer> = scene.nodes.iter().find_map(|n| n.mesh.as_deref().and_then(|m| m.blend_deformers.first().map(|d| &**d)));
+    type Offsets = HashMap<u32, (ufbx::Vec3, ufbx::Vec3)>;
+    let shapes: Vec<(&ufbx::BlendChannel, Offsets)> = blend
+        .iter()
+        .flat_map(|b| b.channels.iter())
+        .filter_map(|c| {
+            // (Each offset at its own weight (a vertex group's, Blender's), and the shape whole at
+            // the weight it is full at (FullWeights: a channel's own, 1 most often).)
+            let shape = c.target_shape.as_deref()?;
+            let full = c.keyframes.last().map_or(1.0, |k| k.target_weight).max(1e-6);
+            let scaled = |v: ufbx::Vec3, w: f64| ufbx::Vec3 { x: v.x * w, y: v.y * w, z: v.z * w };
+            let offsets = shape.offset_vertices.iter().zip(shape.position_offsets.iter()).enumerate().map(|(i, (v, p))| {
+                let w = shape.offset_weights.get(i).copied().unwrap_or(1.0) / full;
+                (*v, (scaled(*p, w), scaled(shape.normal_offsets.get(i).copied().unwrap_or_default(), w)))
+            });
+            Some((&**c, offsets.collect()))
+        })
+        .collect();
+    let mut moves: Vec<Moves> = vec![(Vec::new(), Vec::new()); shapes.len()];
     for node in &scene.nodes {
         let Some(m) = &node.mesh else { continue };
+        let blended = blend.is_some_and(|b| m.blend_deformers.first().is_some_and(|d| d.element.element_id == b.element.element_id));
         let deformer = skin.filter(|skin| m.skin_deformers.first().is_some_and(|d| d.element.element_id == skin.element.element_id));
         if deformer.is_some() && skinned_at.is_none() {
             skinned_at = Some(ufbx::matrix_invert(&node.geometry_to_world));
@@ -627,6 +666,15 @@ pub fn fbx(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
                     }
                     Some((joints, each))
                 }));
+                // (Its moves through the mesh's place; a normal's as long as its normal, as for a glTF.)
+                let vertex = m.vertex_indices.get(ix).copied().unwrap_or(u32::MAX);
+                let scale = (n.x * n.x + n.y * n.y + n.z * n.z).sqrt();
+                for ((to, toward), (_, offsets)) in moves.iter_mut().zip(&shapes) {
+                    let (dp, dn) = offsets.get(&vertex).copied().filter(|_| blended).unwrap_or_default();
+                    let (dp, dn) = (ufbx::transform_direction(world, dp), ufbx::transform_direction(world, dn));
+                    to.push([dp.x as f32, dp.y as f32, dp.z as f32]);
+                    toward.push(normal_move([dn.x, dn.y, dn.z].map(|c| c as f32), scale as f32));
+                }
                 mesh.idx.push(mesh.pos.len() as u32);
                 mesh.pos.push([p.x as f32, p.y as f32, p.z as f32]);
                 mesh.nrm.push([n.x as f32, n.y as f32, n.z as f32]);
@@ -641,10 +689,32 @@ pub fn fbx(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
         mesh.uv.clear();
     }
     let mut notes = Vec::new();
-    if let (Some(skin), Some(at)) = (skin.filter(|_| bound.iter().any(Option::is_some)), skinned_at) {
-        match fbx_skeleton(&scene, skin, &bound, &at, &mut notes) {
+    let (mut sk, ours) = match (skin.filter(|_| bound.iter().any(Option::is_some)), skinned_at) {
+        (Some(skin), Some(at)) => fbx_skeleton(&scene, skin, &bound, &at).unwrap_or_else(|why| {
+            notes.push(format!("FBX: {why}: it comes in at rest, without its skin"));
+            Default::default()
+        }),
+        _ => Default::default(),
+    };
+    sk.morphs = moves
+        .into_iter()
+        .zip(&shapes)
+        .map(|((positions, normals), (channel, _))| zuri_core::skin::Morph {
+            name: channel.element.name.to_string(),
+            weight: channel.weight as f32,
+            positions,
+            normals,
+        })
+        .collect();
+    // (Baked only where there is something to play: a skin or blend shapes.)
+    if !ours.is_empty() || !shapes.is_empty() {
+        let channels: Vec<&ufbx::BlendChannel> = shapes.iter().map(|(c, _)| *c).collect();
+        sk.clips = fbx_clips(&scene, &ours, &channels, &mut notes);
+    }
+    if !sk.joints.is_empty() || !sk.morphs.is_empty() {
+        match finite(sk) {
             Ok(sk) => mesh.skeleton = Some(sk),
-            Err(why) => notes.push(format!("FBX: {why}: it comes in at rest, without its skin")),
+            Err(why) => notes.push(format!("FBX: {why}: it comes in at rest, without its skin or blend shapes")),
         }
     }
     let mut model = done(mesh, &painted, |id| textures.get(id).cloned().flatten(), "FBX")?;
@@ -660,16 +730,15 @@ fn of_ufbx(m: &ufbx::Matrix) -> zuri_core::skin::M4 {
 /// An FBX skin as Zuri's skeleton (`skeleton`'s, for a glTF, says how): its clusters' bones and
 /// every node above them up to the scene's root (a helper's too, which moves them), parents first;
 /// a cluster's geometry-to-bone its bone's inverse bind; each vertex's clusters (`bound`) as those
-/// bones, each vertex where its mesh is in the scene (`to_geometry` takes it back); each animation
-/// stack, baked, a clip (one that will not bake, said in `notes`).
+/// bones, each vertex where its mesh is in the scene (`to_geometry` takes it back); with its
+/// joints by their nodes (for `fbx_clips`).
 fn fbx_skeleton(
     scene: &ufbx::Scene,
     skin: &ufbx::SkinDeformer,
     bound: &[Option<([u16; 4], [f32; 4])>],
     to_geometry: &ufbx::Matrix,
-    notes: &mut Vec<String>,
-) -> std::result::Result<zuri_core::skin::Skeleton, String> {
-    use zuri_core::skin::{Channel, Clip, Joint, Skeleton, IDENTITY};
+) -> std::result::Result<(zuri_core::skin::Skeleton, HashMap<u32, u32>), String> {
+    use zuri_core::skin::{Joint, Skeleton, IDENTITY};
     // (Each joint by its node's index, with the inverse bind of its cluster, if it has one.)
     let mut bones: HashMap<u32, Option<zuri_core::skin::M4>> = HashMap::new();
     for cluster in &skin.clusters {
@@ -706,6 +775,15 @@ fn fbx_skeleton(
     let cluster_joint: Vec<u16> =
         skin.clusters.iter().map(|c| c.bone_node.as_deref().and_then(|n| ours.get(&n.element.typed_id)).copied().unwrap_or(0) as u16).collect();
     bind(&mut sk, bound, |c| cluster_joint.get(c as usize).copied().unwrap_or(0));
+    Ok((sk, ours))
+}
+
+/// Each animation stack, baked, a clip: its joints' moves (`ours`, by node) and its blend
+/// channels' weights (as ufbx evaluates them, at every key any channel's has), all in one
+/// channel. One that will not bake is said in `notes`.
+fn fbx_clips(scene: &ufbx::Scene, ours: &HashMap<u32, u32>, channels: &[&ufbx::BlendChannel], notes: &mut Vec<String>) -> Vec<zuri_core::skin::Clip> {
+    use zuri_core::skin::{Channel, Clip};
+    let mut clips = Vec::new();
     for stack in &scene.anim_stacks {
         let baked = match ufbx::bake_anim(scene, &stack.anim, ufbx::BakeOpts::default()) {
             Ok(baked) => baked,
@@ -732,11 +810,21 @@ fn fbx_skeleton(
                 clip.channels.push(Channel { joint: *joint, what, steps: false, times, values });
             }
         }
+        let ids: Vec<u32> = channels.iter().map(|c| c.element.element_id).collect();
+        let keys = baked.elements.iter().filter(|e| ids.contains(&e.element_id)).flat_map(|e| e.props.iter().filter(|p| p.name == "DeformPercent"));
+        let mut times: Vec<f32> = keys.flat_map(|p| p.keys.iter().map(|k| (k.time - begin) as f32)).collect();
+        times.sort_by(f32::total_cmp);
+        times.dedup();
+        if !times.is_empty() {
+            let values =
+                times.iter().flat_map(|t| channels.iter().map(move |c| ufbx::evaluate_blend_weight(&stack.anim, c, begin + *t as f64) as f32)).collect();
+            clip.channels.push(Channel { joint: 0, what: 3, steps: false, times, values });
+        }
         if !clip.channels.is_empty() {
-            sk.clips.push(clip);
+            clips.push(clip);
         }
     }
-    finite(sk)
+    clips
 }
 
 #[cfg(test)]

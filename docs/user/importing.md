@@ -59,17 +59,17 @@ its frame 1 at 1/24 s, its FBX at 0. A Model is posed by its `take` (which clip,
 them, so the file's animations play, and a state machine or the host can pick and scrub them
 like any property. A mesh of the file that is not on the skin stays where it is.
 
-**Morph targets (glTF).** A glTF mesh's morph targets (Blender's shape keys) come in as the
-mesh's morphs: each vertex's move (and its normal's) toward each, with their weights at rest,
-and the file's animations of their weights as clips, played by `take` and `takeTime` as a
-skin's (morphs first, then the joints, as glTF says). The first mesh of the file that has
-morph targets has them; another's do not come in.
+**Morph targets (glTF) and blend shapes (FBX).** A glTF mesh's morph targets, or an FBX mesh's
+blend shapes (Blender's shape keys, either way), come in as the mesh's morphs: each vertex's
+move (and its normal's) toward each, with their weights at rest, and the file's animations of
+their weights as clips, played by `take` and `takeTime` as a skin's (morphs first, then the
+joints, as glTF says). The first mesh of the file that has them has them; another's do not
+come in, nor an FBX channel's in-between shapes (its full shape alone).
 
 The lite web build (`zuri-lite.wasm`) has no textures or skins: its models show their colors,
 as they were bound.
 
-What is not imported yet: a second skin of a file, an FBX's blend shapes, a second mesh's morph
-targets,
+What is not imported yet: a second skin of a file, a second mesh's morph targets or blend shapes,
 cameras and lights, a texture's transform (`KHR_texture_transform`), normal and other maps.
 Lighting is one fixed key light plus ambient.
 

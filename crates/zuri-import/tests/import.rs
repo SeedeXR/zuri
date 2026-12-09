@@ -259,7 +259,8 @@ fn an_fbx_rig_moves_as_its_glb() {
 fn a_gltf_morph_target_moves_its_vertices() {
     let model = zuri_import::gltf(&std::fs::read(assets().join("morph.glb")).unwrap(), None).unwrap();
     let sk = model.mesh.skeleton.as_ref().unwrap();
-    assert_eq!((sk.joints.len(), sk.morphs.len(), sk.clips.len(), sk.clips[0].channels[0].what), (0, 1, 1, 3));
+    // (Named as its shape key, from the mesh's `targetNames`, as the FBX's blend shape is.)
+    assert_eq!((sk.joints.len(), sk.morphs.len(), sk.morphs[0].name.as_str(), sk.clips.len(), sk.clips[0].channels[0].what), (0, 1, "tall", 1, 3));
     let (rest, end) = (zuri_core::model::posed(&model.mesh, 0, 0.0).unwrap(), zuri_core::model::posed(&model.mesh, 0, 2.0).unwrap());
     let height = |m: &zuri_core::model::Mesh| m.pos.iter().map(|v| v[1]).fold(f32::MIN, f32::max) - m.pos.iter().map(|v| v[1]).fold(f32::MAX, f32::min);
     assert!((height(&end) / height(&rest) - 1.5).abs() < 1e-3, "2 high to 3: {} to {}", height(&rest), height(&end));
@@ -291,6 +292,28 @@ fn a_morphs_normals_are_not_scaled_by_its_node() {
     let normal = zuri_core::model::posed(&model.mesh, 0, 0.0).unwrap().nrm[0];
     let half = std::f32::consts::FRAC_1_SQRT_2;
     assert!(normal.iter().zip([0.0, half, half]).all(|(a, b)| (a - b).abs() < 1e-3), "{normal:?}");
+}
+
+/// The same shape key as an FBX blend shape (`scripts/make-morph-fixture.py` writes both): one morph
+/// named as the key, its weight's keys (FBX's DeformPercent, 0 to 100) as a weight channel; at
+/// the end 2 high to 3 as the GLB; drawn the same as the GLB at each time.
+#[test]
+fn an_fbx_blend_shape_moves_as_its_glb() {
+    let model = zuri_import::fbx(&std::fs::read(assets().join("morph.fbx")).unwrap(), None).unwrap();
+    let sk = model.mesh.skeleton.as_ref().unwrap();
+    assert_eq!((sk.joints.len(), sk.morphs.len(), sk.morphs[0].name.as_str(), sk.clips.len(), sk.clips[0].channels[0].what), (0, 1, "tall", 1, 3));
+    let height = |m: &zuri_core::model::Mesh| m.pos.iter().map(|v| v[1]).fold(f32::MIN, f32::max) - m.pos.iter().map(|v| v[1]).fold(f32::MAX, f32::min);
+    let (rest, end) = (zuri_core::model::posed(&model.mesh, 0, 0.0).unwrap(), zuri_core::model::posed(&model.mesh, 0, 2.0).unwrap());
+    assert!((height(&end) / height(&rest) - 1.5).abs() < 1e-3, "2 high to 3: {} to {}", height(&rest), height(&end));
+    let shape = |file: &str, t: f32| -> Vec<bool> {
+        render(&zuri_import::import_file(&assets().join(file)).unwrap(), 128, 128, t).chunks(4).map(|p| p[3] > 128).collect()
+    };
+    // (Blender's glTF has its frame 1 at 1/24 s, its FBX at 0: the GLB a frame later.)
+    for t in [0.0, 0.5, 0.95] {
+        let (fbx, glb) = (shape("morph.fbx", t), shape("morph.glb", t + 1.0 / 24.0));
+        let apart = fbx.iter().zip(&glb).filter(|(a, b)| a != b).count();
+        assert!(apart < 40, "at {t}: {apart} pixels apart");
+    }
 }
 
 #[test]
