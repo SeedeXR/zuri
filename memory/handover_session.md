@@ -5,6 +5,32 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 04:57:16 - Session 5 (continued): CI's Linux page hung in the GPU checks; the page says where; review fixes
+
+**Found.** CI on dfba88d (the tip of fourteen reviewed commits): Linux's headless Chrome page
+gave no result (after four GPU readbacks, by its log); macOS and Windows passed. The GPU checks
+had not run on Linux before (the lite's size stopped the run before them). Main stays at
+890b88d.
+
+**Done.** The page writes what it has so far, and where it is (`reach`), before each GPU
+section, so a hang still says where; the first check prints it. Code review (high), taken: a
+player tries the compositor on a canvas of its own first (`StreamCompositor.supported`), so a
+GPU whose shaders do not link leaves the player's canvas its 2D drawing (the one made on it, not
+ready, is let go); a paused player draws as its context is given back; `setup` makes nothing on a
+lost context, nor where WebGL gives no shader or program; the message where nothing was reached
+says "before the GPU checks". The rule that hosts do not re-implement (AGENTS.md 3): the GPU's
+shading of a paint's place and the blend modes is step 3 of the rendering plan (the GPU shades),
+kept as an exception, written twice with a `ponytail:` note at both and checked against the CPU
+in `browser.mjs`; its way out (the place and the blend given by the runtime) is in the note.
+Ponytail's "the context-loss marker adds nothing" declined: a GPU hang there blocks, never
+reaching `settle`'s message.
+
+**Verified.** `browser.mjs` three times running (the test now draws again after the context is
+given back: the player's own frame then has been shown and cleared). Untested: a paused player's
+frame on its context's return, a GPU whose shaders do not link.
+
+---
+
 ## 2026-12-09 04:12:52 - Session 5 (continued): CI's Linux brotli over the lite's tripwire
 
 CI on 653c557 (the tip of twelve reviewed commits) failed on Linux alone: `zuri-lite.wasm`, the

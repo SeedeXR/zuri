@@ -1348,11 +1348,21 @@ export class ZuriPlayer {
   }
 
   private constructor(readonly canvas: HTMLCanvasElement, readonly file: ZuriFile, readonly instance: Instance, private options: PlayerOptions) {
-    if (options.renderer === 'webgl2' && instance.records) {
+    // (Tried on a canvas of its own first: a canvas with a WebGL2 context has no 2D one.)
+    if (options.renderer === 'webgl2' && instance.records && StreamCompositor.supported()) {
       const gpu = new StreamCompositor(canvas);
       if (gpu.ready) this.gpu = gpu;
-      // (Its context given back: what was drawn is gone, so the next frame is drawn whatever changed.)
-      canvas.addEventListener('webglcontextrestored', () => (this.stale = true), { signal: this.abort.signal });
+      else gpu.dispose();
+      // (Its context given back: what was drawn is gone, so a frame is drawn whatever changed, at
+      // once where the player is paused.)
+      canvas.addEventListener(
+        'webglcontextrestored',
+        () => {
+          this.stale = true;
+          if (!this.playing) this.tick(0);
+        },
+        { signal: this.abort.signal },
+      );
       const argb = options.background === undefined ? 0 : parseColor(options.background);
       const a = (argb >>> 24) / 255;
       this.behind = [((argb >>> 16) & 255) / 255 * a, ((argb >>> 8) & 255) / 255 * a, (argb & 255) / 255 * a, a];

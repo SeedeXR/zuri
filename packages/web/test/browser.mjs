@@ -25,7 +25,7 @@ const server = createServer((request, response) => {
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 const r = await measure(`http://127.0.0.1:${server.address().port}/packages/web/test/browser.html`).finally(() => server.close());
 const check = checker(r);
-check(r.ok, 'the page ran to its end');
+check(r.ok, `the page ran to its end (it got to ${r.reached ?? 'before the GPU checks'}${r.error ? `: ${r.error}` : ''})`);
 check(same(r.buttonSize, [320, 160]), 'canvas backing store follows CSS size');
 check(same(r.buttonIdle, [0x4f, 0x7c, 0xff, 255]), 'button renders its blue');
 check(r.clicks === 1 && r.hover === true, 'pointer events reach listeners (hover, click)');

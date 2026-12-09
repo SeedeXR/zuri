@@ -25,6 +25,11 @@
 
   const dist = '../../../examples/dist/';
   const out = {};
+  // (What the page has so far, and how far it got: a page that never ends, its GPU hung, still says.)
+  const reach = (where) => {
+    out.reached = where;
+    document.getElementById('result').textContent = JSON.stringify(out);
+  };
   // Headless browsers may have no display to drive requestAnimationFrame, so the checks
   // tick the players themselves at 60 steps per second.
   const players = [];
@@ -477,6 +482,7 @@
       ${modes.map((mode, i) => `{ "type": "Shape", "x": ${10 + i * 9.3}, "y": ${20 + (i % 3) * 10}, "blendMode": "${mode}", "children": [
         { "type": "Ellipse", "width": 22, "height": 22 }, { "type": "Fill", "color": "#${['80c020', '2040e0', 'f0a030'][i % 3]}c0" } ] }`).join(', ')} ] } ] }`);
     for (const name of ['badge', 'card', 'hello', 'blends']) {
+      reach(`the GPU drawing ${name}'s stream`);
       const bytes = name === 'blends' ? blends : new Uint8Array(await (await fetch(`${dist}${name}.zur`)).arrayBuffer());
       const inst = runtime.load(bytes).instantiate();
       inst.advance(0);
@@ -496,6 +502,7 @@
         "sliceLeft": 1, "sliceTop": 1, "sliceRight": 1, "sliceBottom": 1 } ] } ] }`);
     out.gpuPlayer = {};
     for (const name of ['badge', 'hello', 'slices']) {
+      reach(`a WebGL2 player of ${name}`);
       const canvas = document.getElementById(`gpu${name}`);
       const src = name === 'slices' ? slices : `${dist}${name}.zur`;
       const player = await ZuriPlayer.create(canvas, { src, renderer: 'webgl2', autoplay: false, background: '#202020' });
@@ -514,6 +521,7 @@
       out.gpuPlayer[name] = [cpu.some((v, i) => i % 4 === 0 && v > 0x60), farthest(gl, w, h, cpu), byCpu];
       // Its context lost and given back, it draws as before.
       if (name === 'badge') {
+        reach("a WebGL2 player's context lost and given back");
         const lose = gl.getExtension('WEBGL_lose_context');
         // (Given back only once the loss has been told, restoreContext before that doing nothing;
         // each in the browser's own time: `settle`, which fails the page, not hangs it.)
@@ -524,6 +532,8 @@
         await settle('the context lost', () => lost);
         lose.restoreContext();
         await settle('the context given back', () => back);
+        // (It drew a frame as it was given back, shown since: drawn again to be read.)
+        player.resize();
         player.tick(0);
         out.gpuPlayer.restored = farthest(gl, w, h, player.instance.render(w, h, { background: '#202020', premultiplied: true }));
       }
