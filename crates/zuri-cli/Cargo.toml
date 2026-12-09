@@ -11,7 +11,7 @@ name = "zuri"
 path = "src/main.rs"
 
 [dependencies]
-zuri-core = { workspace = true, features = ["json", "text", "scripting", "texture3d"] }
+zuri-core = { workspace = true, features = ["json", "text", "scripting", "model3d"] }
 zuri-import = { workspace = true }
 png = "0.18"
 serde_json = "1"

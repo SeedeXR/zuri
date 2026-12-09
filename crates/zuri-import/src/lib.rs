@@ -89,6 +89,27 @@ pub fn import_with(path: &Path, options: Options) -> Result<(String, Vec<String>
                 { "type": "Track", "target": "model", "property": "rotationY", "children": [
                     { "type": "Key", "frame": 0, "value": 0 },
                     { "type": "Key", "frame": 240, "value": 360 } ] } ] } ] } ] });
+    // (Its own animations, each a Zuri one that plays it: its `take`, its `takeTime` along it,
+    // over and over; in place of the turntable. Their names apart, as an artboard's Animations'
+    // must be: a second "Idle" is "Idle 2".)
+    let mut names = std::collections::HashSet::new();
+    let clips: Vec<serde_json::Value> = mesh
+        .skeleton
+        .iter()
+        .flat_map(|sk| &sk.clips)
+        .enumerate()
+        .map(|(i, clip)| {
+            let frames = (clip.duration * 60.0).ceil().max(1.0) as u64;
+            let name = (1..).map(|n| if n == 1 { clip.name.clone() } else { format!("{} {n}", clip.name) }).find(|n| names.insert(n.clone())).unwrap();
+            json!({ "type": "Animation", "name": name, "fps": 60, "duration": frames, "loop": "loop", "children": [
+            { "type": "Track", "target": "model", "property": "take", "children": [ { "type": "Key", "frame": 0, "value": i } ] },
+            { "type": "Track", "target": "model", "property": "takeTime", "children": [
+                { "type": "Key", "frame": 0, "value": 0 }, { "type": "Key", "frame": frames, "value": frames as f64 / 60.0 } ] } ] })
+        })
+        .collect();
+    if !clips.is_empty() {
+        doc["children"][1]["children"].as_array_mut().unwrap().splice(1.., clips);
+    }
     // (Its texture as an ImageAsset of its own, which the host decodes as any other.)
     if let Some(texture) = texture {
         let named = format!("{name} texture");
@@ -224,7 +245,7 @@ pub fn compile(json: &str, base_dir: &Path) -> Result<Vec<zuri_core::format::Raw
         else {
             continue;
         };
-        if let Some(mut mesh) = Some(&*bytes).filter(|b| b.get(4) == Some(&2)).and_then(|b| zuri_core::model::Mesh::parse(b).ok()) {
+        if let Some(mut mesh) = Some(&*bytes).filter(|b| matches!(b.get(4), Some(&2 | &4))).and_then(|b| zuri_core::model::Mesh::parse(b).ok()) {
             mesh.uv.clear();
             *bytes = mesh.to_bytes();
         }

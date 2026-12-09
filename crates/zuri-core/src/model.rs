@@ -5,13 +5,16 @@
 //! only ever reads this one packed layout, so it stays small and has no 3D file parsers.
 //!
 //! ```text
-//! "ZMSH"  u32 version (1 or 2)  u32 vertex_count  u32 index_count
+//! "ZMSH"  u32 layout (1 to 4)  u32 vertex_count  u32 index_count
 //! positions  f32 x 3 per vertex
 //! normals    f32 x 3 per vertex
 //! colors     u8  x 4 per vertex (RGBA, straight alpha)
-//! uvs        f32 x 2 per vertex, version 2 only (texture coordinates: 0..1 across, v down)
+//! uvs        f32 x 2 per vertex, layouts 2 and 4 (texture coordinates: 0..1 across, v down)
 //! indices    u32 per index (triangles)
+//! skeleton   layouts 3 and 4: u32 bytes, then the block `skin.rs` describes
 //! ```
+//!
+//! Layout 1 is a mesh as it always was; 2 adds coordinates, 3 a skeleton, 4 both.
 
 use crate::geom::{Mat, P};
 use crate::Result;
@@ -24,6 +27,8 @@ pub struct Mesh {
     /// Texture coordinates, one a vertex, or none (version 1).
     pub uv: Vec<[f32; 2]>,
     pub idx: Vec<u32>,
+    /// What moves its vertices, and the clips that move it (layouts 3 and 4).
+    pub skeleton: Option<crate::skin::Skeleton>,
 }
 
 const MAX_VERTS: usize = 4_000_000;
@@ -32,12 +37,15 @@ impl Mesh {
     pub fn parse(b: &[u8]) -> Result<Mesh> {
         let word = |i: usize| b.get(i * 4..i * 4 + 4).map(|s| u32::from_le_bytes(s.try_into().unwrap()));
         let version = word(1).unwrap_or(0);
-        if b.get(..4) != Some(b"ZMSH") || !(1..=2).contains(&version) {
-            bail!("mesh data is not a version 1 or 2 ZMSH block");
+        if b.get(..4) != Some(b"ZMSH") || !(1..=4).contains(&version) {
+            bail!("mesh data is not a ZMSH block of layout 1 to 4");
         }
         let (vc, ic) = (word(2).unwrap_or(0) as usize, word(3).unwrap_or(0) as usize);
-        let uvs = if version == 2 { vc * 8 } else { 0 };
-        if vc > MAX_VERTS || ic > MAX_VERTS * 3 || ic % 3 != 0 || b.len() != 16 + vc * 28 + uvs + ic * 4 {
+        let uvs = if version % 2 == 0 { vc * 8 } else { 0 };
+        let end = 16 + vc * 28 + uvs + ic * 4;
+        // (A skeleton's block after the indices, its length first.)
+        let whole = if version >= 3 { word(end / 4).map_or(usize::MAX, |n| (end + 4).saturating_add(n as usize)) } else { end };
+        if vc > MAX_VERTS || ic > MAX_VERTS * 3 || ic % 3 != 0 || b.len() != whole {
             bail!("mesh data is truncated or has inconsistent counts");
         }
         let f = |off: usize| f32::from_le_bytes(b[off..off + 4].try_into().unwrap());
@@ -49,11 +57,16 @@ impl Mesh {
             nrm: (0..vc).map(|i| vec3(np, i)).collect(),
             col: (0..vc).map(|i| b[nc + i * 4..nc + i * 4 + 4].try_into().unwrap()).collect(),
             // (Read where a texture paints them: the lite wasm only steps over them.)
-            #[cfg(feature = "texture3d")]
-            uv: (0..vc * (version as usize - 1)).map(|i| [f(nu + i * 8), f(nu + i * 8 + 4)]).collect(),
-            #[cfg(not(feature = "texture3d"))]
+            #[cfg(feature = "model3d")]
+            uv: (0..vc * ((version as usize + 1) % 2)).map(|i| [f(nu + i * 8), f(nu + i * 8 + 4)]).collect(),
+            #[cfg(not(feature = "model3d"))]
             uv: Vec::new(),
             idx: (0..ic).map(|i| u32::from_le_bytes(b[ni + i * 4..ni + i * 4 + 4].try_into().unwrap())).collect(),
+            // (Read where it poses the mesh: the lite wasm steps over it, the mesh at rest.)
+            #[cfg(feature = "model3d")]
+            skeleton: (version >= 3).then(|| crate::skin::Skeleton::decode(&b[end + 4..], vc)).transpose()?,
+            #[cfg(not(feature = "model3d"))]
+            skeleton: None,
         };
         if mesh.idx.iter().any(|i| *i as usize >= vc) {
             bail!("mesh index out of range");
@@ -66,8 +79,8 @@ impl Mesh {
 
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = b"ZMSH".to_vec();
-        // (Version 2 only with texture coordinates: a mesh without is as it always was.)
-        let version = if self.uv.is_empty() { 1 } else { 2 };
+        // (Layout 1 for a mesh of neither coordinates nor a skeleton: as it always was.)
+        let version = 1 + u32::from(!self.uv.is_empty()) + 2 * u32::from(self.skeleton.is_some());
         for w in [version, self.pos.len() as u32, self.idx.len() as u32] {
             out.extend_from_slice(&w.to_le_bytes());
         }
@@ -82,6 +95,9 @@ impl Mesh {
         }
         for i in &self.idx {
             out.extend_from_slice(&i.to_le_bytes());
+        }
+        if let Some(sk) = &self.skeleton {
+            sk.encode(&mut out);
         }
         out
     }
@@ -112,25 +128,51 @@ impl Mesh {
         if self.uv.len() != n {
             self.uv.clear();
         }
+        // (Framed to hold it in every pose of its clips too, sampled, and at rest: so that none
+        // leaves its viewport, nor passes the camera.)
+        #[cfg(feature = "model3d")]
+        let poses: Vec<[f32; 3]> = self
+            .skeleton
+            .iter()
+            .flat_map(|sk| {
+                (0..=sk.clips.len()).flat_map(move |c| (0..=8).map(move |k| (c, sk.clips.get(c).map_or(0.0, |clip| clip.duration * k as f32 / 8.0))))
+            })
+            .filter_map(|(c, t)| posed(self, c, t))
+            .flat_map(|m| m.pos)
+            .collect();
+        #[cfg(not(feature = "model3d"))]
+        let poses: Vec<[f32; 3]> = Vec::new();
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-        for v in &self.pos {
+        for v in self.pos.iter().chain(&poses) {
             for k in 0..3 {
                 lo[k] = lo[k].min(v[k]);
                 hi[k] = hi[k].max(v[k]);
             }
         }
         let center = [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, (lo[2] + hi[2]) * 0.5];
-        let radius = self.pos.iter().map(|v| sub(*v, center).iter().map(|c| c * c).sum::<f32>()).fold(0.0, f32::max).sqrt();
+        let radius = self.pos.iter().chain(&poses).map(|v| sub(*v, center).iter().map(|c| c * c).sum::<f32>()).fold(0.0, f32::max).sqrt();
         let s = if radius > 1e-20 { 1.0 / radius } else { 1.0 };
         for v in &mut self.pos {
             *v = sub(*v, center).map(|c| c * s);
+        }
+        // A skeleton moves the vertices where they are now: framed the same way (what hangs
+        // the joints, after; what binds a vertex to them, before it, undone), the rest the same.
+        if let Some(sk) = &mut self.skeleton {
+            let frame = [s, 0.0, 0.0, 0.0, 0.0, s, 0.0, 0.0, 0.0, 0.0, s, 0.0, -center[0] * s, -center[1] * s, -center[2] * s, 1.0];
+            let unframe = [1.0 / s, 0.0, 0.0, 0.0, 0.0, 1.0 / s, 0.0, 0.0, 0.0, 0.0, 1.0 / s, 0.0, center[0], center[1], center[2], 1.0];
+            for j in &mut sk.joints {
+                if j.parent == u32::MAX {
+                    j.base = crate::skin::mul(&frame, &j.base);
+                }
+                j.inverse_bind = crate::skin::mul(&j.inverse_bind, &unframe);
+            }
         }
     }
 }
 
 /// The texture's straight color (0..255) at `u, v` (0..1 across, v down; it repeats past them),
 /// mixed from the four pixels nearest, as glTF's default sampler.
-#[cfg(feature = "texture3d")]
+#[cfg(feature = "model3d")]
 fn sample(t: &crate::file::Image, u: f32, v: f32) -> [f32; 4] {
     let (w, h) = (t.w as i64, t.h as i64);
     // (Wrapped first: a place far out is a whole number of textures away, and no overflow.)
@@ -156,6 +198,30 @@ fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
+/// The mesh as its skeleton has it `time` seconds into its clip `clip` (its joints at rest where
+/// the clip is not one of its own), or none for a mesh without a skeleton.
+// ponytail: the mesh copied each frame it is drawn; its positions and normals alone into the
+// rasterizer if skinned meshes show in a profile.
+#[cfg(feature = "model3d")]
+pub fn posed(mesh: &Mesh, clip: usize, time: f32) -> Option<Mesh> {
+    let sk = mesh.skeleton.as_ref().filter(|sk| sk.skin.len() == mesh.pos.len())?;
+    let pose = sk.pose(clip, time);
+    let mut out = Mesh { skeleton: None, ..mesh.clone() };
+    for (i, (joints, weights)) in sk.skin.iter().enumerate() {
+        let m: crate::skin::M4 = std::array::from_fn(|e| joints.iter().zip(weights).map(|(j, w)| pose[*j as usize][e] * w).sum());
+        let p = mesh.pos[i];
+        out.pos[i] = std::array::from_fn(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]);
+        // ponytail: normals by the joints' matrix itself, right for turns and even scales; under a
+        // joint scaled unevenly they lean (its inverse transpose, if a file shows it).
+        if let Some(n) = mesh.nrm.get(i) {
+            let v: [f32; 3] = std::array::from_fn(|r| m[r] * n[0] + m[4 + r] * n[1] + m[8 + r] * n[2]);
+            let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            out.nrm[i] = if len > 1e-20 { v.map(|c| c / len) } else { *n };
+        }
+    }
+    Some(out)
+}
+
 /// A rendered model: premultiplied RGBA8, `w` x `h`, top-left at device pixel `x, y`.
 pub struct Rendered {
     pub x: i32,
@@ -168,7 +234,7 @@ pub struct Rendered {
 /// Render `mesh` into a `vw` x `vh` viewport centered on the node origin.
 /// `rot` is pitch / yaw / roll in degrees, `m` maps node space to device pixels and
 /// `scissor` bounds the output. `texture` (premultiplied, as a decoded image): what the mesh is
-/// painted with by its texture coordinates, times its lit colors (with the `texture3d`
+/// painted with by its texture coordinates, times its lit colors (with the `model3d`
 /// feature; without, the colors alone).
 #[allow(clippy::too_many_arguments)]
 pub fn render(mesh: &Mesh, rot: [f32; 3], fov: f32, vw: f32, vh: f32, m: &Mat, scissor: [i32; 4], texture: Option<&crate::file::Image>) -> Option<Rendered> {
@@ -196,7 +262,8 @@ pub fn render(mesh: &Mesh, rot: [f32; 3], fov: f32, vw: f32, vh: f32, m: &Mat, s
         .zip(&mesh.col)
         .map(|((pos, nrm), col)| {
             let (v, n) = (rotate(*pos), rotate(*nrm));
-            let depth = (dist - v[2]).max(1e-3);
+            // (A vertex at or behind the camera: none, and its triangles are left out below.)
+            let depth = if dist - v[2] > 1e-3 { dist - v[2] } else { f32::NAN };
             let dev = m.apply(P { x: focal * v[0] / depth * half, y: -focal * v[1] / depth * half });
             let light = 0.32 + 0.78 * (n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]).max(0.0);
             let ch = |c: u8| (c as f32 * light).min(255.0);
@@ -221,11 +288,14 @@ pub fn render(mesh: &Mesh, rot: [f32; 3], fov: f32, vw: f32, vh: f32, m: &Mat, s
     let mut color = vec![[0u8; 4]; sw * sh];
     let mut zbuf = vec![f32::MAX; sw * sh];
     // (A texture paints only a mesh with coordinates; a decoded image is whole, `File::set_image`.)
-    #[cfg(feature = "texture3d")]
+    #[cfg(feature = "model3d")]
     let texture = texture.filter(|t| mesh.uv.len() == mesh.pos.len() && t.w > 0 && t.h > 0);
 
     for tri in mesh.idx.as_chunks::<3>().0 {
         let [(a, ca), (b, cb), (c, cc)] = [verts[tri[0] as usize], verts[tri[1] as usize], verts[tri[2] as usize]];
+        if a[2].is_nan() || b[2].is_nan() || c[2].is_nan() {
+            continue;
+        }
         // Supersampled buffer coordinates.
         let to = |v: [f32; 3]| ((v[0] - x0 as f32) * SS as f32, (v[1] - y0 as f32) * SS as f32);
         let ((ax, ay), (bx, by), (cx, cy)) = (to(a), to(b), to(c));
@@ -270,7 +340,7 @@ pub fn render(mesh: &Mesh, rot: [f32; 3], fov: f32, vw: f32, vh: f32, m: &Mat, s
                 if z < zbuf[i] {
                     zbuf[i] = z;
                     let lit: [f32; 4] = std::array::from_fn(|k| w0 * ca[k] + w1 * cb[k] + w2 * cc[k]);
-                    #[cfg(feature = "texture3d")]
+                    #[cfg(feature = "model3d")]
                     let lit = match texture {
                         Some(t) => {
                             // The texture's place, perspective-correct: each corner's weight over its depth.
@@ -282,7 +352,7 @@ pub fn render(mesh: &Mesh, rot: [f32; 3], fov: f32, vw: f32, vh: f32, m: &Mat, s
                         }
                         None => lit,
                     };
-                    #[cfg(not(feature = "texture3d"))]
+                    #[cfg(not(feature = "model3d"))]
                     let _ = texture;
                     color[i] = lit.map(|v| (v + 0.5) as u8);
                 }
@@ -319,6 +389,7 @@ mod tests {
             col: vec![[255, 80, 40, 255]; 4],
             uv: vec![],
             idx: vec![0, 1, 2, 0, 2, 3, 0, 3, 1, 1, 3, 2],
+            skeleton: None,
         };
         m.finish();
         m
@@ -344,7 +415,7 @@ mod tests {
         m.uv = vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.5, 0.25]];
         let b = m.to_bytes();
         // (A build without textures steps over them: the rest as it was.)
-        #[cfg(not(feature = "texture3d"))]
+        #[cfg(not(feature = "model3d"))]
         m.uv.clear();
         assert_eq!((b[4], Mesh::parse(&b).unwrap()), (2, m));
         assert!(Mesh::parse(&b[..b.len() - 4]).is_err());
@@ -352,7 +423,7 @@ mod tests {
 
     /// A square facing the viewer, painted with a 2 x 2 texture by its corners' coordinates
     /// (v down): each pixel of the texture in its own quarter, lit as its colors are.
-    #[cfg(feature = "texture3d")]
+    #[cfg(feature = "model3d")]
     #[test]
     fn a_texture_paints_the_mesh_by_its_coordinates() {
         let mut square = Mesh {
@@ -361,6 +432,7 @@ mod tests {
             col: vec![[255; 4]; 4],
             uv: vec![[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
             idx: vec![0, 1, 2, 0, 2, 3],
+            skeleton: None,
         };
         square.finish();
         // Red, blue on top; green, white below (premultiplied, as a decoded image).
@@ -378,6 +450,97 @@ mod tests {
         // (Coordinates far out are whole textures away: drawn, as by those near.)
         square.uv = vec![[1e30, -1e30]; 4];
         assert!(render(&square, [0.0; 3], 35.0, 200.0, 200.0, &Mat::trs(100.0, 100.0, 0.0, 1.0, 1.0), [0, 0, 200, 200], Some(&texture)).is_some());
+    }
+
+    /// A bar up the y axis, its lower half on joint 0 (at the origin), its upper half on joint 1
+    /// (2 up, joint 0's child), and a clip that turns joint 1 a quarter about z in a second.
+    #[cfg(feature = "model3d")]
+    fn bar() -> Mesh {
+        use crate::skin::{Channel, Clip, Joint, Skeleton, IDENTITY};
+        let rest = |y: f32| [0.0, y, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+        let below = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -2.0, 0.0, 1.0];
+        let quarter = std::f32::consts::FRAC_1_SQRT_2;
+        Mesh {
+            pos: vec![[0.0, 0.0, 0.0], [0.1, 1.0, 0.0], [0.0, 2.0, 0.0], [0.0, 3.0, 0.1]],
+            nrm: vec![[0.0, 0.0, 1.0]; 4],
+            col: vec![[255; 4]; 4],
+            uv: vec![],
+            idx: vec![0, 1, 2, 1, 2, 3],
+            skeleton: Some(Skeleton {
+                joints: vec![
+                    Joint { parent: u32::MAX, base: IDENTITY, rest: rest(0.0), inverse_bind: IDENTITY },
+                    Joint { parent: 0, base: IDENTITY, rest: rest(2.0), inverse_bind: below },
+                ],
+                skin: vec![
+                    ([0, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]),
+                    ([0, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]),
+                    ([1, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]),
+                    ([1, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]),
+                ],
+                clips: vec![Clip {
+                    name: "bend".into(),
+                    duration: 1.0,
+                    channels: vec![Channel {
+                        joint: 1,
+                        what: 1,
+                        steps: false,
+                        times: vec![0.0, 1.0],
+                        values: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, quarter, quarter],
+                    }],
+                }],
+            }),
+        }
+    }
+
+    #[cfg(feature = "model3d")]
+    #[test]
+    fn a_skeleton_poses_its_vertices_by_its_clip() {
+        let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4);
+        let mut m = bar();
+        // At rest, as bound; at the clip's end the tip (0, 3, 0.1) turned a quarter about joint 1.
+        assert!(close(posed(&m, 0, 0.0).unwrap().pos[3], [0.0, 3.0, 0.1]));
+        assert!(close(posed(&m, 0, 1.0).unwrap().pos[3], [-1.0, 2.0, 0.1]));
+        assert!(close(posed(&m, 0, 9.0).unwrap().pos[3], [-1.0, 2.0, 0.1]), "held at its end");
+        assert!(close(posed(&m, 7, 1.0).unwrap().pos[3], [0.0, 3.0, 0.1]), "a clip it does not have: at rest");
+        // Framed to the unit sphere (its poses too), the posed mesh is framed the same way: the
+        // same pose, scaled, and inside it.
+        let (bent, rest) = (posed(&m, 0, 1.0).unwrap().pos, m.pos.clone());
+        m.finish();
+        let length = |a: [f32; 3], b: [f32; 3]| sub(a, b).iter().map(|c| c * c).sum::<f32>().sqrt();
+        let s = length(m.pos[0], m.pos[2]) / length(rest[0], rest[2]);
+        let after = posed(&m, 0, 1.0).unwrap().pos;
+        for i in 1..4 {
+            assert!(close(sub(after[i], after[0]), sub(bent[i], bent[0]).map(|c| c * s)), "{after:?}");
+        }
+        assert!(after.iter().chain(&m.pos).all(|v| length(*v, [0.0; 3]) <= 1.0 + 1e-4), "{after:?}");
+        // A clip that carries it far (5 along z) is framed to hold that too.
+        let mut far = bar();
+        let clip = &mut far.skeleton.as_mut().unwrap().clips[0];
+        clip.channels.push(crate::skin::Channel { joint: 0, what: 0, steps: false, times: vec![0.0, 1.0], values: vec![0.0, 0.0, 0.0, 0.0, 0.0, 5.0] });
+        far.finish();
+        assert!(posed(&far, 0, 1.0).unwrap().pos.iter().all(|v| length(*v, [0.0; 3]) <= 1.0 + 1e-4));
+        // Its bytes, layout 3, and back; one cut short or with a joint it does not have refused.
+        let b = m.to_bytes();
+        assert_eq!((b[4], Mesh::parse(&b).unwrap()), (3, m.clone()));
+        assert!(Mesh::parse(&b[..b.len() - 4]).is_err());
+        let mut bad = m.clone();
+        bad.skeleton.as_mut().unwrap().skin[0].0[0] = 2;
+        assert!(Mesh::parse(&bad.to_bytes()).is_err());
+    }
+
+    /// A triangle with a corner past the camera is left out, not drawn from where that corner
+    /// would be on the far side of it (across the whole view).
+    #[test]
+    fn a_triangle_past_the_camera_is_left_out() {
+        let m = Mesh {
+            pos: vec![[-0.5, -0.5, 0.0], [0.5, -0.5, 0.0], [0.0, 0.5, 10.0]],
+            nrm: vec![[0.0, 0.0, 1.0]; 3],
+            col: vec![[255; 4]; 3],
+            idx: vec![0, 1, 2],
+            ..Mesh::default()
+        };
+        let r = render(&m, [0.0; 3], 35.0, 100.0, 100.0, &Mat::trs(50.0, 50.0, 0.0, 1.0, 1.0), [0, 0, 100, 100], None);
+        assert!(r.is_none_or(|r| r.px.chunks(4).all(|p| p[3] == 0)));
     }
 
     #[test]
@@ -411,6 +574,7 @@ mod tests {
             col: vec![[255; 4]; 4],
             uv: vec![],
             idx: vec![0, 1, 2, 0, 2, 3],
+            skeleton: None,
         };
         square.finish();
         for at in [200.0, 200.25] {

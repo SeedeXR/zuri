@@ -5,6 +5,51 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-10 00:22:10 - Session 5 (continued): skinned glTF models and their animations
+
+**Done.**
+- `skin.rs` (new): a mesh's skeleton: joints (parent before child, a `base` where one with no
+  parent joint hangs, rest TRS, inverse bind), each vertex's four joints and weights, clips of
+  translation / rotation / scale channels (steps or straight; a rotation the short way round,
+  normalized). `pose(clip, time)` gives each joint's matrix; a clip's time is held at its ends.
+- The packed mesh's layouts (`model.rs`): 1 as ever, 2 + coordinates, 3 + skeleton, 4 both; the
+  skeleton block after the indices, its length first, so the lite steps over it.
+- `finish` frames a skinned mesh by every clip's poses too (9 a clip, sampled) and at rest, and
+  folds that framing into the skeleton (a root's base after, each inverse bind before): posed, the
+  mesh stays in its sphere. `posed()` skins positions and normals (ponytail notes: the mesh copied a
+  frame; normals by the joints' matrix, not its inverse transpose). A triangle with a corner at or
+  behind the camera is left out (every build; was drawn across the view).
+- Model `take` (237, which clip) and `takeTime` (238, seconds): `draw.rs` poses the mesh by them.
+  (`clip` was taken: Clip's.) Core feature `texture3d` renamed `model3d`: textures and skins.
+- glTF importer: the file's first skinned mesh's skin (`skeleton()`): joints ordered by depth,
+  rest from `decomposed()`, inverse binds, weights adding to 1; meshes not on it on one joint more
+  that never moves; the file's animations of its joints as clips (a cubic spline's keys by their
+  values; morph weights left out). One that cannot be (4096 joints or more, a number not finite)
+  comes in at rest with a note. `zuri import` writes a Zuri Animation a clip (names apart: "bend 2")
+  keying `take` and `takeTime`, in place of the turntable. `gltf`'s `names` feature on;
+  zuri-import's zuri-core with `model3d` (its compile pass keeps a skeleton through a parse; strips
+  unused coordinates of layout 4 too).
+- Lite 99,198 brotli (from 99,023): `LITE_LIMIT` raised to 99,500 (per the owner's rule; Linux about
+  134 more).
+
+**Verified.** `verify.sh`. `model.rs: a_skeleton_poses_its_vertices_by_its_clip` (the tip turned a
+quarter; held at the end; no such clip at rest; framed the same, inside the sphere, a far clip
+too; layout 3 bytes and back; a bad joint refused), `a_triangle_past_the_camera_is_left_out`;
+`import.rs: a_skinned_gltf_comes_in_with_its_animation` (skeleton, two clips, a step one, posed,
+"bend 2", drawn it moves, a NaN skin at rest with a note). Mutations, each failed: the framing fold
+off; clips not posing; pose framing off (the far clip); the near plane clamped as before.
+
+**Reviews.** Ponytail (7): the parse's nested option, `descendants`, `flat` (`as_flattened`), the
+identity twice, a clip name's padding, the keyless arms (`decode` refuses none), `splice`: done.
+Code review (5 important, 5 nits): recursion over the scene (stack overflow); clips of one name;
+poses out of the sphere and past the camera; numbers not finite failing a file's load; 4096 joints
+failing the import; layout 4's unused coordinates; a skeleton without its skin; normals under uneven
+scale (a ponytail note); the module doc; the trail: all done as above.
+
+**Next.** FBX skins and animations; then GPU model rendering (Milestone 3's 3D line).
+
+---
+
 ## 2026-12-09 23:16:48 - Session 5 (continued): 3D models painted with a texture
 
 **Done.**

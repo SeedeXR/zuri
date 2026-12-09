@@ -4,7 +4,8 @@
 //! per-vertex position, normal, color and texture coordinates (where the source has them for
 //! every corner), and bring the texture its materials are painted with (its encoded image): one
 //! texture a model, so one whose materials are painted with more than one, or some with none,
-//! comes in without it, and says so. Skinning and animation are not imported.
+//! comes in without it, and says so. A glTF's first skin comes in as the mesh's skeleton, with
+//! the file's animations of its joints as clips; FBX's skins and animations do not.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -12,6 +13,7 @@ use zuri_core::model::Mesh;
 use zuri_core::{Error, Result};
 
 const GREY: [u8; 4] = [200, 200, 200, 255];
+const IDENTITY4: Mat4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
 
 fn color(rgba: [f32; 4]) -> [u8; 4] {
     rgba.map(|c| (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)
@@ -49,16 +51,21 @@ fn done(mesh: Mesh, painted: &[Option<String>], read: impl Fn(&str) -> Option<Ve
     };
     let has_normals = mesh.nrm.len() == mesh.pos.len();
     let has_uv = mesh.uv.len() == mesh.pos.len();
-    let mut out = Mesh::default();
-    // Key: bit patterns of position, normal and texture coordinates, plus color.
-    type Vertex = ([u32; 3], [u32; 3], [u32; 2], [u8; 4]);
+    let skin = mesh.skeleton.as_ref().map(|sk| &sk.skin).filter(|skin| skin.len() == mesh.pos.len());
+    // (A skeleton without each vertex's joints moves nothing: left out.)
+    let mut out =
+        Mesh { skeleton: mesh.skeleton.clone().filter(|_| skin.is_some()).map(|sk| zuri_core::skin::Skeleton { skin: Vec::new(), ..sk }), ..Mesh::default() };
+    // Key: bit patterns of position, normal, texture coordinates and skin, plus color.
+    type Vertex = ([u32; 3], [u32; 3], [u32; 2], [u16; 4], [u32; 4], [u8; 4]);
     let mut seen: HashMap<Vertex, u32> = HashMap::new();
     for i in &mesh.idx {
         let i = *i as usize;
         let (pos, nrm, col) = (mesh.pos[i], if has_normals { mesh.nrm[i] } else { [0.0; 3] }, mesh.col.get(i).copied().unwrap_or(GREY));
         let uv = if has_uv { mesh.uv[i] } else { [0.0; 2] };
+        let bound = skin.map_or(([0; 4], [0.0; 4]), |skin| skin[i]);
         let next = out.pos.len() as u32;
-        out.idx.push(*seen.entry((pos.map(f32::to_bits), nrm.map(f32::to_bits), uv.map(f32::to_bits), col)).or_insert_with(|| {
+        let key = (pos.map(f32::to_bits), nrm.map(f32::to_bits), uv.map(f32::to_bits), bound.0, bound.1.map(f32::to_bits), col);
+        out.idx.push(*seen.entry(key).or_insert_with(|| {
             out.pos.push(pos);
             if has_normals {
                 out.nrm.push(nrm);
@@ -66,6 +73,9 @@ fn done(mesh: Mesh, painted: &[Option<String>], read: impl Fn(&str) -> Option<Ve
             out.col.push(col);
             if has_uv {
                 out.uv.push(uv);
+            }
+            if let Some(sk) = out.skeleton.as_mut() {
+                sk.skin.push(bound);
             }
             next
         }));
@@ -258,12 +268,22 @@ pub fn gltf(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
     let mut painted = Vec::new();
     let mut uvs_complete = true;
     let scene = file.document.default_scene().or_else(|| file.document.scenes().next());
-    let mut stack: Vec<(gltf::Node, Mat4)> =
-        scene.iter().flat_map(|s| s.nodes()).map(|n| (n, [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]])).collect();
+    // The skin its first skinned mesh has: its meshes' vertices on it (each vertex's joints in
+    // the skin's own order), the rest's on none; every node's place at rest and its parent.
+    let skin = file.document.nodes().find_map(|n| n.mesh().and(n.skin()));
+    let mut bound: Vec<Option<([u16; 4], [f32; 4])>> = Vec::new();
+    let mut worlds: HashMap<usize, Mat4> = HashMap::new();
+    let mut parents: HashMap<usize, usize> = HashMap::new();
+    let mut stack: Vec<(gltf::Node, Mat4)> = scene.iter().flat_map(|s| s.nodes()).map(|n| (n, IDENTITY4)).collect();
     while let Some((node, parent)) = stack.pop() {
         let world = mat_mul(&parent, &node.transform().matrix());
+        worlds.insert(node.index(), world);
+        parents.extend(node.children().map(|c| (c.index(), node.index())));
         stack.extend(node.children().map(|c| (c, world)));
         let Some(m) = node.mesh() else { continue };
+        // (A skinned mesh is where its skin puts it: its node's own place is not used.)
+        let skinned = skin.as_ref().is_some_and(|skin| node.skin().is_some_and(|s| s.index() == skin.index()));
+        let world = if skinned { IDENTITY4 } else { world };
         for prim in m.primitives().filter(|p| p.mode() == gltf::mesh::Mode::Triangles) {
             let reader = prim.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
             let Some(positions) = reader.read_positions() else { continue };
@@ -291,7 +311,10 @@ pub fn gltf(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
                     part.nrm
                 }
             };
+            let joints: Option<Vec<[u16; 4]>> = reader.read_joints(0).filter(|_| skinned).map(|j| j.into_u16().collect());
+            let weights: Option<Vec<[f32; 4]>> = reader.read_weights(0).filter(|_| skinned).map(|w| w.into_f32().collect());
             for (i, p) in positions.iter().enumerate() {
+                bound.push(joints.as_ref().zip(weights.as_ref()).and_then(|(j, w)| Some((*j.get(i)?, *w.get(i)?))));
                 mesh.pos.push(point(&world, *p));
                 mesh.nrm.push(direction(&world, normals.get(i).copied().unwrap_or([0.0, 0.0, 1.0])));
                 let c = colors.as_ref().and_then(|c| c.get(i)).copied().unwrap_or([1.0; 4]);
@@ -305,6 +328,13 @@ pub fn gltf(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
     if !uvs_complete {
         mesh.uv.clear();
     }
+    let mut notes = Vec::new();
+    if let Some(skin) = skin.filter(|_| bound.iter().any(Option::is_some)) {
+        match skeleton(&file.document, &skin, &buffers, &bound, &worlds, &parents) {
+            Ok(sk) => mesh.skeleton = Some(sk),
+            Err(why) => notes.push(format!("glTF: {why}: it comes in at rest, without its skin")),
+        }
+    }
     let read = |index: &str| -> Option<Vec<u8>> {
         let texture = file.document.textures().nth(index.parse().ok()?)?;
         match texture.source().source() {
@@ -315,7 +345,113 @@ pub fn gltf(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
             },
         }
     };
-    done(mesh, &painted, read, "glTF")
+    let mut model = done(mesh, &painted, read, "glTF")?;
+    model.notes.extend(notes);
+    Ok(model)
+}
+
+/// Column after column, as one array (`zuri_core::skin`'s order).
+fn flat(m: &Mat4) -> zuri_core::skin::M4 {
+    m.as_flattened().try_into().unwrap()
+}
+
+/// A glTF skin as Zuri's skeleton: its joints, parents first (one whose parent is no joint hangs
+/// where that parent is at rest); each vertex's joints (`bound`, in the skin's order: none, one
+/// joint more that never moves, for a mesh not on it) and weights; the file's animations of its
+/// joints as clips (a cubic spline's keys by their values: what is between them, straight).
+/// Why not, where it cannot be one: past the joints a skeleton holds, or a number not finite.
+fn skeleton(
+    document: &gltf::Document,
+    skin: &gltf::Skin,
+    buffers: &[Vec<u8>],
+    bound: &[Option<([u16; 4], [f32; 4])>],
+    worlds: &HashMap<usize, Mat4>,
+    parents: &HashMap<usize, usize>,
+) -> std::result::Result<zuri_core::skin::Skeleton, String> {
+    use zuri_core::skin::{Channel, Clip, Joint, Skeleton, IDENTITY};
+    let nodes: Vec<gltf::Node> = skin.joints().collect();
+    if nodes.len() >= 4096 {
+        return Err("its skin has more than 4095 joints".into());
+    }
+    let depth = |mut n: usize| {
+        let mut d = 0;
+        while let Some(p) = parents.get(&n) {
+            (n, d) = (*p, d + 1);
+        }
+        d
+    };
+    let mut order: Vec<usize> = (0..nodes.len()).collect();
+    order.sort_by_key(|i| depth(nodes[*i].index()));
+    let ours: HashMap<usize, u32> = order.iter().enumerate().map(|(o, i)| (nodes[*i].index(), o as u32)).collect();
+    let inverse: Vec<Mat4> = skin.reader(|b| buffers.get(b.index()).map(Vec::as_slice)).read_inverse_bind_matrices().map(|m| m.collect()).unwrap_or_default();
+    let mut sk = Skeleton::default();
+    for i in &order {
+        let node = &nodes[*i];
+        let parent = parents.get(&node.index());
+        let (t, r, s) = node.transform().decomposed();
+        sk.joints.push(Joint {
+            parent: parent.and_then(|p| ours.get(p)).copied().unwrap_or(u32::MAX),
+            base: parent.filter(|p| !ours.contains_key(p)).and_then(|p| worlds.get(p)).map_or(IDENTITY, flat),
+            rest: [t[0], t[1], t[2], r[0], r[1], r[2], r[3], s[0], s[1], s[2]],
+            inverse_bind: inverse.get(*i).map_or(IDENTITY, flat),
+        });
+    }
+    let still = sk.joints.len() as u16;
+    if bound.iter().any(Option::is_none) {
+        sk.joints.push(Joint { parent: u32::MAX, base: IDENTITY, rest: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], inverse_bind: IDENTITY });
+    }
+    // (Each vertex's joints as ours, its weights adding up to 1.)
+    sk.skin = bound
+        .iter()
+        .map(|b| match b {
+            Some((joints, weights)) => {
+                let sum: f32 = weights.iter().sum();
+                let joints = joints.map(|j| nodes.get(j as usize).and_then(|n| ours.get(&n.index())).copied().unwrap_or(0) as u16);
+                if sum > 0.0 {
+                    (joints, weights.map(|w| w / sum))
+                } else {
+                    (joints, [1.0, 0.0, 0.0, 0.0])
+                }
+            }
+            None => ([still, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]),
+        })
+        .collect();
+    for (a, animation) in document.animations().enumerate() {
+        let mut clip = Clip { name: animation.name().map_or_else(|| format!("clip {}", a + 1), String::from), duration: 0.0, channels: Vec::new() };
+        for channel in animation.channels() {
+            let Some(joint) = ours.get(&channel.target().node().index()) else { continue };
+            let reader = channel.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
+            let (Some(times), Some(outputs)) = (reader.read_inputs(), reader.read_outputs()) else { continue };
+            let times: Vec<f32> = times.collect();
+            let (what, values): (u8, Vec<f32>) = match outputs {
+                gltf::animation::util::ReadOutputs::Translations(t) => (0, t.flatten().collect()),
+                gltf::animation::util::ReadOutputs::Rotations(r) => (1, r.into_f32().flatten().collect()),
+                gltf::animation::util::ReadOutputs::Scales(s) => (2, s.flatten().collect()),
+                gltf::animation::util::ReadOutputs::MorphTargetWeights(_) => continue,
+            };
+            let size = if what == 1 { 4 } else { 3 };
+            let interpolation = channel.sampler().interpolation();
+            // (A cubic spline's key is its in-tangent, value, out-tangent: the value.)
+            let values: Vec<f32> = if interpolation == gltf::animation::Interpolation::CubicSpline {
+                values.chunks(size * 3).flat_map(|key| key.get(size..size * 2).unwrap_or_default().to_vec()).collect()
+            } else {
+                values
+            };
+            if times.is_empty() || values.len() != times.len() * size || times.iter().chain(&values).any(|v| !v.is_finite()) {
+                continue;
+            }
+            clip.duration = clip.duration.max(times.iter().copied().fold(0.0, f32::max));
+            clip.channels.push(Channel { joint: *joint, what, steps: interpolation == gltf::animation::Interpolation::Step, times, values });
+        }
+        if !clip.channels.is_empty() {
+            sk.clips.push(clip);
+        }
+    }
+    let numbers = sk.joints.iter().flat_map(|j| j.base.iter().chain(&j.rest).chain(&j.inverse_bind)).chain(sk.skin.iter().flat_map(|s| &s.1));
+    if numbers.clone().any(|v| !v.is_finite()) {
+        return Err("its skin has a number that is not finite".into());
+    }
+    Ok(sk)
 }
 
 /// FBX (binary or ASCII, any version ufbx reads), and its base color (or diffuse) texture:

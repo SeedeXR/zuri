@@ -57,6 +57,7 @@ pub mod raster;
 pub mod schema;
 #[cfg(scripts)]
 pub mod script;
+pub mod skin;
 #[cfg(feature = "text")]
 pub mod text;
 

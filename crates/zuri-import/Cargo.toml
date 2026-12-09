@@ -8,10 +8,10 @@ repository.workspace = true
 
 [dependencies]
 # (Scripting, so a scene's scripts are compiled, and checked, as it is built.)
-zuri-core = { workspace = true, features = ["json", "text", "scripting"] }
+zuri-core = { workspace = true, features = ["json", "text", "scripting", "model3d"] }
 serde_json = "1"
 naga = { version = "30", default-features = false, features = ["wgsl-in", "glsl-out", "hlsl-out"] }
-gltf = { version = "1.4", default-features = false, features = ["utils"] }
+gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
 ufbx = "0.11"
 usvg = { version = "0.50", default-features = false }
 ttf-parser = { workspace = true }
@@ -23,4 +23,4 @@ miniz_oxide = "0.8"
 
 [dev-dependencies]
 # The font test draws text; the texture test paints a model.
-zuri-core = { workspace = true, features = ["text", "texture3d"] }
+zuri-core = { workspace = true, features = ["text", "model3d"] }

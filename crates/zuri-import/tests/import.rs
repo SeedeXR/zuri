@@ -155,6 +155,77 @@ fn an_obj_texture_comes_in_from_the_material_its_faces_use() {
     assert_eq!((version(r#", "texture": "wood""#), version("")), (2, 1));
 }
 
+/// A skinned glTF: a bar up y, its lower half on a joint at the origin, its upper half on one 2
+/// up (the first's child), and an animation ("bend") that turns the upper joint a quarter about
+/// z in a second. It comes in with its skeleton and the clip; `zuri import` plays it with a Zuri
+/// Animation of the Model's `take` and `takeTime` (no turntable); drawn, it moves.
+#[test]
+fn a_skinned_gltf_comes_in_with_its_animation() {
+    let mut buffer = Vec::new();
+    let floats = |buffer: &mut Vec<u8>, v: &[f32]| v.iter().for_each(|f| buffer.extend(f.to_le_bytes()));
+    floats(&mut buffer, &[-0.2, 0., 0., 0.2, 1., 0., -0.2, 2., 0., 0.2, 3., 0.]); // 0: positions, 48
+    for j in [0u16, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0] {
+        buffer.extend(j.to_le_bytes()); // 48: joints, 32
+    }
+    floats(&mut buffer, &[1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0.]); // 80: weights, 64
+    for i in [0u16, 1, 2, 1, 3, 2] {
+        buffer.extend(i.to_le_bytes()); // 144: indices, 12
+    }
+    let (identity, below) =
+        ([1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.], [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., -2., 0., 1.]);
+    buffer.extend([0; 4]); // (to 160)
+    floats(&mut buffer, &identity); // 160: inverse bind matrices, 128
+    floats(&mut buffer, &below);
+    floats(&mut buffer, &[0., 1.]); // 288: times, 8
+    let quarter = std::f32::consts::FRAC_1_SQRT_2;
+    floats(&mut buffer, &[0., 0., 0., 1., 0., 0., quarter, quarter]); // 296: rotations, 32
+    let view = |at: usize, length: usize| serde_json::json!({ "buffer": 0, "byteOffset": at, "byteLength": length });
+    let gltf = serde_json::json!({ "asset": { "version": "2.0" }, "scene": 0, "scenes": [{ "nodes": [0, 2] }],
+        "nodes": [{ "name": "root", "children": [1] }, { "name": "upper", "translation": [0, 2, 0] }, { "mesh": 0, "skin": 0 }],
+        "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2 }, "indices": 3 }] }],
+        "skins": [{ "joints": [0, 1], "inverseBindMatrices": 4 }],
+        "animations": [
+            { "name": "bend", "samplers": [{ "input": 5, "output": 6 }], "channels": [{ "sampler": 0, "target": { "node": 1, "path": "rotation" } }] },
+            { "name": "bend", "samplers": [{ "input": 5, "output": 6, "interpolation": "STEP" }], "channels": [{ "sampler": 0, "target": { "node": 1, "path": "rotation" } }] }],
+        "buffers": [{ "byteLength": buffer.len(), "uri": format!("data:application/octet-stream;base64,{}", zuri_core::json::base64_encode(&buffer)) }],
+        "bufferViews": [view(0, 48), view(48, 32), view(80, 64), view(144, 12), view(160, 128), view(288, 8), view(296, 32)],
+        "accessors": [
+            { "bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3", "min": [-0.2, 0, 0], "max": [0.2, 3, 0] },
+            { "bufferView": 1, "componentType": 5123, "count": 4, "type": "VEC4" },
+            { "bufferView": 2, "componentType": 5126, "count": 4, "type": "VEC4" },
+            { "bufferView": 3, "componentType": 5123, "count": 6, "type": "SCALAR" },
+            { "bufferView": 4, "componentType": 5126, "count": 2, "type": "MAT4" },
+            { "bufferView": 5, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0], "max": [1] },
+            { "bufferView": 6, "componentType": 5126, "count": 2, "type": "VEC4" }] })
+    .to_string();
+    let model = zuri_import::gltf(gltf.as_bytes(), None).unwrap();
+    let sk = model.mesh.skeleton.as_ref().unwrap();
+    assert_eq!((sk.joints.len(), sk.clips.len(), sk.clips[0].name.as_str(), sk.clips[0].duration, sk.clips[1].channels[0].steps), (2, 2, "bend", 1.0, true));
+    // At rest as bound; at the clip's end the upper half moved, the lower half not.
+    let (rest, bent) = (zuri_core::model::posed(&model.mesh, 0, 0.0).unwrap(), zuri_core::model::posed(&model.mesh, 0, 1.0).unwrap());
+    let moved = |i: usize| rest.pos[i].iter().zip(bent.pos[i]).any(|(a, b)| (a - b).abs() > 0.1);
+    let tip = model.mesh.pos.iter().enumerate().max_by(|a, b| a.1[1].total_cmp(&b.1[1])).unwrap().0;
+    let foot = model.mesh.pos.iter().enumerate().min_by(|a, b| a.1[1].total_cmp(&b.1[1])).unwrap().0;
+    assert!(rest.pos.iter().zip(&model.mesh.pos).all(|(a, b)| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4)));
+    assert_eq!((moved(tip), moved(foot)), (true, false));
+
+    let (source, _) = import_bytes("bar.gltf", gltf.as_bytes()).unwrap();
+    // (Two of one name: the second "bend 2", as an artboard's Animations' names must be apart.)
+    assert!(source.contains("\"takeTime\"") && source.contains("\"bend\"") && source.contains("\"bend 2\"") && !source.contains("turntable"), "{source}");
+    let (start, end) = (render(&source, 128, 128, 0.0), render(&source, 128, 128, 0.99));
+    let changed = start.chunks(4).zip(end.chunks(4)).filter(|(a, b)| a[3].abs_diff(b[3]) > 128).count();
+    assert!(changed > 50, "drawn, it moves: {changed} pixels");
+
+    // A skin with a number that is not finite (its inverse bind matrix): at rest, and said.
+    let nan = zuri_core::json::base64_encode(&{
+        let mut b = buffer.clone();
+        b[160..164].copy_from_slice(&f32::NAN.to_le_bytes());
+        b
+    });
+    let broken = zuri_import::gltf(gltf.replace(&zuri_core::json::base64_encode(&buffer), &nan).as_bytes(), None).unwrap();
+    assert_eq!((broken.mesh.skeleton.is_none(), broken.notes.len()), (true, 1), "{:?}", broken.notes);
+}
+
 #[test]
 fn imported_models_render_the_same_picture() {
     let frames: Vec<Vec<u8>> =

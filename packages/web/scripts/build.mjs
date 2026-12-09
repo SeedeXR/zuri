@@ -123,7 +123,11 @@ mkdirSync(dist, { recursive: true });
 // And to 99,100 for the platforms' brotli (2026-12-09, CI on Node 24): the same 297,412 bytes come
 // to 98,612 on macOS (Node 26 here too), 98,698 on Windows, 98,746 on Linux; room above the
 // largest for a comment's or a line's moving (about 150).
-const LITE_LIMIT = 99_100; // bytes, brotli: a tripwire, not the budget (100 KB)
+// Raised to 99,500 for 3D models' textures and skeletons (2026-12-10: the lite paints neither,
+// and only steps over their bytes, a mesh's layouts 2 to 4; a triangle past the camera left out,
+// in every build): 99,198 on macOS, from 98,779;
+// about 134 more on Linux, as above.
+const LITE_LIMIT = 99_500; // bytes, brotli: a tripwire, not the budget (100 KB)
 // Every build but the lite runs scripts in the page's sandbox (`scripting-hosted`:
 // luau-guest.wasm, copied beside them, fetched when a file first has a script).
 const variants = [
