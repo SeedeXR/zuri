@@ -5,6 +5,38 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 16:12:21 - Session 5 (continued): Unreal's GPU compositor, from the same WGSL
+
+**Done.** `Zuri::DrawStream(Instance->Record(W, H), RenderTarget)` (Unreal) draws a frame
+recorded as a stream into a `UTextureRenderTarget2D` on the render graph: the stream's bytes in
+textures made and filled on the render thread (RDG uploads buffers, not textures) and registered,
+the target cleared, a raster pass a fill (no vertex declaration, `DrawPrimitive(0, 2, runs)`),
+the target copied for a blended fill; global shaders `FZuriCompositorVS` / `PS` in a new module,
+`ZuriShaders` (PostConfigInit: global shaders are made before `Zuri`, which needs Engine and UMG,
+loads), mapping `/Plugin/Zuri` to the plugin's `Shaders`. The .usf is generated
+(`zuri-import/tests/compositor.rs`): naga's HLSL with Unreal's `Platform.ush`, its registers
+taken off, its constant buffer a loose `float4 paint[9]` (`SHADER_PARAMETER_ARRAY`).
+`UZuriInstance::Record`. Test `Zuri.Compositor`: `composite.zur` (also built for Unreal now) at
+1.5 times, 1 level from `Render` (premultiplied again) on Metal, held to 3; a stream cut short and
+an sRGB target refused. Mutation: without the copy under a blended fill, 254 off.
+
+**Found on the way.** A texture cleared as a render target needs `TexCreate_RenderTargetable`
+(RDG's validation).
+
+**Reviews.** Ponytail: an unread field and a struct member gone, the values copied in one
+`Memcpy`, one reader of the stream's words, the shaders module's build rules at their defaults.
+Declined: dropping `Background` (Unity's has it; the widget will need it). Code review (high), all
+taken: `DrawStream` checks on the game thread, before anything goes to the render thread, that the
+stream is whole (`Readable`, in 64 bits) and its textures within `GMaxTextureDimensions`, the
+target 8 bits a channel, linear, of one sample and made, and the RHI at SM5 (the shaders are made
+for no less); the header says 3 levels; `Record` says when it has no instance.
+
+**Verified.** `verify-engines.sh unreal` (16 tests, the cook); `verify.sh`.
+
+**Next.** Unreal's widget and component drawing with it (opt-in, as Unity's); D3D/Vulkan tried.
+
+---
+
 ## 2026-12-09 15:49:39 - Session 5 (continued): the compositor's values as nine vec4s (for Unreal); Unity without DXC
 
 **Done.** `compositor.wgsl` takes its values as `array<vec4f, 9>` (the same 144 bytes, `Paint`'s

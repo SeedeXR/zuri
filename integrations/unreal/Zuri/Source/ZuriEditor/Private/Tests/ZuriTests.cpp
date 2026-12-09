@@ -41,7 +41,9 @@
 #include "UObject/StrongObjectPtr.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SVirtualWindow.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "ZuriComponent.h"
+#include "ZuriCompositor.h"
 #include "ZuriFile.h"
 #include "ZuriFileFactory.h"
 #include "ZuriInstance.h"
@@ -949,6 +951,48 @@ bool FZuriTextureTest::RunTest(const FString& Parameters)
 	Gpu = ReadGpuPixels(Texture);
 	TestTrue(TEXT("an updated texture holds the frame"), Gpu.Num() == 320 * 320 && Gpu == RenderedPixels(*Instance));
 	TestEqual(TEXT("recolored fill"), PixelAt(Gpu, 320, 100, 80), ButtonPink);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZuriCompositorTest, "Zuri.Compositor", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+/**
+ * The GPU compositor draws a frame's stream as the CPU renders it: composite.zur (every blend mode
+ * over a gradient, a nine-sliced image, one stretched and seen through) at 1.5 times. The CPU's is
+ * straight alpha, premultiplied again here to compare: within 3 levels (2, and the round trip).
+ */
+bool FZuriCompositorTest::RunTest(const FString& Parameters)
+{
+	UZuriInstance* Instance = UZuriInstance::Create(GetTransientPackage(), ImportScene(*this, TEXT("composite.zur")));
+	if (!TestNotNull(TEXT("instance"), Instance))
+	{
+		return false;
+	}
+	constexpr int32 Width = 240, Height = 135;
+	Instance->Advance(0.0f);
+	TestTrue(TEXT("the CPU draws the frame"), Instance->Render(Width, Height));
+	UTextureRenderTarget2D* Target = NewObject<UTextureRenderTarget2D>();
+	Target->InitCustomFormat(Width, Height, PF_R8G8B8A8, true);
+	Target->UpdateResourceImmediate(true);
+	const TArray<uint8> Stream = Instance->Record(Width, Height);
+	// (What it cannot draw as the runtime would, it refuses, before anything goes to the render thread.)
+	TestFalse(TEXT("a stream cut short is refused"), Zuri::DrawStream(TArray<uint8>(Stream.GetData(), 200), Target));
+	UTextureRenderTarget2D* Encoding = NewObject<UTextureRenderTarget2D>();
+	Encoding->InitCustomFormat(Width, Height, PF_R8G8B8A8, false);
+	Encoding->UpdateResourceImmediate(true);
+	TestFalse(TEXT("an sRGB target is refused"), Zuri::DrawStream(Stream, Encoding));
+	TestTrue(TEXT("the GPU draws the stream"), Zuri::DrawStream(Stream, Target));
+	const TArray<FColor> Gpu = ReadGpuPixels(Target);
+	const TArray<FColor> Cpu = RenderedPixels(*Instance);
+	int32 Most = Gpu.Num() == Width * Height && Cpu.Num() == Gpu.Num() ? 0 : 255;
+	for (int32 Index = 0; Most < 255 && Index < Gpu.Num(); Index++)
+	{
+		const FColor C = Cpu[Index], G = Gpu[Index];
+		const auto Premultiplied = [&](uint8 V) { return int32((V * C.A + 127) / 255); };
+		Most = FMath::Max(Most, FMath::Max(FMath::Max(FMath::Abs(Premultiplied(C.R) - G.R), FMath::Abs(Premultiplied(C.G) - G.G)), FMath::Max(FMath::Abs(Premultiplied(C.B) - G.B), FMath::Abs(int32(C.A) - G.A))));
+	}
+	AddInfo(FString::Printf(TEXT("Zuri compositor: the GPU's frame %d levels from the CPU's at the most"), Most));
+	TestTrue(FString::Printf(TEXT("the GPU's frame is the CPU's within 3 levels (%d off)"), Most), Most <= 3);
 	return true;
 }
 

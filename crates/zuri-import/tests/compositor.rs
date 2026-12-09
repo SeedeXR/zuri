@@ -51,3 +51,24 @@ fn unitys_compositor_is_the_wgsl_translated() {
     );
     generated("integrations/unity/Runtime/Resources/ZuriCompositor.shader", &want);
 }
+
+#[test]
+fn unreals_compositor_is_the_wgsl_translated() {
+    let hlsl = zuri_import::compositor_shaders().unwrap().hlsl;
+    // (Unreal binds what a shader declares by name and gives the registers itself: naga's taken
+    // off; its constant buffer a loose array, as Unreal's parameters are.)
+    let mut usf = String::new();
+    for line in hlsl.lines() {
+        let line = match line.find(" : register(") {
+            Some(at) => format!("{}{}", &line[..at], &line[line[at..].find(')').unwrap() + at + 1..]),
+            None => line.to_string(),
+        };
+        usf.push_str(&line.replace("cbuffer paint { float4 paint[9]; }", "float4 paint[9];"));
+        usf.push('\n');
+    }
+    assert!(!usf.contains("register(") && usf.contains("\nfloat4 paint[9];\n"), "{usf}");
+    generated(
+        "integrations/unreal/Zuri/Shaders/Private/ZuriCompositor.usf",
+        &format!("// Generated from crates/zuri-import/src/compositor.wgsl by naga: do not edit (`ZURI_BLESS=1 cargo test -p zuri-import --test compositor` writes it).\n#include \"/Engine/Public/Platform.ush\"\n\n{usf}"),
+    );
+}

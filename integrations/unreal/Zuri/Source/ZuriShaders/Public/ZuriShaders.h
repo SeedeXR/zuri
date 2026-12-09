@@ -1,0 +1,49 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GlobalShader.h"
+#include "RenderGraphResources.h"
+#include "ShaderParameterStruct.h"
+
+/**
+ * What the compositor's shader takes (Shaders/Private/ZuriCompositor.usf, naga's HLSL of the
+ * runtime's compositor.wgsl): a fill's values as nine vec4s in its Paint's order, and the textures
+ * of the frame's bytes. Both stages take the same.
+ */
+BEGIN_SHADER_PARAMETER_STRUCT(FZuriCompositorParameters, ZURISHADERS_API)
+	SHADER_PARAMETER_ARRAY(FVector4f, paint, [9])
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, alpha)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ramp)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, image)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, under)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, runs)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
+/** Two triangles a run, an instance a run, read from `runs`: no vertex buffer. */
+class FZuriCompositorVS : public FGlobalShader
+{
+public:
+	DECLARE_EXPORTED_GLOBAL_SHADER(FZuriCompositorVS, ZURISHADERS_API);
+	using FParameters = FZuriCompositorParameters;
+	SHADER_USE_PARAMETER_STRUCT(FZuriCompositorVS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+};
+
+/** A fill's paint, covered and laid over what is there (by a blend mode, from `under`). */
+class FZuriCompositorPS : public FGlobalShader
+{
+public:
+	DECLARE_EXPORTED_GLOBAL_SHADER(FZuriCompositorPS, ZURISHADERS_API);
+	using FParameters = FZuriCompositorParameters;
+	SHADER_USE_PARAMETER_STRUCT(FZuriCompositorPS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+};

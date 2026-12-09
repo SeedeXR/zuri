@@ -121,6 +121,13 @@ transient `UTexture2D`. Both steps are skipped whenever they can be:
 The texture is `PF_R8G8B8A8`, sRGB, with straight (not premultiplied) alpha, which is what Slate
 and a material's color and opacity inputs expect.
 
+**On the GPU (begun).** `Zuri::DrawStream(Instance->Record(Width, Height), RenderTarget)` draws a
+frame into a `UTextureRenderTarget2D` of that size (8 bits a channel, linear: it holds the
+runtime's bytes, premultiplied, the frame's first row its top) on the render graph, with the
+runtime's own shader (`Shaders/Private/ZuriCompositor.usf`, generated from the WGSL every host
+draws with, in the `ZuriShaders` module): within 3 levels of `Render` on Metal (`Zuri.Compositor`).
+`UZuriWidget` and `UZuriComponent` do not use it yet; shader paints are not drawn on the GPU yet.
+
 Call into an instance from the game thread only.
 
 ## Input
@@ -282,7 +289,8 @@ color and its alpha as opacity.
 ## Limitations
 
 - Rendering is on the CPU, with one texture upload per changed frame. Large, constantly
-  animating surfaces cost accordingly. A GPU renderer on Unreal's render graph is on the roadmap.
+  animating surfaces cost accordingly. A GPU compositor on Unreal's render graph is begun
+  (`Zuri::DrawStream`); the widget and the component do not use it yet.
 - Shader paints are not supported in Unreal yet: they are drawn with the paint's color instead.
 - Embedded images are decoded by Unreal, so the formats are the ones it reads (PNG, JPEG and
   others). WebP is not one of them; such an image is skipped with a warning.
@@ -341,8 +349,11 @@ the editor has an audio device (it has none with `-nosound`), a `UZuriComponent`
 playing world then taps the loaded scene: the audio device starts the wave, and does not
 while the component is muted. That plays a 60 ms click.
 
-Three need a GPU and read pixels back from it:
+Four need a GPU and read pixels back from it:
 
+- `Zuri.Compositor`: `Zuri::DrawStream` draws `composite.zur`'s stream (every blend mode over a
+  gradient, a nine-sliced image, one stretched and seen through) as `Render` draws it, within 3
+  levels (the CPU's straight alpha premultiplied again to compare).
 - `Zuri.Texture`: the instance's texture on the GPU is, pixel for pixel, what the runtime drew,
   both for a new texture and for one updated in place. That covers the channel order and which
   row is the top.
@@ -374,7 +385,7 @@ Not covered by any test, and not checked by hand either:
 UnrealEditor-Cmd MyProject.uproject -ExecCmds="Automation RunTests Zuri; Quit" -unattended -RenderOffscreen -log
 ```
 
-With `-nullrhi` in place of `-RenderOffscreen` the editor needs no GPU and leaves the three
+With `-nullrhi` in place of `-RenderOffscreen` the editor needs no GPU and leaves the four
 tests that need one out.
 
 From this repository, `bash scripts/verify-engines.sh unreal` builds the library, packages

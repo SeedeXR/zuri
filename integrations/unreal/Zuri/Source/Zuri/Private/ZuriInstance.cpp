@@ -365,6 +365,24 @@ bool UZuriInstance::Render(int32 Width, int32 Height)
 	return true;
 }
 
+TArray<uint8> UZuriInstance::Record(int32 Width, int32 Height) const
+{
+	if (!Handle)
+	{
+		UE_LOG(LogZuri, Error, TEXT("Cannot record %s: it has no instance"), *GetNameSafe(File));
+		return {};
+	}
+	size_t Length = 0;
+	const uint8* Bytes = Handle ? zuri_instance_record(Handle.Get(), static_cast<uint32>(FMath::Max(Width, 0)), static_cast<uint32>(FMath::Max(Height, 0)),
+		static_cast<uint32>(Fit) | static_cast<uint32>(Alignment) << 8, &Length) : nullptr;
+	if (!Bytes)
+	{
+		UE_LOG(LogZuri, Error, TEXT("Cannot record %s: %s"), *GetNameSafe(File), *Zuri::LastError());
+		return {};
+	}
+	return TArray<uint8>(Bytes, static_cast<int32>(Length));
+}
+
 TArray<FZuriProperty> UZuriInstance::GetProperties() const
 {
 	return GetPropertiesIn(FString());

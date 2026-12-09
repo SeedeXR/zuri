@@ -162,6 +162,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Zuri|Rendering")
 	bool Render(int32 Width, int32 Height);
 
+	/**
+	 * A frame of Width x Height as a stream of rows and paints (raster::Stream::encode in zuri-core),
+	 * for a compositor: what Render would draw, not drawn. Zuri::DrawStream draws it on the GPU.
+	 * Empty where the runtime refuses the size.
+	 */
+	TArray<uint8> Record(int32 Width, int32 Height) const;
+
 	/** The texture Render draws into: sRGB, straight alpha. Null until the first Render. */
 	UFUNCTION(BlueprintPure, Category = "Zuri|Rendering")
 	UTexture2D* GetTexture() const { return Texture; }

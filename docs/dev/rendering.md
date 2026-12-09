@@ -144,7 +144,11 @@ pipelines come for free. The plan, in order:
    RenderTexture within 2 levels of the CPU on Metal (`Compositor_DrawsAFrameAsTheCpuRendersIt`).
    The player draws with it with **Gpu** on (2026-12-09: a RenderTexture, sRGB in a Linear
    project; a frame the GPU refuses drawn by the CPU; `Player_DrawsOnTheGpuAsTheCpuRenders`, both
-   color spaces). Next: Unreal. No host keeps a copy of its own of where a
+   color spaces). Unreal's (2026-12-09): `Zuri::DrawStream` on the render graph, the .usf
+   generated likewise (`integrations/unreal/Zuri/Shaders/Private/ZuriCompositor.usf`, naga's
+   HLSL, its registers off and the array a loose parameter, in the `ZuriShaders` module loaded
+   at PostConfigInit), within 3 levels of `Render` on Metal (`Zuri.Compositor`). Next: the
+   widget and the component drawing with it. No host keeps a copy of its own of where a
    paint is or of the blend modes.
 5. Evaluate `vello_hybrid` (0.2.0 on crates.io as of 2026-11-15) as an alternative to
    steps 2-3 once it is API-stable. It stays behind the trait either way.

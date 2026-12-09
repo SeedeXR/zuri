@@ -9,6 +9,6 @@ public class Zuri : ModuleRules
 		bUseUnity = false;
 
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "Slate", "SlateCore", "UMG" });
-		PrivateDependencyModuleNames.AddRange(new string[] { "ApplicationCore", "ImageCore", "InputCore", "ZuriLibrary" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "ApplicationCore", "ImageCore", "InputCore", "RenderCore", "RHI", "ZuriLibrary", "ZuriShaders" });
 	}
 }
