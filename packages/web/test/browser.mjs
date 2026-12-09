@@ -75,6 +75,10 @@ check(
   r.gpu.badge[0] && r.gpu.card[0] && r.gpu.badge[1] > 0 && r.gpu.badge[2] <= 2 && r.gpu.card[2] <= 2 && r.gpu.hello[0] === false,
   `a frame drawn by WebGL2 from its stream is as the CPU draws it, within 2 levels, and one with a blend mode is left to the CPU (${JSON.stringify(r.gpu)})`,
 );
+check(
+  r.gpuPlayer.badge[0] && r.gpuPlayer.badge[1] <= 2 && r.gpuPlayer.hello[0] && r.gpuPlayer.hello[1] === 0 && r.gpuPlayer.restored <= 2,
+  `a player with renderer 'webgl2' draws a frame with the GPU, within 2 levels (and so after its context is lost and given back), and one the GPU cannot draw with the CPU, exactly (${JSON.stringify(r.gpuPlayer)})`,
+);
 check(r.elementBackground[3] === 255, '<zuri-player> loads and renders');
 check(r.destroyed, 'pause() stops the loop and destroy() releases without error');
 console.log('browser checks passed');

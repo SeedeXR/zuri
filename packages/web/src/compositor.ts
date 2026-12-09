@@ -72,12 +72,37 @@ export class StreamCompositor {
   private u = {} as Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>;
   private runs: WebGLBuffer | null = null;
   private textures: WebGLTexture[] = [];
+  private abort = new AbortController();
 
   constructor(readonly canvas: HTMLCanvasElement | OffscreenCanvas) {
     this.gl = canvas.getContext('webgl2', { antialias: false }) as WebGL2RenderingContext | null;
-    // (A context lost and given back has none of what was made in it: made again.)
-    canvas.addEventListener('webglcontextrestored', () => this.setup());
+    // (A context lost is asked back, as a browser gives it only so; given back, it has none of
+    // what was made in it: made again.)
+    const signal = this.abort.signal;
+    canvas.addEventListener('webglcontextlost', (e) => e.preventDefault(), { signal });
+    canvas.addEventListener('webglcontextrestored', () => this.setup(), { signal });
     this.setup();
+  }
+
+  /** Whether it can draw at all: a WebGL2 context, and its shaders made. */
+  get ready(): boolean {
+    return !!this.program;
+  }
+
+  /** Let go of what it made on the GPU, and of its canvas's events. */
+  dispose(): void {
+    this.abort.abort();
+    const gl = this.gl;
+    if (!gl || gl.isContextLost()) return;
+    gl.deleteProgram(this.program);
+    gl.deleteBuffer(this.runs);
+    this.textures.forEach((t) => gl.deleteTexture(t));
+    this.program = null;
+  }
+
+  /** Whether it draws `stream`'s paints as the runtime does: over, and no nine-sliced image (the rest is the GPU's limits). */
+  drawable(stream: FrameStream): boolean {
+    return stream.fills.every((f) => f.blend === 0 && !(f.paint.kind === 'image' && f.paint.slice));
   }
 
   private setup(): void {
@@ -124,7 +149,7 @@ export class StreamCompositor {
   draw(stream: FrameStream, background: [number, number, number, number] = [0, 0, 0, 0]): boolean {
     const gl = this.gl;
     if (!gl || !this.program || gl.isContextLost()) return false;
-    if (stream.fills.some((f) => f.blend !== 0 || (f.paint.kind === 'image' && f.paint.slice))) return false;
+    if (!this.drawable(stream)) return false;
     // (No more than the GPU holds: a texture's side, and the canvas it gives.)
     const most = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
     const rows = Math.max(1, Math.ceil(stream.alpha.length / 2048));

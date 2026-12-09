@@ -53,6 +53,7 @@ moved; `inst.canScroll` says whether it is worth listening.
 | `align` | `center` (default), `topLeft`, `topCenter`, `topRight`, `centerLeft`, `centerRight`, `bottomLeft`, `bottomCenter`, `bottomRight` |
 | `background` | Color behind the artboard (default transparent) |
 | `maxPixelRatio` | Cap on `devicePixelRatio` (default 2) |
+| `renderer` | Who draws: `cpu` (default), or `webgl2`: the runtime's coverage, shaded and laid over by the GPU (`StreamCompositor`), a frame it cannot draw as the runtime would drawn by the CPU; `cpu` where WebGL2 or the stream is missing (the lite). On `<zuri-player>` the attribute `renderer`, as it is at the first load |
 | `wasm` | A different runtime build or location (`zuri-shaped.wasm` for Arabic, Hebrew, Indic scripts: "Choosing a build") |
 | `sandbox` | Where `luau-guest.wasm` is, for a file with scripts, where it is not beside the module (a bundler's or a CDN's address: "Scripts") |
 | `onEvent` | Called with each emitted event's name and its report (`{ name, from, sound, volume, url, target }`). `from` is which nested artboard reported it, as a path the setters take: `rows/2` is the third copy of the list `rows`, `''` the artboard's own. A row that was clicked is answered with `instance.setString(event.from + '/title', ...)` (a path may begin with `/`, so the same line serves the artboard's own events) |
@@ -263,7 +264,7 @@ premultiplied, the opacity in. Every build but the lite records one (since 2026-
 runtime's, the paint shaded on the GPU and laid over what is there by its blending (within a few
 levels of the CPU's pixels: its blending rounds otherwise, and gradients are not dithered). A
 frame with a blend mode other than over, or a nine-sliced image, it does not draw: `draw` gives
-`false`, and the frame is the CPU's (`render`). The player does not use it yet.
+`false`, and the frame is the CPU's (`render`). The player uses it with `renderer: 'webgl2'`.
 
 ## Limits today
 No WebGPU / WebGL vector backend yet; no worker / OffscreenCanvas mode.

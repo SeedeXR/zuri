@@ -5,6 +5,33 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 03:31:26 - Session 5 (continued): Milestone 2, the player draws with WebGL2 (opt-in); review fixes
+
+**Done.** `PlayerOptions.renderer: 'cpu' | 'webgl2'` (default `cpu`; `<zuri-player renderer>`,
+read at the first load: a canvas keeps the kind of drawing it began with). With `webgl2` (and a
+build that records, `Instance.records`, and a compositor whose shaders were made,
+`StreamCompositor.ready`), each frame is `record` drawn by the GPU; a frame it does not draw as
+the runtime does is the CPU's (`render`, premultiplied) drawn as one image the size of the canvas
+(`wholeFrame`); a file with such paints (`drawable`: a blend mode, a nine-sliced image) is the
+CPU's from then on, unrecorded. `webgl2` the default once it is seen on real devices.
+
+**Reviews.** Ponytail, taken: one readback helper in the test, plain declarations, the
+narrower `wholeFrame` type, the background worked out once (it cannot change after `create`).
+Code review (high), all taken: a lost context was never given back (no `preventDefault` on
+`webglcontextlost`): it is asked back, made again, and the player draws the next frame; a
+compositor whose shaders were not made is not used (`ready`), and a frame that cannot be drawn at
+all is said once; `dispose` lets go of the GPU's objects and the canvas's events (`destroy`);
+a file the GPU declines is no longer recorded each frame; the fetch error names no runtime it may
+not be (a sandbox's too), and a sandbox given as a `Response` is said to be tried once; this
+entry.
+
+**Verified.** `browser.mjs`: a `webgl2` player draws `badge` within 2 levels of the CPU, and so
+after its context is lost and given back (`WEBGL_lose_context`; without the `preventDefault` the
+page never answers); `hello` (a blend mode) exactly the CPU's; a player without the fallback
+fails it. Untested: shaders that do not compile, a canvas past the GPU's limits.
+
+---
+
 ## 2026-12-09 03:19:44 - Session 5 (continued): Milestone 2, the WebGL2 compositor begun (stage C); review fixes
 
 **Done.** `StreamCompositor` (`packages/web/src/compositor.ts`, exported by the package) draws a

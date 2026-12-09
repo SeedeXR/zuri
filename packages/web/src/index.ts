@@ -14,6 +14,10 @@
 
 type Ptr = number;
 // The wasm module's C ABI (see crates/zuri-ffi/include/zuri.h).
+import { StreamCompositor } from './compositor.js';
+
+export { StreamCompositor };
+
 type Exports = { memory: WebAssembly.Memory } & Record<string, (...args: number[]) => number>;
 
 /** What `File.setScripts` takes, by its number in the C ABI (`ZURI_SCRIPTS_*`). */
@@ -52,6 +56,21 @@ export interface StreamFill {
   blend: number;
   /** The first pixel of the box it was covered in, where a paint's place along a row is stepped from. */
   from: number;
+}
+
+/** Premultiplied pixels of a whole frame as a stream: one image fill, each row a run all of it covers. */
+function wholeFrame(pixels: Uint8ClampedArray, width: number, height: number): FrameStream {
+  const runs = new Uint32Array(height * 4);
+  for (let y = 0; y < height; y++) runs.set([y, 0, width, 0x800000ff], y * 4);
+  return {
+    width,
+    height,
+    fills: [{ first: 0, end: height, paint: { kind: 'image', image: 0, inv: [1, 0, 0, 1, 0, 0] }, opacity: 1, blend: 0, from: 0 }],
+    runs,
+    alpha: new Uint8Array(0),
+    ramps: new Uint8Array(0),
+    images: [{ width, height, pixels: new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.length) }],
+  };
 }
 
 /** A fit and an alignment as the C ABI takes them: a name the runtime does not know becomes a byte it does not know (contain, center). */
@@ -191,7 +210,7 @@ async function compile(source: WasmSource): Promise<WebAssembly.Module> {
     pending = source;
   }
   const response = await pending;
-  if (!response.ok) throw new Error(`Zuri: could not fetch the wasm runtime (${response.status} ${response.url})`);
+  if (!response.ok) throw new Error(`Zuri: could not fetch a wasm module (${response.status} ${response.url})`);
   try {
     return await WebAssembly.compileStreaming(response.clone());
   } catch {
@@ -218,7 +237,7 @@ class Sandbox {
   private loading?: Promise<void>;
   constructor(private readonly source: WasmSource) {}
 
-  /** Compiled, once (a failed fetch is tried again by the next file that needs it). */
+  /** Compiled, once (a failed fetch is tried again by the next file that needs it; a `Response` given, whose body is read once, is not). */
   ready(): Promise<void> {
     const loading = (this.loading ??= compile(this.source).then((module) => void (this.module = module)));
     loading.catch(() => {
@@ -969,6 +988,11 @@ export class Instance {
     return decodeStream(new Uint8Array(this.x.memory.buffer, at, len).slice());
   }
 
+  /** Whether this build records frames as streams (`record`): every one but the lite. */
+  get records(): boolean {
+    return !!this.x.zuri_instance_record;
+  }
+
   /** Shader paints the last render needs pixels for (see `ShaderHost`). */
   shaderRequests(): ShaderRequest[] {
     return Array.from({ length: this.x.zuri_instance_shader_request_count(this.handle) }, (_, i) => {
@@ -1134,6 +1158,13 @@ export interface PlayerOptions {
   background?: string;
   /** Cap on devicePixelRatio, to bound the pixel count on very dense screens. Default 2. */
   maxPixelRatio?: number;
+  /**
+   * Who draws: `cpu` (the default), the runtime's pixels put on a 2D canvas; or `webgl2`, the
+   * runtime's coverage and the GPU's shading (`StreamCompositor`), a frame it cannot draw as
+   * the runtime would drawn by the CPU and shown the same way. Where WebGL2 or the stream is
+   * missing (the lite records none), `cpu`.
+   */
+  renderer?: 'cpu' | 'webgl2';
   /** Custom wasm build or location. */
   wasm?: WasmSource;
   /** Where the script sandbox (`luau-guest.wasm`) is, with a `wasm` of a build that runs scripts. Default: beside this module. */
@@ -1277,7 +1308,14 @@ export class ZuriPlayer {
   private observers: { disconnect(): void }[] = [];
   private abort = new AbortController();
   private shaders?: ShaderHost;
-  private ctx: CanvasRenderingContext2D;
+  private ctx: CanvasRenderingContext2D | null = null;
+  private gpu: StreamCompositor | null = null;
+  /** The background, premultiplied, 0 to 1, for the GPU. */
+  private behind: [number, number, number, number] = [0, 0, 0, 0];
+  /** Whether the file has paints the GPU does not draw as the runtime does: every frame the CPU's. */
+  private cpuOnly = false;
+  /** Whether a frame could not be drawn at all (said once). */
+  private unshown = false;
   private running = false;
   private sounds: Sounds;
   private quiet = false;
@@ -1310,7 +1348,17 @@ export class ZuriPlayer {
   }
 
   private constructor(readonly canvas: HTMLCanvasElement, readonly file: ZuriFile, readonly instance: Instance, private options: PlayerOptions) {
-    this.ctx = canvas.getContext('2d')!;
+    if (options.renderer === 'webgl2' && instance.records) {
+      const gpu = new StreamCompositor(canvas);
+      if (gpu.ready) this.gpu = gpu;
+      // (Its context given back: what was drawn is gone, so the next frame is drawn whatever changed.)
+      canvas.addEventListener('webglcontextrestored', () => (this.stale = true), { signal: this.abort.signal });
+      const argb = options.background === undefined ? 0 : parseColor(options.background);
+      const a = (argb >>> 24) / 255;
+      this.behind = [((argb >>> 16) & 255) / 255 * a, ((argb >>> 8) & 255) / 255 * a, (argb & 255) / 255 * a, a];
+    }
+    // (A canvas that has a WebGL2 context, its shaders not made, has no 2D one: nothing is drawn.)
+    if (!this.gpu) this.ctx = canvas.getContext('2d');
     this.sounds = new Sounds(file);
   }
 
@@ -1596,8 +1644,22 @@ export class ZuriPlayer {
     // advance() returning false means the picture is unchanged: skip the render and upload.
     if (!instance.advance(seconds) && !this.stale) return;
     this.stale = false;
-    const pixels = instance.render(canvas.width, canvas.height, { fit: options.fit, align: options.align, background: options.background });
-    this.ctx.putImageData(new ImageData(pixels as Uint8ClampedArray<ArrayBuffer>, canvas.width, canvas.height), 0, 0);
+    const view = { fit: options.fit, align: options.align };
+    const { width, height } = canvas;
+    if (this.gpu) {
+      // (What the GPU cannot draw as the runtime would, the CPU draws: an image the size of the
+      // canvas. A file whose paints the GPU does not draw so is the CPU's from then on.)
+      const stream = this.cpuOnly ? null : instance.record(width, height, view);
+      if (stream && !this.gpu.drawable(stream)) this.cpuOnly = true;
+      const drawn = (stream && this.gpu.draw(stream, this.behind)) || this.gpu.draw(wholeFrame(instance.render(width, height, { ...view, background: options.background, premultiplied: true }), width, height));
+      if (!drawn && !this.unshown) {
+        this.unshown = true;
+        console.warn('Zuri: a frame could not be drawn with WebGL2 (its context lost, or the canvas past what the GPU holds)');
+      }
+    } else {
+      const pixels = instance.render(width, height, { ...view, background: options.background });
+      this.ctx?.putImageData(new ImageData(pixels as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
+    }
     // (The hidden text box follows the caret as it is drawn.)
     this.atCaret?.();
     if (instance.shaderRequests().length) {
@@ -1694,9 +1756,9 @@ export class ZuriPlayer {
     this.pause();
     this.abort.abort();
     for (const o of this.observers) o.disconnect();
+    this.gpu?.dispose();
     this.instance.free();
     this.file.free();
   }
 }
 
-export { StreamCompositor } from './compositor.js';

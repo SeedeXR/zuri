@@ -3,8 +3,9 @@
  *
  *     import '@seedexr/zuri/element';
  *
- * Attributes: `src`, `artboard`, `play`, `fit`, `align`, `background`, and `open-urls` (the
- * player's `openUrls`: there or not). Emits a `zuri-event`
+ * Attributes: `src`, `artboard`, `play`, `fit`, `align`, `background`, `open-urls` (the
+ * player's `openUrls`: there or not), and `renderer` (`webgl2` or `cpu`, as it is when the
+ * element first loads: its canvas keeps the kind of drawing it began with). Emits a `zuri-event`
  * CustomEvent (detail = event name) for each event the artboard reports. The underlying
  * player is available as `element.player` once the `load` event has fired.
  */
@@ -14,6 +15,8 @@ export class ZuriPlayerElement extends HTMLElement {
   static observedAttributes = ['src', 'artboard', 'play', 'fit', 'align', 'background', 'open-urls'];
   player?: ZuriPlayer;
   private canvas = document.createElement('canvas');
+  /** Who draws, from the first load on: a canvas keeps the kind of drawing it began with. */
+  private renderer?: 'cpu' | 'webgl2';
   private generation = 0;
 
   constructor() {
@@ -50,6 +53,7 @@ export class ZuriPlayerElement extends HTMLElement {
         align: (this.getAttribute('align') as Alignment | null) ?? undefined,
         background: this.getAttribute('background') ?? undefined,
         openUrls: this.hasAttribute('open-urls'),
+        renderer: (this.renderer ??= this.getAttribute('renderer') === 'webgl2' ? 'webgl2' : 'cpu'),
         // (`detail` is the name, as it was; the whole report, with where it came from, is beside it.)
         onEvent: (name, report) => this.dispatchEvent(Object.assign(new CustomEvent('zuri-event', { detail: name, bubbles: true }), { report })),
       });

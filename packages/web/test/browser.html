@@ -14,6 +14,8 @@
 <canvas id="pages" style="width: 240px; height: 160px"></canvas>
 <canvas id="slider" style="width: 240px; height: 80px"></canvas>
 <canvas id="gamepad" style="width: 200px; height: 200px"></canvas>
+<canvas id="gpubadge" style="width: 200px; height: 200px"></canvas>
+<canvas id="gpuhello" style="width: 240px; height: 180px"></canvas>
 <zuri-player src="../../../examples/dist/hello.zur" style="width: 400px; height: 300px"></zuri-player>
 <pre id="result"></pre>
 <script type="module">
@@ -453,6 +455,16 @@
     // A frame drawn by the GPU from its stream: as the CPU draws it, within 2 levels (its
     // blending rounds otherwise, and gradients are not dithered), and a frame with a blend mode
     // other than over left for the CPU.
+    // (How far the GPU's pixels, read back, are from the CPU's: the most of any channel.)
+    const farthest = (gl, w, h, cpu) => {
+      const read = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, read);
+      let most = 0;
+      for (let y = 0; y < h; y++) {
+        for (let i = 0; i < w * 4; i++) most = Math.max(most, Math.abs(read[(h - 1 - y) * w * 4 + i] - cpu[y * w * 4 + i]));
+      }
+      return most;
+    };
     const runtime = await loadRuntime();
     const gpu = new StreamCompositor(document.createElement('canvas'));
     out.gpu = {};
@@ -463,14 +475,31 @@
       const stream = inst.record(w, h);
       const drawn = gpu.draw(stream);
       const gl = gpu.gl;
-      const read = new Uint8Array(w * h * 4);
-      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, read);
-      const cpu = inst.render(w, h, { premultiplied: true });
-      let most = 0;
-      for (let y = 0; y < h; y++) {
-        for (let i = 0; i < w * 4; i++) most = Math.max(most, Math.abs(read[(h - 1 - y) * w * 4 + i] - cpu[y * w * 4 + i]));
+      out.gpu[name] = [drawn, stream.fills.length, farthest(gl, w, h, inst.render(w, h, { premultiplied: true }))];
+    }
+
+    // A player that draws with WebGL2: a frame the GPU draws (badge), and one it leaves to the CPU
+    // (hello, a blend mode), shown the same way: each as the CPU draws it.
+    out.gpuPlayer = {};
+    for (const name of ['badge', 'hello']) {
+      const canvas = document.getElementById(`gpu${name}`);
+      const player = await ZuriPlayer.create(canvas, { src: `${dist}${name}.zur`, renderer: 'webgl2', autoplay: false, background: '#202020' });
+      player.tick(0);
+      const gl = canvas.getContext('webgl2');
+      const [w, h] = [canvas.width, canvas.height];
+      out.gpuPlayer[name] = [!!gl, farthest(gl, w, h, player.instance.render(w, h, { background: '#202020', premultiplied: true }))];
+      // Its context lost and given back, it draws as before.
+      if (name === 'badge') {
+        const lose = gl.getExtension('WEBGL_lose_context');
+        const back = new Promise((resolve) => canvas.addEventListener('webglcontextrestored', resolve, { once: true }));
+        lose.loseContext();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        lose.restoreContext();
+        await back;
+        player.tick(0);
+        out.gpuPlayer.restored = farthest(gl, w, h, player.instance.render(w, h, { background: '#202020', premultiplied: true }));
       }
-      out.gpu[name] = [drawn, stream.fills.length, most];
+      player.destroy();
     }
 
     // destroy() releases cleanly and stops the loop.
