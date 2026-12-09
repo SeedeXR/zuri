@@ -7,6 +7,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "RHIGlobals.h"
 #include "RHITypes.h"
 #include "RHIShaderPlatform.h"
@@ -207,6 +208,84 @@ bool UZuriInstance::GetObjectPropertyColor(uint32 Object, uint32 Key, FColor& Ou
 	return bFound;
 }
 
+bool UZuriInstance::DrawShaderPaints(bool bOnGpu)
+{
+	// (Not below SM5, where the shader that puts a paint together is not made: their color there.)
+	ZuriInstance* Instance = IsFeatureLevelSupported(GMaxRHIShaderPlatform, ERHIFeatureLevel::SM5) ? Handle.Get() : nullptr;
+	// (Turned to the GPU, a frame recorded before has the paints as the CPU's pixels: recorded again.)
+	bool bMade = bOnGpu && !bShaderPaintsOnGpu;
+	bShaderPaintsOnGpu = bOnGpu;
+	TSet<uint32> Asked;
+	for (uint32 Index = 0, Count = Instance ? zuri_instance_shader_request_count(Instance) : 0; Index < Count; ++Index)
+	{
+		ZuriShaderRequest Request;
+		if (!zuri_instance_shader_request(Instance, Index, &Request))
+		{
+			continue;
+		}
+		Asked.Add(Request.paint);
+		UMaterialInterface* Material = File ? File->ShaderMaterials.FindRef(Request.asset).Get() : nullptr;
+		const int32 Width = int32(Request.width), Height = int32(Request.height);
+		if (!Material || Width <= 0 || Height <= 0)
+		{
+			continue;
+		}
+		TObjectPtr<UMaterialInstanceDynamic>& Drawn = ShaderMaterials.FindOrAdd(Request.asset);
+		if (!Drawn)
+		{
+			Drawn = UMaterialInstanceDynamic::Create(Material, this);
+		}
+		// (Linear, 8 bits a channel: the shader's values are the bytes, sRGB-encoded as the runtime's colors.)
+		const auto Of = [&](TMap<uint32, TObjectPtr<UTextureRenderTarget2D>>& Textures) -> UTextureRenderTarget2D*
+		{
+			TObjectPtr<UTextureRenderTarget2D>& Made = Textures.FindOrAdd(Request.paint);
+			if (!Made || Made->SizeX != Width || Made->SizeY != Height)
+			{
+				Made = NewObject<UTextureRenderTarget2D>(this);
+				Made->ClearColor = FLinearColor::Transparent;
+				Made->InitCustomFormat(Width, Height, PF_R8G8B8A8, true);
+				Made->UpdateResourceImmediate(true);
+				bMade = true;
+			}
+			return Made;
+		};
+		UTextureRenderTarget2D* Color = Of(ShaderColors);
+		UTextureRenderTarget2D* Alpha = Of(ShaderAlphas);
+		UTextureRenderTarget2D* Paint = Of(ShaderPaints);
+		Drawn->SetVectorParameterValue(TEXT("ZuriView"), FLinearColor(float(Width), float(Height), Request.time, 0.f));
+		Drawn->SetVectorParameterValue(TEXT("ZuriParams"), FLinearColor(Request.params[0], Request.params[1], Request.params[2], Request.params[3]));
+		Zuri::DrawShaderPaint(Drawn, Color, Alpha, Paint, bOnGpu);
+		if (bOnGpu)
+		{
+			zuri_instance_set_shader_drawn(Instance, Request.paint, Request.width, Request.height);
+			continue;
+		}
+		// ponytail: read back at once, a stall per paint per frame (as the web's 2D canvas does); a
+		// frame later with FRHIGPUTextureReadback if it shows in a profile, or SetDrawOnGpu, which reads nothing back.
+		TArray<FColor> Read;
+		if (Paint->GameThread_GetRenderTargetResource()->ReadPixels(Read) && Read.Num() == Width * Height)
+		{
+			// (FColor is BGRA in memory: RGBA once its R and B change places.)
+			for (FColor& Pixel : Read)
+			{
+				Swap(Pixel.R, Pixel.B);
+			}
+			zuri_instance_set_shader_texture(Instance, Request.paint, Request.width, Request.height, reinterpret_cast<const uint8*>(Read.GetData()));
+		}
+	}
+	// (A paint not asked for, out of sight, lets its textures go.)
+	for (auto It = ShaderPaints.CreateIterator(); It; ++It)
+	{
+		if (!Asked.Contains(It.Key()))
+		{
+			ShaderColors.Remove(It.Key());
+			ShaderAlphas.Remove(It.Key());
+			It.RemoveCurrent();
+		}
+	}
+	return bMade;
+}
+
 bool UZuriInstance::Advance(float DeltaSeconds)
 {
 	const bool bChanged = zuri_instance_advance(Handle.Get(), DeltaSeconds);
@@ -342,7 +421,14 @@ bool UZuriInstance::Render(int32 Width, int32 Height)
 			Target->InitCustomFormat(Size.X, Size.Y, PF_R8G8B8A8, false);
 			Target->UpdateResourceImmediate(false);
 		}
-		bDrawnOnGpu = Zuri::DrawStream(Record(Size.X, Size.Y), Target, FLinearColor::Transparent, true);
+		// (Its shader paints drawn on the GPU, as the frame saw them; one whose texture is made anew
+		// the frame has in its own color: recorded again.)
+		TArray<uint8> Stream = Record(Size.X, Size.Y);
+		if (DrawShaderPaints(true))
+		{
+			Stream = Record(Size.X, Size.Y);
+		}
+		bDrawnOnGpu = Zuri::DrawStream(MoveTemp(Stream), Target, FLinearColor::Transparent, true, ShaderPaints);
 		if (bDrawnOnGpu)
 		{
 			Pixels.Reset();
@@ -361,6 +447,8 @@ bool UZuriInstance::Render(int32 Width, int32 Height)
 	}
 	RenderSize = Size;
 	bDirty = false;
+	// (Its shader paints, as the render saw them, read back: shown from the next Render on.)
+	DrawShaderPaints(false);
 
 	// (Of another size where the GPU drew the frames before: a frame it could not draw is the CPU's.)
 	if (bResized || !Texture || Texture->GetSizeX() != Size.X || Texture->GetSizeY() != Size.Y)

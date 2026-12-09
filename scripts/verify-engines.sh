@@ -142,6 +142,18 @@ unreal() {
     format=$(LC_ALL=C grep -aohE "BINKA|ADPCM|OGG|OPUS" "$cooked"/Sound.* 2>/dev/null | head -1 || true)
     [ -n "$format" ] || fail "no cooked Sound Wave with its audio; see $WORK/unreal/cook.log"
     echo "cooked: the Zuri File with its Sound Wave, its audio as $format"
+
+    # A Zuri File's shader paints' materials survive cooking too: shader.zur's, its HLSL in Custom
+    # expressions, cooked for Mac with no error, the material in the package.
+    step "unreal: a Zuri File's shader material cooked"
+    "$engine/Engine/Binaries/Mac/UnrealEditor-Cmd" "$project/ZuriTest.uproject" -run=cook -TargetPlatform=Mac \
+        -PACKAGE=/Game/ZuriCook/Shader -cooksinglepackage -unattended -nosplash -stdout \
+        -ini:Game:[/Script/UnrealEd.ProjectPackagingSettings]:bUseZenStore=False > "$WORK/unreal/cook-shader.log" 2>&1 || true
+    local errors
+    errors=$(grep -E "Error:|error:" "$WORK/unreal/cook-shader.log" | head -5 || true)
+    [ -z "$errors" ] || { echo "$errors"; fail "the shader material did not cook cleanly; see $WORK/unreal/cook-shader.log"; }
+    LC_ALL=C grep -aq "ShaderPaint" "$cooked"/Shader.* 2>/dev/null || fail "no cooked Zuri File with its material; see $WORK/unreal/cook-shader.log"
+    echo "cooked: the Zuri File with its shader paint's material"
 }
 
 case "${1:-all}" in

@@ -17,6 +17,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "Materials/Material.h"
+#include "UObject/UObjectHash.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/AutomationTest.h"
@@ -508,8 +509,9 @@ bool FZuriSoundTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZuriSaveForCookTest, "Zuri.SaveForCook", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 /**
- * sound.zur imported and saved in the project's content as /Game/ZuriCook/Sound, for scripts/verify-engines.sh to cook;
- * only with -ZuriCook on the command line (which that passes), so as to write nothing into another project.
+ * sound.zur and shader.zur imported and saved in the project's content as /Game/ZuriCook/Sound and
+ * /Game/ZuriCook/Shader (its sound, its material), for scripts/verify-engines.sh to cook; only with
+ * -ZuriCook on the command line (which that passes), so as to write nothing into another project.
  */
 bool FZuriSaveForCookTest::RunTest(const FString& Parameters)
 {
@@ -518,13 +520,18 @@ bool FZuriSaveForCookTest::RunTest(const FString& Parameters)
 		AddInfo(TEXT("left out: no -ZuriCook"));
 		return true;
 	}
-	const TCHAR* Name = TEXT("/Game/ZuriCook/Sound");
-	UPackage* Package = CreatePackage(Name);
-	UZuriFile* File = ImportScene(*this, TEXT("sound.zur"), Package, TEXT("Sound"), RF_Public | RF_Standalone);
-	FSavePackageArgs Args;
-	Args.TopLevelFlags = RF_Public | RF_Standalone;
-	const FString Path = FPackageName::LongPackageNameToFilename(Name, FPackageName::GetAssetPackageExtension());
-	return TestNotNull(TEXT("imported"), File) && TestEqual(TEXT("its sound"), File->Sounds.Num(), 1) && TestTrue(TEXT("saved"), UPackage::SavePackage(Package, File, *Path, Args));
+	const auto Save = [this](const TCHAR* Scene, const TCHAR* Name, const TCHAR* Asset) -> UZuriFile*
+	{
+		UPackage* Package = CreatePackage(Name);
+		UZuriFile* File = ImportScene(*this, Scene, Package, Asset, RF_Public | RF_Standalone);
+		FSavePackageArgs Args;
+		Args.TopLevelFlags = RF_Public | RF_Standalone;
+		const FString Path = FPackageName::LongPackageNameToFilename(Name, FPackageName::GetAssetPackageExtension());
+		return File && TestTrue(FString::Printf(TEXT("%s saved"), Name), UPackage::SavePackage(Package, File, *Path, Args)) ? File : nullptr;
+	};
+	UZuriFile* Sound = Save(TEXT("sound.zur"), TEXT("/Game/ZuriCook/Sound"), TEXT("Sound"));
+	UZuriFile* Shader = Save(TEXT("shader.zur"), TEXT("/Game/ZuriCook/Shader"), TEXT("Shader"));
+	return TestTrue(TEXT("its sound"), Sound && Sound->Sounds.Num() == 1) && TestTrue(TEXT("its material"), Shader && Shader->ShaderMaterials.Num() == 1);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZuriScrollTest, "Zuri.Scroll", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -1020,6 +1027,74 @@ bool FZuriCompositorTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("on the GPU again, at the first size"), OnGpu->Render(Width, Height));
 	const UTextureRenderTarget2D* Again = Cast<UTextureRenderTarget2D>(OnGpu->GetShownTexture());
 	TestTrue(TEXT("its target of that size"), Again && Again->SizeX == Width && Again->SizeY == Height);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZuriShaderPaintTest, "Zuri.ShaderPaint", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+/**
+ * shader.zur (the Unity package's Tests~/Fixtures/shader.json): a shader paint over the whole
+ * artboard, red on its left half, green on its top half, blue its p0 (0.25), half seen through at
+ * the bottom right, drawn with the material the importer made of its HLSL. On the CPU it is read
+ * back and shown from the next Render (the paint's gray before); on the GPU, in the same frame.
+ */
+bool FZuriShaderPaintTest::RunTest(const FString& Parameters)
+{
+	UZuriFile* File = ImportScene(*this, TEXT("shader.zur"));
+	if (!File || !TestEqual(TEXT("a material made of its shader"), File->ShaderMaterials.Num(), 1))
+	{
+		return false;
+	}
+	constexpr int32 Size = 64;
+	// (Each quarter's middle, its rows from the top, straight alpha.)
+	const auto Quarters = [this](const TArray<FColor>& Pixels, const TCHAR* When, bool bGray)
+	{
+		for (const int32 Y : { 1, 3 })
+		{
+			for (const int32 X : { 1, 3 })
+			{
+				const int32 Index = (Y * Size / 4) * Size + X * Size / 4;
+				const FColor Have = Pixels.IsValidIndex(Index) ? Pixels[Index] : FColor(1, 2, 3, 4);
+				const FColor Want = bGray ? FColor(0x80, 0x80, 0x80, 255) : FColor(X == 1 ? 255 : 0, Y == 1 ? 255 : 0, 64, X == 3 && Y == 3 ? 128 : 255);
+				const int32 Off = FMath::Max(FMath::Max(FMath::Abs(Have.R - Want.R), FMath::Abs(Have.G - Want.G)), FMath::Max(FMath::Abs(Have.B - Want.B), FMath::Abs(Have.A - Want.A)));
+				TestTrue(FString::Printf(TEXT("%s: quarter (%d, %d) is %s, within 2 of %s"), When, X, Y, *Have.ToString(), *Want.ToString()), Off <= 2);
+			}
+		}
+	};
+	UZuriInstance* Instance = UZuriInstance::Create(GetTransientPackage(), File);
+	if (!TestNotNull(TEXT("instance"), Instance))
+	{
+		return false;
+	}
+	Instance->Advance(0.0f);
+	TestTrue(TEXT("the CPU draws"), Instance->Render(Size, Size));
+	Quarters(RenderedPixels(*Instance), TEXT("before the readback"), true);
+	Instance->Advance(0.0f);
+	TestTrue(TEXT("the CPU draws again"), Instance->Render(Size, Size));
+	Quarters(RenderedPixels(*Instance), TEXT("read back"), false);
+
+	UZuriInstance* OnGpu = UZuriInstance::Create(GetTransientPackage(), File);
+	if (!TestNotNull(TEXT("GPU instance"), OnGpu))
+	{
+		return false;
+	}
+	OnGpu->SetDrawOnGpu(true);
+	OnGpu->Advance(0.0f);
+	TestTrue(TEXT("the GPU instance draws"), OnGpu->Render(Size, Size));
+	UTextureRenderTarget2D* Drawn = Cast<UTextureRenderTarget2D>(OnGpu->GetShownTexture());
+	TestTrue(TEXT("on the GPU"), Drawn && OnGpu->GetPixels().IsEmpty());
+	Quarters(Drawn ? ReadGpuPixels(Drawn) : TArray<FColor>(), TEXT("on the GPU"), false);
+
+	// Reimported, the asset holds the new material alone: the last import's is not saved with it.
+	const auto Materials = [File]()
+	{
+		int32 Count = 0;
+		ForEachObjectWithOuter(File, [&Count](UObject* Inner) { Count += Inner->IsA<UMaterial>() ? 1 : 0; }, false);
+		return Count;
+	};
+	TestEqual(TEXT("one material in the asset"), Materials(), 1);
+	TestEqual(TEXT("reimported"), NewObject<UZuriFileFactory>()->Reimport(File), EReimportResult::Succeeded);
+	TestEqual(TEXT("still one material in the asset, and kept"), Materials() * 10 + File->ShaderMaterials.Num(), 11);
 	return true;
 }
 

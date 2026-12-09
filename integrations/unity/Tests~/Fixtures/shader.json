@@ -3,7 +3,7 @@
   "children": [
     {
       "type": "ShaderAsset", "name": "quarters",
-      "wgsl": "fn shade(uv: vec2f) -> vec4f {\n    return vec4f(select(0.0, 1.0, uv.x < 0.5), select(0.0, 1.0, uv.y < 0.5), zuri.params.x, 1.0);\n}\n"
+      "wgsl": "fn shade(uv: vec2f) -> vec4f {\n    let a = select(1.0, 0.5, uv.x >= 0.5 && uv.y >= 0.5);\n    return vec4f(select(0.0, 1.0, uv.x < 0.5), select(0.0, 1.0, uv.y < 0.5), zuri.params.x, a);\n}\n"
     },
     {
       "type": "Artboard", "name": "Shader", "width": 64, "height": 64,

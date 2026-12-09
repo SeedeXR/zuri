@@ -8,6 +8,7 @@
 #include "ZuriFile.generated.h"
 
 class UAssetImportData;
+class UMaterialInterface;
 class USoundWave;
 struct ZuriFile;
 
@@ -114,6 +115,18 @@ public:
 	 */
 	UPROPERTY(VisibleAnywhere, Category = "Zuri")
 	TMap<uint32, TObjectPtr<USoundWave>> Sounds;
+
+	/**
+	 * A material of each shader asset's HLSL, by its id (a shader request's asset): UZuriInstance
+	 * draws the file's shader paints with them. Made when the file is imported (Unreal compiles no
+	 * shader in a packaged game) and kept inside this asset; one the importer could not make is not
+	 * here, and its paints show their own color.
+	 */
+	UPROPERTY(VisibleAnywhere, Category = "Zuri")
+	TMap<uint32, TObjectPtr<UMaterialInterface>> ShaderMaterials;
+
+	/** Each shader asset's HLSL (zuri build's, for the engines), by its id. */
+	TMap<uint32, FString> GetShaderHlsl();
 
 #if WITH_EDITORONLY_DATA
 	/** Where the file was imported from, for reimporting. */

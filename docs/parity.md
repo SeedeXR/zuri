@@ -88,7 +88,7 @@ Last updated 2026-12-03.
 | Feature | Status | Notes / proof |
 |---|---|---|
 | 3D models inside a scene (OBJ, glTF / GLB, FBX) | Partial | Geometry, transforms, normals, material and vertex colors; animatable rotation (`import.rs`). No textures, skinning or imported animation. |
-| WGSL shader paints | Partial | Web: drawn with WebGL2 (`test/browser.mjs`). CLI, Unity, Unreal: fallback color. |
+| WGSL shader paints | Partial | Web: drawn with WebGL2 (`test/browser.mjs`). Unity: a shader made at import, drawn read back or on the GPU (`Player_DrawsShaderPaints*`). Unreal: a material made at import, likewise (`Zuri.ShaderPaint`; cooks, not yet seen in a packaged game). CLI: fallback color. |
 | Scripting | Partial | Luau, as Rive's (the owner's decision, 2026-12-02; `docs/dev/scripting.md`). A converter (a Bind's `script`), in the `zuri` command (`features.rs: a_bind_goes_through_its_script`); what is not there yet is listed in the design. |
 
 ## Runtimes
@@ -98,8 +98,8 @@ Last updated 2026-12-03.
 | Web: canvas player, custom element | Done | `packages/web/test` (Node + headless Chrome) |
 | Web: React | Done | `packages/react/test` (headless Chrome, StrictMode) |
 | Web: GPU renderer (WebGL2 / WebGPU), worker mode | Planned | See `docs/dev/rendering.md`. |
-| Unity (6000.4) | Partial | UPM package compiles; `.zur` import, rendering to a texture, settling, data binding, pointer input and events pass EditMode tests through the native plugin, and a standalone macOS player ran on arm64 and x86_64. Not yet seen on screen; macOS only. CPU-rendered texture, or drawn on the GPU with the player's Gpu (Metal, 2026-12-09: the compositor's shader generated from the runtime's WGSL); no shader paints. See `integrations/unity/README.md`. |
-| Unreal (UE 5.8) | Partial | Plugin compiles and links on Mac; file import, rendering to a texture, data binding, pointer input and events pass automation tests in the headless editor. On-screen widget behaviour is not yet verified. CPU-rendered texture (or, with an instance's `SetDrawOnGpu`, drawn on the GPU on the render graph, 2026-12-09, Metal tried); no shader paints. See `integrations/unreal/Zuri/README.md`. |
+| Unity (6000.4) | Partial | UPM package compiles; `.zur` import, rendering to a texture, settling, data binding, pointer input and events pass EditMode tests through the native plugin, and a standalone macOS player ran on arm64 and x86_64. Not yet seen on screen; macOS only. CPU-rendered texture, or drawn on the GPU with the player's Gpu (Metal, 2026-12-09: the compositor's shader generated from the runtime's WGSL); shader paints (2026-12-09). See `integrations/unity/README.md`. |
+| Unreal (UE 5.8) | Partial | Plugin compiles and links on Mac; file import, rendering to a texture, data binding, pointer input and events pass automation tests in the headless editor. On-screen widget behaviour is not yet verified. CPU-rendered texture (or, with an instance's `SetDrawOnGpu`, drawn on the GPU on the render graph, 2026-12-09, Metal tried); shader paints (2026-12-09; cooked, not yet seen in a packaged game). See `integrations/unreal/Zuri/README.md`. |
 | iOS, Android, Flutter, React Native | Planned | The C ABI is ready for them. |
 | Skip rendering when nothing changed | Done | `runtime.rs`, `smoke.c`, web tests |
 | Fit: contain, cover, fill, none, fitWidth, fitHeight, scaleDown; nine alignments | Done | `features.rs: fit_modes_and_alignment...`; C ABI, web, CLI, Unity and Unreal. Rive's `layout` fit needs the layout engine (planned). |

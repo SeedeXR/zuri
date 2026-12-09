@@ -1,0 +1,17 @@
+// Puts a shader paint's two draws together: its material's color, and its alpha drawn as gray (a
+// material drawn on a canvas writes no alpha of its own). Straight, to read back for the CPU, or
+// premultiplied, as the compositor samples an image. Each pixel from the same place.
+// (Hand-written, as ZuriPresent.usf.)
+#include "/Engine/Public/Platform.ush"
+
+Texture2D<float4> Color;
+Texture2D<float4> Alpha;
+float Premultiply;
+
+void MainPS(float4 Position : SV_POSITION, out float4 Out : SV_Target0)
+{
+	int3 P = int3(Position.xy, 0);
+	float A = Alpha.Load(P).r;
+	float3 C = Color.Load(P).rgb;
+	Out = float4(Premultiply > 0.0 ? C * A : C, A);
+}

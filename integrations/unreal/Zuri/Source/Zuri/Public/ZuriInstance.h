@@ -8,6 +8,7 @@
 #include "ZuriInstance.generated.h"
 
 class UAudioComponent;
+class UMaterialInstanceDynamic;
 class USoundWave;
 class UTexture;
 class UTexture2D;
@@ -185,7 +186,7 @@ public:
 	/**
 	 * Whether Render draws on the GPU (Zuri::DrawStream into a render target) where it can: SM5
 	 * (Metal is what it is tried on so far); a frame it cannot draw there, the CPU draws. Off unless
-	 * set. Shader paints are not drawn on the GPU yet (their color), and GetPixels is empty there.
+	 * set. Shader paints are drawn there too (no readback), and GetPixels is empty there.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Zuri|Rendering")
 	void SetDrawOnGpu(bool bOnGpu);
@@ -510,6 +511,29 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> Texture;
+
+	/** The file's shader paints' materials as this instance draws them (its values set), by shader asset. */
+	UPROPERTY(Transient)
+	TMap<uint32, TObjectPtr<UMaterialInstanceDynamic>> ShaderMaterials;
+
+	/** Each shader paint's textures, by ShaderPaint: its color, its alpha, and the two put together
+	 * (what the CPU reads back, or the compositor samples). */
+	UPROPERTY(Transient)
+	TMap<uint32, TObjectPtr<UTextureRenderTarget2D>> ShaderColors;
+	UPROPERTY(Transient)
+	TMap<uint32, TObjectPtr<UTextureRenderTarget2D>> ShaderAlphas;
+	UPROPERTY(Transient)
+	TMap<uint32, TObjectPtr<UTextureRenderTarget2D>> ShaderPaints;
+
+	/**
+	 * Draws the shader paints the last render or record saw, with the file's materials. On the GPU
+	 * each is said to be drawn there: true where one's texture is made anew, which a frame recorded
+	 * before has in its own color (record it again). For the CPU each is read back and handed to the
+	 * runtime: the next Render shows it.
+	 */
+	bool DrawShaderPaints(bool bOnGpu);
+	/** Whether DrawShaderPaints last drew them for the GPU. */
+	bool bShaderPaintsOnGpu = false;
 
 	/** What the GPU draws into, with bDrawOnGpu; bDrawnOnGpu, whether the last frame is there. */
 	UPROPERTY(Transient)

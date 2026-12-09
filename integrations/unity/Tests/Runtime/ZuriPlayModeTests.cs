@@ -128,7 +128,8 @@ namespace Zuri.Tests
         }
 
         // Tests~/Fixtures/shader.json: a shader paint over the whole artboard, red on its left half,
-        // green on its top half, blue its p0 (0.25), drawn by the shader the importer made of its HLSL.
+        // green on its top half, blue its p0 (0.25), half seen through at the bottom right, drawn by
+        // the shader the importer made of its HLSL.
         // Read back for the CPU's frame, a frame late: the paint's own gray before.
         [Test]
         public void Player_DrawsShaderPaintsReadBackForTheCpu()
@@ -161,13 +162,14 @@ namespace Zuri.Tests
             AssertQuarters(read.GetData<byte>().ToArray(), drawn.width, drawn.height, "in the first frame", gray: false);
         }
 
-        // Each quarter's middle, its rows from the top: (red, green) by quarter, blue 0.25, opaque.
+        // Each quarter's middle, its rows from the top: (red, green) by quarter, blue 0.25, straight
+        // alpha: the bottom right's half.
         static void AssertQuarters(byte[] rgba, int width, int height, string when, bool gray)
         {
             foreach ((int x, int y) in new[] { (1, 1), (3, 1), (1, 3), (3, 3) })
             {
                 int at = (y * height / 4 * width + x * width / 4) * 4;
-                var want = gray ? new[] { 0x80, 0x80, 0x80, 255 } : new[] { x == 1 ? 255 : 0, y == 1 ? 255 : 0, 64, 255 };
+                var want = gray ? new[] { 0x80, 0x80, 0x80, 255 } : new[] { x == 1 ? 255 : 0, y == 1 ? 255 : 0, 64, x == 3 && y == 3 ? 128 : 255 };
                 for (int c = 0; c < 4; c++)
                 {
                     Assert.LessOrEqual(Mathf.Abs(rgba[at + c] - want[c]), 2, $"{when}: channel {c} at quarter ({x}, {y}) of {width} x {height}: {rgba[at]} {rgba[at + 1]} {rgba[at + 2]} {rgba[at + 3]}");

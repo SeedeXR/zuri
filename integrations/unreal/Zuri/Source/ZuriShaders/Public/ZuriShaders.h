@@ -48,6 +48,28 @@ public:
 	}
 };
 
+/** What the paint shader takes (Shaders/Private/ZuriPaint.usf): a shader paint's color and alpha, drawn apart. */
+BEGIN_SHADER_PARAMETER_STRUCT(FZuriPaintParameters, ZURISHADERS_API)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, Color)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, Alpha)
+	SHADER_PARAMETER(float, Premultiply)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
+/** A shader paint's color and alpha put together: straight, or premultiplied. */
+class FZuriPaintPS : public FGlobalShader
+{
+public:
+	DECLARE_EXPORTED_GLOBAL_SHADER(FZuriPaintPS, ZURISHADERS_API);
+	using FParameters = FZuriPaintParameters;
+	SHADER_USE_PARAMETER_STRUCT(FZuriPaintPS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+};
+
 /** What the present shader takes (Shaders/Private/ZuriPresent.usf): the frame drawn, and how to put it on the target. */
 BEGIN_SHADER_PARAMETER_STRUCT(FZuriPresentParameters, ZURISHADERS_API)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, Frame)

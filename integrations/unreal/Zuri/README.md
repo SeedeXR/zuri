@@ -127,7 +127,8 @@ rows from the top, as the CPU's texture), drawn on the render graph with the run
 (`Shaders/Private/ZuriCompositor.usf`, generated from the WGSL every host draws with, in the
 `ZuriShaders` module), within 3 levels of the CPU's where premultiplied (`Zuri.Compositor`). A
 frame the GPU cannot draw, the CPU draws. `GetPixels` is empty for a frame drawn on the GPU, and
-shader paints are not drawn there yet (their color). `UZuriWidget` and `UZuriComponent` show
+shader paints are drawn there too, each into a render target the compositor samples (no readback;
+`DrawStream`'s `Shaders`). `UZuriWidget` and `UZuriComponent` show
 whichever texture their instance draws (`GetShownTexture`). To draw a frame yourself:
 `Zuri::DrawStream(Instance->Record(Width, Height), RenderTarget, Background, bStraight)`, into a
 `UTextureRenderTarget2D` of that size (8 bits a channel: linear, or sRGB, which then holds the
@@ -295,7 +296,14 @@ color and its alpha as opacity.
 
 - Rendering is on the CPU, with one texture upload per changed frame. Large, constantly
   animating surfaces cost accordingly; or, with `SetDrawOnGpu`, on the GPU (Metal tried so far).
-- Shader paints are not supported in Unreal yet: they are drawn with the paint's color instead.
+- Shader paints (a fragment shader in WGSL, `docs/user/shaders.md`): the importer makes a material
+  of each one's HLSL, kept inside the Zuri File (`ShaderMaterials`), and the instance draws it
+  (`Zuri.ShaderPaint`). On the CPU it is read back at once, a stall per paint per frame, and shown
+  from the next `Render` (the paint's own color first); with `SetDrawOnGpu`, in the same frame. A
+  file built before 2026-12-09 has HLSL Unreal does not take: build it again (the import says so).
+  The paint's functions share the material's shader: a name of Unreal's own in it (`View`, say)
+  fails the material, and the import says that too (its color then). It cooks for Mac without an
+  error (the engine gate); not yet seen in a packaged game.
 - Embedded images are decoded by Unreal, so the formats are the ones it reads (PNG, JPEG and
   others). WebP is not one of them; such an image is skipped with a warning.
 - A sound is played 2D and cannot be stopped, looped or pitched.

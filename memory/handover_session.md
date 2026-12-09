@@ -5,6 +5,49 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 22:13:42 - Session 5 (continued): shader paints in Unreal
+
+**Done.**
+- The importer (`ZuriFileFactory.cpp: MakeShaderMaterials`) makes a material of each shader asset's
+  HLSL, kept inside the Zuri File (`ShaderMaterials`, by asset id): unlit, opaque, its emissive the
+  paint's color, or its alpha as gray where `ZuriAlpha` is 1. The HLSL goes in through two Custom
+  expressions: the first closes its own function (`return 0; } <HLSL> void ZuriGlobalsEnd() {`) so
+  the paint's types and functions are at the top level; the second takes the first's value (so it
+  is written after it: the translator writes Custom expressions in the order compiled,
+  `HLSLMaterialTranslator.cpp`) and calls `shade`, `zuri` set from `ZuriView` and `ZuriParams`
+  (vector parameters, output 5 their RGBA). A failed one, and the last import's, are taken out of
+  the package (not saved or cooked).
+- `Zuri::DrawShaderPaint`: the material on an `FCanvas` twice (color, alpha as gray: a material
+  drawn on a canvas writes no alpha of its own), then `ZuriPaint.usf` (`FZuriPaintPS`, hand-written)
+  puts them together, straight or premultiplied. `UZuriInstance::DrawShaderPaints`: for the CPU read
+  back at once (a stall, as the web's 2D canvas; ponytail note) and shown from the next `Render`; on
+  the GPU `set_shader_drawn`, re-recorded where a texture is new or the mode turned to the GPU, and
+  `DrawStream`'s `Shaders` (refused where one is missing or of another size). Not below SM5.
+- `UZuriFile::GetShaderHlsl` (the C ABI's shader count / id / source).
+- The fixture (`Tests~/Fixtures/shader.json`) has a half-transparent quarter now: Unity's tests too.
+- The gate saves shader.zur and cooks it: no error, the material in the cooked package. Not yet
+  seen in a packaged game.
+
+**Verified.** `verify-engines.sh unreal`: every test, `Zuri.ShaderPaint` (quarters within 2 on the
+CPU read back and on the GPU; one material in the asset, still one after a reimport), both cooks.
+`verify-engines.sh unity`: EditMode 29, PlayMode 12/12 Gamma and Linear. Mutations, each failed
+the test: alpha forced to 1 in `ZuriPaint.usf` (the bottom right's alpha, both paths); the
+compositor not binding the paint's texture (all four on the GPU); the readback not handed over
+(all four gray); old materials not dropped (the reimport's count).
+
+**Reviews.** Code review: a crash below SM5 (the combine shader is SM5): not drawn there, the
+color; failed and old materials kept in the package and cooked: dropped; a stale first frame when
+turned to the GPU: recorded again; the trail, the untracked files: done. (The same as the old
+materials holds for an import's old sounds, `ImportSounds`: pre-existing, left.) Ponytail: the
+readback's copy (the FColor's R and B swapped in place), the map of raw pointers (`DrawStream`
+takes the instance's map), a grep run twice: all done.
+
+**Next.** Milestone 3's rest: 3D textures and skinning, the importers' rest, the mobile wrappers,
+the editor's collaboration; the engines on D3D/Vulkan/GL wait for a machine
+(`memory/engine_graphics_apis.md`).
+
+---
+
 ## 2026-12-09 21:22:32 - Session 5 (continued): shader paints in Unity
 
 **Done.**

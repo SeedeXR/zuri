@@ -1,6 +1,9 @@
 #include "ZuriCompositor.h"
 
+#include "CanvasItem.h"
+#include "CanvasTypes.h"
 #include "CommonRenderResources.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "GlobalShader.h"
 #include "PipelineStateCache.h"
@@ -40,8 +43,9 @@ namespace Zuri
 		/**
 		 * Whether every part the stream's header says it has is within its bytes (counted in 64
 		 * bits), and every texture made of it within Most a side: what Draw then reads unchecked.
+		 * Each shader paint drawn on the GPU in it (an image of no pixels), its ShaderPaint and size, in Shaded.
 		 */
-		bool Readable(const TArray<uint8>& Stream, int64 Most)
+		bool Readable(const TArray<uint8>& Stream, int64 Most, TArray<FIntVector>& Shaded)
 		{
 			const int64 Bytes = Stream.Num();
 			if (Bytes < 28)
@@ -72,10 +76,15 @@ namespace Zuri
 					return false;
 				}
 				const int64 Width = W.U(int32(At / 4)), Height = W.U(int32(At / 4 + 1));
-				const bool bShader = W.U(int32(At / 4 + 2)) != 0;
+				const uint32 Shader = W.U(int32(At / 4 + 2));
+				const bool bShader = Shader != 0;
 				if (Width > Most || Height > Most)
 				{
 					return false;
+				}
+				if (bShader)
+				{
+					Shaded.Emplace(int32(Shader - 1), int32(Width), int32(Height));
 				}
 				At += 12 + (bShader ? 0 : Width * Height * 4);
 				if (At > Bytes)
@@ -86,7 +95,7 @@ namespace Zuri
 			return true;
 		}
 
-		void Draw(FRHICommandListImmediate& RHICmdList, const TArray<uint8>& Stream, FTextureRHIRef Output, FLinearColor Background, bool bStraight, bool bDecode)
+		void Draw(FRHICommandListImmediate& RHICmdList, const TArray<uint8>& Stream, FTextureRHIRef Output, FLinearColor Background, bool bStraight, bool bDecode, const TMap<uint32, FTextureRenderTargetResource*>& Painted)
 		{
 			const FWords W{ Stream.GetData() };
 			const int32 Width = int32(W.U(0)), Height = int32(W.U(1)), Fills = int32(W.U(2)), Stops = int32(W.U(3)), Runs = int32(W.U(4)), AlphaBytes = int32(W.U(5)), Images = int32(W.U(6));
@@ -119,11 +128,19 @@ namespace Zuri
 			for (int32 At = ImagesAt, K = 0; K < Images; K++)
 			{
 				FImage Image{ nullptr, int32(W.U(At / 4)), int32(W.U(At / 4 + 1)) };
-				// (A shader paint drawn on the GPU has no pixels.)
-				const int32 Size = W.U(At / 4 + 2) != 0 ? 0 : Image.Width * Image.Height * 4;
+				// (A shader paint drawn on the GPU has no pixels: its texture, premultiplied.)
+				const uint32 Shader = W.U(At / 4 + 2);
+				const int32 Size = Shader != 0 ? 0 : Image.Width * Image.Height * 4;
 				if (Size > 0)
 				{
 					Image.Texture = Upload(GraphBuilder, RHICmdList, TEXT("ZuriImage"), Image.Width, Image.Height, PF_R8G8B8A8, 4, Stream.GetData() + At + 12, Size);
+				}
+				else if (FTextureRenderTargetResource* const* Paint = Shader != 0 ? Painted.Find(Shader - 1) : nullptr)
+				{
+					if (FTextureRHIRef Texture = (*Paint)->GetRenderTargetTexture())
+					{
+						Image.Texture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Texture, TEXT("ZuriShaderPaint")));
+					}
 				}
 				ImageList.Add(Image);
 				At += 12 + Size;
@@ -204,8 +221,7 @@ namespace Zuri
 						P[32] = float(Ramp++);
 					}
 				}
-				// (No runs, or an image of no pixels: nothing, as on the CPU; a shader paint is not
-				// drawn on the GPU here yet.)
+				// (No runs, or an image of no pixels: nothing, as on the CPU.)
 				if (End <= First || (Kind == 3 && !Picture))
 				{
 					continue;
@@ -260,14 +276,27 @@ namespace Zuri
 		}
 	}
 
-	bool DrawStream(TArray<uint8> Stream, UTextureRenderTarget2D* Target, FLinearColor Background, bool bStraight)
+	bool DrawStream(TArray<uint8> Stream, UTextureRenderTarget2D* Target, FLinearColor Background, bool bStraight, const TMap<uint32, TObjectPtr<UTextureRenderTarget2D>>& Shaders)
 	{
 		// (Where it cannot draw it as the runtime would, nothing: a GPU without the shaders (below
 		// SM5), a target not of 8 bits a channel, of one sample and made, or a stream of another
-		// size, not whole, or past what the GPU holds.)
-		if (!Target || !IsFeatureLevelSupported(GMaxRHIShaderPlatform, ERHIFeatureLevel::SM5) || !Readable(Stream, GMaxTextureDimensions))
+		// size, not whole, or past what the GPU holds, or a shader paint drawn on the GPU without
+		// its texture of its size.)
+		TArray<FIntVector> Shaded;
+		if (!Target || !IsFeatureLevelSupported(GMaxRHIShaderPlatform, ERHIFeatureLevel::SM5) || !Readable(Stream, GMaxTextureDimensions, Shaded))
 		{
 			return false;
+		}
+		TMap<uint32, FTextureRenderTargetResource*> Painted;
+		for (const FIntVector& Paint : Shaded)
+		{
+			const TObjectPtr<UTextureRenderTarget2D>* Texture = Shaders.Find(uint32(Paint.X));
+			FTextureRenderTargetResource* Resource = Texture && *Texture && (*Texture)->SizeX == Paint.Y && (*Texture)->SizeY == Paint.Z ? (*Texture)->GameThread_GetRenderTargetResource() : nullptr;
+			if (!Resource)
+			{
+				return false;
+			}
+			Painted.Add(uint32(Paint.X), Resource);
 		}
 		const EPixelFormat Format = Target->GetFormat();
 		if ((Format != PF_R8G8B8A8 && Format != PF_B8G8R8A8) || Target->GetSampleCount() != ETextureRenderTargetSampleCount::RTSC_1)
@@ -284,15 +313,47 @@ namespace Zuri
 		{
 			return false;
 		}
-		ENQUEUE_RENDER_COMMAND(ZuriDrawStream)([Stream = MoveTemp(Stream), Resource, Background, bStraight](FRHICommandListImmediate& RHICmdList)
+		ENQUEUE_RENDER_COMMAND(ZuriDrawStream)([Stream = MoveTemp(Stream), Resource, Background, bStraight, Painted = MoveTemp(Painted)](FRHICommandListImmediate& RHICmdList)
 		{
 			if (FTextureRHIRef Output = Resource->GetRenderTargetTexture())
 			{
 				// (Whether it encodes what is written: the resource's own say.)
 				const bool bDecode = EnumHasAnyFlags(Output->GetFlags(), TexCreate_SRGB);
-				Draw(RHICmdList, Stream, Output, Background, bStraight, bDecode);
+				Draw(RHICmdList, Stream, Output, Background, bStraight, bDecode, Painted);
 			}
 		});
 		return true;
+	}
+
+	void DrawShaderPaint(UMaterialInstanceDynamic* Material, UTextureRenderTarget2D* Color, UTextureRenderTarget2D* Alpha, UTextureRenderTarget2D* Out, bool bPremultiply)
+	{
+		// (Its shaders made now where the editor is still making them: never the engine's stand-in.)
+		Material->EnsureIsComplete();
+		// Its color, then its alpha as gray: the same material, its ZuriAlpha 0 then 1. Over the whole
+		// target, its UV (0, 0) the top left: the paint's uv at each pixel's centre, as the web's.
+		for (UTextureRenderTarget2D* Into : { Color, Alpha })
+		{
+			Material->SetScalarParameterValue(TEXT("ZuriAlpha"), Into == Alpha ? 1.f : 0.f);
+			FCanvas Canvas(Into->GameThread_GetRenderTargetResource(), nullptr, FGameTime::GetTimeSinceAppStart(), GMaxRHIFeatureLevel);
+			FCanvasTileItem Tile(FVector2D::ZeroVector, Material->GetRenderProxy(), FVector2D(Into->SizeX, Into->SizeY));
+			Canvas.DrawItem(Tile);
+			Canvas.Flush_GameThread();
+		}
+		FTextureRenderTargetResource* ColorResource = Color->GameThread_GetRenderTargetResource();
+		FTextureRenderTargetResource* AlphaResource = Alpha->GameThread_GetRenderTargetResource();
+		FTextureRenderTargetResource* OutResource = Out->GameThread_GetRenderTargetResource();
+		const FIntPoint Size(Out->SizeX, Out->SizeY);
+		ENQUEUE_RENDER_COMMAND(ZuriPaint)([ColorResource, AlphaResource, OutResource, Size, bPremultiply](FRHICommandListImmediate& RHICmdList)
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			FZuriPaintParameters* Parameters = GraphBuilder.AllocParameters<FZuriPaintParameters>();
+			Parameters->Color = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(ColorResource->GetRenderTargetTexture(), TEXT("ZuriPaintColor")));
+			Parameters->Alpha = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(AlphaResource->GetRenderTargetTexture(), TEXT("ZuriPaintAlpha")));
+			Parameters->Premultiply = bPremultiply ? 1.f : 0.f;
+			Parameters->RenderTargets[0] = FRenderTargetBinding(GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutResource->GetRenderTargetTexture(), TEXT("ZuriPaint"))), ERenderTargetLoadAction::ENoAction);
+			TShaderMapRef<FZuriPaintPS> PixelShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+			FPixelShaderUtils::AddFullscreenPass(GraphBuilder, GetGlobalShaderMap(GMaxRHIFeatureLevel), RDG_EVENT_NAME("ZuriPaint"), PixelShader, Parameters, FIntRect(0, 0, Size.X, Size.Y));
+			GraphBuilder.Execute();
+		});
 	}
 }

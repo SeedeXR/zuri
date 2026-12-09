@@ -52,7 +52,7 @@ any other paint.
 | Web (`ZuriPlayer`, `ShaderHost`) | Done: drawn with WebGL2 from the embedded GLSL; with `renderer: 'webgl2'` in place, in the frame's own context, no pixels read back |
 | CLI (`zuri render`) | Falls back to the paint's `color` |
 | Unity | Done: the importer makes a shader of each one's HLSL; the player draws it, read back for the CPU (a frame late) or, with **Gpu**, in place |
-| Unreal | Falls back to the paint's `color` (HLSL is in the file; planned) |
+| Unreal | Done: the importer makes a material of each one's HLSL; the instance draws it, read back for the CPU (shown from the next `Render`) or, with `SetDrawOnGpu`, in place. Cooks for Mac; not yet seen in a packaged game |
 
 Always give the `Fill` / `Stroke` a `color`: it is what shows where no GPU is available,
 and for the first frame before the first shader texture arrives.

@@ -68,6 +68,7 @@ bool UZuriFile::SetData(TArray<uint8> InData)
 	ArtboardNames = Zuri::ReadNames(Handle.Get(), zuri_file_artboard_count(Handle.Get()), zuri_file_artboard_name);
 	// They were the old file's.
 	Sounds.Reset();
+	ShaderMaterials.Reset();
 	return true;
 }
 
@@ -181,6 +182,18 @@ TMap<uint32, TArray<uint8>> UZuriFile::GetEncodedSounds()
 		Encoded.Add(Id, TArray<uint8>(Bytes, static_cast<int32>(Length)));
 	}
 	return Encoded;
+}
+
+TMap<uint32, FString> UZuriFile::GetShaderHlsl()
+{
+	TMap<uint32, FString> Hlsl;
+	const ZuriFile* Loaded = GetHandle();
+	for (uint32 Index = 0, Count = Loaded ? zuri_file_shader_count(Loaded) : 0; Index < Count; ++Index)
+	{
+		const uint32 Id = zuri_file_shader_id(Loaded, Index);
+		Hlsl.Add(Id, Zuri::ReadString([&](char* Buffer, size_t Capacity) { return zuri_file_shader_source(Loaded, Id, 2, Buffer, Capacity); }));
+	}
+	return Hlsl;
 }
 
 ZuriFile* UZuriFile::GetHandle()
