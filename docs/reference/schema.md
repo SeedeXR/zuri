@@ -355,7 +355,7 @@ A 3D mesh (imported from OBJ, glTF/GLB or FBX) rendered inside a width x height 
 | `rotationZ` | number | `0.0` | 3D model roll in degrees. |
 | `fov` | number | `35.0` | 3D camera vertical field of view in degrees. |
 | `texture` | reference |  | Model: the ImageAsset its mesh is painted with, by the mesh's texture coordinates (a mesh imported with them), times its colors and light. Not in the lite web build, which paints the colors alone. |
-| `take` | integer | `0.0` | Model: which of its mesh's own animations (a skinned glTF's or FBX's, imported) poses it, 0 its first; one it does not have leaves it at rest. Not in the lite web build, which shows it as it was bound. |
+| `take` | integer | `0.0` | Model: which of its mesh's own animations (a skinned or morphed glTF's, or a skinned FBX's, imported) poses it, 0 its first; one it does not have leaves it at rest. Not in the lite web build, which shows it as it was bound. |
 | `takeTime` | number | `0.0` | Model: how far into its `take` it is posed, in seconds (held at its ends). Key it, or bind it, to play the take. |
 
 ## ShaderPaint

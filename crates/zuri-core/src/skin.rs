@@ -1,6 +1,8 @@
-//! A mesh's skeleton: joints that move its vertices (each by up to four, weighted), and the
-//! animations (clips) of its file that move the joints. Imported from glTF or FBX (`zuri import`);
-//! a Model plays a clip (a take) by its `take` and `takeTime`.
+//! A mesh's skeleton: joints that move its vertices (each by up to four, weighted), morphs (shapes
+//! its vertices are moved toward, by their weights: glTF's morph targets, FBX's blend shapes),
+//! and the animations (clips) of its file that move them. Imported from glTF or FBX (`zuri
+//! import`); a Model plays a clip (a take) by its `take` and `takeTime`. A skeleton may have no
+//! joints (a mesh with morphs alone); morphs are applied first, then the joints.
 //!
 //! Matrices are 4 x 4, column after column (glTF's order). The block, after a mesh's indices
 //! (layout 3 or 4, `model.rs`), little-endian:
@@ -9,10 +11,13 @@
 //! u32 joints; each: u32 parent (u32::MAX: none), f32 x 16 base (where it hangs, with no
 //!     parent joint), f32 x 10 rest (translation 3, rotation quaternion x y z w, scale 3),
 //!     f32 x 16 inverse bind matrix
-//! each vertex: u16 x 4 joints, f32 x 4 weights
-//! u32 clips; each: u32 name bytes, the name (UTF-8), f32 duration (seconds),
-//!     u32 channels; each: u32 joint, u32 what (0 translation, 1 rotation, 2 scale; +256:
-//!     steps), u32 keys, f32 x keys times, f32 x keys x (3, or 4 a rotation) values
+//! each vertex (where there are joints): u16 x 4 joints, f32 x 4 weights
+//! u32 morphs; each: u32 name bytes, the name (UTF-8), f32 weight at rest, f32 x 3 each
+//!     vertex's move, f32 x 3 each vertex's normal's
+//! u32 clips; each: u32 name bytes, the name, f32 duration (seconds),
+//!     u32 channels; each: u32 joint, u32 what (0 translation, 1 rotation, 2 scale, 3 the morphs'
+//!     weights; +256: steps), u32 keys, f32 x keys times, f32 x keys x (3; 4 a rotation; a
+//!     weight a morph) values
 //! ```
 
 use crate::Result;
@@ -33,9 +38,20 @@ pub struct Joint {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct Morph {
+    pub name: String,
+    /// How far toward it the mesh is where no clip says.
+    pub weight: f32,
+    /// Each vertex's move, and its normal's, all the way toward it.
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Channel {
+    /// The joint it moves (0 for the morphs' weights).
     pub joint: u32,
-    /// 0 translation, 1 rotation, 2 scale.
+    /// 0 translation, 1 rotation, 2 scale, 3 the morphs' weights (one a morph a key).
     pub what: u8,
     /// Each key's value held to the next, not mixed toward it.
     pub steps: bool,
@@ -53,8 +69,9 @@ pub struct Clip {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Skeleton {
     pub joints: Vec<Joint>,
-    /// Each vertex's four joints and their weights.
+    /// Each vertex's four joints and their weights (none without joints).
     pub skin: Vec<([u16; 4], [f32; 4])>,
+    pub morphs: Vec<Morph>,
     pub clips: Vec<Clip>,
 }
 
@@ -102,6 +119,14 @@ impl Skeleton {
             joints.iter().for_each(|j| block.extend_from_slice(&j.to_le_bytes()));
             weights.iter().for_each(|w| block.extend_from_slice(&w.to_le_bytes()));
         }
+        word(&mut block, self.morphs.len() as u32);
+        for m in &self.morphs {
+            word(&mut block, m.name.len() as u32);
+            block.extend_from_slice(m.name.as_bytes());
+            for v in std::iter::once(&m.weight).chain(m.positions.iter().flatten()).chain(m.normals.iter().flatten()) {
+                block.extend_from_slice(&v.to_le_bytes());
+            }
+        }
         word(&mut block, self.clips.len() as u32);
         for c in &self.clips {
             word(&mut block, c.name.len() as u32);
@@ -137,7 +162,7 @@ impl Skeleton {
             }
             sk.joints.push(Joint { parent, base: v[..16].try_into().unwrap(), rest: v[16..26].try_into().unwrap(), inverse_bind: v[26..].try_into().unwrap() });
         }
-        for _ in 0..vertices {
+        for _ in 0..vertices * usize::from(joints > 0) {
             let (a, c) = (r.word()?, r.word()?);
             let js = [a as u16, (a >> 16) as u16, c as u16, (c >> 16) as u16];
             if js.iter().any(|j| *j as usize >= joints) {
@@ -148,16 +173,30 @@ impl Skeleton {
         for _ in 0..r.word()? {
             let len = r.word()? as usize;
             let name = String::from_utf8_lossy(r.bytes(len)?).into_owned();
+            let weight = r.floats(1)?[0];
+            let three = |v: Vec<f32>| v.as_chunks::<3>().0.to_vec();
+            let positions = three(r.floats(vertices.saturating_mul(3))?);
+            sk.morphs.push(Morph { name, weight, positions, normals: three(r.floats(vertices.saturating_mul(3))?) });
+        }
+        for _ in 0..r.word()? {
+            let len = r.word()? as usize;
+            let name = String::from_utf8_lossy(r.bytes(len)?).into_owned();
             let duration = r.floats(1)?[0];
             let mut clip = Clip { name, duration, channels: Vec::new() };
             for _ in 0..r.word()? {
                 let (joint, what, keys) = (r.word()?, r.word()?, r.word()? as usize);
-                let size = if what & 255 == 1 { 4 } else { 3 };
-                if joint as usize >= joints || what & 255 > 2 || what > 511 || keys == 0 || keys > b.len() / 4 {
+                let size = [3, 4, 3, sk.morphs.len()].get(what as usize & 255).copied().unwrap_or(0);
+                let moved = if what & 255 == 3 { joint == 0 && size > 0 } else { (joint as usize) < joints };
+                if !moved || size == 0 || what > 511 || keys == 0 || keys > b.len() / 4 {
                     bail!("mesh skeleton: a clip's channel is not one it can play");
                 }
                 let times = r.floats(keys)?;
-                let values = r.floats(keys * size)?;
+                // (As many as there are bytes for, at the most: no product that wraps.)
+                let values = r.floats(
+                    keys.checked_mul(size)
+                        .filter(|n| *n <= b.len() / 4)
+                        .ok_or_else(|| crate::Error("mesh skeleton: a clip's channel is longer than its block".into()))?,
+                )?;
                 clip.channels.push(Channel { joint, what: (what & 255) as u8, steps: what & 256 != 0, times, values });
             }
             sk.clips.push(clip);
@@ -172,35 +211,10 @@ impl Skeleton {
     /// takes a vertex from where it was bound to where the joints have it.
     pub fn pose(&self, clip: usize, time: f32) -> Vec<M4> {
         let mut trs: Vec<[f32; 10]> = self.joints.iter().map(|j| j.rest).collect();
-        if let Some(c) = self.clips.get(clip) {
-            let t = time.clamp(0.0, c.duration.max(0.0));
-            for ch in &c.channels {
-                let size = if ch.what == 1 { 4 } else { 3 };
-                let at = [0, 3, 7][ch.what as usize];
-                let value = |k: usize| &ch.values[k * size..k * size + size];
-                let next = ch.times.partition_point(|k| *k <= t);
-                let dest = &mut trs[ch.joint as usize][at..at + size];
-                // (Every channel has keys: `decode` takes none without.)
-                match next {
-                    0 => dest.copy_from_slice(value(0)),
-                    _ if next >= ch.times.len() => dest.copy_from_slice(value(next - 1)),
-                    _ => {
-                        let (a, b) = (value(next - 1), value(next));
-                        let span = ch.times[next] - ch.times[next - 1];
-                        let f = if ch.steps || span <= 0.0 { 0.0 } else { (t - ch.times[next - 1]) / span };
-                        // (A rotation the short way round, normalized: near enough a slerp
-                        // between keys as close as a clip's.)
-                        let flip = if size == 4 && a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>() < 0.0 { -1.0 } else { 1.0 };
-                        for (k, d) in dest.iter_mut().enumerate() {
-                            *d = a[k] + (b[k] * flip - a[k]) * f;
-                        }
-                        if size == 4 {
-                            let len = dest.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-20);
-                            dest.iter_mut().for_each(|v| *v /= len);
-                        }
-                    }
-                }
-            }
+        for (ch, t) in self.channels(clip, time).filter(|(ch, _)| ch.what < 3) {
+            let at = [0, 3, 7][ch.what as usize];
+            let size = if ch.what == 1 { 4 } else { 3 };
+            sample(ch, t, &mut trs[ch.joint as usize][at..at + size]);
         }
         let mut world: Vec<M4> = Vec::with_capacity(trs.len());
         for (j, t) in self.joints.iter().zip(&trs) {
@@ -208,6 +222,48 @@ impl Skeleton {
             world.push(mul(&above, &compose(t)));
         }
         world.iter().zip(&self.joints).map(|(w, j)| mul(w, &j.inverse_bind)).collect()
+    }
+
+    /// Each morph's weight at `time` seconds into `clip` (its weight at rest where no clip says).
+    pub fn weights(&self, clip: usize, time: f32) -> Vec<f32> {
+        let mut weights: Vec<f32> = self.morphs.iter().map(|m| m.weight).collect();
+        for (ch, t) in self.channels(clip, time).filter(|(ch, _)| ch.what == 3) {
+            sample(ch, t, &mut weights);
+        }
+        weights
+    }
+
+    /// The channels of `clip`, each with the time in it (held at its ends).
+    fn channels(&self, clip: usize, time: f32) -> impl Iterator<Item = (&Channel, f32)> {
+        self.clips.get(clip).into_iter().flat_map(move |c| c.channels.iter().map(move |ch| (ch, time.clamp(0.0, c.duration.max(0.0)))))
+    }
+}
+
+/// A channel's value at `t` into `dest` (its size): held before its first key and after its
+/// last, mixed straight between (or held, with steps); a rotation the short way round,
+/// normalized (near enough a slerp between keys as close as a clip's).
+fn sample(ch: &Channel, t: f32, dest: &mut [f32]) {
+    let size = dest.len();
+    let value = |k: usize| &ch.values[k * size..k * size + size];
+    let next = ch.times.partition_point(|k| *k <= t);
+    // (Every channel has keys: `decode` takes none without.)
+    match next {
+        0 => dest.copy_from_slice(value(0)),
+        _ if next >= ch.times.len() => dest.copy_from_slice(value(next - 1)),
+        _ => {
+            let (a, b) = (value(next - 1), value(next));
+            let span = ch.times[next] - ch.times[next - 1];
+            let f = if ch.steps || span <= 0.0 { 0.0 } else { (t - ch.times[next - 1]) / span };
+            let rotation = ch.what == 1;
+            let flip = if rotation && a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>() < 0.0 { -1.0 } else { 1.0 };
+            for (k, d) in dest.iter_mut().enumerate() {
+                *d = a[k] + (b[k] * flip - a[k]) * f;
+            }
+            if rotation {
+                let len = dest.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-20);
+                dest.iter_mut().for_each(|v| *v /= len);
+            }
+        }
     }
 }
 

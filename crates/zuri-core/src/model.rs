@@ -166,6 +166,10 @@ impl Mesh {
                 }
                 j.inverse_bind = crate::skin::mul(&j.inverse_bind, &unframe);
             }
+            // (A morph's moves, as the vertices: scaled, not moved.)
+            for m in &mut sk.morphs {
+                m.positions.iter_mut().for_each(|d| *d = d.map(|c| c * s));
+            }
         }
     }
 }
@@ -198,26 +202,42 @@ fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
-/// The mesh as its skeleton has it `time` seconds into its clip `clip` (its joints at rest where
-/// the clip is not one of its own), or none for a mesh without a skeleton.
+/// The mesh as its skeleton has it `time` seconds into its clip `clip` (its morphs at their
+/// weights at rest and its joints at rest where the clip is not one of its own): moved toward
+/// its morphs, then by its joints. None for a mesh without a skeleton.
 // ponytail: the mesh copied each frame it is drawn; its positions and normals alone into the
 // rasterizer if skinned meshes show in a profile.
 #[cfg(feature = "model3d")]
 pub fn posed(mesh: &Mesh, clip: usize, time: f32) -> Option<Mesh> {
-    let sk = mesh.skeleton.as_ref().filter(|sk| sk.skin.len() == mesh.pos.len())?;
-    let pose = sk.pose(clip, time);
+    let n = mesh.pos.len();
+    let whole =
+        |sk: &&crate::skin::Skeleton| (sk.joints.is_empty() || sk.skin.len() == n) && sk.morphs.iter().all(|m| m.positions.len() == n && m.normals.len() == n);
+    let sk = mesh.skeleton.as_ref().filter(whole)?;
     let mut out = Mesh { skeleton: None, ..mesh.clone() };
-    for (i, (joints, weights)) in sk.skin.iter().enumerate() {
-        let m: crate::skin::M4 = std::array::from_fn(|e| joints.iter().zip(weights).map(|(j, w)| pose[*j as usize][e] * w).sum());
-        let p = mesh.pos[i];
-        out.pos[i] = std::array::from_fn(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]);
-        // ponytail: normals by the joints' matrix itself, right for turns and even scales; under a
-        // joint scaled unevenly they lean (its inverse transpose, if a file shows it).
-        if let Some(n) = mesh.nrm.get(i) {
-            let v: [f32; 3] = std::array::from_fn(|r| m[r] * n[0] + m[4 + r] * n[1] + m[8 + r] * n[2]);
-            let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-            out.nrm[i] = if len > 1e-20 { v.map(|c| c / len) } else { *n };
+    for (m, w) in sk.morphs.iter().zip(sk.weights(clip, time)).filter(|(_, w)| *w != 0.0) {
+        for (p, d) in out.pos.iter_mut().zip(&m.positions) {
+            *p = std::array::from_fn(|k| p[k] + d[k] * w);
         }
+        for (q, d) in out.nrm.iter_mut().zip(&m.normals) {
+            *q = std::array::from_fn(|k| q[k] + d[k] * w);
+        }
+    }
+    if !sk.joints.is_empty() {
+        let pose = sk.pose(clip, time);
+        for (i, (joints, weights)) in sk.skin.iter().enumerate() {
+            let m: crate::skin::M4 = std::array::from_fn(|e| joints.iter().zip(weights).map(|(j, w)| pose[*j as usize][e] * w).sum());
+            let p = out.pos[i];
+            out.pos[i] = std::array::from_fn(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]);
+            // ponytail: normals by the joints' matrix itself, right for turns and even scales;
+            // under a joint scaled unevenly they lean (its inverse transpose, if a file shows it).
+            if let Some(q) = out.nrm.get_mut(i) {
+                *q = std::array::from_fn(|r| m[r] * q[0] + m[4 + r] * q[1] + m[8 + r] * q[2]);
+            }
+        }
+    }
+    for (q, was) in out.nrm.iter_mut().zip(&mesh.nrm) {
+        let len = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2]).sqrt();
+        *q = if len > 1e-20 { q.map(|c| c / len) } else { *was };
     }
     Some(out)
 }
@@ -477,6 +497,7 @@ mod tests {
                     ([1, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]),
                     ([1, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]),
                 ],
+                morphs: vec![],
                 clips: vec![Clip {
                     name: "bend".into(),
                     duration: 1.0,
@@ -541,6 +562,45 @@ mod tests {
         };
         let r = render(&m, [0.0; 3], 35.0, 100.0, 100.0, &Mat::trs(50.0, 50.0, 0.0, 1.0, 1.0), [0, 0, 100, 100], None);
         assert!(r.is_none_or(|r| r.px.chunks(4).all(|p| p[3] == 0)));
+    }
+
+    /// A square whose top two corners a morph moves 1 up (and its normals a little), its weight
+    /// 0.25 at rest and a clip that takes it to 1 in a second: no joints, morphs alone.
+    #[cfg(feature = "model3d")]
+    #[test]
+    fn a_morph_moves_its_vertices_by_its_weight() {
+        use crate::skin::{Channel, Clip, Morph, Skeleton};
+        let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4);
+        let up = vec![[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 1.0, 0.0]];
+        let mut m = Mesh {
+            pos: vec![[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]],
+            nrm: vec![[0.0, 0.0, 1.0]; 4],
+            col: vec![[255; 4]; 4],
+            idx: vec![0, 1, 2, 0, 2, 3],
+            skeleton: Some(Skeleton {
+                morphs: vec![Morph { name: "tall".into(), weight: 0.25, positions: up.clone(), normals: up }],
+                clips: vec![Clip {
+                    name: "grow".into(),
+                    duration: 1.0,
+                    channels: vec![Channel { joint: 0, what: 3, steps: false, times: vec![0.0, 1.0], values: vec![0.0, 1.0] }],
+                }],
+                ..Skeleton::default()
+            }),
+            ..Mesh::default()
+        };
+        assert!(close(posed(&m, 9, 0.0).unwrap().pos[2], [1.0, 1.25, 0.0]), "at rest, its weight at rest");
+        assert!(close(posed(&m, 0, 0.0).unwrap().pos[2], [1.0, 1.0, 0.0]));
+        let end = posed(&m, 0, 1.0).unwrap();
+        assert!(close(end.pos[2], [1.0, 2.0, 0.0]) && close(end.pos[0], [-1.0, -1.0, 0.0]));
+        assert!(close(end.nrm[2], [0.0, std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2]), "normals moved, of length 1");
+        // Its bytes (layout 3, no joints) and back; framed, its moves scaled with it.
+        let b = m.to_bytes();
+        assert_eq!(Mesh::parse(&b).unwrap(), m);
+        m.finish();
+        let (a, z) = (posed(&m, 0, 0.0).unwrap(), posed(&m, 0, 1.0).unwrap());
+        let s = (m.pos[1][0] - m.pos[0][0]) / 2.0;
+        assert!(close(std::array::from_fn(|k| z.pos[2][k] - a.pos[2][k]), [0.0, s, 0.0]), "{s}");
+        assert!(z.pos.iter().all(|v| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() <= 1.0 + 1e-4), "inside its sphere at full weight");
     }
 
     #[test]

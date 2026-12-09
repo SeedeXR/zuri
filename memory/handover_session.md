@@ -5,6 +5,45 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-10 02:25:49 - Session 5 (continued): morph targets, unit 1 of 2 (core and glTF)
+
+**Asked.** The owner chose morph targets next (over GPU model rendering, the mobile wrappers, the
+importers' rest).
+
+**Done.**
+- `skin.rs`: a skeleton's `morphs` (name, weight at rest, each vertex's move and its normal's
+  move), between the skin and the clips in the block; a skeleton may have no joints (no skin
+  then); a channel `what` 3 holds the morphs' weights (one a morph a key). `sample()` shared by
+  joints and weights; `weights(clip, time)`. Decoding checks a channel's values against the bytes
+  (no product that wraps on wasm32). **Format:** layouts 3 and 4 changed under the two commits
+  before (91a11f3, faaeb08): no release since v0.1.1 and no committed file with a skeleton, so
+  left as layouts 3/4 (said on review).
+- `model.rs: posed`: morphs first, then joints (as glTF), normals normalized after; `finish`
+  scales a morph's moves with the framing (its poses sampled for the framing too).
+- glTF (`mesh.rs`): the first mesh in the scene with morph targets (the skin also looked for
+  in the scene only now): each vertex's moves through the node's world, a normal's move with the
+  node's scale taken out (as `finish` takes it out of normals); weights at rest from the node or
+  mesh; `clips()` (the animation loop, shared) turns MorphTargetWeights channels of that node into
+  weight channels. `done` welds by the moves too, keeps a morph-only skeleton.
+- `scripts/make-morph-fixture.py`: `examples/assets/morph.glb` (a bar, shape key "tall", "grow"
+  0 to 1 over a second); its `morph.fbx` is written too, for unit 2, not committed yet.
+
+**Verified.** `verify.sh` (lite 99,182). `model.rs: a_morph_moves_its_vertices_by_its_weight`;
+`import.rs: a_gltf_morph_target_moves_its_vertices` (2 high to 3, foot still, drawn it grows),
+`a_morphs_normals_are_not_scaled_by_its_node`. Seen: the GLB drawn at 0 and 0.95 s. Mutations,
+each failed: weight channels dropped; morph moves not framed; normal moves with the node's scale.
+
+**Reviews.** Ponytail: the weights' fallback (`unwrap_or_default`): done; a morph's name: kept (FBX
+blend shapes have names, next unit; adding it to the format later costs more). Code review (3
+important, 1 pre-existing, 2 nits): a scaled node's normal moves; a wrapping product on wasm32;
+morphs and skins looked for outside the scene; the trail; `take`'s description: done. `morph.fbx`
+before its use: left out of this commit. The format under the earlier commits: as above.
+
+**Next.** Unit 2: FBX blend shapes (ufbx blend deformers) and their animations, `morph.fbx` both
+ways with `morph.glb`.
+
+---
+
 ## 2026-12-10 01:13:19 - Session 5 (continued): FBX skins and their animations
 
 **Done.**

@@ -252,6 +252,47 @@ fn an_fbx_rig_moves_as_its_glb() {
     assert!(apart(&shape("rig.fbx", 0.0), &shape("rig.fbx", 0.95)) > 400, "it bends");
 }
 
+/// A shape key from Blender (`scripts/make-morph-fixture.py`) as a glTF morph target: the bar comes
+/// in with one morph and no joints, its clip a channel of the morph's weight; at the clip's end
+/// its top has moved up (1 of its 2, framed) and its foot not; drawn, it grows.
+#[test]
+fn a_gltf_morph_target_moves_its_vertices() {
+    let model = zuri_import::gltf(&std::fs::read(assets().join("morph.glb")).unwrap(), None).unwrap();
+    let sk = model.mesh.skeleton.as_ref().unwrap();
+    assert_eq!((sk.joints.len(), sk.morphs.len(), sk.clips.len(), sk.clips[0].channels[0].what), (0, 1, 1, 3));
+    let (rest, end) = (zuri_core::model::posed(&model.mesh, 0, 0.0).unwrap(), zuri_core::model::posed(&model.mesh, 0, 2.0).unwrap());
+    let height = |m: &zuri_core::model::Mesh| m.pos.iter().map(|v| v[1]).fold(f32::MIN, f32::max) - m.pos.iter().map(|v| v[1]).fold(f32::MAX, f32::min);
+    assert!((height(&end) / height(&rest) - 1.5).abs() < 1e-3, "2 high to 3: {} to {}", height(&rest), height(&end));
+    let foot = |m: &zuri_core::model::Mesh| m.pos.iter().map(|v| v[1]).fold(f32::MAX, f32::min);
+    assert!((foot(&end) - foot(&rest)).abs() < 1e-4);
+    let shape =
+        |t: f32| -> Vec<bool> { render(&zuri_import::import_file(&assets().join("morph.glb")).unwrap(), 128, 128, t).chunks(4).map(|p| p[3] > 128).collect() };
+    let (start, grown) = (shape(0.0), shape(0.99));
+    assert!(grown.iter().filter(|c| **c).count() > start.iter().filter(|c| **c).count() + 100, "drawn, it grows");
+}
+
+/// A morph target's normal moves on a node scaled 100 (a centimetre file): the node's scale is
+/// taken out of them as out of the normals, so at full weight the normal is the base's and its
+/// move mixed evenly, not mostly the move.
+#[test]
+fn a_morphs_normals_are_not_scaled_by_its_node() {
+    let mut buffer = Vec::new();
+    for v in [0f32, 0., 0., 1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 1., 0., 0., 1., 0., 1., 0., 0., 1., 0., 0., 1., 0.] {
+        buffer.extend(v.to_le_bytes()); // positions, normals, the target's normal moves: 36 each
+    }
+    let view = |at: usize| serde_json::json!({ "buffer": 0, "byteOffset": at, "byteLength": 36 });
+    let accessor = |v: usize| serde_json::json!({ "bufferView": v, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 1] });
+    let gltf = serde_json::json!({ "asset": { "version": "2.0" }, "scene": 0, "scenes": [{ "nodes": [0] }], "nodes": [{ "mesh": 0, "scale": [100, 100, 100] }],
+        "meshes": [{ "weights": [1], "primitives": [{ "attributes": { "POSITION": 0, "NORMAL": 1 }, "targets": [{ "NORMAL": 2 }] }] }],
+        "buffers": [{ "byteLength": 108, "uri": format!("data:application/octet-stream;base64,{}", zuri_core::json::base64_encode(&buffer)) }],
+        "bufferViews": [view(0), view(36), view(72)], "accessors": [accessor(0), accessor(1), accessor(2)] })
+    .to_string();
+    let model = zuri_import::gltf(gltf.as_bytes(), None).unwrap();
+    let normal = zuri_core::model::posed(&model.mesh, 0, 0.0).unwrap().nrm[0];
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    assert!(normal.iter().zip([0.0, half, half]).all(|(a, b)| (a - b).abs() < 1e-3), "{normal:?}");
+}
+
 #[test]
 fn imported_models_render_the_same_picture() {
     let frames: Vec<Vec<u8>> =
