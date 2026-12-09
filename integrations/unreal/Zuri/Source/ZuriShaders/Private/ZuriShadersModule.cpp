@@ -6,6 +6,7 @@
 
 IMPLEMENT_GLOBAL_SHADER(FZuriCompositorVS, "/Plugin/Zuri/Private/ZuriCompositor.usf", "vs", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FZuriCompositorPS, "/Plugin/Zuri/Private/ZuriCompositor.usf", "fs", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FZuriPresentPS, "/Plugin/Zuri/Private/ZuriPresent.usf", "MainPS", SF_Pixel);
 
 class FZuriShadersModule : public IModuleInterface
 {

@@ -32,7 +32,7 @@ void SZuriWidget::SetInstance(UZuriInstance* InInstance)
 		// The keys that are down went down in the other instance; so did the controllers come.
 		HeldKeys.Reset();
 		Gamepads.Reset();
-		Brush.SetResourceObject(Instance ? Instance->GetTexture() : nullptr);
+		Brush.SetResourceObject(Instance ? Instance->GetShownTexture() : nullptr);
 		Invalidate(EInvalidateWidgetReason::Layout);
 	}
 }
@@ -49,7 +49,7 @@ void SZuriWidget::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 	if (Instance->Render(FMath::RoundToInt32(PixelSize.X), FMath::RoundToInt32(PixelSize.Y)))
 	{
 		// A resize replaces the texture.
-		Brush.SetResourceObject(Instance->GetTexture());
+		Brush.SetResourceObject(Instance->GetShownTexture());
 		Invalidate(EInvalidateWidgetReason::Paint);
 	}
 }

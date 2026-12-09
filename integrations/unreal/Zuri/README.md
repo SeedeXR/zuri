@@ -87,7 +87,7 @@ Add `"Zuri"` to your module's dependencies. Keep the instance in a `UPROPERTY`.
 | --- | --- |
 | Create | `Create(Outer, File, Artboard)`, `CreateByIndex(Outer, File, ArtboardIndex)` |
 | Playback | `Play(Name)`, `Advance(DeltaSeconds)`, `Seek(Seconds)` (animations only), `GetLayerStates()`, `GetStateMachineNames()`, `GetAnimationNames()`, `GetArtboardSize()` |
-| Rendering | `Render(Width, Height)`, `GetTexture()`, `SetFit()`, `GetFit()`, `SetAlignment()`, `GetAlignment()` |
+| Rendering | `Render(Width, Height)`, `GetTexture()` (the CPU's), `GetShownTexture()` (what the last frame is in: the CPU's, or a render target drawn on the GPU), `SetDrawOnGpu()`, `Record()`, `SetFit()`, `GetFit()`, `SetAlignment()`, `GetAlignment()` |
 | View model | `GetProperties()`, `GetPropertiesIn(Artboard)`, `HasProperty(Name)`, `SetNumber`/`GetNumber`, `SetBool`/`GetBool`, `SetColor`/`GetColor`, `SetString`/`GetString`, `FireTrigger`. A name can be a path into a nested artboard: `card/title`, or `rows/2/title` for the third copy of a list (a NestedArtboard with a `count`). |
 | Input | `PointerMove`, `PointerDown`, `PointerUp`, `PointerExit`, `SetDragThreshold`, `Wheel`, `Key` |
 | Events | `OnZuriEvent(EventName)`, `GetDeclaredEvents()`, `OnZuriSound(Sound, Volume)`, `bMuted`; `OnZuriUrl(EventName, Url)` for an event that asks for an address to be opened, and `bOpenUrls` to have the instance open it in the system's browser (a game world, http and https only; off unless set; `UZuriWidget` and `UZuriComponent` have it too, for the instances they make) |
@@ -121,12 +121,17 @@ transient `UTexture2D`. Both steps are skipped whenever they can be:
 The texture is `PF_R8G8B8A8`, sRGB, with straight (not premultiplied) alpha, which is what Slate
 and a material's color and opacity inputs expect.
 
-**On the GPU (begun).** `Zuri::DrawStream(Instance->Record(Width, Height), RenderTarget)` draws a
-frame into a `UTextureRenderTarget2D` of that size (8 bits a channel, linear: it holds the
-runtime's bytes, premultiplied, the frame's first row its top) on the render graph, with the
-runtime's own shader (`Shaders/Private/ZuriCompositor.usf`, generated from the WGSL every host
-draws with, in the `ZuriShaders` module): within 3 levels of `Render` on Metal (`Zuri.Compositor`).
-`UZuriWidget` and `UZuriComponent` do not use it yet; shader paints are not drawn on the GPU yet.
+**On the GPU.** `Instance->SetDrawOnGpu(true)` and `Render` draws on the GPU where it can (SM5;
+tried on Metal so far): `GetShownTexture()` is then a `UTextureRenderTarget2D` (sRGB, straight alpha,
+rows from the top, as the CPU's texture), drawn on the render graph with the runtime's own shader
+(`Shaders/Private/ZuriCompositor.usf`, generated from the WGSL every host draws with, in the
+`ZuriShaders` module), within 3 levels of the CPU's where premultiplied (`Zuri.Compositor`). A
+frame the GPU cannot draw, the CPU draws. `GetPixels` is empty for a frame drawn on the GPU, and
+shader paints are not drawn there yet (their color). `UZuriWidget` and `UZuriComponent` show
+whichever texture their instance draws (`GetShownTexture`). To draw a frame yourself:
+`Zuri::DrawStream(Instance->Record(Width, Height), RenderTarget, Background, bStraight)`, into a
+`UTextureRenderTarget2D` of that size (8 bits a channel: linear, or sRGB, which then holds the
+same bytes).
 
 Call into an instance from the game thread only.
 
@@ -289,8 +294,7 @@ color and its alpha as opacity.
 ## Limitations
 
 - Rendering is on the CPU, with one texture upload per changed frame. Large, constantly
-  animating surfaces cost accordingly. A GPU compositor on Unreal's render graph is begun
-  (`Zuri::DrawStream`); the widget and the component do not use it yet.
+  animating surfaces cost accordingly; or, with `SetDrawOnGpu`, on the GPU (Metal tried so far).
 - Shader paints are not supported in Unreal yet: they are drawn with the paint's color instead.
 - Embedded images are decoded by Unreal, so the formats are the ones it reads (PNG, JPEG and
   others). WebP is not one of them; such an image is skipped with a warning.

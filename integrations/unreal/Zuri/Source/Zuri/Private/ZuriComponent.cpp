@@ -50,7 +50,7 @@ void UZuriComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorC
 		if (Material)
 		{
 			// Does nothing unless the texture is a different object, which happens when TextureSize changes.
-			Material->SetTextureParameterValue(TextureParameterName, Instance->GetTexture());
+			Material->SetTextureParameterValue(TextureParameterName, Instance->GetShownTexture());
 		}
 	}
 }

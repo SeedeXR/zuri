@@ -4,6 +4,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "GlobalShader.h"
 #include "PipelineStateCache.h"
+#include "PixelShaderUtils.h"
 #include "RHICommandList.h"
 #include "RHIGlobals.h"
 #include "RHIStaticStates.h"
@@ -85,7 +86,7 @@ namespace Zuri
 			return true;
 		}
 
-		void Draw(FRHICommandListImmediate& RHICmdList, const TArray<uint8>& Stream, FTextureRHIRef Output, FLinearColor Background)
+		void Draw(FRHICommandListImmediate& RHICmdList, const TArray<uint8>& Stream, FTextureRHIRef Output, FLinearColor Background, bool bStraight, bool bDecode)
 		{
 			const FWords W{ Stream.GetData() };
 			const int32 Width = int32(W.U(0)), Height = int32(W.U(1)), Fills = int32(W.U(2)), Stops = int32(W.U(3)), Runs = int32(W.U(4)), AlphaBytes = int32(W.U(5)), Images = int32(W.U(6));
@@ -128,8 +129,13 @@ namespace Zuri
 				At += 12 + Size;
 			}
 
-			FRDGTextureRef Target = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Output, TEXT("ZuriTarget")));
-			FRDGTextureRef Under = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(Width, Height), Output->GetFormat(), FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable), TEXT("ZuriUnder"));
+			// (Drawn as the bytes are: into the target, or, for straight alpha or a target that encodes
+			// what is written (sRGB), into a frame of its own put on the target after.)
+			FRDGTextureRef Shown = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Output, TEXT("ZuriTarget")));
+			const bool bDirect = !bStraight && !bDecode;
+			const ETextureCreateFlags Made = TexCreate_ShaderResource | TexCreate_RenderTargetable;
+			FRDGTextureRef Target = bDirect ? Shown : GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(Width, Height), PF_R8G8B8A8, FClearValueBinding::Transparent, Made), TEXT("ZuriFrame"));
+			FRDGTextureRef Under = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(Width, Height), Target->Desc.Format, FClearValueBinding::Transparent, Made), TEXT("ZuriUnder"));
 			AddClearRenderTargetPass(GraphBuilder, Target, Background);
 			// (Under is read by a blended fill: cleared so that it is never read unwritten.)
 			AddClearRenderTargetPass(GraphBuilder, Under, FLinearColor::Transparent);
@@ -240,21 +246,31 @@ namespace Zuri
 						RHICmdList.DrawPrimitive(0, 2, Instances);
 					});
 			}
+			if (!bDirect)
+			{
+				FZuriPresentParameters* Present = GraphBuilder.AllocParameters<FZuriPresentParameters>();
+				Present->Frame = Target;
+				Present->Straight = bStraight ? 1.f : 0.f;
+				Present->Decode = bDecode ? 1.f : 0.f;
+				Present->RenderTargets[0] = FRenderTargetBinding(Shown, ERenderTargetLoadAction::ENoAction);
+				TShaderMapRef<FZuriPresentPS> PresentPS(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+				FPixelShaderUtils::AddFullscreenPass(GraphBuilder, GetGlobalShaderMap(GMaxRHIFeatureLevel), RDG_EVENT_NAME("ZuriPresent"), PresentPS, Present, FIntRect(0, 0, Width, Height));
+			}
 			GraphBuilder.Execute();
 		}
 	}
 
-	bool DrawStream(TArray<uint8> Stream, UTextureRenderTarget2D* Target, FLinearColor Background)
+	bool DrawStream(TArray<uint8> Stream, UTextureRenderTarget2D* Target, FLinearColor Background, bool bStraight)
 	{
 		// (Where it cannot draw it as the runtime would, nothing: a GPU without the shaders (below
-		// SM5), a target not of 8 bits a channel, linear (sRGB would encode the bytes again), of one
-		// sample and made, or a stream of another size, not whole, or past what the GPU holds.)
+		// SM5), a target not of 8 bits a channel, of one sample and made, or a stream of another
+		// size, not whole, or past what the GPU holds.)
 		if (!Target || !IsFeatureLevelSupported(GMaxRHIShaderPlatform, ERHIFeatureLevel::SM5) || !Readable(Stream, GMaxTextureDimensions))
 		{
 			return false;
 		}
 		const EPixelFormat Format = Target->GetFormat();
-		if ((Format != PF_R8G8B8A8 && Format != PF_B8G8R8A8) || Target->IsSRGB() || Target->GetSampleCount() != ETextureRenderTargetSampleCount::RTSC_1)
+		if ((Format != PF_R8G8B8A8 && Format != PF_B8G8R8A8) || Target->GetSampleCount() != ETextureRenderTargetSampleCount::RTSC_1)
 		{
 			return false;
 		}
@@ -268,11 +284,13 @@ namespace Zuri
 		{
 			return false;
 		}
-		ENQUEUE_RENDER_COMMAND(ZuriDrawStream)([Stream = MoveTemp(Stream), Resource, Background](FRHICommandListImmediate& RHICmdList)
+		ENQUEUE_RENDER_COMMAND(ZuriDrawStream)([Stream = MoveTemp(Stream), Resource, Background, bStraight](FRHICommandListImmediate& RHICmdList)
 		{
 			if (FTextureRHIRef Output = Resource->GetRenderTargetTexture())
 			{
-				Draw(RHICmdList, Stream, Output, Background);
+				// (Whether it encodes what is written: the resource's own say.)
+				const bool bDecode = EnumHasAnyFlags(Output->GetFlags(), TexCreate_SRGB);
+				Draw(RHICmdList, Stream, Output, Background, bStraight, bDecode);
 			}
 		});
 		return true;

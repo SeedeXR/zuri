@@ -5,6 +5,34 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 16:58:19 - Session 5 (continued): Unreal's instance draws on the GPU (SetDrawOnGpu)
+
+**Done.** `UZuriInstance::SetDrawOnGpu` (off unless set): where SM5, `Render` draws with
+`Zuri::DrawStream` into an sRGB `UTextureRenderTarget2D` (clamped, bilinear, the UI group, as the
+CPU's texture), straight alpha: `GetShownTexture()` is what the last frame is in (the CPU's
+`GetTexture()`, kept as it was, or that target), and the widget and the component show it. A frame
+the GPU cannot draw is the CPU's. `DrawStream` takes sRGB targets and straight alpha: drawn into a
+UNorm frame of its own, then put on the target by `ZuriPresent.usf` (hand-written, Unreal's own:
+unpremultiply, decode where the resource is sRGB, read from its RHI flags) through the engine's
+full-screen pass. `Zuri.Compositor`: the instance's texture 2 levels from the CPU's (both
+premultiplied), back on the CPU at another size, on the GPU again at the first. Mutation: the
+decode off, 74 off.
+
+**Reviews.** Ponytail: the present pass the engine's `FPixelShaderUtils::AddFullscreenPass`
+(no vertex shader of its own), one comparison in the test, a needless line. Code review (high),
+taken: each texture made again by its own size (the two share `RenderSize`: a GPU frame at a new
+size then one the CPU drew would have written into the old texture); `GetTexture` kept a
+`UTexture2D` and `GetShownTexture` added (no break to Blueprints or C++); the target sampled as the
+CPU's; no GPU tried below SM5 (a stream recorded for nothing); sRGB by the resource's flags; the
+README's 3 levels; the test's null check and the size toggles; a stale `ponytail:` note.
+
+**Verified.** `verify-engines.sh unreal` (16, the cook); `verify.sh`.
+
+**Next.** D3D12/Vulkan in Unreal and D3D/Vulkan/GL in Unity (untried here), shader paints in the
+engines; then WebGPU, the worker mode, vello_hybrid's evaluation.
+
+---
+
 ## 2026-12-09 16:12:21 - Session 5 (continued): Unreal's GPU compositor, from the same WGSL
 
 **Done.** `Zuri::DrawStream(Instance->Record(W, H), RenderTarget)` (Unreal) draws a frame

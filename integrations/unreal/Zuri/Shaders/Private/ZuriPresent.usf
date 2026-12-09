@@ -1,0 +1,24 @@
+// Puts a frame the compositor drew (its bytes, the runtime's: sRGB-encoded, premultiplied) on the
+// texture shown: straight alpha where asked, and decoded to linear for a target that encodes what
+// is written (sRGB), so that what it holds is the runtime's bytes. Each pixel from the same place:
+// drawn over the whole target by the engine's full-screen pass, the frame read a pixel at a time.
+// (Hand-written: Unreal's own, as Unity's ZuriPresent.shader is Unity's.)
+#include "/Engine/Public/Platform.ush"
+
+Texture2D<float4> Frame;
+float Straight;
+float Decode;
+
+void MainPS(float4 Position : SV_POSITION, out float4 Color : SV_Target0)
+{
+	float4 C = Frame.Load(int3(Position.xy, 0));
+	if (Straight > 0.0 && C.a > 0.0)
+	{
+		C.rgb = min(C.rgb / C.a, 1.0);
+	}
+	if (Decode > 0.0)
+	{
+		C.rgb = lerp(pow((C.rgb + 0.055) / 1.055, 2.4), C.rgb / 12.92, step(C.rgb, 0.04045));
+	}
+	Color = C;
+}

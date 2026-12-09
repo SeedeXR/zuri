@@ -1,10 +1,15 @@
 #include "ZuriInstance.h"
 
+#include "ZuriCompositor.h"
+
 #include "Components/AudioComponent.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
+#include "RHIGlobals.h"
 #include "RHITypes.h"
+#include "RHIShaderPlatform.h"
 #include "Sound/SoundCue.h"
 #include "Sound/SoundNodeWavePlayer.h"
 #include "Sound/SoundWave.h"
@@ -322,6 +327,30 @@ bool UZuriInstance::Render(int32 Width, int32 Height)
 		return false;
 	}
 
+	// (Not tried where it cannot be, below SM5: the shaders are made for no less.)
+	if (bDrawOnGpu && IsFeatureLevelSupported(GMaxRHIShaderPlatform, ERHIFeatureLevel::SM5))
+	{
+		// (sRGB, straight alpha and sampled as the CPU's texture is; a frame the GPU cannot draw,
+		// the CPU's. Each texture made again by its own size: the two share RenderSize.)
+		if (!Target || Target->SizeX != Size.X || Target->SizeY != Size.Y)
+		{
+			Target = NewObject<UTextureRenderTarget2D>(this);
+			Target->AddressX = TA_Clamp;
+			Target->AddressY = TA_Clamp;
+			Target->Filter = TF_Bilinear;
+			Target->LODGroup = TEXTUREGROUP_UI;
+			Target->InitCustomFormat(Size.X, Size.Y, PF_R8G8B8A8, false);
+			Target->UpdateResourceImmediate(false);
+		}
+		bDrawnOnGpu = Zuri::DrawStream(Record(Size.X, Size.Y), Target, FLinearColor::Transparent, true);
+		if (bDrawnOnGpu)
+		{
+			Pixels.Reset();
+			RenderSize = Size;
+			bDirty = false;
+			return true;
+		}
+	}
 	Pixels.SetNumUninitialized(Size.X * Size.Y * 4);
 	if (!zuri_instance_render(Handle.Get(), Pixels.GetData(), static_cast<uint32>(Size.X), static_cast<uint32>(Size.Y), static_cast<uint32>(Fit) | static_cast<uint32>(Alignment) << 8, 0, false))
 	{
@@ -333,7 +362,8 @@ bool UZuriInstance::Render(int32 Width, int32 Height)
 	RenderSize = Size;
 	bDirty = false;
 
-	if (bResized || !Texture)
+	// (Of another size where the GPU drew the frames before: a frame it could not draw is the CPU's.)
+	if (bResized || !Texture || Texture->GetSizeX() != Size.X || Texture->GetSizeY() != Size.Y)
 	{
 		// ponytail: a new texture per size change. Reuse a larger one if resizing every frame shows up in a profile.
 		Texture = UTexture2D::CreateTransient(Size.X, Size.Y, PF_R8G8B8A8);
@@ -352,7 +382,7 @@ bool UZuriInstance::Render(int32 Width, int32 Height)
 	else
 	{
 		// The render thread reads the pixels later, so it gets its own copy, released once the upload is done.
-		// ponytail: one copy per redrawn frame; the GPU renderer on the roadmap removes the upload altogether.
+		// ponytail: one copy per frame the CPU draws; SetDrawOnGpu draws on the GPU, without it.
 		struct FFrame
 		{
 			FUpdateTextureRegion2D Region;
@@ -363,6 +393,22 @@ bool UZuriInstance::Render(int32 Width, int32 Height)
 			[Frame](uint8*, const FUpdateTextureRegion2D*) { Frame->Pixels.Empty(); });
 	}
 	return true;
+}
+
+UTexture* UZuriInstance::GetShownTexture() const
+{
+	return bDrawnOnGpu ? static_cast<UTexture*>(Target) : static_cast<UTexture*>(Texture);
+}
+
+void UZuriInstance::SetDrawOnGpu(bool bOnGpu)
+{
+	if (bOnGpu != bDrawOnGpu)
+	{
+		bDrawOnGpu = bOnGpu;
+		bDrawnOnGpu = false;
+		// (The next Render draws whatever the size: the other texture holds no frame yet.)
+		RenderSize = FIntPoint::ZeroValue;
+	}
 }
 
 TArray<uint8> UZuriInstance::Record(int32 Width, int32 Height) const

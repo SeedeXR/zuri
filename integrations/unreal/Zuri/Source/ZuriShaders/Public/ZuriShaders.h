@@ -47,3 +47,25 @@ public:
 		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
 	}
 };
+
+/** What the present shader takes (Shaders/Private/ZuriPresent.usf): the frame drawn, and how to put it on the target. */
+BEGIN_SHADER_PARAMETER_STRUCT(FZuriPresentParameters, ZURISHADERS_API)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, Frame)
+	SHADER_PARAMETER(float, Straight)
+	SHADER_PARAMETER(float, Decode)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
+/** The frame's bytes put on the target: straight alpha where asked, decoded for an sRGB target. */
+class FZuriPresentPS : public FGlobalShader
+{
+public:
+	DECLARE_EXPORTED_GLOBAL_SHADER(FZuriPresentPS, ZURISHADERS_API);
+	using FParameters = FZuriPresentParameters;
+	SHADER_USE_PARAMETER_STRUCT(FZuriPresentPS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+};

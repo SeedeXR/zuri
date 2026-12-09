@@ -9,7 +9,9 @@
 
 class UAudioComponent;
 class USoundWave;
+class UTexture;
 class UTexture2D;
+class UTextureRenderTarget2D;
 class UZuriFile;
 struct ZuriInstance;
 
@@ -169,9 +171,27 @@ public:
 	 */
 	TArray<uint8> Record(int32 Width, int32 Height) const;
 
-	/** The texture Render draws into: sRGB, straight alpha. Null until the first Render. */
+	/** The texture the CPU draws into: sRGB, straight alpha. Null until the first Render (on the CPU). */
 	UFUNCTION(BlueprintPure, Category = "Zuri|Rendering")
 	UTexture2D* GetTexture() const { return Texture; }
+
+	/**
+	 * The texture the last frame is in, what to show: GetTexture's, or, with SetDrawOnGpu, a
+	 * UTextureRenderTarget2D the GPU drew (sRGB, straight alpha, as the CPU's). Null until the first Render.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Zuri|Rendering")
+	UTexture* GetShownTexture() const;
+
+	/**
+	 * Whether Render draws on the GPU (Zuri::DrawStream into a render target) where it can: SM5
+	 * (Metal is what it is tried on so far); a frame it cannot draw there, the CPU draws. Off unless
+	 * set. Shader paints are not drawn on the GPU yet (their color), and GetPixels is empty there.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Zuri|Rendering")
+	void SetDrawOnGpu(bool bOnGpu);
+
+	UFUNCTION(BlueprintPure, Category = "Zuri|Rendering")
+	bool GetDrawOnGpu() const { return bDrawOnGpu; }
 
 	UFUNCTION(BlueprintPure, Category = "Zuri|Rendering")
 	EZuriFit GetFit() const { return Fit; }
@@ -490,6 +510,12 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> Texture;
+
+	/** What the GPU draws into, with bDrawOnGpu; bDrawnOnGpu, whether the last frame is there. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> Target;
+	bool bDrawOnGpu = false;
+	bool bDrawnOnGpu = false;
 
 	TArray<uint8> Pixels;
 	FIntPoint RenderSize = FIntPoint::ZeroValue;
