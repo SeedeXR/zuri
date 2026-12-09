@@ -11,7 +11,7 @@ mod svg;
 mod zip;
 
 pub use mesh::{fbx, gltf, obj};
-pub use shader::{translate_shader, Shader};
+pub use shader::{compositor_shaders, translate_shader, Compositor, Shader};
 
 use serde_json::json;
 use std::path::Path;

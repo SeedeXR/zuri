@@ -1,137 +1,11 @@
 // Draws a recorded frame (`Instance.record`) with WebGL2: the coverage is the runtime's, the
 // paint is shaded on the GPU and laid over what is there, by the GPU's blending where it is
-// over, else by the shader from a copy of the rows under it.
-// ponytail: where a gradient and an image are along a fill (a nine-sliced one too), and the blend
-// modes, are worked out here as `Raster::compose`, `stretch`, `blend_px` and `blend_hsl`
-// (crates/zuri-core/src/raster.rs) work them out on the CPU, by the plan (the GPU shades): a change to one is a change to both
-// (`browser.mjs` checks every blend mode against the CPU); put the paint's place in the stream,
-// as its colors are, and the blend in a shader the runtime gives, if a third host would copy them.
+// over, else by the shader from a copy of the rows under it. The shader is the runtime's
+// (crates/zuri-import/src/compositor.wgsl, every host's), as naga translates it.
 import type { FrameStream } from './index.js';
-
-const VERTEX = `#version 300 es
-layout(location = 0) in uvec4 run; // its row, its first pixel, the pixel after its last, its coverage
-uniform vec2 size;
-flat out uvec4 v_run;
-void main() {
-  // Two triangles over the run's pixels, one row high.
-  int k = gl_VertexID;
-  float x = float((k == 1 || k == 4 || k == 5) ? run.z : run.y);
-  float y = float(run.x) + ((k == 2 || k == 3 || k == 5) ? 1.0 : 0.0);
-  v_run = run;
-  gl_Position = vec4(x / size.x * 2.0 - 1.0, 1.0 - y / size.y * 2.0, 0.0, 1.0);
-}`;
-
-const FRAGMENT = `#version 300 es
-precision highp float;
-precision highp int;
-uniform sampler2D alpha; // the bytes of coverage, 2048 a row (what every WebGL2 holds)
-uniform highp usampler2D ramp; // a gradient's 256 colors a row, 8.8 fixed point
-uniform sampler2D image;
-uniform vec2 size;
-uniform int kind;        // 0 solid, 1 linear, 2 radial, 3 image
-uniform vec4 color;
-uniform float opacity;
-uniform int row;
-uniform vec3 inv0, inv1; // device pixels to the paint's: (a, c, tx), (b, d, ty)
-uniform vec2 p0, p1, imageSize;
-uniform float radius;
-uniform vec3 sliceX, sliceY; // an image nine-sliced: its ends (start, end) and its box's size along x and y (none: 0)
-uniform int blend;       // 0 over, else the schema's blendMode, by what is there:
-uniform sampler2D under; // a copy of the rows it is over
-flat in uvec4 v_run;
-out vec4 o;
-
-// The runtime's blend modes (blend_px, blend_hsl in raster.rs), on premultiplied colors.
-float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
-float lowest(vec3 c) { return min(min(c.r, c.g), c.b); }
-float highest(vec3 c) { return max(max(c.r, c.g), c.b); }
-vec3 setLum(vec3 c, float l) {
-  c += l - lum(c);
-  float lo = lowest(c), hi = highest(c);
-  if (lo < 0.0) c = l + (c - l) * l / (l - lo);
-  if (hi > 1.0) c = l + (c - l) * (1.0 - l) / (hi - l);
-  return c;
-}
-vec3 setSat(vec3 c, float s) {
-  float lo = lowest(c), hi = highest(c);
-  return hi > lo ? (c - lo) * s / (hi - lo) : vec3(0.0);
-}
-float hardLight(float cb, float cs) { return cs <= 0.5 ? cb * 2.0 * cs : cb + (2.0 * cs - 1.0) - cb * (2.0 * cs - 1.0); }
-float mixed(float cb, float cs) {
-  if (blend == 1) return cb * cs;
-  if (blend == 2) return cb + cs - cb * cs;
-  if (blend == 3) return hardLight(cs, cb);
-  if (blend == 4) return min(cb, cs);
-  if (blend == 5) return max(cb, cs);
-  if (blend == 6) return cb == 0.0 ? 0.0 : cs >= 1.0 ? 1.0 : min(cb / (1.0 - cs), 1.0);
-  if (blend == 7) return cb >= 1.0 ? 1.0 : cs <= 0.0 ? 0.0 : 1.0 - min((1.0 - cb) / cs, 1.0);
-  if (blend == 8) return hardLight(cb, cs);
-  if (blend == 9) {
-    if (cs <= 0.5) return cb - (1.0 - 2.0 * cs) * cb * (1.0 - cb);
-    float g = cb <= 0.25 ? ((16.0 * cb - 12.0) * cb + 4.0) * cb : sqrt(cb);
-    return cb + (2.0 * cs - 1.0) * (g - cb);
-  }
-  if (blend == 10) return abs(cb - cs);
-  if (blend == 11) return cb + cs - 2.0 * cb * cs;
-  return cs;
-}
-// Nine-slice along one axis (stretch in raster.rs): where v in a box s.z long falls in an image
-// img long whose ends, s.x and s.y, keep their size (squeezed where the box is short). Where a
-// part ends on a pixel's very centre, float rounding (the CPU steps along a row, this does not)
-// may give that column the image's pixel beside: a seam a column over.
-float stretch(float v, vec3 s, float img) {
-  float fit = min(img / max(s.x + s.y, 1e-6), 1.0);
-  float a = s.x * fit, b = s.y * fit, size = s.z;
-  float k = min(size / max(a + b, 1e-6), 1.0);
-  float da = a * k, db = b * k;
-  if (v < da) return min(v / k, a - 0.5);
-  if (v > size - db) return max(img - (size - v) / k, img - b + 0.5);
-  return min(max(a + (v - da) * (img - a - b) / max(size - da - db, 1e-6), a + 0.5), img - b - 0.5);
-}
-vec4 blended(vec4 s, vec4 d) {
-  vec3 cs = s.a > 0.0 ? min(s.rgb / s.a, 1.0) : vec3(0.0);
-  vec3 cb = d.a > 0.0 ? min(d.rgb / d.a, 1.0) : vec3(0.0);
-  vec3 b = vec3(mixed(cb.r, cs.r), mixed(cb.g, cs.g), mixed(cb.b, cs.b));
-  if (blend == 12) b = setLum(setSat(cs, highest(cb) - lowest(cb)), lum(cb));
-  else if (blend == 13) b = setLum(setSat(cb, highest(cs) - lowest(cs)), lum(cb));
-  else if (blend == 14) b = setLum(cs, lum(cb));
-  else if (blend == 15) b = setLum(cb, lum(cs));
-  return vec4(clamp((1.0 - d.a) * s.rgb + (1.0 - s.a) * d.rgb + s.a * d.a * b, 0.0, 1.0), clamp(s.a + d.a - s.a * d.a, 0.0, 1.0));
-}
-
-void main() {
-  // The centre of the pixel, rows from the top, as the runtime has it.
-  vec2 at = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
-  float cover;
-  if ((v_run.w & 0x80000000u) != 0u) {
-    cover = float(v_run.w & 255u) / 255.0;
-  } else {
-    int i = int(v_run.w) + int(at.x) - int(v_run.y);
-    cover = texelFetch(alpha, ivec2(i & 2047, i >> 11), 0).r;
-  }
-  vec2 q = vec2(dot(inv0, vec3(at, 1.0)), dot(inv1, vec3(at, 1.0)));
-  vec4 c = color;
-  if (kind == 3) {
-    if (sliceX.z > 0.0) q = vec2(stretch(q.x, sliceX, imageSize.x), stretch(q.y, sliceY, imageSize.y));
-    c = texture(image, q / imageSize) * opacity;
-  } else if (kind != 0) {
-    vec2 g = p1 - p0;
-    float t = kind == 2 ? length(q - p0) / max(radius, 1e-6) : dot(q - p0, g) / max(dot(g, g), 1e-12);
-    // (Dithered as the runtime's: its 8 fractional bits rounded by where the pixel is.)
-    uvec4 r = texelFetch(ramp, ivec2(int(clamp(t, 0.0, 1.0) * 255.0 + 0.5), row), 0);
-    c = vec4((r + (uint(int(at.x) * 143 + int(at.y) * 79) & 255u)) >> 8u) / 255.0;
-  }
-  o = c * cover;
-  if (blend != 0) {
-    // (Blended from bytes, as the runtime blends: its color covered in whole numbers with
-    // div255's rounding (exact in floats: whole numbers under 2^24, halved by powers of two),
-    // then straightened; color burn, which divides by it, shows a byte's difference.)
-    vec4 x = floor(c * 255.0 + 0.5) * floor(cover * 255.0 + 0.5) + 128.0;
-    o = blended(floor((x + floor(x / 256.0)) / 256.0) / 255.0, texelFetch(under, ivec2(gl_FragCoord.xy), 0));
-  }
-}`;
-
-const UNIFORMS = ['alpha', 'ramp', 'image', 'size', 'kind', 'color', 'opacity', 'row', 'inv0', 'inv1', 'p0', 'p1', 'imageSize', 'radius', 'blend', 'under', 'sliceX', 'sliceY'] as const;
+// (Its textures, each on a texture unit of its own in their order: coverage, ramps, an image,
+// what is under a blended fill; and its `Paint` block, a stage's each.)
+import { BLOCKS, FRAGMENT, SAMPLERS, VERTEX } from './compositor-shaders.js';
 
 /**
  * Draws frames recorded as streams (`Instance.record`) on a canvas with WebGL2: a fill's
@@ -143,7 +17,9 @@ const UNIFORMS = ['alpha', 'ramp', 'image', 'size', 'kind', 'color', 'opacity', 
 export class StreamCompositor {
   readonly gl: WebGL2RenderingContext | null;
   private program: WebGLProgram | null = null;
-  private u = {} as Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>;
+  /** What a fill is painted with (the shader's `Paint`, std140): its bytes, and where they go. */
+  private paint = new ArrayBuffer(144);
+  private params: WebGLBuffer | null = null;
   private runs: WebGLBuffer | null = null;
   private textures: WebGLTexture[] = [];
   /**
@@ -178,13 +54,6 @@ export class StreamCompositor {
    * go, so that a canvas a player would draw on keeps its 2D drawing where it cannot.
    */
   static supported(): boolean {
-    // (Once it could, not tried again: a WebGL context made is one more of the few a page may hold.)
-    return (StreamCompositor.tried ||= StreamCompositor.probe());
-  }
-
-  private static tried = false;
-
-  private static probe(): boolean {
     const canvas = typeof OffscreenCanvas === 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(1, 1);
     const tried = new StreamCompositor(canvas);
     const ready = tried.ready;
@@ -207,6 +76,7 @@ export class StreamCompositor {
     if (!gl || gl.isContextLost()) return;
     gl.deleteProgram(this.program);
     gl.deleteBuffer(this.runs);
+    gl.deleteBuffer(this.params);
     gl.deleteFramebuffer(this.target);
     this.textures.forEach((t) => gl.deleteTexture(t));
     this.program = null;
@@ -232,7 +102,11 @@ export class StreamCompositor {
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
     this.program = program;
-    for (const name of UNIFORMS) this.u[name] = gl.getUniformLocation(program, name);
+    gl.useProgram(program);
+    SAMPLERS.forEach((name, unit) => gl.uniform1i(gl.getUniformLocation(program, name), unit));
+    // (One block of a stage's own name each, both of the same bytes.)
+    for (const block of BLOCKS) gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, block), 0);
+    this.params = gl.createBuffer();
     this.runs = gl.createBuffer();
     // (Coverage, ramps, an image, what is under a blended fill, and the frame.)
     this.textures = [0, 1, 2, 3, 4].map(() => gl.createTexture()!);
@@ -300,12 +174,10 @@ export class StreamCompositor {
     alpha.set(stream.alpha);
     this.texture(0, 2048, rows, alpha, true, false);
     this.texture(1, 256, ramps, stream.ramps.length ? stream.ramps : new Uint16Array(1024), false, false);
-    const u = this.u;
-    gl.uniform1i(u.alpha, 0);
-    gl.uniform1i(u.ramp, 1);
-    gl.uniform1i(u.image, 2);
-    gl.uniform1i(u.under, 3);
-    gl.uniform2f(u.size, width, height);
+    // (Its place: the shader's Paint. The frame's size, its rows from the bottom as GL's.)
+    const [f, i] = [new Float32Array(this.paint), new Int32Array(this.paint)];
+    f.set([width, height, 0]);
+    gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.params);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.runs);
     gl.bufferData(gl.ARRAY_BUFFER, stream.runs, gl.STREAM_DRAW);
     gl.enableVertexAttribArray(0);
@@ -319,16 +191,15 @@ export class StreamCompositor {
         if (!image || image.width * image.height === 0) continue;
         if (image.shader === undefined && image.pixels.length < image.width * image.height * 4) continue;
       }
-      const kind = { solid: 0, linear: 1, radial: 2, image: 3 }[paint.kind];
-      gl.uniform1i(u.kind, kind);
-      gl.uniform1f(u.opacity, Math.min(Math.max(fill.opacity, 0), 1));
+      i[3] = { solid: 0, linear: 1, radial: 2, image: 3 }[paint.kind];
+      f[23] = Math.min(Math.max(fill.opacity, 0), 1);
+      i[33] = fill.blend;
       if (paint.kind === 'solid') {
         const p = paint.painted;
-        gl.uniform4f(u.color, (p & 255) / 255, ((p >>> 8) & 255) / 255, ((p >>> 16) & 255) / 255, (p >>> 24) / 255);
+        f.set([(p & 255) / 255, ((p >>> 8) & 255) / 255, ((p >>> 16) & 255) / 255, (p >>> 24) / 255], 4);
       } else {
         const [a, b, c, d, tx, ty] = paint.inv;
-        gl.uniform3f(u.inv0, a, c, tx);
-        gl.uniform3f(u.inv1, b, d, ty);
+        f.set([a, c, tx, 0, b, d, ty, 0], 8);
         if (paint.kind === 'image') {
           const image = stream.images[paint.image];
           const shaded = image.shader === undefined ? undefined : shaders!.get(image.shader)!.texture;
@@ -337,19 +208,17 @@ export class StreamCompositor {
             gl.activeTexture(gl.TEXTURE2);
             gl.bindTexture(gl.TEXTURE_2D, shaded);
           }
-          gl.uniform2f(u.imageSize, image.width, image.height);
+          f.set([image.width, image.height], 20);
           const slice = paint.slice ?? [0, 0, 0, 0, 0, 0];
-          gl.uniform3f(u.sliceX, slice[0], slice[1], slice[2]);
-          gl.uniform3f(u.sliceY, slice[3], slice[4], slice[5]);
+          f.set([slice[0], slice[1], slice[2], 0, slice[3], slice[4], slice[5], 0], 24);
         } else {
-          gl.uniform1i(u.row, paint.ramp);
-          gl.uniform2f(u.p0, ...paint.p0);
-          gl.uniform2f(u.p1, ...paint.p1);
-          gl.uniform1f(u.radius, paint.radius);
+          i[32] = paint.ramp;
+          f.set([...paint.p0, ...paint.p1], 16);
+          f[22] = paint.radius;
         }
       }
+      gl.bufferData(gl.UNIFORM_BUFFER, this.paint, gl.STREAM_DRAW);
       // A blend mode reads what is there: the rows it is over, copied (the GPU's own blending is over alone).
-      gl.uniform1i(u.blend, fill.blend);
       if (fill.blend !== 0) {
         // (A fill's runs go down its rows in order: the band is from its first to its last.)
         const [top, bottom] = [stream.runs[fill.first * 4], stream.runs[(fill.end - 1) * 4] + 1];

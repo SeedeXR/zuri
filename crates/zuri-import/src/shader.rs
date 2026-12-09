@@ -33,13 +33,7 @@ pub fn translate_shader(wgsl: &str) -> Result<Shader> {
         .validate(&module)
         .map_err(|e| Error(format!("shader is not valid:\n{}", e.emit_to_string(&full))))?;
 
-    let mut glsl_out = String::new();
-    let options =
-        glsl::Options { version: glsl::Version::Embedded { version: 300, is_webgl: true }, writer_flags: glsl::WriterFlags::empty(), ..Default::default() };
-    let pipeline = glsl::PipelineOptions { shader_stage: naga::ShaderStage::Fragment, entry_point: "zuri_fragment".into(), multiview: None };
-    glsl::Writer::new(&mut glsl_out, &module, &info, &options, &pipeline, naga::proc::BoundsCheckPolicies::default())
-        .and_then(|mut w| w.write())
-        .map_err(|e| Error(format!("shader cannot be translated to GLSL: {e}")))?;
+    let glsl_out = to_glsl(&module, &info, naga::ShaderStage::Fragment, "zuri_fragment").map_err(|e| Error(format!("shader {e}")))?;
 
     let mut hlsl_out = String::new();
     let pipeline = hlsl::PipelineOptions { entry_point: Some((naga::ShaderStage::Fragment, "zuri_fragment".into())) };
@@ -48,4 +42,31 @@ pub fn translate_shader(wgsl: &str) -> Result<Shader> {
         .map_err(|e| Error(format!("shader cannot be translated to HLSL: {e}")))?;
 
     Ok(Shader { glsl: glsl_out, hlsl: hlsl_out })
+}
+
+/// The compositor's shader (`compositor.wgsl`: draws a recorded frame, `raster::Stream`, on a
+/// GPU) as each host takes it: GLSL ES 3.00 for WebGL2, a vertex and a fragment stage.
+pub struct Compositor {
+    pub glsl_vertex: String,
+    pub glsl_fragment: String,
+}
+
+pub fn compositor_shaders() -> Result<Compositor> {
+    let source = include_str!("compositor.wgsl");
+    let module = naga::front::wgsl::parse_str(source).map_err(|e| Error(e.emit_to_string(source)))?;
+    let info = Validator::new(ValidationFlags::all(), Capabilities::empty()).validate(&module).map_err(|e| Error(e.emit_to_string(source)))?;
+    let glsl = |stage, entry| to_glsl(&module, &info, stage, entry).map_err(|e| Error(format!("the compositor {e}")));
+    Ok(Compositor { glsl_vertex: glsl(naga::ShaderStage::Vertex, "vs")?, glsl_fragment: glsl(naga::ShaderStage::Fragment, "fs")? })
+}
+
+/// GLSL ES 3.00 (WebGL2) of one stage of a module.
+fn to_glsl(module: &naga::Module, info: &naga::valid::ModuleInfo, stage: naga::ShaderStage, entry: &str) -> std::result::Result<String, String> {
+    let mut out = String::new();
+    let options =
+        glsl::Options { version: glsl::Version::Embedded { version: 300, is_webgl: true }, writer_flags: glsl::WriterFlags::empty(), ..Default::default() };
+    let pipeline = glsl::PipelineOptions { shader_stage: stage, entry_point: entry.into(), multiview: None };
+    glsl::Writer::new(&mut out, module, info, &options, &pipeline, naga::proc::BoundsCheckPolicies::default())
+        .and_then(|mut w| w.write())
+        .map_err(|e| format!("cannot be translated to GLSL: {e}"))?;
+    Ok(out)
 }

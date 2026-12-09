@@ -644,7 +644,7 @@ impl Raster {
     /// it was covered in, pixel by pixel: the same sums wherever a row is begun. `touched`:
     /// which of the tiles (from `x`) an edge crossed; each of the rest is one value all across,
     /// passed over where it is none, and an opaque color, over, unclipped, copied in where whole.
-    /// (The web's GPU compositor, `packages/web/src/compositor.ts`, shades as this does: a
+    /// (The GPU compositor's shader, `crates/zuri-import/src/compositor.wgsl`, shades as this does: a
     /// change to where a gradient or an image is along a row, or to the dither, is a change to both.)
     #[allow(clippy::too_many_arguments)]
     fn compose(
@@ -907,7 +907,7 @@ fn build_lut(lut: &mut Vec<[u16; 4]>, stops: &[(f32, u32)], opacity: f32, straig
 /// longer than the image or the box are shortened in proportion, so nothing jumps as a
 /// box shrinks. Each of the three parts samples within itself (to its outermost pixel
 /// centres), so the stretched middle does not pick up the colour of the end beside it.
-/// (The web's GPU compositor, `packages/web/src/compositor.ts`, has its twin: a change to one is a change to both.)
+/// (The GPU compositor's shader, `crates/zuri-import/src/compositor.wgsl`, has its twin: a change to one is a change to both.)
 fn stretch(v: f32, (a, b, size): (f32, f32, f32), img: f32) -> f32 {
     let fit = (img / (a + b).max(1e-6)).min(1.0);
     let (a, b) = (a * fit, b * fit);
@@ -968,9 +968,9 @@ fn blend_hsl(cs: [f32; 3], cb: [f32; 3], mode: u32) -> [f32; 3] {
     }
 }
 
-/// W3C blend modes on premultiplied pixels. `mode` > 0 indexes `blendMode`. (The web's GPU
-/// compositor, `packages/web/src/compositor.ts`, blends as this and `blend_hsl` do: a change
-/// here is a change there.)
+/// W3C blend modes on premultiplied pixels. `mode` > 0 indexes `blendMode`. (The GPU
+/// compositor's shader, `crates/zuri-import/src/compositor.wgsl`, blends as this and
+/// `blend_hsl` do: a change here is a change there.)
 fn blend_px(d: &mut [u8], s: [u32; 4], mode: u32) {
     let (sa, da) = (s[3] as f32 / 255.0, d[3] as f32 / 255.0);
     let straight = |p: u8, a: f32| if a > 0.0 { (p as f32 / 255.0 / a).min(1.0) } else { 0.0 };

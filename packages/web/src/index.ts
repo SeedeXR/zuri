@@ -1186,6 +1186,8 @@ export class ShaderHost {
     gl.deleteBuffer(this.uniforms);
     this.textures.clear();
     this.programs.clear();
+    // (A context of its own, not a compositor's, is let go with it: a page holds few.)
+    if (this.canvas) (gl.getExtension('WEBGL_lose_context') as { loseContext(): void } | null)?.loseContext();
   }
 }
 
@@ -1739,7 +1741,8 @@ export class ZuriPlayer {
       // (A shader paint is drawn in the compositor's context, for this frame's requests, before the
       // frame: no pixels read back.)
       let stream = instance.record(width, height, view);
-      if (instance.shaderRequests().length) {
+      // (Asked once more when none is: the textures of paints gone from sight let go.)
+      if (this.shaders || instance.shaderRequests().length) {
         this.shaders ??= new ShaderHost(this.file, this.gpu.gl!);
         if (this.shaders.update(instance)) stream = instance.record(width, height, view);
       }

@@ -54,6 +54,17 @@
       await fetch('/wait');
     }
   };
+  // What the browser does in its own time while the page waits (an image decoded as a player
+  // is made) lets the page's clock run ahead to its next timer, seconds at once (10 and 28 s
+  // seen, 2026-12-09, past the run's budget): a fetch out holds it, so one is kept out until done.
+  const held = (promise) => {
+    let done = false;
+    promise.finally(() => (done = true)).catch(() => {});
+    (async () => {
+      while (!done) await fetch('/wait');
+    })();
+    return promise;
+  };
   const pixel = (canvas, x, y) => [...canvas.getContext('2d').getImageData(x, y, 1, 1).data];
   const create = async (id, file, extra = {}) => {
     const player = await ZuriPlayer.create(document.getElementById(id), { src: dist + file, maxPixelRatio: 1, autoplay: false, ...extra });
@@ -507,7 +518,7 @@
       reach(`a WebGL2 player of ${name}`);
       const canvas = document.getElementById(`gpu${name}`);
       const src = name === 'slices' ? slices : `${dist}${name}.zur`;
-      const player = await ZuriPlayer.create(canvas, { src, renderer: 'webgl2', autoplay: false, background: '#202020' });
+      const player = await held(ZuriPlayer.create(canvas, { src, renderer: 'webgl2', autoplay: false, background: '#202020' }));
       const gl = canvas.getContext('webgl2');
       // A frame drawn whatever changed (`create` drew the first): something of the file drawn (a
       // pixel redder than the background), how far from the CPU's, and how many frames the CPU
@@ -527,8 +538,7 @@
         return [cpu.some((v, i) => i % 4 === 0 && v > 0x60), farthest(gl, w, h, cpu), byCpu];
       };
       out.gpuPlayer[name] = drawn(false);
-      // (On a player of its own, a fourth, headless Chrome hung at times making its context,
-      // 2026-12-09: so on this one.)
+      // (On this player: one more is one more file to load, and nothing more to show.)
       if (name === 'slices') out.gpuPlayer.refused = drawn(true);
       // Its context lost and given back, it draws as before.
       if (name === 'badge') {
@@ -592,7 +602,6 @@
       const host = new ShaderHost(player.file);
       host.update(inst);
       host.dispose();
-      host.gl?.getExtension('WEBGL_lose_context')?.loseContext();
       const cpu = inst.render(w, h, { premultiplied: true });
       out.gpuShader = [byCpu, read, inst.shaderRequests().length, farthest(gl, w, h, cpu), [...first]];
       player.destroy();

@@ -5,6 +5,42 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 14:25:46 - Session 5 (continued): the page's "hangs" were its clock; the compositor's shader written once in WGSL
+
+**Found (and two wrong guesses taken back).** The browser page that stopped at `refused`
+(locally about 4 in 10, and on CI's Mac for c5a97c5) was not the display asleep, nor a WebGL
+context too many (both said in entries above and in the auto-memory: corrected): the page's
+clock (now printed at each mark) went from 9,995 to 20,038 ms over the slices player. Waiting on
+what the browser does in its own time (a player's image decoded, `createImageBitmap`), headless
+Chrome runs the virtual clock on to its next timer, 10 and 28 s at once seen, past
+`--virtual-time-budget` (20 s): the page is cut off there. `held(promise)` keeps a fetch out
+(`/wait`) while the GPU section's players are made, which holds the clock: 5 of 5 ending by
+10,088 ms at the budget as it was (60 s tried, taken back on review: a gate not loosened). The
+`refused` check stays on the slices player (one file less to load).
+
+**Done (step 4 of the rendering plan, begun).** The compositor's shader is written once, in WGSL
+(`crates/zuri-import/src/compositor.wgsl`, its `Paint` a std140 block of 144 bytes, `y_down` for
+the engines' targets); `zuri_import::compositor_shaders` gives naga's GLSL ES of it; the web's
+(`packages/web/src/compositor-shaders.ts`, with the names naga gives its textures and blocks) is
+checked by `tests/compositor.rs` (`ZURI_BLESS=1` writes it). The web compositor uses it, a fill's
+values in the block (`bufferData` a fill). The CPU's twin notes point at the WGSL. Every GPU check
+as before (blends 1, slices 0, shader 2).
+
+**Reviews.** Ponytail: one GLSL writer for both translations; the header's HLSL said as next;
+`held` not async. Kept: the `Compositor` struct and `y_down` (Unity's HLSL is next). Code review,
+taken: the shared host's textures let go when no paint asks (the host is asked each frame once
+made); `supported` tries each time again (its caching was for the wrong guess, and a cached yes
+left a canvas with a dead WebGL context and no 2D); the readback host lets its own context go
+on `dispose` (pre-existing); the names naga gives generated, not hand-kept; web.md says to record
+again when `update` gives true; the budget back at 20 s.
+
+**Verified.** `browser.mjs` 5 times; `tests/compositor.rs`; `verify.sh` under caffeinate.
+
+**Next.** naga's HLSL for Unity (naga 30 writes a D3D12 sampler heap: options for plain
+registers), a command buffer drawing the stream into a RenderTexture; then Unreal.
+
+---
+
 ## 2026-12-09 14:11:12 - Session 5 (continued): CI's Mac hung at `refused` too; no fourth player; review of the in-place shaders
 
 **Found.** CI on c5a97c5: macOS's page ended at `refused` (Linux and Windows passed), with its

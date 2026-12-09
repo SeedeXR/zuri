@@ -130,7 +130,11 @@ pipelines come for free. The plan, in order:
    whose stream then has an image of no pixels, of that paint; `browser.mjs`, as the CPU's
    frame read back within 2 levels).
 4. **Unity and Unreal backends** using the engine's command buffer / RDG with the same
-   strip stream and HLSL versions of the same shaders.
+   strip stream and HLSL versions of the same shaders. Begun 2026-12-09: the compositor's
+   shader is written once, in WGSL (`crates/zuri-import/src/compositor.wgsl`), and each host's
+   is what naga makes of it: the web's GLSL (`packages/web/src/compositor-shaders.ts`, checked
+   by `zuri-import/tests/compositor.rs`; `ZURI_BLESS=1` writes it). The engines' HLSL next: no
+   host keeps a copy of its own of where a paint is or of the blend modes.
 5. Evaluate `vello_hybrid` (0.2.0 on crates.io as of 2026-11-15) as an alternative to
    steps 2-3 once it is API-stable. It stays behind the trait either way.
 
