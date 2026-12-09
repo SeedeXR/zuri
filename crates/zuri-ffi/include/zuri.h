@@ -307,7 +307,7 @@ bool zuri_instance_shader_request(const ZuriInstance *inst, uint32_t index, Zuri
 bool zuri_instance_set_shader_texture(ZuriInstance *inst, uint32_t paint, uint32_t width, uint32_t height, const uint8_t *rgba);
 /* A shader paint the host draws itself on the GPU, width by height (as its request asked),
  * in place of handing its pixels back: a recorded frame has it as an image of no pixels, of
- * that paint (zuri_instance_record); a render draws it clear. False for a NULL instance or a
+ * that paint (zuri_instance_record); a render paints the paint's own color. False for a NULL instance or a
  * size of 0. Not in a build without the stream (the lite wasm). */
 bool zuri_instance_set_shader_drawn(ZuriInstance *inst, uint32_t paint, uint32_t width, uint32_t height);
 

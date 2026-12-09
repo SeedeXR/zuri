@@ -25,7 +25,7 @@ const server = createServer((request, response) => {
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 const r = await measure(`http://127.0.0.1:${server.address().port}/packages/web/test/browser.html`).finally(() => server.close());
 const check = checker(r);
-check(r.ok, `the page ran to its end (it got to ${r.reached ?? 'before the GPU checks'}${r.error ? `: ${r.error}` : ''})`);
+check(r.ok, `the page ran to its end (it got to ${r.reached ?? 'before the GPU checks'}${r.error ? `: ${r.error}` : ''}; the page's clock at each: ${JSON.stringify(r.clock)})`);
 check(same(r.buttonSize, [320, 160]), 'canvas backing store follows CSS size');
 check(same(r.buttonIdle, [0x4f, 0x7c, 0xff, 255]), 'button renders its blue');
 check(r.clicks === 1 && r.hover === true, 'pointer events reach listeners (hover, click)');
@@ -76,7 +76,7 @@ check(
   ['badge', 'card', 'hello', 'blends'].every((name) => r.gpu[name][0] && r.gpu[name][1] > 0 && r.gpu[name][2] <= 2),
   `a frame drawn by WebGL2 from its stream is as the CPU draws it, every blend mode and a dithered gradient, within 2 levels (${JSON.stringify(r.gpu)})`,
 );
-check(r.gpuShader?.[0] === 0 && r.gpuShader[1] === 0 && r.gpuShader[2] === 1 && r.gpuShader[3] <= 2, `a WebGL2 player draws a shader paint in place, no frame of the CPU's and no pixels read back, as the CPU draws it read back (${JSON.stringify(r.gpuShader)})`);
+check(r.gpuShader?.[0] === 0 && r.gpuShader[1] === 0 && r.gpuShader[2] === 1 && r.gpuShader[3] <= 2 && !same(r.gpuShader[4], [0x5b, 0x3d, 0xf5, 255]), `a WebGL2 player draws a shader paint in place, from its first frame, no frame of the CPU's and no pixels read back, as the CPU draws it read back (${JSON.stringify(r.gpuShader)})`);
 check(same(r.gpuWide, [true, 20, [0x20, 0x20, 0x20, 255]]), `a WebGL2 player wider than its GPU draws is held to it, both sides alike, and draws (${JSON.stringify(r.gpuWide)})`);
 check(
   r.gpuPlayer.badge[1] <= 2 && r.gpuPlayer.badge[2] === 0 && r.gpuPlayer.hello[1] <= 2 && r.gpuPlayer.hello[2] === 0 && r.gpuPlayer.restored <= 2

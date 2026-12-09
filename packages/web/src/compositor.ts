@@ -178,11 +178,11 @@ export class StreamCompositor {
    * go, so that a canvas a player would draw on keeps its 2D drawing where it cannot.
    */
   static supported(): boolean {
-    // (Tried once a page: a WebGL context made is one more of the few a page may hold.)
-    return (StreamCompositor.tried ??= StreamCompositor.probe());
+    // (Once it could, not tried again: a WebGL context made is one more of the few a page may hold.)
+    return (StreamCompositor.tried ||= StreamCompositor.probe());
   }
 
-  private static tried?: boolean;
+  private static tried = false;
 
   private static probe(): boolean {
     const canvas = typeof OffscreenCanvas === 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(1, 1);
@@ -264,6 +264,8 @@ export class StreamCompositor {
   draw(stream: FrameStream, background: [number, number, number, number] = [0, 0, 0, 0], shaders?: ReadonlyMap<number, { texture: WebGLTexture }>): boolean {
     const gl = this.gl;
     if (!gl || !this.program || gl.isContextLost()) return false;
+    // (A shader paint drawn on the GPU without its texture here: the CPU's frame paints its color.)
+    if (stream.images.some((image) => image.shader !== undefined && !shaders?.has(image.shader))) return false;
     // (No more than the GPU holds: a texture's side, and the canvas it gives.)
     const most = this.largest;
     const rows = Math.max(1, Math.ceil(stream.alpha.length / 2048));
@@ -315,7 +317,7 @@ export class StreamCompositor {
       if (paint.kind === 'image') {
         const image = stream.images[paint.image];
         if (!image || image.width * image.height === 0) continue;
-        if (image.shader === undefined ? image.pixels.length < image.width * image.height * 4 : !shaders?.has(image.shader)) continue;
+        if (image.shader === undefined && image.pixels.length < image.width * image.height * 4) continue;
       }
       const kind = { solid: 0, linear: 1, radial: 2, image: 3 }[paint.kind];
       gl.uniform1i(u.kind, kind);

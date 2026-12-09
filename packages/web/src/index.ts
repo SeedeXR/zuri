@@ -1012,7 +1012,7 @@ export class Instance {
   /**
    * Say the page draws a shader paint itself on the GPU, `width` by `height` (as its request
    * asked), in place of `setShaderTexture`: a recorded frame has it as an image of no pixels,
-   * with `shader`, the paint's id; `render` draws it clear. Every build but the lite.
+   * with `shader`, the paint's id; `render` paints the paint's own color. Every build but the lite.
    */
   setShaderDrawn(paint: number, width: number, height: number): void {
     this.x.zuri_instance_set_shader_drawn?.(this.handle, paint, width, height);
@@ -1108,21 +1108,35 @@ export class ShaderHost {
     return ok ? program : null;
   }
 
-  /** Fulfil every pending shader request of `instance`. */
-  update(instance: Instance): void {
+  /**
+   * Fulfil every pending shader request of `instance`. True where a paint is drawn on the GPU
+   * for the first time: a frame recorded before has it in its own color, so record it again.
+   */
+  update(instance: Instance): boolean {
     const gl = this.gl;
-    if (!gl) return;
-    for (const request of instance.shaderRequests()) {
+    // (A context lost makes nothing: drawn again once it is given back, by a host made anew.)
+    if (!gl || gl.isContextLost()) return false;
+    const requests = instance.shaderRequests();
+    const canvas = this.canvas;
+    let first = false;
+    if (!canvas) {
+      // (A paint not asked for, out of sight, lets its texture go.)
+      for (const [paint, { texture }] of this.textures) {
+        if (requests.some((r) => r.paint === paint)) continue;
+        gl.deleteTexture(texture);
+        this.textures.delete(paint);
+      }
+    }
+    for (const request of requests) {
       const program = this.program(request.asset);
       if (!program) continue;
       const { width, height } = request;
-      const canvas = this.canvas;
-      let texture: WebGLTexture | undefined;
       if (!canvas) {
         // (Into a texture of the paint's own, of the size asked, premultiplied as it is written,
         // as the runtime premultiplies what is read back: filtered as the CPU's.)
         const had = this.textures.get(request.paint);
-        texture = had?.texture ?? gl.createTexture()!;
+        first ||= !had;
+        const texture = had?.texture ?? gl.createTexture()!;
         if (had?.width !== width || had.height !== height) {
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -1147,7 +1161,7 @@ export class ShaderHost {
       gl.bufferData(gl.UNIFORM_BUFFER, new Float32Array([width, height, request.time, 0, ...request.params]), gl.DYNAMIC_DRAW);
       gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.uniforms);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      if (texture) {
+      if (!canvas) {
         // (Its rows from the top as the readback's: the row at gl_FragCoord.y = 0.5 first.)
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         instance.setShaderDrawn(request.paint, width, height);
@@ -1159,6 +1173,7 @@ export class ShaderHost {
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       instance.setShaderTexture(request.paint, width, height, pixels);
     }
+    return first;
   }
 
   /** Let go of what it made on the GPU (in a compositor's context, which outlives it). */
@@ -1723,10 +1738,10 @@ export class ZuriPlayer {
       // (What the GPU cannot draw as the runtime would, the CPU draws: an image the size of the canvas.)
       // (A shader paint is drawn in the compositor's context, for this frame's requests, before the
       // frame: no pixels read back.)
-      const stream = instance.record(width, height, view);
+      let stream = instance.record(width, height, view);
       if (instance.shaderRequests().length) {
         this.shaders ??= new ShaderHost(this.file, this.gpu.gl!);
-        this.shaders.update(instance);
+        if (this.shaders.update(instance)) stream = instance.record(width, height, view);
       }
       const drawn = this.gpu.draw(stream, this.behind, this.shaders?.textures) || this.gpu.draw(wholeFrame(instance.render(width, height, { ...view, background: options.background, premultiplied: true }), width, height));
       if (!drawn && !this.unshown) {

@@ -63,7 +63,7 @@ then has it as an image of no pixels, of that paint, which the host's texture fi
 One frame of latency between a parameter change and the picture, and one readback per shader
 paint per frame (fine for cards and backgrounds, not for hundreds of shader fills), on the
 2D canvas; with `renderer: 'webgl2'`, neither (a frame the GPU refuses, drawn by the CPU, has
-the shader paints clear);
+the shader paints in their own color);
 no textures or other inputs to the shader yet. A shader paint inside a nested artboard
 works, but every instance of that component shows the same texture (the first instance's
 size and parameters), and one that comes into sight (a row scrolled into a list) shows the

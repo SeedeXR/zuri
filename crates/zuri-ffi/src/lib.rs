@@ -920,7 +920,7 @@ pub unsafe extern "C" fn zuri_instance_set_shader_texture(inst: *mut ZuriInstanc
 
 /// A shader paint the host draws itself on the GPU, `width` by `height` (as its request asked),
 /// in place of handing its pixels back: a recorded frame has it as an image of no pixels, of
-/// that paint (`zuri_instance_record`); a render draws it clear. False for a NULL instance or a
+/// that paint (`zuri_instance_record`); a render paints the paint's own color. False for a NULL instance or a
 /// size of 0. (Only where there is a stream: not in the lite wasm.)
 #[cfg(feature = "stream")]
 #[no_mangle]

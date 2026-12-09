@@ -29,6 +29,7 @@
   // (What the page has so far, and how far it got: a page that never ends, its GPU hung, still says.)
   const reach = (where) => {
     out.reached = where;
+    (out.clock ??= {})[where] = Math.round(performance.now());
     document.getElementById('result').textContent = JSON.stringify(out);
   };
   // Headless browsers may have no display to drive requestAnimationFrame, so the checks
@@ -502,31 +503,33 @@
       { "type": "Artboard", "width": 60, "height": 30, "children": [ { "type": "Image", "asset": "frame", "x": 30, "y": 15, "width": 50, "height": 20,
         "sliceLeft": 1, "sliceTop": 1, "sliceRight": 1, "sliceBottom": 1 } ] } ] }`);
     out.gpuPlayer = {};
-    for (const name of ['badge', 'hello', 'slices', 'refused']) {
+    for (const name of ['badge', 'hello', 'slices']) {
       reach(`a WebGL2 player of ${name}`);
-      // (Refused on badge's canvas, its player gone: a WebGL context the fewer, headless Chrome
-      // having hung at times making one more there, 2026-12-09.)
-      const canvas = document.getElementById(`gpu${name === 'refused' ? 'badge' : name}`);
-      const src = name === 'slices' ? slices : `${dist}${name === 'refused' ? 'badge' : name}.zur`;
+      const canvas = document.getElementById(`gpu${name}`);
+      const src = name === 'slices' ? slices : `${dist}${name}.zur`;
       const player = await ZuriPlayer.create(canvas, { src, renderer: 'webgl2', autoplay: false, background: '#202020' });
-      // (How many frames the CPU drew: none where the GPU drew it.)
-      const [render, inst] = [player.instance.render, player.instance];
-      let byCpu = 0;
-      inst.render = (...args) => (byCpu++, render.apply(inst, args));
-      // (The stream refused once, as a GPU refuses a frame past what it holds: the CPU's frame then drawn.)
-      const gpu = player.gpu;
-      let refuse = name === 'refused';
-      const draw = gpu.draw;
-      gpu.draw = (...args) => (refuse ? (refuse = false) : draw.apply(gpu, args));
-      // (A frame drawn whatever changed: `create` drew the first.)
-      player.resize();
-      player.tick(0);
-      [inst.render, gpu.draw] = [render, draw];
       const gl = canvas.getContext('webgl2');
-      const [w, h] = [canvas.width, canvas.height];
-      const cpu = player.instance.render(w, h, { background: '#202020', premultiplied: true });
-      // (And something of the file drawn: a pixel redder than the background.)
-      out.gpuPlayer[name] = [cpu.some((v, i) => i % 4 === 0 && v > 0x60), farthest(gl, w, h, cpu), byCpu];
+      // A frame drawn whatever changed (`create` drew the first): something of the file drawn (a
+      // pixel redder than the background), how far from the CPU's, and how many frames the CPU
+      // drew (none where the GPU drew it). `refuse`: the stream refused, as a GPU refuses a frame
+      // past what it holds, the CPU's frame then drawn.
+      const drawn = (refuse) => {
+        const [render, inst, gpu] = [player.instance.render, player.instance, player.gpu];
+        const draw = gpu.draw;
+        let byCpu = 0;
+        inst.render = (...args) => (byCpu++, render.apply(inst, args));
+        gpu.draw = (...args) => (refuse ? (refuse = false) : draw.apply(gpu, args));
+        player.resize();
+        player.tick(0);
+        [inst.render, gpu.draw] = [render, draw];
+        const [w, h] = [canvas.width, canvas.height];
+        const cpu = inst.render(w, h, { background: '#202020', premultiplied: true });
+        return [cpu.some((v, i) => i % 4 === 0 && v > 0x60), farthest(gl, w, h, cpu), byCpu];
+      };
+      out.gpuPlayer[name] = drawn(false);
+      // (On a player of its own, a fourth, headless Chrome hung at times making its context,
+      // 2026-12-09: so on this one.)
+      if (name === 'slices') out.gpuPlayer.refused = drawn(true);
       // Its context lost and given back, it draws as before.
       if (name === 'badge') {
         reach("a WebGL2 player's context lost and given back");
@@ -541,9 +544,7 @@
         lose.restoreContext();
         await settle('the context given back', () => back);
         // (It drew a frame as it was given back, shown since: drawn again to be read.)
-        player.resize();
-        player.tick(0);
-        out.gpuPlayer.restored = farthest(gl, w, h, player.instance.render(w, h, { background: '#202020', premultiplied: true }));
+        out.gpuPlayer.restored = drawn(false)[1];
       }
       player.destroy();
     }
@@ -574,6 +575,9 @@
       const canvas = document.getElementById('gpushader');
       const player = await ZuriPlayer.create(canvas, { src: `${dist}shader.zur`, renderer: 'webgl2', autoplay: false });
       const [inst, gl] = [player.instance, canvas.getContext('webgl2')];
+      // (The frame `create` drew, read in its task, before it is shown: the shader, not its color.)
+      const first = new Uint8Array(4);
+      gl.readPixels(80, canvas.height - 1 - 120, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, first);
       const [render, readPixels] = [inst.render, gl.readPixels];
       let [byCpu, read] = [0, 0];
       inst.render = (...args) => (byCpu++, render.apply(inst, args));
@@ -584,9 +588,13 @@
       player.tick(0);
       [inst.render, gl.readPixels] = [render, readPixels];
       const [w, h] = [canvas.width, canvas.height];
-      new ShaderHost(player.file).update(inst);
+      // (Read back on a context of its own, let go after: the page holds few.)
+      const host = new ShaderHost(player.file);
+      host.update(inst);
+      host.dispose();
+      host.gl?.getExtension('WEBGL_lose_context')?.loseContext();
       const cpu = inst.render(w, h, { premultiplied: true });
-      out.gpuShader = [byCpu, read, inst.shaderRequests().length, farthest(gl, w, h, cpu)];
+      out.gpuShader = [byCpu, read, inst.shaderRequests().length, farthest(gl, w, h, cpu), [...first]];
       player.destroy();
     }
 

@@ -5,6 +5,34 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 14:11:12 - Session 5 (continued): CI's Mac hung at `refused` too; no fourth player; review of the in-place shaders
+
+**Found.** CI on c5a97c5: macOS's page ended at `refused` (Linux and Windows passed), with its
+canvas already badge's: the fourth `ZuriPlayer.create` of the GPU section, not a context too
+many on a fresh canvas. Main stays at 166e097.
+
+**Done.** `refused` is checked on the slices player (`drawn(refuse)` in the page, which badge's
+given-back frame uses too): no fourth player. The page keeps its clock at each mark
+(`performance.now()`, virtual), printed in the check that it ran to its end, so a page that
+stops says whether its time ran out (here it is at about 10,200 of 20,000 ms at `refused`).
+Local: 8 of 8.
+
+Code review (high) of the in-place shaders, taken: a lost context sent the shared host into the
+readback path (it now makes nothing there); `draw` refuses a frame with a shader paint it has no
+texture for (the CPU's frame paints its color) where it dropped it; "drawn clear" said in the
+header, the ABI, the web doc, shaders.md and the todo (it is the paint's color); `supported`
+remembers only a yes; the page's reading host let go (its context lost); a paint not asked for
+lets its texture go; a paused player's first frame had the paint's color (pre-existing: the
+stream was recorded before the paint was drawn): `update` says when a paint is drawn the first
+time and the player records again (`browser.mjs`: the first frame, read in its task, is the
+shader; mutation: without it, 91 61 245, the color). Declined: reading a shader back for a frame
+the GPU refuses (rare since the canvas is held to the GPU; its color, written in shaders.md).
+Ponytail: lean.
+
+**Verified.** `browser.mjs`; `verify.sh` under caffeinate.
+
+---
+
 ## 2026-12-09 13:07:02 - Session 5 (continued): shader paints in place on WebGL2; the browser page's hang found
 
 **Done.** A shader paint in a WebGL2 player is drawn in the compositor's own context, no pixels
