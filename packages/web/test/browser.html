@@ -17,6 +17,7 @@
 <canvas id="gpubadge" style="width: 200px; height: 200px"></canvas>
 <canvas id="gpuhello" style="width: 240px; height: 180px"></canvas>
 <canvas id="gpuslices" style="width: 120px; height: 60px"></canvas>
+<canvas id="gpurefused" style="width: 200px; height: 200px"></canvas>
 <zuri-player src="../../../examples/dist/hello.zur" style="width: 400px; height: 300px"></zuri-player>
 <pre id="result"></pre>
 <script type="module">
@@ -493,27 +494,32 @@
       out.gpu[name] = [drawn, stream.fills.length, farthest(gl, w, h, inst.render(w, h, { premultiplied: true }))];
     }
 
-    // A player that draws with WebGL2: frames the GPU draws (badge, and hello with its blend
-    // modes), and one it leaves to the CPU (a nine-sliced image), shown the same way: each as the
-    // CPU draws it.
+    // A player that draws with WebGL2: frames the GPU draws (badge, hello with its blend modes,
+    // a nine-sliced image), and one it leaves to the CPU (a stream the GPU refuses, as past what
+    // it holds), shown the same way: each as the CPU draws it.
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAF0lEQVR4nGP4z8DwHxkzgAkoH7cAMgYANEgf4SpxIwoAAAAASUVORK5CYII=';
     const slices = editor.compile(`{ "zuri": 1, "children": [ { "type": "ImageAsset", "name": "frame", "bytes": "${png}", "width": 4, "height": 4 },
       { "type": "Artboard", "width": 60, "height": 30, "children": [ { "type": "Image", "asset": "frame", "x": 30, "y": 15, "width": 50, "height": 20,
         "sliceLeft": 1, "sliceTop": 1, "sliceRight": 1, "sliceBottom": 1 } ] } ] }`);
     out.gpuPlayer = {};
-    for (const name of ['badge', 'hello', 'slices']) {
+    for (const name of ['badge', 'hello', 'slices', 'refused']) {
       reach(`a WebGL2 player of ${name}`);
       const canvas = document.getElementById(`gpu${name}`);
-      const src = name === 'slices' ? slices : `${dist}${name}.zur`;
+      const src = name === 'slices' ? slices : `${dist}${name === 'refused' ? 'badge' : name}.zur`;
       const player = await ZuriPlayer.create(canvas, { src, renderer: 'webgl2', autoplay: false, background: '#202020' });
       // (How many frames the CPU drew: none where the GPU drew it.)
       const [render, inst] = [player.instance.render, player.instance];
       let byCpu = 0;
       inst.render = (...args) => (byCpu++, render.apply(inst, args));
+      // (The stream refused once, as a GPU refuses a frame past what it holds: the CPU's frame then drawn.)
+      const gpu = player.gpu;
+      let refuse = name === 'refused';
+      const draw = gpu.draw;
+      gpu.draw = (...args) => (refuse ? (refuse = false) : draw.apply(gpu, args));
       // (A frame drawn whatever changed: `create` drew the first.)
       player.resize();
       player.tick(0);
-      inst.render = render;
+      [inst.render, gpu.draw] = [render, draw];
       const gl = canvas.getContext('webgl2');
       const [w, h] = [canvas.width, canvas.height];
       const cpu = player.instance.render(w, h, { background: '#202020', premultiplied: true });

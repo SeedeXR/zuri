@@ -1,9 +1,9 @@
 // Draws a recorded frame (`Instance.record`) with WebGL2: the coverage is the runtime's, the
 // paint is shaded on the GPU and laid over what is there, by the GPU's blending where it is
 // over, else by the shader from a copy of the rows under it.
-// ponytail: where a gradient and an image are along a fill, and the blend modes, are worked out
-// here as `Raster::compose`, `blend_px` and `blend_hsl` (crates/zuri-core/src/raster.rs) work
-// them out on the CPU, by the plan (the GPU shades): a change to one is a change to both
+// ponytail: where a gradient and an image are along a fill (a nine-sliced one too), and the blend
+// modes, are worked out here as `Raster::compose`, `stretch`, `blend_px` and `blend_hsl`
+// (crates/zuri-core/src/raster.rs) work them out on the CPU, by the plan (the GPU shades): a change to one is a change to both
 // (`browser.mjs` checks every blend mode against the CPU); put the paint's place in the stream,
 // as its colors are, and the blend in a shader the runtime gives, if a third host would copy them.
 import type { FrameStream } from './index.js';
@@ -35,6 +35,7 @@ uniform int row;
 uniform vec3 inv0, inv1; // device pixels to the paint's: (a, c, tx), (b, d, ty)
 uniform vec2 p0, p1, imageSize;
 uniform float radius;
+uniform vec3 sliceX, sliceY; // an image nine-sliced: its ends (start, end) and its box's size along x and y (none: 0)
 uniform int blend;       // 0 over, else the schema's blendMode, by what is there:
 uniform sampler2D under; // a copy of the rows it is over
 flat in uvec4 v_run;
@@ -74,6 +75,19 @@ float mixed(float cb, float cs) {
   if (blend == 11) return cb + cs - 2.0 * cb * cs;
   return cs;
 }
+// Nine-slice along one axis (stretch in raster.rs): where v in a box s.z long falls in an image
+// img long whose ends, s.x and s.y, keep their size (squeezed where the box is short). Where a
+// part ends on a pixel's very centre, float rounding (the CPU steps along a row, this does not)
+// may give that column the image's pixel beside: a seam a column over.
+float stretch(float v, vec3 s, float img) {
+  float fit = min(img / max(s.x + s.y, 1e-6), 1.0);
+  float a = s.x * fit, b = s.y * fit, size = s.z;
+  float k = min(size / max(a + b, 1e-6), 1.0);
+  float da = a * k, db = b * k;
+  if (v < da) return min(v / k, a - 0.5);
+  if (v > size - db) return max(img - (size - v) / k, img - b + 0.5);
+  return min(max(a + (v - da) * (img - a - b) / max(size - da - db, 1e-6), a + 0.5), img - b - 0.5);
+}
 vec4 blended(vec4 s, vec4 d) {
   vec3 cs = s.a > 0.0 ? min(s.rgb / s.a, 1.0) : vec3(0.0);
   vec3 cb = d.a > 0.0 ? min(d.rgb / d.a, 1.0) : vec3(0.0);
@@ -98,6 +112,7 @@ void main() {
   vec2 q = vec2(dot(inv0, vec3(at, 1.0)), dot(inv1, vec3(at, 1.0)));
   vec4 c = color;
   if (kind == 3) {
+    if (sliceX.z > 0.0) q = vec2(stretch(q.x, sliceX, imageSize.x), stretch(q.y, sliceY, imageSize.y));
     c = texture(image, q / imageSize) * opacity;
   } else if (kind != 0) {
     vec2 g = p1 - p0;
@@ -116,13 +131,13 @@ void main() {
   }
 }`;
 
-const UNIFORMS = ['alpha', 'ramp', 'image', 'size', 'kind', 'color', 'opacity', 'row', 'inv0', 'inv1', 'p0', 'p1', 'imageSize', 'radius', 'blend', 'under'] as const;
+const UNIFORMS = ['alpha', 'ramp', 'image', 'size', 'kind', 'color', 'opacity', 'row', 'inv0', 'inv1', 'p0', 'p1', 'imageSize', 'radius', 'blend', 'under', 'sliceX', 'sliceY'] as const;
 
 /**
  * Draws frames recorded as streams (`Instance.record`) on a canvas with WebGL2: a fill's
  * coverage is the runtime's, its paint (a color, a gradient's colors, an image) shaded on the
  * GPU and laid over what is there (by a blend mode, as the runtime's). A frame it cannot draw
- * as the runtime would (a nine-sliced image, more than the GPU holds, its context lost) it
+ * as the runtime would (more than the GPU holds, its context lost) it
  * leaves for the CPU: `draw` says so.
  */
 export class StreamCompositor {
@@ -183,11 +198,6 @@ export class StreamCompositor {
     this.program = null;
   }
 
-  /** Whether it draws `stream`'s paints as the runtime does: no nine-sliced image (the rest is the GPU's limits). */
-  drawable(stream: FrameStream): boolean {
-    return stream.fills.every((f) => !(f.paint.kind === 'image' && f.paint.slice));
-  }
-
   private setup(): void {
     const gl = this.gl;
     this.program = null;
@@ -239,7 +249,6 @@ export class StreamCompositor {
   draw(stream: FrameStream, background: [number, number, number, number] = [0, 0, 0, 0]): boolean {
     const gl = this.gl;
     if (!gl || !this.program || gl.isContextLost()) return false;
-    if (!this.drawable(stream)) return false;
     // (No more than the GPU holds: a texture's side, and the canvas it gives.)
     const most = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
     const rows = Math.max(1, Math.ceil(stream.alpha.length / 2048));
@@ -306,6 +315,9 @@ export class StreamCompositor {
           const image = stream.images[paint.image];
           this.texture(2, image.width, image.height, image.pixels, false, true);
           gl.uniform2f(u.imageSize, image.width, image.height);
+          const slice = paint.slice ?? [0, 0, 0, 0, 0, 0];
+          gl.uniform3f(u.sliceX, slice[0], slice[1], slice[2]);
+          gl.uniform3f(u.sliceY, slice[3], slice[4], slice[5]);
         } else {
           gl.uniform1i(u.row, paint.ramp);
           gl.uniform2f(u.p0, ...paint.p0);

@@ -264,7 +264,7 @@ they are painted, premultiplied, the opacity in. Every build but the lite record
 `new StreamCompositor(canvas).draw(stream)` draws one with WebGL2: the coverage is the
 runtime's, the paint shaded on the GPU and laid over what is there, by its blend mode as the
 runtime's (within 2 levels of the CPU's pixels, every blend mode: the GPU rounds otherwise;
-gradients dithered as the CPU's). A frame with a nine-sliced image, or past what the GPU holds, it does not draw: `draw`
+gradients dithered as the CPU's). A frame past what the GPU holds it does not draw: `draw`
 gives `false`, and the frame is the CPU's (`render`). The player uses it with `renderer: 'webgl2'`.
 
 ## Limits today

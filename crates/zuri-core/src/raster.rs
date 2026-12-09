@@ -890,6 +890,7 @@ fn build_lut(lut: &mut Vec<[u16; 4]>, stops: &[(f32, u32)], opacity: f32, straig
 /// longer than the image or the box are shortened in proportion, so nothing jumps as a
 /// box shrinks. Each of the three parts samples within itself (to its outermost pixel
 /// centres), so the stretched middle does not pick up the colour of the end beside it.
+/// (The web's GPU compositor, `packages/web/src/compositor.ts`, has its twin: a change to one is a change to both.)
 fn stretch(v: f32, (a, b, size): (f32, f32, f32), img: f32) -> f32 {
     let fit = (img / (a + b).max(1e-6)).min(1.0);
     let (a, b) = (a * fit, b * fit);

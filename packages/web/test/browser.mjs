@@ -78,8 +78,9 @@ check(
 );
 check(
   r.gpuPlayer.badge[1] <= 2 && r.gpuPlayer.badge[2] === 0 && r.gpuPlayer.hello[1] <= 2 && r.gpuPlayer.hello[2] === 0 && r.gpuPlayer.restored <= 2
-    && r.gpuPlayer.slices[0] && r.gpuPlayer.slices[1] === 0 && r.gpuPlayer.slices[2] === 1,
-  `a player with renderer 'webgl2' draws frames with the GPU (the CPU drawing none), within 2 levels (and so after its context is lost and given back), and one the GPU cannot draw (a nine-sliced image) with the CPU, exactly (${JSON.stringify(r.gpuPlayer)})`,
+    && r.gpuPlayer.slices[0] && r.gpuPlayer.slices[1] <= 2 && r.gpuPlayer.slices[2] === 0
+    && r.gpuPlayer.refused[0] && r.gpuPlayer.refused[1] === 0 && r.gpuPlayer.refused[2] === 1,
+  `a player with renderer 'webgl2' draws frames with the GPU (the CPU drawing none), a nine-sliced image too, within 2 levels (and so after its context is lost and given back), and one the GPU refuses with the CPU, exactly (${JSON.stringify(r.gpuPlayer)})`,
 );
 check(r.elementBackground[3] === 255, '<zuri-player> loads and renders');
 check(r.destroyed, 'pause() stops the loop and destroy() releases without error');

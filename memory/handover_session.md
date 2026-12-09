@@ -5,6 +5,32 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 12:35:32 - Session 5 (continued): nine-sliced images on the GPU
+
+**Done.** The WebGL2 compositor nine-slices an image as the CPU does (`stretch` in GLSL, its
+twin note at both; the slices as uniforms, the box's size 0 where not sliced). So nothing a paint
+is makes the GPU refuse a frame: `StreamCompositor.drawable` and the player's `cpuOnly` are gone
+(never published: the package is at 0.1.1); the CPU's frame is drawn only where `draw` refuses
+one (past what the GPU holds, a lost context). `browser.mjs`: `slices` drawn by the GPU (the CPU
+drawing none), 0 levels off, held to 2; `refused`, a player whose `draw` refuses the stream once,
+shows the CPU's frame, exact. Mutation: the shader's slicing turned off fails the check.
+
+**Reviews.** Ponytail: the `sliced` uniform cut (the box's size is the flag). Code review (high):
+a player's canvas over 16384 a side made `record` (and `render`, on the 2D path, before this) throw
+every frame: `resize` holds it to 16384, the page stretching the rest (pre-existing, fixed in the
+shared path). Declined: making the CPU find a pixel's place by multiplying, not stepping, so that a
+slice's end on a pixel's very centre rounds the same on both (it would change the CPU's pixels
+everywhere for a tie floats cannot promise anyway: written in the shader's note and the docs, a
+seam a column over); `slices` held to 0 (held to 2, as the rest, for that tie); the rule against
+hosts re-implementing (the recorded exception, step 3 of the rendering plan, now with `stretch`).
+
+**Verified.** `browser.mjs` (slices 0, refused exact); `verify.sh` under caffeinate.
+
+**Open.** Milestone 2: images kept on the GPU between frames, `webgl2` the default once seen on
+devices, the engines' GPU backends.
+
+---
+
 ## 2026-12-09 12:19:59 - Session 5 (continued): color burn on the GPU, found; gradients dithered as the CPU's
 
 **Found.** Color burn 7 levels off the CPU at a circle's edge (`blends` in `browser.mjs`): the

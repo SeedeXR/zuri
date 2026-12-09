@@ -1312,8 +1312,6 @@ export class ZuriPlayer {
   private gpu: StreamCompositor | null = null;
   /** The background, premultiplied, 0 to 1, for the GPU. */
   private behind: [number, number, number, number] = [0, 0, 0, 0];
-  /** Whether the file has paints the GPU does not draw as the runtime does: every frame the CPU's. */
-  private cpuOnly = false;
   /** Whether a frame could not be drawn at all (said once). */
   private unshown = false;
   private running = false;
@@ -1634,8 +1632,9 @@ export class ZuriPlayer {
   resize(): void {
     const ratio = Math.min(globalThis.devicePixelRatio || 1, this.options.maxPixelRatio ?? 2);
     const rect = this.canvas.getBoundingClientRect();
-    const width = Math.max(1, Math.round(rect.width * ratio));
-    const height = Math.max(1, Math.round(rect.height * ratio));
+    // (No more than the runtime draws, 16384 a side: the page stretches the rest.)
+    const width = Math.min(16384, Math.max(1, Math.round(rect.width * ratio)));
+    const height = Math.min(16384, Math.max(1, Math.round(rect.height * ratio)));
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width;
       this.canvas.height = height;
@@ -1657,11 +1656,8 @@ export class ZuriPlayer {
     const view = { fit: options.fit, align: options.align };
     const { width, height } = canvas;
     if (this.gpu) {
-      // (What the GPU cannot draw as the runtime would, the CPU draws: an image the size of the
-      // canvas. A file whose paints the GPU does not draw so is the CPU's from then on.)
-      const stream = this.cpuOnly ? null : instance.record(width, height, view);
-      if (stream && !this.gpu.drawable(stream)) this.cpuOnly = true;
-      const drawn = (stream && this.gpu.draw(stream, this.behind)) || this.gpu.draw(wholeFrame(instance.render(width, height, { ...view, background: options.background, premultiplied: true }), width, height));
+      // (What the GPU cannot draw as the runtime would, the CPU draws: an image the size of the canvas.)
+      const drawn = this.gpu.draw(instance.record(width, height, view), this.behind) || this.gpu.draw(wholeFrame(instance.render(width, height, { ...view, background: options.background, premultiplied: true }), width, height));
       if (!drawn && !this.unshown) {
         this.unshown = true;
         console.warn('Zuri: a frame could not be drawn with WebGL2 (its context lost, or the canvas past what the GPU holds)');
