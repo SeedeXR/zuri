@@ -22,5 +22,5 @@ unicode-script = { workspace = true }
 miniz_oxide = "0.8"
 
 [dev-dependencies]
-# The font test draws text.
-zuri-core = { workspace = true, features = ["text"] }
+# The font test draws text; the texture test paints a model.
+zuri-core = { workspace = true, features = ["text", "texture3d"] }

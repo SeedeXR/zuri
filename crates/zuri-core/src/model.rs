@@ -5,10 +5,11 @@
 //! only ever reads this one packed layout, so it stays small and has no 3D file parsers.
 //!
 //! ```text
-//! "ZMSH"  u32 version (1)  u32 vertex_count  u32 index_count
+//! "ZMSH"  u32 version (1 or 2)  u32 vertex_count  u32 index_count
 //! positions  f32 x 3 per vertex
 //! normals    f32 x 3 per vertex
 //! colors     u8  x 4 per vertex (RGBA, straight alpha)
+//! uvs        f32 x 2 per vertex, version 2 only (texture coordinates: 0..1 across, v down)
 //! indices    u32 per index (triangles)
 //! ```
 
@@ -20,6 +21,8 @@ pub struct Mesh {
     pub pos: Vec<[f32; 3]>,
     pub nrm: Vec<[f32; 3]>,
     pub col: Vec<[u8; 4]>,
+    /// Texture coordinates, one a vertex, or none (version 1).
+    pub uv: Vec<[f32; 2]>,
     pub idx: Vec<u32>,
 }
 
@@ -28,26 +31,34 @@ const MAX_VERTS: usize = 4_000_000;
 impl Mesh {
     pub fn parse(b: &[u8]) -> Result<Mesh> {
         let word = |i: usize| b.get(i * 4..i * 4 + 4).map(|s| u32::from_le_bytes(s.try_into().unwrap()));
-        if b.get(..4) != Some(b"ZMSH") || word(1) != Some(1) {
-            bail!("mesh data is not a version 1 ZMSH block");
+        let version = word(1).unwrap_or(0);
+        if b.get(..4) != Some(b"ZMSH") || !(1..=2).contains(&version) {
+            bail!("mesh data is not a version 1 or 2 ZMSH block");
         }
         let (vc, ic) = (word(2).unwrap_or(0) as usize, word(3).unwrap_or(0) as usize);
-        if vc > MAX_VERTS || ic > MAX_VERTS * 3 || ic % 3 != 0 || b.len() != 16 + vc * 28 + ic * 4 {
+        let uvs = if version == 2 { vc * 8 } else { 0 };
+        if vc > MAX_VERTS || ic > MAX_VERTS * 3 || ic % 3 != 0 || b.len() != 16 + vc * 28 + uvs + ic * 4 {
             bail!("mesh data is truncated or has inconsistent counts");
         }
         let f = |off: usize| f32::from_le_bytes(b[off..off + 4].try_into().unwrap());
         let vec3 = |base: usize, i: usize| [f(base + i * 12), f(base + i * 12 + 4), f(base + i * 12 + 8)];
-        let (np, nc, ni) = (16 + vc * 12, 16 + vc * 24, 16 + vc * 28);
+        let (np, nc, nu) = (16 + vc * 12, 16 + vc * 24, 16 + vc * 28);
+        let ni = nu + uvs;
         let mesh = Mesh {
             pos: (0..vc).map(|i| vec3(16, i)).collect(),
             nrm: (0..vc).map(|i| vec3(np, i)).collect(),
             col: (0..vc).map(|i| b[nc + i * 4..nc + i * 4 + 4].try_into().unwrap()).collect(),
+            // (Read where a texture paints them: the lite wasm only steps over them.)
+            #[cfg(feature = "texture3d")]
+            uv: (0..vc * (version as usize - 1)).map(|i| [f(nu + i * 8), f(nu + i * 8 + 4)]).collect(),
+            #[cfg(not(feature = "texture3d"))]
+            uv: Vec::new(),
             idx: (0..ic).map(|i| u32::from_le_bytes(b[ni + i * 4..ni + i * 4 + 4].try_into().unwrap())).collect(),
         };
         if mesh.idx.iter().any(|i| *i as usize >= vc) {
             bail!("mesh index out of range");
         }
-        if mesh.pos.iter().chain(&mesh.nrm).flatten().any(|v| !v.is_finite()) {
+        if mesh.pos.iter().chain(&mesh.nrm).flatten().chain(mesh.uv.iter().flatten()).any(|v| !v.is_finite()) {
             bail!("mesh contains non-finite numbers");
         }
         Ok(mesh)
@@ -55,7 +66,9 @@ impl Mesh {
 
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = b"ZMSH".to_vec();
-        for w in [1, self.pos.len() as u32, self.idx.len() as u32] {
+        // (Version 2 only with texture coordinates: a mesh without is as it always was.)
+        let version = if self.uv.is_empty() { 1 } else { 2 };
+        for w in [version, self.pos.len() as u32, self.idx.len() as u32] {
             out.extend_from_slice(&w.to_le_bytes());
         }
         for v in self.pos.iter().chain(&self.nrm).flatten() {
@@ -63,6 +76,9 @@ impl Mesh {
         }
         for c in &self.col {
             out.extend_from_slice(c);
+        }
+        for v in self.uv.iter().flatten() {
+            out.extend_from_slice(&v.to_le_bytes());
         }
         for i in &self.idx {
             out.extend_from_slice(&i.to_le_bytes());
@@ -93,6 +109,9 @@ impl Mesh {
             *v = if len > 1e-20 { [v[0] / len, v[1] / len, v[2] / len] } else { [0.0, 0.0, 1.0] };
         }
         self.col.resize(n, [200, 200, 200, 255]);
+        if self.uv.len() != n {
+            self.uv.clear();
+        }
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
         for v in &self.pos {
             for k in 0..3 {
@@ -106,6 +125,30 @@ impl Mesh {
         for v in &mut self.pos {
             *v = sub(*v, center).map(|c| c * s);
         }
+    }
+}
+
+/// The texture's straight color (0..255) at `u, v` (0..1 across, v down; it repeats past them),
+/// mixed from the four pixels nearest, as glTF's default sampler.
+#[cfg(feature = "texture3d")]
+fn sample(t: &crate::file::Image, u: f32, v: f32) -> [f32; 4] {
+    let (w, h) = (t.w as i64, t.h as i64);
+    // (Wrapped first: a place far out is a whole number of textures away, and no overflow.)
+    let (x, y) = (u.rem_euclid(1.0) * w as f32 - 0.5, v.rem_euclid(1.0) * h as f32 - 0.5);
+    let (fx, fy) = (x - x.floor(), y - y.floor());
+    let (x0, y0) = (x.floor() as i64, y.floor() as i64);
+    let mut s = [0.0f32; 4];
+    for (dx, dy, weight) in [(0, 0, (1.0 - fx) * (1.0 - fy)), (1, 0, fx * (1.0 - fy)), (0, 1, (1.0 - fx) * fy), (1, 1, fx * fy)] {
+        let at = (((y0 + dy).rem_euclid(h) * w + (x0 + dx).rem_euclid(w)) * 4) as usize;
+        for (sum, v) in s.iter_mut().zip(&t.px[at..at + 4]) {
+            *sum += *v as f32 * weight;
+        }
+    }
+    // (Mixed premultiplied, as the pixels are: straight again to multiply by the light.)
+    if s[3] > 0.0 {
+        [s[0] * 255.0 / s[3], s[1] * 255.0 / s[3], s[2] * 255.0 / s[3], s[3]]
+    } else {
+        [0.0; 4]
     }
 }
 
@@ -124,8 +167,11 @@ pub struct Rendered {
 
 /// Render `mesh` into a `vw` x `vh` viewport centered on the node origin.
 /// `rot` is pitch / yaw / roll in degrees, `m` maps node space to device pixels and
-/// `scissor` bounds the output.
-pub fn render(mesh: &Mesh, rot: [f32; 3], fov: f32, vw: f32, vh: f32, m: &Mat, scissor: [i32; 4]) -> Option<Rendered> {
+/// `scissor` bounds the output. `texture` (premultiplied, as a decoded image): what the mesh is
+/// painted with by its texture coordinates, times its lit colors (with the `texture3d`
+/// feature; without, the colors alone).
+#[allow(clippy::too_many_arguments)]
+pub fn render(mesh: &Mesh, rot: [f32; 3], fov: f32, vw: f32, vh: f32, m: &Mat, scissor: [i32; 4], texture: Option<&crate::file::Image>) -> Option<Rendered> {
     const SS: i32 = 2;
     let half_fov = (fov.clamp(1.0, 170.0) * 0.5).to_radians();
     let (sin, cos) = crate::geom::sin_cos(half_fov);
@@ -174,6 +220,9 @@ pub fn render(mesh: &Mesh, rot: [f32; 3], fov: f32, vw: f32, vh: f32, m: &Mat, s
     let (sw, sh) = (w * SS as usize, h * SS as usize);
     let mut color = vec![[0u8; 4]; sw * sh];
     let mut zbuf = vec![f32::MAX; sw * sh];
+    // (A texture paints only a mesh with coordinates; a decoded image is whole, `File::set_image`.)
+    #[cfg(feature = "texture3d")]
+    let texture = texture.filter(|t| mesh.uv.len() == mesh.pos.len() && t.w > 0 && t.h > 0);
 
     for tri in mesh.idx.as_chunks::<3>().0 {
         let [(a, ca), (b, cb), (c, cc)] = [verts[tri[0] as usize], verts[tri[1] as usize], verts[tri[2] as usize]];
@@ -220,7 +269,22 @@ pub fn render(mesh: &Mesh, rot: [f32; 3], fov: f32, vw: f32, vh: f32, m: &Mat, s
                 let i = y * sw + x;
                 if z < zbuf[i] {
                     zbuf[i] = z;
-                    color[i] = std::array::from_fn(|k| (w0 * ca[k] + w1 * cb[k] + w2 * cc[k] + 0.5) as u8);
+                    let lit: [f32; 4] = std::array::from_fn(|k| w0 * ca[k] + w1 * cb[k] + w2 * cc[k]);
+                    #[cfg(feature = "texture3d")]
+                    let lit = match texture {
+                        Some(t) => {
+                            // The texture's place, perspective-correct: each corner's weight over its depth.
+                            let [ua, ub, uc] = [mesh.uv[tri[0] as usize], mesh.uv[tri[1] as usize], mesh.uv[tri[2] as usize]];
+                            let (qa, qb, qc) = (w0 / a[2], w1 / b[2], w2 / c[2]);
+                            let q = qa + qb + qc;
+                            let s = sample(t, (qa * ua[0] + qb * ub[0] + qc * uc[0]) / q, (qa * ua[1] + qb * ub[1] + qc * uc[1]) / q);
+                            std::array::from_fn(|k| lit[k] * s[k] / 255.0)
+                        }
+                        None => lit,
+                    };
+                    #[cfg(not(feature = "texture3d"))]
+                    let _ = texture;
+                    color[i] = lit.map(|v| (v + 0.5) as u8);
                 }
             }
         }
@@ -253,6 +317,7 @@ mod tests {
             pos: vec![[0.0, 1.0, 0.0], [-1.0, -1.0, 1.0], [1.0, -1.0, 1.0], [0.0, -1.0, -1.0]],
             nrm: vec![],
             col: vec![[255, 80, 40, 255]; 4],
+            uv: vec![],
             idx: vec![0, 1, 2, 0, 2, 3, 0, 3, 1, 1, 3, 2],
         };
         m.finish();
@@ -273,6 +338,49 @@ mod tests {
     }
 
     #[test]
+    fn texture_coordinates_make_a_version_2_block() {
+        let mut m = tetra();
+        assert_eq!(m.to_bytes()[4], 1, "none: version 1, as before");
+        m.uv = vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.5, 0.25]];
+        let b = m.to_bytes();
+        // (A build without textures steps over them: the rest as it was.)
+        #[cfg(not(feature = "texture3d"))]
+        m.uv.clear();
+        assert_eq!((b[4], Mesh::parse(&b).unwrap()), (2, m));
+        assert!(Mesh::parse(&b[..b.len() - 4]).is_err());
+    }
+
+    /// A square facing the viewer, painted with a 2 x 2 texture by its corners' coordinates
+    /// (v down): each pixel of the texture in its own quarter, lit as its colors are.
+    #[cfg(feature = "texture3d")]
+    #[test]
+    fn a_texture_paints_the_mesh_by_its_coordinates() {
+        let mut square = Mesh {
+            pos: vec![[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]],
+            nrm: vec![],
+            col: vec![[255; 4]; 4],
+            uv: vec![[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
+            idx: vec![0, 1, 2, 0, 2, 3],
+        };
+        square.finish();
+        // Red, blue on top; green, white below (premultiplied, as a decoded image).
+        let texture = crate::file::Image { w: 2, h: 2, px: vec![255, 0, 0, 255, 0, 0, 255, 255, 0, 255, 0, 255, 255, 255, 255, 255] };
+        let r = render(&square, [0.0; 3], 35.0, 200.0, 200.0, &Mat::trs(100.0, 100.0, 0.0, 1.0, 1.0), [0, 0, 200, 200], Some(&texture)).unwrap();
+        let at = |x: i32, y: i32| -> [u8; 4] {
+            let i = (((y - r.y) * r.w as i32 + (x - r.x)) * 4) as usize;
+            r.px[i..i + 4].try_into().unwrap()
+        };
+        let (q, lit) = (r.w as i32 / 4, |c: [u8; 4]| c.map(|v| v > 100));
+        assert_eq!(lit(at(r.x + q, r.y + q)), [true, false, false, true], "top left red");
+        assert_eq!(lit(at(r.x + 3 * q, r.y + q)), [false, false, true, true], "top right blue");
+        assert_eq!(lit(at(r.x + q, r.y + 3 * q)), [false, true, false, true], "bottom left green");
+        assert_eq!(lit(at(r.x + 3 * q, r.y + 3 * q)), [true, true, true, true], "bottom right white");
+        // (Coordinates far out are whole textures away: drawn, as by those near.)
+        square.uv = vec![[1e30, -1e30]; 4];
+        assert!(render(&square, [0.0; 3], 35.0, 200.0, 200.0, &Mat::trs(100.0, 100.0, 0.0, 1.0, 1.0), [0, 0, 200, 200], Some(&texture)).is_some());
+    }
+
+    #[test]
     fn finish_fits_unit_sphere() {
         let m = tetra();
         let r = m.pos.iter().map(|v| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()).fold(0.0, f32::max);
@@ -284,11 +392,11 @@ mod tests {
     fn renders_inside_viewport_with_opaque_centre() {
         let m = tetra();
         let view = Mat::trs(50.0, 50.0, 0.0, 1.0, 1.0);
-        let r = render(&m, [0.0, 30.0, 0.0], 35.0, 100.0, 100.0, &view, [0, 0, 100, 100]).unwrap();
+        let r = render(&m, [0.0, 30.0, 0.0], 35.0, 100.0, 100.0, &view, [0, 0, 100, 100], None).unwrap();
         assert!(r.x >= 0 && r.y >= 0 && r.x + r.w as i32 <= 100 && r.y + r.h as i32 <= 100);
         let at = |x: i32, y: i32| r.px[(((y - r.y) * r.w as i32 + (x - r.x)) * 4 + 3) as usize];
         assert_eq!(at(50, 55), 255);
-        assert!(render(&m, [0.0; 3], 35.0, 100.0, 100.0, &view, [0, 0, 0, 0]).is_none());
+        assert!(render(&m, [0.0; 3], 35.0, 100.0, 100.0, &view, [0, 0, 0, 0], None).is_none());
     }
 
     #[test]
@@ -301,11 +409,12 @@ mod tests {
             pos: vec![[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]],
             nrm: vec![],
             col: vec![[255; 4]; 4],
+            uv: vec![],
             idx: vec![0, 1, 2, 0, 2, 3],
         };
         square.finish();
         for at in [200.0, 200.25] {
-            let r = render(&square, [0.0; 3], 35.0, 400.0, 400.0, &Mat::trs(at, at, 0.0, 1.0, 1.0), [0, 0, 400, 400]).unwrap();
+            let r = render(&square, [0.0; 3], 35.0, 400.0, 400.0, &Mat::trs(at, at, 0.0, 1.0, 1.0), [0, 0, 400, 400], None).unwrap();
             let open = (2..r.h as usize - 2)
                 .flat_map(|y| (2..r.w as usize - 2).map(move |x| (x, y)))
                 .filter(|(x, y)| r.px[(y * r.w as usize + x) * 4 + 3] != 255)

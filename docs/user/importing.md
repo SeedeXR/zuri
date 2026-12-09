@@ -30,11 +30,30 @@ animate them, bind them to data, drive them from a state machine. The model comp
 order with the vector content around it and takes part in opacity and clipping.
 
 What is imported: triangles (polygons are triangulated), node transforms (baked), normals
-(generated when missing), per-material base color, vertex colors. Every model is centered
-and scaled to a unit sphere so models frame the same way.
+(generated when missing), per-material base color, vertex colors, and a texture with its
+coordinates. Every model is centered and scaled to a unit sphere so models frame the same way.
 
-What is not imported yet: textures, skeletons and skinning, morph targets, the file's own
-animations, cameras and lights. Lighting is one fixed key light plus ambient.
+**Textures.** `zuri import` brings the texture its materials are painted with (glTF's base
+color texture, an OBJ's `map_Kd`, an FBX's base color or diffuse texture) as an `ImageAsset`,
+and sets the Model's `texture` to it: the mesh is painted with it by its coordinates (sampled
+from the four nearest pixels, repeating past its edges), times its colors and light. A
+textured material with no color of its own (an OBJ's without `Kd`, an FBX's) is white, the
+texture as it is. One texture a model: one whose materials are painted with more than one, or
+some with none, comes in without a texture (its colors show), and the import says so. With
+`@path`, the mesh keeps its coordinates (where the file has them for every corner) when a
+Model paints it with a `texture`, and the texture is yours to list: an `ImageAsset` of the
+picture, and the Model's `texture`:
+
+```json
+{ "type": "ImageAsset", "name": "wood", "bytes": "@assets/wood.png" },
+{ "type": "Model", "name": "model", "asset": "crate", "texture": "wood", "width": 300, "height": 300 }
+```
+
+The lite web build (`zuri-lite.wasm`) has no textures: its models show their colors.
+
+What is not imported yet: skeletons and skinning, morph targets, the file's own animations,
+cameras and lights, a texture's transform (`KHR_texture_transform`), normal and other maps.
+Lighting is one fixed key light plus ambient.
 
 Verified with the same scene exported from Blender 5.3 as FBX, GLB and OBJ: the three
 importers produce the same 1,646 triangles and the same picture
@@ -42,9 +61,9 @@ importers produce the same 1,646 triangles and the same picture
 
 | Format | Parser | Notes |
 |---|---|---|
-| `.obj` | built in | Colors from the `.mtl` next to it (`Kd`, `d`) |
-| `.gltf`, `.glb` | `gltf` crate | Embedded, base64 and external buffers |
-| `.fbx` | `ufbx` | Binary and ASCII; converted to right-handed, Y up, metres |
+| `.obj` | built in | Colors and texture from the `.mtl` next to it (`Kd`, `d`, `map_Kd`) |
+| `.gltf`, `.glb` | `gltf` crate | Embedded, base64 and external buffers and images |
+| `.fbx` | `ufbx` | Binary and ASCII; converted to right-handed, Y up, metres; embedded textures or files beside it (not yet tried on a file) |
 
 ## SVG
 

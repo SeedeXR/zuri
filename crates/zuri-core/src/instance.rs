@@ -639,7 +639,7 @@ impl Instance {
         match self.get(n, key) {
             Some(PVal::U(v)) => *v,
             // A reference that was never set points at nothing, not at object 0.
-            _ if matches!(key, p::ASSET | p::ARTBOARD_REF) => NONE,
+            _ if matches!(key, p::ASSET | p::ARTBOARD_REF | p::TEXTURE) => NONE,
             _ => schema::default(key) as u32,
         }
     }

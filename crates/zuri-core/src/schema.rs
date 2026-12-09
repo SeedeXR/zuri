@@ -307,6 +307,7 @@ props! {
     DRAG_RATE = 233, "dragRate", Float, 1.0, "Layout that scrolls: how far it goes for each unit the pointer drags it or the wheel turns it (Rive's `dragMultiplier`): 2 twice as far, 0 not at all, less than 0 the other way.";
     INTERACTIVE = 234, "interactive", Bool, 1.0, "Layout that scrolls: the pointer and the wheel move it (off: only what sets `scrolled`, `scrollProgress` or `scrollIndex` does, as Rive's `interactive`).";
     WHEEL = 235, "wheel", Bool, 1.0, "Layout that scrolls: the wheel and a trackpad move it (off: only the pointer's drag, as Rive's `wheelInteractive`).";
+    TEXTURE = 236, "texture", Ref, 0.0, "Model: the ImageAsset its mesh is painted with, by the mesh's texture coordinates (a mesh imported with them), times its colors and light. Not in the lite web build, which paints the colors alone.";
     LOOPS = 229, "loops", Bool, 0.0, "Layout that scrolls, not wrapping: its content goes round (a carousel). Past its last child comes its first again, a gap on, and it scrolls on either way without end; it snaps to its children's starts, and its `scrollIndex` goes round with it (its `scrollProgress` stays 0). Each child shows once, so give it enough to fill its box. A `scrollBar` of it is left where it is.";
     OWN_LENGTH = 227, "ownLength", Bool, 0.0, "Layout with a `scrollBar`: it keeps its own length, and is only placed along its track.";
     ELASTIC = 225, "elastic", Float, 0.0, "Layout that scrolls: dragged past an end (or carried there by its `momentum`), its content goes on, less and less (what is past the end, to this power: 0.66 is Rive's, 1 goes with the pointer), and let go, it springs back. Its content bounces so where it all fits too. 0, the default: it stops at its ends. Not the wheel's.";
@@ -353,7 +354,7 @@ types! {
     IMAGE = 15, "Image", [NAMED, XF, DRAWN, SIZED, &[ASSET, SLICE_LEFT, SLICE_TOP, SLICE_RIGHT, SLICE_BOTTOM]], [ARTBOARD, NODE, SHAPE, BONE, LAYOUT], "A bitmap from an ImageAsset, centered on its position. Width/height 0 = the image's own size.";
     TEXT_NODE = 16, "Text", [NAMED, XF, DRAWN, &[TEXT, ASSET, SIZE, WIDTH, HEIGHT, ALIGN, VERTICAL_ALIGN, OVERFLOW, NO_WRAP, LINE_HEIGHT, LETTER_SPACING, PARAGRAPH_SPACING, WEIGHT, AXES, FOLLOW, POSITION]], [ARTBOARD, NODE, SHAPE, BONE, LAYOUT], "Text set in a FontAsset, painted by its Fill/Stroke children. `width` > 0 wraps lines.";
     NESTED_ARTBOARD = 17, "NestedArtboard", [NAMED, XF, DRAWN, &[ARTBOARD_REF, PLAY, SPEED, COUNT, FLOW, GAP, WRAP_AFTER, MAX_WIDTH, MAX_HEIGHT]], [ARTBOARD, NODE, SHAPE, BONE, LAYOUT], "A live instance of another artboard (a reusable component). Bind children with `into` pass it data. With a `count` it is a list: that many copies in a row or a column, or in a grid: with `wrapAfter` so many to a line, with `maxWidth` (`maxHeight` in a column) as many as fit.";
-    MODEL = 18, "Model", [NAMED, XF, DRAWN, SIZED, &[ASSET, ROTATION_X, ROTATION_Y, ROTATION_Z, FOV]], [ARTBOARD, NODE, SHAPE, BONE, LAYOUT], "A 3D mesh (imported from OBJ, glTF/GLB or FBX) rendered inside a width x height viewport.";
+    MODEL = 18, "Model", [NAMED, XF, DRAWN, SIZED, &[ASSET, ROTATION_X, ROTATION_Y, ROTATION_Z, FOV, TEXTURE]], [ARTBOARD, NODE, SHAPE, BONE, LAYOUT], "A 3D mesh (imported from OBJ, glTF/GLB or FBX) rendered inside a width x height viewport.";
     SHADER_PAINT = 19, "ShaderPaint", [NAMED, &[ASSET, P0, P1, P2, P3]], [FILL, STROKE], "Paints with a ShaderAsset. Where no GPU is available the parent paint's color is used.";
     ANIMATION = 20, "Animation", [NAMED, &[FPS, DURATION, LOOP, SPEED, QUANTIZE]], [ARTBOARD], "A timeline of Tracks.";
     TRACK = 21, "Track", [&[TARGET, PROPERTY]], [ANIMATION], "Animates one property of one object through its Key children.";
@@ -470,7 +471,7 @@ pub fn expected_class(owner: u16, prop: u16) -> u8 {
         INPUT | WITH => 3,
         SOURCE if owner == BIND || owner == SCRIPT_INPUT => 3,
         EMIT => 4,
-        ASSET | SCRIPT => 5,
+        ASSET | SCRIPT | TEXTURE => 5,
         ARTBOARD_REF => 6,
         _ => 0,
     }
@@ -483,6 +484,7 @@ pub fn ref_types(owner: u16, prop: u16) -> &'static [u16] {
         (IMAGE, ASSET) => &[IMAGE_ASSET],
         (TEXT_NODE | RUN, ASSET) => &[FONT_ASSET],
         (MODEL, ASSET) => &[MESH_ASSET],
+        (MODEL, TEXTURE) => &[IMAGE_ASSET],
         (SHADER_PAINT, ASSET) => &[SHADER_ASSET],
         (EVENT_NODE, ASSET) => &[AUDIO_ASSET],
         (BIND | CONDITION | ACTION_NODE | KEY | TRANSITION | SCRIPTED_NODE | SCRIPTED_PATH_EFFECT | SCRIPTED_LAYOUT, SCRIPT) => &[SCRIPT_ASSET],

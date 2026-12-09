@@ -453,21 +453,22 @@ test('group and duplicate keep the document valid', () => {
 });
 
 test('an imported document merges into the active artboard', () => {
-  const roots = append(defaultDocument(), null, node('MeshAsset', { name: 'mesh' }));
+  const roots = append(append(defaultDocument(), null, node('MeshAsset', { name: 'mesh' })), null, node('ImageAsset', { name: 'mesh texture' }));
   const imported = [
     node('MeshAsset', { name: 'mesh' }),
-    node('Artboard', { name: 'Imported', width: 10, height: 10 }, [node('Fill', { color: '#fff' }), node('Model', { name: 'model', asset: 'mesh' }), node('Animation', { name: 'spin' })]),
+    node('ImageAsset', { name: 'mesh texture' }),
+    node('Artboard', { name: 'Imported', width: 10, height: 10 }, [node('Fill', { color: '#fff' }), node('Model', { name: 'model', asset: 'mesh', texture: 'mesh texture' }), node('Animation', { name: 'spin' })]),
   ];
   const merged = mergeImport(roots, imported, roots[0].id, 'cube', schema);
   assert.deepEqual(
     merged.roots.map((r) => r.props.name),
-    ['Artboard', 'mesh', 'mesh2'],
+    ['Artboard', 'mesh', 'mesh texture', 'mesh2', 'mesh texture2'],
   );
   const wrapper = find(merged.roots, merged.id!)!;
   assert.equal(wrapper.type, 'Node');
   assert.deepEqual(
-    wrapper.children.map((c) => [c.type, c.props.asset]),
-    [['Model', 'mesh2']],
+    wrapper.children.map((c) => [c.type, c.props.asset, c.props.texture]),
+    [['Model', 'mesh2', 'mesh texture2']],
   );
   assert.equal(mergeImport(roots, [node('Artboard')], roots[0].id, 'x', schema).id, undefined);
 });

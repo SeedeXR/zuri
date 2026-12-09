@@ -73,10 +73,15 @@ pub fn import_with(path: &Path, options: Options) -> Result<(String, Vec<String>
         }
         "obj" => mesh::obj(&String::from_utf8_lossy(&bytes), dir)?,
         "gltf" | "glb" => mesh::gltf(&bytes, dir)?,
-        "fbx" => mesh::fbx(&bytes)?,
+        "fbx" => mesh::fbx(&bytes, dir)?,
         _ => return Err(Error(format!("cannot import \".{ext}\" files. Supported: svg, json (Lottie), lottie, riv, obj, gltf, glb, fbx"))),
     };
-    let doc = json!({ "zuri": 1, "children": [
+    let mesh::Model { mut mesh, texture, notes } = mesh;
+    // (Its coordinates only with a texture to paint by: a mesh without is as it always was.)
+    if texture.is_none() {
+        mesh.uv.clear();
+    }
+    let mut doc = json!({ "zuri": 1, "children": [
         { "type": "MeshAsset", "name": name, "bytes": zuri_core::json::base64_encode(&mesh.to_bytes()) },
         { "type": "Artboard", "name": name, "width": 512, "height": 512, "children": [
             { "type": "Model", "name": "model", "asset": name, "x": 256, "y": 256, "width": 480, "height": 480, "rotationX": 15 },
@@ -84,7 +89,13 @@ pub fn import_with(path: &Path, options: Options) -> Result<(String, Vec<String>
                 { "type": "Track", "target": "model", "property": "rotationY", "children": [
                     { "type": "Key", "frame": 0, "value": 0 },
                     { "type": "Key", "frame": 240, "value": 360 } ] } ] } ] } ] });
-    Ok((serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n", Vec::new()))
+    // (Its texture as an ImageAsset of its own, which the host decodes as any other.)
+    if let Some(texture) = texture {
+        let named = format!("{name} texture");
+        doc["children"][1]["children"][0]["texture"] = json!(named);
+        doc["children"].as_array_mut().unwrap().insert(1, json!({ "type": "ImageAsset", "name": named, "bytes": zuri_core::json::base64_encode(&texture) }));
+    }
+    Ok((serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n", notes))
 }
 
 /// A dotLottie archive (`.lottie`): an artboard for each of its animations, as
@@ -173,8 +184,10 @@ fn free(name: String, taken: impl Fn(&str) -> bool) -> String {
 
 /// What under `o` shows a picture by a name `renamed` gives another, by that one.
 fn rename_assets(o: &mut serde_json::Value, renamed: &std::collections::HashMap<String, String>) {
-    if let Some(to) = o["asset"].as_str().and_then(|asset| renamed.get(asset)) {
-        o["asset"] = serde_json::json!(to);
+    for key in ["asset", "texture"] {
+        if let Some(to) = o[key].as_str().and_then(|asset| renamed.get(asset)) {
+            o[key] = serde_json::json!(to);
+        }
     }
     for child in o.get_mut("children").and_then(serde_json::Value::as_array_mut).into_iter().flatten() {
         rename_assets(child, renamed);
@@ -184,7 +197,8 @@ fn rename_assets(o: &mut serde_json::Value, renamed: &std::collections::HashMap<
 /// Compile JSON source into objects, doing everything a plain compile cannot:
 /// - `"@path"` assets resolve relative to `base_dir`;
 /// - a 3D file referenced that way (`.obj`, `.gltf`, `.glb`, `.fbx`) is converted to Zuri's
-///   packed mesh on the spot, so the source keeps pointing at the original asset;
+///   packed mesh on the spot, so the source keeps pointing at the original asset (with its
+///   texture coordinates; its texture is an ImageAsset of the source's own, the Model's `texture`);
 /// - every ShaderAsset's WGSL is validated and translated to GLSL and HLSL;
 /// - a FontAsset with `glyphs` is cut down to the glyphs the document can show.
 pub fn compile(json: &str, base_dir: &Path) -> Result<Vec<zuri_core::format::RawObject>> {
@@ -193,14 +207,28 @@ pub fn compile(json: &str, base_dir: &Path) -> Result<Vec<zuri_core::format::Raw
         let bytes = std::fs::read(&path).map_err(|e| Error(format!("cannot read {}: {e}", path.display())))?;
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
         Ok(match ext.as_str() {
-            "obj" => mesh::obj(&String::from_utf8_lossy(&bytes), path.parent())?.to_bytes(),
-            "gltf" | "glb" => mesh::gltf(&bytes, path.parent())?.to_bytes(),
-            "fbx" => mesh::fbx(&bytes)?.to_bytes(),
+            "obj" => mesh::obj(&String::from_utf8_lossy(&bytes), path.parent())?.mesh.to_bytes(),
+            "gltf" | "glb" => mesh::gltf(&bytes, path.parent())?.mesh.to_bytes(),
+            "fbx" => mesh::fbx(&bytes, path.parent())?.mesh.to_bytes(),
             _ => bytes,
         })
     };
     let mut objects = zuri_core::json::compile(json, &read)?;
     subset_fonts(&mut objects);
+    // A mesh no Model paints with a texture leaves its coordinates out: as it always was, for
+    // a player before them (version 1).
+    let painted: Vec<u64> = objects.iter().filter(|o| o.type_key == t::MODEL && o.uint(p::TEXTURE).is_some()).filter_map(|o| o.uint(p::ASSET)).collect();
+    for (i, o) in objects.iter_mut().enumerate() {
+        let Some((_, Value::Bytes(bytes))) =
+            o.props.iter_mut().find(|(k, _)| *k == p::BYTES).filter(|_| o.type_key == t::MESH_ASSET && !painted.contains(&(i as u64)))
+        else {
+            continue;
+        };
+        if let Some(mut mesh) = Some(&*bytes).filter(|b| b.get(4) == Some(&2)).and_then(|b| zuri_core::model::Mesh::parse(b).ok()) {
+            mesh.uv.clear();
+            *bytes = mesh.to_bytes();
+        }
+    }
     for (i, o) in objects.iter_mut().enumerate() {
         if o.type_key != t::SHADER_ASSET {
             continue;

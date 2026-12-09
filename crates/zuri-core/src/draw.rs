@@ -355,7 +355,11 @@ impl Instance {
                 if let Some(mesh) = self.file.meshes.get(&self.u(n, p::ASSET)) {
                     let rot = [self.f(n, p::ROTATION_X), self.f(n, p::ROTATION_Y), self.f(n, p::ROTATION_Z)];
                     let (w, h) = self.box_size(n);
-                    if let Some(out) = model::render(mesh, rot, self.f(n, p::FOV), w, h, &m, r.scissor()) {
+                    #[cfg(feature = "texture3d")]
+                    let texture = self.file.images.lock().unwrap_or_else(|e| e.into_inner()).get(&self.u(n, p::TEXTURE)).cloned();
+                    #[cfg(not(feature = "texture3d"))]
+                    let texture: Option<std::sync::Arc<crate::file::Image>> = None;
+                    if let Some(out) = model::render(mesh, rot, self.f(n, p::FOV), w, h, &m, r.scissor(), texture.as_deref()) {
                         let (x0, y0, x1, y1) = (out.x as f32, out.y as f32, (out.x + out.w as i32) as f32, (out.y + out.h as i32) as f32);
                         let cs = [Contour { pts: vec![pt(x0, y0), pt(x1, y0), pt(x1, y1), pt(x0, y1)], closed: true }];
                         let inv = Mat { tx: -x0, ty: -y0, ..Mat::IDENTITY };

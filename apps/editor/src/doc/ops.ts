@@ -217,7 +217,12 @@ export function mergeImport(roots: readonly Node[], imported: readonly Node[], a
     renamed.set(old, fresh);
     out = append(out, null, { ...asset, props: { ...asset.props, name: fresh } });
   }
-  const retarget = (n: Node): Node => ({ ...n, props: renamed.has(n.props.asset) ? { ...n.props, asset: renamed.get(n.props.asset) } : n.props, children: n.children.map(retarget) });
+  // (What names an asset: a Model's mesh and its texture too.)
+  const retarget = (n: Node): Node => ({
+    ...n,
+    props: Object.fromEntries(Object.entries(n.props).map(([key, value]) => [key, (key === 'asset' || key === 'texture') && renamed.has(value) ? renamed.get(value) : value])),
+    children: n.children.map(retarget),
+  });
   const content = imported.find((r) => r.type === 'Artboard')?.children.filter((c) => schema.types.get(c.type)?.parents.includes('Node')) ?? [];
   if (!content.length) return { roots: out, id: undefined };
   const wrapper = node('Node', { name }, content.map(retarget));

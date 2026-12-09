@@ -44,9 +44,9 @@ fn import_bytes_with(name: &str, bytes: &[u8], options: zuri_import::Options) ->
 fn fbx_glb_and_obj_agree() {
     let read = |name: &str| std::fs::read(assets().join(name)).unwrap();
     let meshes: Vec<Mesh> = vec![
-        zuri_import::fbx(&read("rings.fbx")).unwrap(),
-        zuri_import::gltf(&read("rings.glb"), None).unwrap(),
-        zuri_import::obj(&String::from_utf8(read("rings.obj")).unwrap(), Some(&assets())).unwrap(),
+        zuri_import::fbx(&read("rings.fbx"), None).unwrap().mesh,
+        zuri_import::gltf(&read("rings.glb"), None).unwrap().mesh,
+        zuri_import::obj(&String::from_utf8(read("rings.obj")).unwrap(), Some(&assets())).unwrap().mesh,
     ];
     for m in &meshes {
         assert_eq!(m.idx.len() / 3, 1646, "same scene, same triangle count");
@@ -63,6 +63,96 @@ fn fbx_glb_and_obj_agree() {
     // All three land Blender's +Z (the cone) on +Y, at the same height.
     let top = |m: &Mesh| m.pos.iter().map(|v| v[1]).fold(f32::MIN, f32::max);
     assert!((top(&meshes[0]) - top(&meshes[1])).abs() < 1e-3 && (top(&meshes[1]) - top(&meshes[2])).abs() < 1e-3);
+}
+
+/// A glTF of a square facing the camera, painted with a 2 x 2 texture by its coordinates (its
+/// image a data URI, not decoded here: the host decodes it), as `zuri import` brings it: the mesh
+/// with its coordinates (version 2), the image an ImageAsset, the Model's `texture` that; drawn
+/// with the image's pixels given as a host gives them, each of its pixels in its own quarter.
+#[test]
+fn a_gltf_texture_comes_in_and_paints_the_model() {
+    let mut buffer = Vec::new();
+    for v in [-1f32, -1., 0., 1., -1., 0., 1., 1., 0., -1., 1., 0., 0., 1., 1., 1., 1., 0., 0., 0.] {
+        buffer.extend(v.to_le_bytes());
+    }
+    for i in [0u16, 1, 2, 0, 2, 3] {
+        buffer.extend(i.to_le_bytes());
+    }
+    let image = b"\x89PNG, not decoded here";
+    let data = |mime: &str, bytes: &[u8]| format!("data:{mime};base64,{}", zuri_core::json::base64_encode(bytes));
+    let gltf = serde_json::json!({ "asset": { "version": "2.0" }, "scene": 0, "scenes": [{ "nodes": [0] }], "nodes": [{ "mesh": 0 }],
+        "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0, "TEXCOORD_0": 1 }, "indices": 2, "material": 0 }] }],
+        "materials": [{ "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } }],
+        "textures": [{ "source": 0 }], "images": [{ "uri": data("image/png", image) }],
+        "buffers": [{ "byteLength": buffer.len(), "uri": data("application/octet-stream", &buffer) }],
+        "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 48 }, { "buffer": 0, "byteOffset": 48, "byteLength": 32 }, { "buffer": 0, "byteOffset": 80, "byteLength": 12 }],
+        "accessors": [
+            { "bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3", "min": [-1, -1, 0], "max": [1, 1, 0] },
+            { "bufferView": 1, "componentType": 5126, "count": 4, "type": "VEC2" },
+            { "bufferView": 2, "componentType": 5123, "count": 6, "type": "SCALAR" }] })
+    .to_string();
+    let model = zuri_import::gltf(gltf.as_bytes(), None).unwrap();
+    assert_eq!((model.texture.as_deref(), model.mesh.uv.len(), model.mesh.to_bytes()[4]), (Some(&image[..]), model.mesh.pos.len(), 2));
+
+    let (source, _) = import_bytes("square.gltf", gltf.as_bytes()).unwrap();
+    assert!(source.contains("\"texture\": \"square texture\""), "{source}");
+    // (Face on, as the test draws it; the import turns it a little.)
+    let file = File::load(&zuri_import::build(&source.replace("\"rotationX\": 15", "\"rotationX\": 0"), &assets()).unwrap()).unwrap();
+    let ids = file.roots_of(zuri_core::schema::t::IMAGE_ASSET);
+    file.set_image(ids[0], 2, 2, &[255, 0, 0, 255, 0, 0, 255, 255, 0, 255, 0, 255, 255, 255, 255, 255]).unwrap();
+    let mut inst = Instance::new(&file, 0).unwrap();
+    inst.advance(0.0);
+    let (w, h) = (256u32, 256u32);
+    let mut px = vec![0u8; (w * h * 4) as usize];
+    let view = inst.fit(Fit::Contain, 0.5, 0.5, w as f32, h as f32);
+    inst.render(&mut Raster::default(), &mut px, w, h, view);
+    let covered: Vec<(u32, u32)> = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|(x, y)| pixel(&px, w, *x, *y)[3] == 255).collect();
+    let (x0, x1) = (covered.iter().map(|p| p.0).min().unwrap(), covered.iter().map(|p| p.0).max().unwrap());
+    let (y0, y1) = (covered.iter().map(|p| p.1).min().unwrap(), covered.iter().map(|p| p.1).max().unwrap());
+    let quarter = |fx: u32, fy: u32| pixel(&px, w, x0 + (x1 - x0) * fx / 4, y0 + (y1 - y0) * fy / 4).map(|c| c > 100);
+    assert_eq!(
+        [quarter(1, 1), quarter(3, 1), quarter(1, 3), quarter(3, 3)],
+        [[true, false, false, true], [false, false, true, true], [false, true, false, true], [true; 4]]
+    );
+}
+
+/// An OBJ's texture comes in from its `.mtl`: the `map_Kd` of the material its faces use (not
+/// of one listed before it that none uses), the file's name after its options (a space in it,
+/// `./` before it), its coordinates turned to count down from the top (OBJ's count up). A model
+/// of two materials, one textured, comes in without it, and says so. With `@path`, the mesh
+/// keeps its coordinates only for a Model with a `texture`.
+#[test]
+fn an_obj_texture_comes_in_from_the_material_its_faces_use() {
+    let dir = std::env::temp_dir().join("zuri-import-test");
+    std::fs::create_dir_all(dir.join("maps")).unwrap();
+    std::fs::write(
+        dir.join("square.mtl"),
+        "newmtl proxy\nmap_Kd checker.png\nnewmtl painted\nKd 1 1 1\nmap_Kd -s 1 1 1 -bm 0.5 ./maps/my wood.png\nnewmtl plain\nKd 1 0 0\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("checker.png"), b"checker").unwrap();
+    std::fs::write(dir.join("maps/my wood.png"), b"wood").unwrap();
+    let obj = "mtllib square.mtl\nv -1 -1 0\nv 1 -1 0\nv 1 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nusemtl painted\nf 1/1 2/2 3/3\n";
+    let model = zuri_import::obj(obj, Some(&dir)).unwrap();
+    assert_eq!((model.texture.as_deref(), model.notes.len()), (Some(&b"wood"[..]), 0));
+    let mut uv = model.mesh.uv.clone();
+    uv.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert_eq!(uv, [[0.0, 1.0], [1.0, 0.0], [1.0, 1.0]]);
+
+    let mixed = zuri_import::obj(&format!("{obj}usemtl plain\nf 3/3 2/2 1/1\n"), Some(&dir)).unwrap();
+    assert_eq!((mixed.texture, mixed.notes.len()), (None, 1), "{:?}", mixed.notes);
+
+    // (With `@path`: kept for a textured Model, left out for one without.)
+    std::fs::write(dir.join("square.obj"), obj).unwrap();
+    let version = |texture: &str| {
+        let source = format!(
+            r#"{{ "zuri": 1, "children": [ {{ "type": "MeshAsset", "name": "m", "bytes": "@square.obj" }}, {{ "type": "ImageAsset", "name": "wood", "bytes": "@maps/my wood.png" }},
+            {{ "type": "Artboard", "name": "a", "width": 10, "height": 10, "children": [ {{ "type": "Model", "name": "model", "asset": "m"{texture} }} ] }} ] }}"#
+        );
+        let objects = zuri_import::compile(&source, &dir).unwrap();
+        objects.iter().find(|o| o.type_key == zuri_core::schema::t::MESH_ASSET).and_then(|o| o.bytes(zuri_core::schema::p::BYTES)).unwrap()[4]
+    };
+    assert_eq!((version(r#", "texture": "wood""#), version("")), (2, 1));
 }
 
 #[test]

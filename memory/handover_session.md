@@ -5,6 +5,48 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 23:16:48 - Session 5 (continued): 3D models painted with a texture
+
+**Done.**
+- The packed mesh (`model.rs`) has a version 2: texture coordinates a vertex after the colors (v
+  down), written only where a mesh has them (one without is version 1, as before).
+- A Model's `texture` (schema 236, a Ref among assets: `expected_class`, `ref_types`; an unset one
+  points at nothing, `instance.rs: u`) names an ImageAsset: the rasterizer paints by the
+  coordinates, perspective-correct (each corner's weight over its depth), sampled from the four
+  nearest pixels, repeating (wrapped first: far coordinates do not overflow), times the lit colors.
+  Behind core feature `texture3d`, which the FFI's defaults and the CLI turn on and the lite wasm
+  (`--no-default-features`) leaves out: it only steps over the coordinates (99,023 brotli, from
+  98,779; LITE_LIMIT 99,100 not raised).
+- Importers (`mesh.rs`) return `Model { mesh, texture, notes }`: coordinates where the source has
+  them for every corner; the texture of the material(s) every triangle is painted with: one
+  texture a model, one painted with more or some with none comes in without (a note). OBJ: the
+  `map_Kd` of the materials faces use, its file after its options, `./` and `\` paths; a textured
+  material without `Kd` white. glTF: base color texture by index (buffer, data URI, escaped file
+  URI), its `texCoord` set. FBX: base color or diffuse, embedded or beside it, a textured material
+  white. `zuri import` writes the texture as an ImageAsset (`<name> texture`) and the Model's
+  `texture`; without one the coordinates go. `compile` (`@path`) strips them from a mesh no Model
+  paints with a texture (a file for a player before them still loads).
+- Editor: `mergeImport` retargets `texture` as well as `asset`; `rename_assets` too.
+
+**Verified.** `verify.sh` (lite 99,023); `model.rs: a_texture_paints_the_mesh_by_its_coordinates`
+(each texel its quarter; far coordinates drawn), `texture_coordinates_make_a_version_2_block`;
+`import.rs: a_gltf_texture_comes_in_and_paints_the_model` (through `zuri import`, the host's
+pixels, drawn), `an_obj_texture_comes_in_from_the_material_its_faces_use` (unused material, a
+spaced `./` path, mixed materials' note, `@path` version 2 or 1); the editor's merge test.
+Mutations, each failed: v not flipped in the sampler; OBJ's v not flipped; the wrap taken out
+(overflow); the editor's retarget of `texture` taken out. FBX textures: not tried on a file.
+
+**Reviews.** Ponytail: the texture checked once, not a pixel; the import's document as it was, the
+image inserted; the test's temp folder plain; a check the other tests make: done. Declined: always
+looking the texture up in `draw.rs` (the lite would carry the lookup). Code review (4 important, 5
+nits): mixed materials painted with the first texture; the editor's merge; `@path` losing
+coordinates; overflow; the unused material's map, a spaced file name; `./`, `\`, `%20` paths; FBX
+and OBJ darkened; old players and version 2; `rename_assets`: all fixed as above.
+
+**Next.** Skinning and the files' own animations (Milestone 3's 3D line).
+
+---
+
 ## 2026-12-09 22:13:42 - Session 5 (continued): shader paints in Unreal
 
 **Done.**

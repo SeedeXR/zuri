@@ -354,6 +354,7 @@ A 3D mesh (imported from OBJ, glTF/GLB or FBX) rendered inside a width x height 
 | `rotationY` | number | `0.0` | 3D model yaw in degrees. |
 | `rotationZ` | number | `0.0` | 3D model roll in degrees. |
 | `fov` | number | `35.0` | 3D camera vertical field of view in degrees. |
+| `texture` | reference |  | Model: the ImageAsset its mesh is painted with, by the mesh's texture coordinates (a mesh imported with them), times its colors and light. Not in the lite web build, which paints the colors alone. |
 
 ## ShaderPaint
 
