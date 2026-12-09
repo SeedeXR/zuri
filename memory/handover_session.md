@@ -5,6 +5,19 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 04:12:52 - Session 5 (continued): CI's Linux brotli over the lite's tripwire
+
+CI on 653c557 (the tip of twelve reviewed commits) failed on Linux alone: `zuri-lite.wasm`, the
+same 297,412 bytes as on the Mac, is 98,746 brotli there (98,612 here), over `LITE_LIMIT`
+98,700. CI's three on Node 24: macOS 98,612 (as here on Node 26), Windows 98,698, Linux 98,746:
+the platform's brotli, not Node's version. Raised to 99,100 (about 350 over the largest, as a
+comment's or a line's moving is about 150; still under the 100 KB budget, so no ask); todo says
+so. Reviews: code review (high) on the commit, taken (the margin, the cause measured, the todo);
+ponytail's "the note repeats the commit; cut the changelog of raises" declined: each raise beside
+the constant is how this repo keeps the lite's budget in view.
+
+---
+
 ## 2026-12-09 03:48:47 - Session 5 (continued): Milestone 2, the GPU draws blend modes; review fixes
 
 **Done.** `StreamCompositor` draws every blend mode: a frame is drawn into a texture

@@ -175,7 +175,7 @@ safety, the owner's fidelity study. Partly done, and what each lacks:
 - Not started or open: skinning's rest (weights in the editor; the bone overlay came in on 2026-12-05); scripting's
   rest (every kind in since 2026-12-09; left: the plugins' mobile builds and Unreal's Linux, a
   drawing's gradients, clips and transforms, the importer's answer for a `.riv`'s scripts); the editor's
-  unexplained bone; the lite budget (95.8 KB of 100 KB after the HashMaps went, 96,160 in the gate with a nested
+  unexplained bone; the lite budget (tripwire 99,100 since 2026-12-09: the same lite is 98,612 brotli on macOS, 98,698 on Windows, 98,746 on Linux, with the tiles, the stream's split and the Linux margin in; earlier: 95.8 KB of 100 KB after the HashMaps went, 96,160 in the gate with a nested
   artboard's `speed` on 2026-12-04; 96,591 with a Bind into one both ways, tripwire 96,800; kept under it by savings
   first: the owner, 2026-12-03; 97,127 with Listeners for an event reported, 2026-12-04, about
 550 bytes in each of five forms measured: tripwire 97,400, the day's savings of 172 bytes in;

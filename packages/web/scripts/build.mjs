@@ -120,7 +120,10 @@ mkdirSync(dist, { recursive: true });
 // Raised to 98,700 for coverage by tiles (2026-12-09: rows' 16-pixel tiles no edge crosses are
 // one value; a fill passes over the empty and copies an opaque color into the whole; renders
 // at 2000 px about 40 % faster): 98,519, from 97,900.
-const LITE_LIMIT = 98_700; // bytes, brotli: a tripwire, not the budget (100 KB)
+// And to 99,100 for the platforms' brotli (2026-12-09, CI on Node 24): the same 297,412 bytes come
+// to 98,612 on macOS (Node 26 here too), 98,698 on Windows, 98,746 on Linux; room above the
+// largest for a comment's or a line's moving (about 150).
+const LITE_LIMIT = 99_100; // bytes, brotli: a tripwire, not the budget (100 KB)
 // Every build but the lite runs scripts in the page's sandbox (`scripting-hosted`:
 // luau-guest.wasm, copied beside them, fetched when a file first has a script).
 const variants = [
