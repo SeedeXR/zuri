@@ -17,7 +17,7 @@
 <zuri-player src="../../../examples/dist/hello.zur" style="width: 400px; height: 300px"></zuri-player>
 <pre id="result"></pre>
 <script type="module">
-  import { Sounds, ZuriPlayer, wheelPixels } from '../dist/index.js';
+  import { Sounds, ZuriPlayer, wheelPixels, loadRuntime, StreamCompositor } from '../dist/index.js';
   import '../dist/element.js';
 
   const dist = '../../../examples/dist/';
@@ -449,6 +449,29 @@
     out.elementKeys = [onElement.defaultPrevented, keyed.player.instance.getNumber('clicks')];
     await frames(2);
     out.elementEvents = reported;
+
+    // A frame drawn by the GPU from its stream: as the CPU draws it, within 2 levels (its
+    // blending rounds otherwise, and gradients are not dithered), and a frame with a blend mode
+    // other than over left for the CPU.
+    const runtime = await loadRuntime();
+    const gpu = new StreamCompositor(document.createElement('canvas'));
+    out.gpu = {};
+    for (const name of ['badge', 'card', 'hello']) {
+      const inst = runtime.load(new Uint8Array(await (await fetch(`${dist}${name}.zur`)).arrayBuffer())).instantiate();
+      inst.advance(0);
+      const [w, h] = [Math.round(inst.width * 1.5), Math.round(inst.height * 1.5)];
+      const stream = inst.record(w, h);
+      const drawn = gpu.draw(stream);
+      const gl = gpu.gl;
+      const read = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, read);
+      const cpu = inst.render(w, h, { premultiplied: true });
+      let most = 0;
+      for (let y = 0; y < h; y++) {
+        for (let i = 0; i < w * 4; i++) most = Math.max(most, Math.abs(read[(h - 1 - y) * w * 4 + i] - cpu[y * w * 4 + i]));
+      }
+      out.gpu[name] = [drawn, stream.fills.length, most];
+    }
 
     // destroy() releases cleanly and stops the loop.
     element.player.pause();

@@ -5,6 +5,36 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 03:19:44 - Session 5 (continued): Milestone 2, the WebGL2 compositor begun (stage C); review fixes
+
+**Done.** `StreamCompositor` (`packages/web/src/compositor.ts`, exported by the package) draws a
+`FrameStream` with WebGL2: each fill one instanced draw of its runs (a quad a row high), the
+coverage one value or a byte of an R8 texture (2048 a row, what every WebGL2 holds), the paint a
+color, a gradient's ramp, or an image (LINEAR, clamped, as the CPU's `sample`), laid over by
+`ONE, ONE_MINUS_SRC_ALPHA`. The stream now carries what hosts would otherwise work out: a solid
+fill's color as painted (word 7) and each gradient's 256 colors (the CPU's `build_lut`, rounded,
+undithered: `ramps`). `draw` gives false for what it cannot draw as the runtime would: a blend
+mode other than over, a nine-sliced image, more than the GPU holds, its context lost (rebuilt on
+`webglcontextrestored`); an image of no pixels paints nothing, as on the CPU. `render` takes
+`premultiplied`. The player does not use the compositor yet.
+
+**Reviews.** Ponytail, taken: one `size` uniform, WebGL's defaults, uniforms looked up once,
+`UNPACK_ALIGNMENT` once, the ramp numbered by the decoder (no word for it), the test's unread
+numbers gone and `hello` asserted. Declined: dropping `color`, `stops`, `straight` from the
+decoded fill (public data a page's own compositor may want). Code review (high), all taken: the
+GPU's limits (a 4096-wide texture is past WebGL2's least; rows, ramps, images and the canvas
+checked); a lost context; an empty image (black on the GPU, nothing on the CPU); the test's
+tolerance and `hello` (2 levels, as the docs say, and asserted); the shading written twice is
+said at both (`compose` and the compositor: a `ponytail:` note), as the plan has the GPU shade;
+this entry.
+
+**Verified.** `browser.mjs` (headless Chrome): `badge` and `card` drawn by WebGL2 within 2 levels
+of the CPU, `hello` (a blend mode) left to it; a shader that leaves the coverage out fails it.
+`runtime.test.mjs` (solid fills composited from `painted`). Untested: a lost context, the limits,
+an empty image.
+
+---
+
 ## 2026-12-09 03:08:08 - Session 5 (continued): Milestone 2, the stream through the ABI (stage B); review fixes
 
 **Done.** `raster::Stream::encode`: little-endian words (a header of 7: size, fills, stops,

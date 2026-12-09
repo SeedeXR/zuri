@@ -35,6 +35,8 @@ export interface FrameStream {
   runs: Uint32Array;
   /** The coverage of runs that have it a pixel at a time, a byte each. */
   alpha: Uint8Array;
+  /** Each gradient's colors along it as it is painted: 256 RGBA8, premultiplied, its opacity in (`ramp`). */
+  ramps: Uint8Array;
   images: { width: number; height: number; pixels: Uint8Array }[];
 }
 
@@ -43,8 +45,8 @@ export interface StreamFill {
   first: number;
   end: number;
   paint:
-    | { kind: 'solid'; color: number }
-    | { kind: 'linear' | 'radial'; stops: [number, number][]; inv: number[]; p0: [number, number]; p1: [number, number]; radius: number; straight: boolean }
+    | { kind: 'solid'; color: number; /** As it is painted: RGBA8 premultiplied, the opacity in, r in the low byte. */ painted: number }
+    | { kind: 'linear' | 'radial'; stops: [number, number][]; ramp: number; inv: number[]; p0: [number, number]; p1: [number, number]; radius: number; straight: boolean }
     | { kind: 'image'; image: number; inv: number[]; slice?: number[] };
   opacity: number;
   blend: number;
@@ -62,16 +64,18 @@ function decodeStream(bytes: Uint8Array): FrameStream {
   const [u, f] = [new Uint32Array(bytes.buffer, 0, bytes.length >> 2), new Float32Array(bytes.buffer, 0, bytes.length >> 2)];
   const [width, height, fills, , runs, alpha, images] = u;
   const stops = 7 + fills * 28;
+  let gradients = 0;
   const fillList: StreamFill[] = Array.from({ length: fills }, (_, k) => {
     const w = 7 + k * 28;
     const inv = Array.from(f.subarray(w + 8, w + 14));
     const kind = u[w];
     const paint: StreamFill['paint'] =
-      kind === 0 ? { kind: 'solid', color: u[w + 6] }
+      kind === 0 ? { kind: 'solid', color: u[w + 6], painted: u[w + 7] }
       : kind === 3 ? { kind: 'image', image: u[w + 6], inv, slice: u[w + 26] ? Array.from(f.subarray(w + 20, w + 26)) : undefined }
       : {
           kind: kind === 2 ? 'radial' : 'linear',
           stops: Array.from({ length: u[w + 7] }, (_, s) => [f[stops + (u[w + 6] + s) * 2], u[stops + (u[w + 6] + s) * 2 + 1]] as [number, number]),
+          ramp: gradients++,
           inv,
           p0: [f[w + 14], f[w + 15]],
           p1: [f[w + 16], f[w + 17]],
@@ -80,7 +84,8 @@ function decodeStream(bytes: Uint8Array): FrameStream {
         };
     return { first: u[w + 1], end: u[w + 2], blend: u[w + 3], opacity: f[w + 4], from: u[w + 5] | 0, paint };
   });
-  const at = stops + u[3] * 2;
+  const ramps = (stops + u[3] * 2) * 4;
+  const at = (ramps >> 2) + gradients * 256;
   let byte = (at + runs * 4) * 4;
   const alphaBytes = bytes.subarray(byte, byte + alpha);
   byte += Math.ceil(alpha / 4) * 4;
@@ -90,7 +95,7 @@ function decodeStream(bytes: Uint8Array): FrameStream {
     byte += 8 + w * h * 4;
     return { width: w, height: h, pixels };
   });
-  return { width, height, fills: fillList, runs: u.subarray(at, at + runs * 4), alpha: alphaBytes, images: imageList };
+  return { width, height, fills: fillList, runs: u.subarray(at, at + runs * 4), alpha: alphaBytes, ramps: bytes.subarray(ramps, ramps + gradients * 1024), images: imageList };
 }
 
 /** Numbers as the bytes of 32-bit floats, for the runtime. */
@@ -120,6 +125,8 @@ export interface RenderOptions {
   background?: string | number;
   /** Explicit transform (zoom / pan). Overrides `fit`. */
   view?: Matrix;
+  /** The pixels premultiplied by their alpha, as the runtime draws them. Default false (straight, as a canvas's `ImageData` takes them). */
+  premultiplied?: boolean;
 }
 
 export interface ShaderRequest {
@@ -941,9 +948,9 @@ export class Instance {
     let ok: number;
     if (options.view) {
       this.f32().set(options.view);
-      ok = this.x.zuri_instance_render_view(this.handle, this.pixels, width, height, this.scratch, background, 0);
+      ok = this.x.zuri_instance_render_view(this.handle, this.pixels, width, height, this.scratch, background, options.premultiplied ? 1 : 0);
     } else {
-      ok = this.x.zuri_instance_render(this.handle, this.pixels, width, height, fitOf(options), background, 0);
+      ok = this.x.zuri_instance_render(this.handle, this.pixels, width, height, fitOf(options), background, options.premultiplied ? 1 : 0);
     }
     if (!ok) throw this.runtime.error('could not render');
     return new Uint8ClampedArray(this.x.memory.buffer, this.pixels, len);
@@ -1691,3 +1698,5 @@ export class ZuriPlayer {
     this.file.free();
   }
 }
+
+export { StreamCompositor } from './compositor.js';

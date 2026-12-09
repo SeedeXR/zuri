@@ -71,6 +71,10 @@ check(r.typedAway === true, 'a press off the field takes the focus from the text
 check(r.cancelled === 0, `a sound stopped before it could start does not start: ${r.cancelled}`);
 check(same(r.looped, [2, true, [true, false]]), `a sound played twice as fast, over and over, and stopped by its id (not by another's): ${JSON.stringify(r.looped)}`);
 check(r.scripted?.[0] === '6', `a file with a script plays, the script run in the page's sandbox: ${JSON.stringify(r.scripted)}`);
+check(
+  r.gpu.badge[0] && r.gpu.card[0] && r.gpu.badge[1] > 0 && r.gpu.badge[2] <= 2 && r.gpu.card[2] <= 2 && r.gpu.hello[0] === false,
+  `a frame drawn by WebGL2 from its stream is as the CPU draws it, within 2 levels, and one with a blend mode is left to the CPU (${JSON.stringify(r.gpu)})`,
+);
 check(r.elementBackground[3] === 255, '<zuri-player> loads and renders');
 check(r.destroyed, 'pause() stops the loop and destroy() releases without error');
 console.log('browser checks passed');

@@ -131,12 +131,15 @@ impl Stream {
     /// - 7 words: width, height, fills, stops, runs, alpha bytes, images;
     /// - each fill, 28 words: kind (0 solid, 1 linear gradient, 2 radial, 3 image), its first
     ///   run, its run after the last, blend, opacity `f`, `from` (the box's first x, signed);
-    ///   the color (0xAARRGGBB, solid), the first of its stops and how many (a gradient), or the
-    ///   image's place in the images (an image), and a word to spare; `inv` (a, b, c, d, tx, ty:
+    ///   the color (0xAARRGGBB) and, as it is painted, premultiplied with the opacity in (its
+    ///   bytes r, g, b, a: a solid one), the first of its stops and how many (a gradient), or
+    ///   the image's place in the images (an image); `inv` (a, b, c, d, tx, ty:
     ///   device pixels to the paint's space) `f`; p0 and p1 (x, y) `f`, the radius `f`,
     ///   straight (1 or 0); the slices (x's start, end, size, then y's) `f`, and 1 where sliced;
     ///   a word to spare;
     /// - the stops, 2 words each: position `f`, color;
+    /// - the ramps, a gradient's each, in the fills' order (the first gradient's first): 256 colors along it, as it is painted
+    ///   (RGBA8, premultiplied, its opacity in; the CPU's own, rounded, undithered);
     /// - each run, 4 words: y, x0, x1, and its coverage: 0x8000_0000 with the value in the low
     ///   byte where it is one value, else where its bytes begin in the alpha bytes;
     /// - the alpha bytes, then nothing up to a multiple of 4;
@@ -155,7 +158,7 @@ impl Stream {
             words[1..6].copy_from_slice(&[f.runs.start as u32, f.runs.end as u32, f.blend, f.opacity.to_bits(), f.from as u32]);
             let (inv, ends) = match &f.paint {
                 Painted::Solid(c) => {
-                    words[6] = *c;
+                    (words[6], words[7]) = (*c, u32::from_le_bytes(premul(*c, f.opacity)));
                     (Mat::IDENTITY, None)
                 }
                 Painted::Gradient { stops: list, inv, p0, p1, radius, straight } => {
@@ -191,6 +194,14 @@ impl Stream {
                 }
             }
         }
+        let mut lut = Vec::new();
+        for f in &self.fills {
+            if let Painted::Gradient { stops, straight, .. } = &f.paint {
+                build_lut(&mut lut, stops, f.opacity, *straight);
+                lut.iter().for_each(|c| out.extend(c.map(|v| ((v + 128) >> 8).min(255) as u8)));
+            }
+        }
+        let mut put = |w: u32| out.extend_from_slice(&w.to_le_bytes());
         for r in &self.runs {
             let cover = match r.cover {
                 Cover::Same(m) => 0x8000_0000 | u32::from(m),
@@ -614,6 +625,8 @@ impl Raster {
     /// it was covered in, pixel by pixel: the same sums wherever a row is begun. `touched`:
     /// which of the tiles (from `x`) an edge crossed; each of the rest is one value all across,
     /// passed over where it is none, and an opaque color, over, unclipped, copied in where whole.
+    /// (The web's GPU compositor, `packages/web/src/compositor.ts`, shades as this does: a
+    /// change to where a gradient or an image is along a row is a change to both.)
     #[allow(clippy::too_many_arguments)]
     fn compose(
         &self,

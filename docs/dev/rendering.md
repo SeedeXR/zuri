@@ -112,7 +112,10 @@ pipelines come for free. The plan, in order:
    as `render`; (B, done 2026-12-09: `Stream::encode`, `zuri_instance_record`,
    `Instance.record` in the web package; `runtime.test.mjs` composites a frame's solid fills
    from it to `render`'s pixels) the stream through the wasm ABI; (C) the WebGL2 compositor (step 3) draws it,
-   src-over first, the CPU for a frame it cannot.
+   src-over first, the CPU for a frame it cannot (begun 2026-12-09: `StreamCompositor` in
+   `packages/web/src/compositor.ts`, solid, gradient and image fills, over; `browser.mjs`:
+   `badge` and `card` within 2 levels of the CPU, `hello`, with a blend mode, left to it; next:
+   the player's option to use it, the other blend modes, nine-sliced images).
 3. **WebGL2 / WebGPU compositor** in `packages/web`: upload strips, shade and blend on the
    GPU. Shader paints then run in place (no readback).
 4. **Unity and Unreal backends** using the engine's command buffer / RDG with the same

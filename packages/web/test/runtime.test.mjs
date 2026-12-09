@@ -526,9 +526,8 @@ test('a frame recorded as a stream: solid fills laid over in order are what rend
   const div255 = (x) => (x + 128 + ((x + 128) >> 8)) >> 8;
   const px = new Uint8Array(w * h * 4);
   for (const fill of stream.fills) {
-    const argb = fill.paint.color >>> 0;
-    const a = Math.trunc((argb >>> 24) * Math.min(Math.max(fill.opacity, 0), 1) + 0.5);
-    const src = [div255(((argb >>> 16) & 255) * a), div255(((argb >>> 8) & 255) * a), div255((argb & 255) * a), a];
+    const p = fill.paint.painted;
+    const src = [p & 255, (p >>> 8) & 255, (p >>> 16) & 255, p >>> 24];
     for (let r = fill.first; r < fill.end; r++) {
       const [y, x0, x1, word] = stream.runs.subarray(r * 4, r * 4 + 4);
       for (let x = x0; x < x1; x++) {
@@ -544,11 +543,7 @@ test('a frame recorded as a stream: solid fills laid over in order are what rend
       }
     }
   }
-  for (let i = 0; i < px.length; i += 4) {
-    const a = px[i + 3];
-    if (a !== 0 && a !== 255) for (let c = 0; c < 3; c++) px[i + c] = Math.min(255, Math.floor((px[i + c] * 255 + Math.floor(a / 2)) / a));
-  }
-  assert.deepEqual(px, new Uint8Array(inst.render(w, h)));
+  assert.deepEqual(px, new Uint8Array(inst.render(w, h, { premultiplied: true })));
   // The lite records none.
   const lite = await loadRuntime(new URL('../dist/zuri-lite.wasm', import.meta.url));
   assert.throws(() => lite.load(zur).instantiate().record(w, h), /records no stream/);
