@@ -4,7 +4,7 @@
 // (crates/zuri-import/src/compositor.wgsl, every host's), as naga translates it.
 import type { FrameStream } from './index.js';
 // (Its textures, each on a texture unit of its own in their order: coverage, ramps, an image,
-// what is under a blended fill; and its `Paint` block, a stage's each.)
+// what is under a blended fill, the runs; and its `Paint` block, a stage's each.)
 import { BLOCKS, FRAGMENT, SAMPLERS, VERTEX } from './compositor-shaders.js';
 
 /**
@@ -20,10 +20,9 @@ export class StreamCompositor {
   /** What a fill is painted with (the shader's `Paint`, std140): its bytes, and where they go. */
   private paint = new ArrayBuffer(144);
   private params: WebGLBuffer | null = null;
-  private runs: WebGLBuffer | null = null;
   private textures: WebGLTexture[] = [];
   /**
-   * What a frame is drawn into (`textures[4]`), then put on the canvas, and of what size; a
+   * What a frame is drawn into (`textures[5]`), then put on the canvas, and of what size; a
    * blended fill reads a copy of its rows (`textures[3]`).
    * ponytail: drawn into a texture, not the canvas: a build that copied the rows from the
    * canvas's own framebuffer hung headless Chrome (SwiftShader) in 4 of about 8 runs, this one
@@ -75,7 +74,6 @@ export class StreamCompositor {
     const gl = this.gl;
     if (!gl || gl.isContextLost()) return;
     gl.deleteProgram(this.program);
-    gl.deleteBuffer(this.runs);
     gl.deleteBuffer(this.params);
     gl.deleteFramebuffer(this.target);
     this.textures.forEach((t) => gl.deleteTexture(t));
@@ -107,25 +105,25 @@ export class StreamCompositor {
     // (One block of a stage's own name each, both of the same bytes.)
     for (const block of BLOCKS) gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, block), 0);
     this.params = gl.createBuffer();
-    this.runs = gl.createBuffer();
-    // (Coverage, ramps, an image, what is under a blended fill, and the frame.)
-    this.textures = [0, 1, 2, 3, 4].map(() => gl.createTexture()!);
+    // (Coverage, ramps, an image, what is under a blended fill, the runs, and the frame.)
+    this.textures = [0, 1, 2, 3, 4, 5].map(() => gl.createTexture()!);
     this.target = gl.createFramebuffer();
     this.targetSize = [0, 0];
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   }
 
-  /** Put `pixels` (RGBA8, one byte each, or RGBA16UI where 16 bits; none: room for them) in texture `unit`, `width` across. */
-  private texture(unit: number, width: number, height: number, pixels: Uint8Array | Uint16Array | null, single: boolean, smooth: boolean): void {
+  /** Put `pixels` (RGBA8, one byte each, RGBA16UI where 16 bits, RGBA32UI where 32; none: room for them) in texture `unit`, `width` across. */
+  private texture(unit: number, width: number, height: number, pixels: Uint8Array | Uint16Array | Uint32Array | null, single: boolean): void {
     const gl = this.gl!;
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, this.textures[unit]);
     // (16 bits a channel are whole numbers, as the ramps are: read by texelFetch, unfiltered.)
     if (pixels instanceof Uint16Array) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16UI, width, height, 0, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, pixels);
+    else if (pixels instanceof Uint32Array) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, width, height, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, pixels);
     else gl.texImage2D(gl.TEXTURE_2D, 0, single ? gl.R8 : gl.RGBA8, width, height, 0, single ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-    const filter = smooth ? gl.LINEAR : gl.NEAREST;
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+    // (Each read a pixel at a time, the shader sampling as the CPU does.)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
@@ -144,7 +142,8 @@ export class StreamCompositor {
     const most = this.largest;
     const rows = Math.max(1, Math.ceil(stream.alpha.length / 2048));
     const ramps = Math.max(1, stream.ramps.length / 1024);
-    if (rows > most || ramps > most || stream.images.some((i) => i.width > most || i.height > most)) return false;
+    const lines = Math.max(1, Math.ceil(stream.runs.length / 4 / 2048));
+    if (rows > most || ramps > most || lines > most || stream.images.some((i) => i.width > most || i.height > most)) return false;
     const { width, height } = stream;
     if (this.canvas.width !== width) this.canvas.width = width;
     if (this.canvas.height !== height) this.canvas.height = height;
@@ -154,9 +153,9 @@ export class StreamCompositor {
     if (width > most || height > most || (gl.getParameter(gl.SAMPLES) as number) > 0) return false;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.target);
     if (this.targetSize[0] !== width || this.targetSize[1] !== height) {
-      this.texture(3, width, height, null, false, false);
-      this.texture(4, width, height, null, false, false);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.textures[4], 0);
+      this.texture(3, width, height, null, false);
+      this.texture(5, width, height, null, false);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.textures[5], 0);
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         return false;
@@ -169,19 +168,18 @@ export class StreamCompositor {
     gl.useProgram(this.program);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    // (The coverage bytes 2048 a row; the ramps a gradient's a row.)
+    // (The coverage bytes 2048 a row; the ramps a gradient's a row; the runs 2048 a row.)
     const alpha = new Uint8Array(rows * 2048);
     alpha.set(stream.alpha);
-    this.texture(0, 2048, rows, alpha, true, false);
-    this.texture(1, 256, ramps, stream.ramps.length ? stream.ramps : new Uint16Array(1024), false, false);
+    this.texture(0, 2048, rows, alpha, true);
+    this.texture(1, 256, ramps, stream.ramps.length ? stream.ramps : new Uint16Array(1024), false);
+    const runs = new Uint32Array(lines * 2048 * 4);
+    runs.set(stream.runs);
+    this.texture(4, 2048, lines, runs, false);
     // (Its place: the shader's Paint. The frame's size, its rows from the bottom as GL's.)
     const [f, i] = [new Float32Array(this.paint), new Int32Array(this.paint)];
     f.set([width, height, 0]);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.params);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.runs);
-    gl.bufferData(gl.ARRAY_BUFFER, stream.runs, gl.STREAM_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribDivisor(0, 1);
     for (const fill of stream.fills) {
       const paint = fill.paint;
       if (fill.end <= fill.first) continue;
@@ -194,6 +192,7 @@ export class StreamCompositor {
       i[3] = { solid: 0, linear: 1, radial: 2, image: 3 }[paint.kind];
       f[23] = Math.min(Math.max(fill.opacity, 0), 1);
       i[33] = fill.blend;
+      i[34] = fill.first;
       if (paint.kind === 'solid') {
         const p = paint.painted;
         f.set([(p & 255) / 255, ((p >>> 8) & 255) / 255, ((p >>> 16) & 255) / 255, (p >>> 24) / 255], 4);
@@ -203,7 +202,7 @@ export class StreamCompositor {
         if (paint.kind === 'image') {
           const image = stream.images[paint.image];
           const shaded = image.shader === undefined ? undefined : shaders!.get(image.shader)!.texture;
-          if (!shaded) this.texture(2, image.width, image.height, image.pixels, false, true);
+          if (!shaded) this.texture(2, image.width, image.height, image.pixels, false);
           else {
             gl.activeTexture(gl.TEXTURE2);
             gl.bindTexture(gl.TEXTURE_2D, shaded);
@@ -229,7 +228,6 @@ export class StreamCompositor {
       } else {
         gl.enable(gl.BLEND);
       }
-      gl.vertexAttribIPointer(0, 4, gl.UNSIGNED_INT, 16, fill.first * 16);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, fill.end - fill.first);
     }
     // The frame onto the canvas.
@@ -237,8 +235,6 @@ export class StreamCompositor {
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
     gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    // (A shader paint drawn in this context, ShaderHost's, has no vertices to read.)
-    gl.disableVertexAttribArray(0);
     return true;
   }
 }

@@ -1,5 +1,6 @@
 // The compositor's shader: draws a recorded frame (`raster::Stream`) on a GPU, one fill at a
-// time, each run of its rows two triangles a row high. The coverage is the runtime's; the paint
+// time, each run of its rows two triangles a row high (an instance a run: no vertex buffers, so
+// any host draws it, an engine's procedural draw too). The coverage is the runtime's; the paint
 // (a color, a gradient's colors, an image) is shaded here and laid over what is there, by the
 // GPU's blending where it is over, else by this shader from a copy of the rows under it.
 //
@@ -28,15 +29,16 @@ struct Paint {
     slice_y: vec4f,
     row: i32,          // a gradient's row in `ramp`
     blend: i32,        // 0 over, else the schema's blendMode, by what is there (`under`)
-    _pad: vec2i,
+    first: u32,        // the fill's first run in `runs`
+    _pad: i32,
 }
 
 @group(0) @binding(0) var<uniform> paint: Paint;
 @group(0) @binding(1) var alpha: texture_2d<f32>;  // the bytes of coverage, 2048 a row (what every WebGL2 holds)
 @group(0) @binding(2) var ramp: texture_2d<u32>;   // a gradient's 256 colors a row, 8.8 fixed point
-@group(0) @binding(3) var image: texture_2d<f32>;
-@group(0) @binding(4) var image_sampler: sampler;
+@group(0) @binding(3) var image: texture_2d<f32>;    // premultiplied RGBA8, read a pixel at a time (no sampler: as the CPU samples)
 @group(0) @binding(5) var under: texture_2d<f32>;  // a copy of the rows a blended fill is over
+@group(0) @binding(6) var runs: texture_2d<u32>;   // the runs, 2048 a row: (row, first pixel, the pixel after the last, coverage)
 
 struct Run {
     @builtin(position) position: vec4f,
@@ -45,7 +47,9 @@ struct Run {
 }
 
 @vertex
-fn vs(@builtin(vertex_index) k: u32, @location(0) run: vec4u) -> Run {
+fn vs(@builtin(vertex_index) k: u32, @builtin(instance_index) n: u32) -> Run {
+    let at = paint.first + n;
+    let run = textureLoad(runs, vec2i(i32(at & 2047u), i32(at >> 11u)), 0);
     // Two triangles over the run's pixels, one row high.
     let right = k == 1u || k == 4u || k == 5u;
     let below = k == 2u || k == 3u || k == 5u;
@@ -123,6 +127,22 @@ fn blended(blend: i32, s: vec4f, d: vec4f) -> vec4f {
     return vec4f(clamp((1.0 - d.a) * s.rgb + (1.0 - s.a) * d.rgb + s.a * d.a * b, vec3f(0.0), vec3f(1.0)), clamp(s.a + d.a - s.a * d.a, 0.0, 1.0));
 }
 
+// The image's color at `p` (its pixels), premultiplied bytes: as `sample` in raster.rs, bilinear
+// between the four pixels' centres about it, clamped at its edges, each channel rounded.
+fn byte(x: i32, y: i32) -> vec4f {
+    return floor(textureLoad(image, vec2i(x, y), 0) * 255.0 + 0.5);
+}
+fn sample(p: vec2f) -> vec4f {
+    let last = paint.image_size - 1.0;
+    let xy = clamp(p - 0.5, vec2f(0.0), last);
+    let i = vec2i(floor(xy));
+    let j = min(i + 1, vec2i(last));
+    let f = xy - vec2f(i);
+    let top = byte(i.x, i.y) + (byte(j.x, i.y) - byte(i.x, i.y)) * f.x;
+    let bottom = byte(i.x, j.y) + (byte(j.x, j.y) - byte(i.x, j.y)) * f.x;
+    return floor(top + (bottom - top) * f.y + 0.5);
+}
+
 // Nine-slice along one axis (stretch in raster.rs): where v in a box s.z long falls in an image
 // img long whose ends, s.x and s.y, keep their size (squeezed where the box is short). Where a
 // part ends on a pixel's very centre, float rounding (the CPU steps along a row, this does not)
@@ -158,7 +178,9 @@ fn fs(r: Run) -> @location(0) vec4f {
         if paint.slice_x.z > 0.0 {
             q = vec2f(stretch(q.x, paint.slice_x.xyz, paint.image_size.x), stretch(q.y, paint.slice_y.xyz, paint.image_size.y));
         }
-        c = textureSampleLevel(image, image_sampler, q / paint.image_size, 0.0) * paint.opacity;
+        // (Its opacity a byte, multiplied in with div255's rounding, as the CPU's.)
+        let x = sample(q) * floor(clamp(paint.opacity, 0.0, 1.0) * 255.0 + 0.5) + 128.0;
+        c = floor((x + floor(x / 256.0)) / 256.0) / 255.0;
     } else if paint.kind != 0 {
         let p0 = paint.ends.xy;
         let g = paint.ends.zw - p0;

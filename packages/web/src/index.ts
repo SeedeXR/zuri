@@ -1109,8 +1109,9 @@ export class ShaderHost {
   }
 
   /**
-   * Fulfil every pending shader request of `instance`. True where a paint is drawn on the GPU
-   * for the first time: a frame recorded before has it in its own color, so record it again.
+   * Fulfil every pending shader request of `instance`. True where a paint's texture is made
+   * anew on the GPU (its first, or at another size): a frame recorded before has it in its own
+   * color, or of its old size, so record it again.
    */
   update(instance: Instance): boolean {
     const gl = this.gl;
@@ -1133,15 +1134,15 @@ export class ShaderHost {
       const { width, height } = request;
       if (!canvas) {
         // (Into a texture of the paint's own, of the size asked, premultiplied as it is written,
-        // as the runtime premultiplies what is read back: filtered as the CPU's.)
+        // as the runtime premultiplies what is read back: the compositor samples it as the CPU.)
         const had = this.textures.get(request.paint);
-        first ||= !had;
         const texture = had?.texture ?? gl.createTexture()!;
         if (had?.width !== width || had.height !== height) {
+          first = true;
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, texture);
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-          for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
+          for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
           this.textures.set(request.paint, { texture, width, height });
         }
         this.target ??= gl.createFramebuffer();

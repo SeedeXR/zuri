@@ -494,10 +494,17 @@
         { "type": "LinearGradient", "x0": -80, "x1": 80, "children": [ { "type": "GradientStop", "position": 0, "color": "#ff3366" }, { "type": "GradientStop", "position": 1, "color": "#33ccff80" } ] } ] } ] },
       ${modes.map((mode, i) => `{ "type": "Shape", "x": ${10 + i * 9.3}, "y": ${20 + (i % 3) * 10}, "blendMode": "${mode}", "children": [
         { "type": "Ellipse", "width": 22, "height": 22 }, { "type": "Fill", "color": "#${['80c020', '2040e0', 'f0a030'][i % 3]}c0" } ] }`).join(', ')} ] } ] }`);
-    for (const name of ['badge', 'card', 'hello', 'blends']) {
+    // (And an image stretched and seen through, its edges on whole pixels at 1.5 times, over
+    // nothing: sampled as the CPU samples it, exactly.)
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAF0lEQVR4nGP4z8DwHxkzgAkoH7cAMgYANEgf4SpxIwoAAAAASUVORK5CYII=';
+    const pictures = editor.compile(`{ "zuri": 1, "children": [ { "type": "ImageAsset", "name": "frame", "bytes": "${png}", "width": 4, "height": 4 },
+      { "type": "Artboard", "width": 60, "height": 40, "children": [ { "type": "Image", "asset": "frame", "x": 30, "y": 20, "width": 20, "height": 12, "opacity": 0.37 } ] } ] }`);
+    for (const name of ['badge', 'card', 'hello', 'blends', 'pictures']) {
       reach(`the GPU drawing ${name}'s stream`);
-      const bytes = name === 'blends' ? blends : new Uint8Array(await (await fetch(`${dist}${name}.zur`)).arrayBuffer());
-      const inst = runtime.load(bytes).instantiate();
+      const bytes = { blends, pictures }[name] ?? new Uint8Array(await (await fetch(`${dist}${name}.zur`)).arrayBuffer());
+      const file = runtime.load(bytes);
+      await held(file.decodeImages());
+      const inst = file.instantiate();
       inst.advance(0);
       const [w, h] = [Math.round(inst.width * 1.5), Math.round(inst.height * 1.5)];
       const stream = inst.record(w, h);
@@ -509,7 +516,6 @@
     // A player that draws with WebGL2: frames the GPU draws (badge, hello with its blend modes,
     // a nine-sliced image), and one it leaves to the CPU (a stream the GPU refuses, as past what
     // it holds), shown the same way: each as the CPU draws it.
-    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAF0lEQVR4nGP4z8DwHxkzgAkoH7cAMgYANEgf4SpxIwoAAAAASUVORK5CYII=';
     const slices = editor.compile(`{ "zuri": 1, "children": [ { "type": "ImageAsset", "name": "frame", "bytes": "${png}", "width": 4, "height": 4 },
       { "type": "Artboard", "width": 60, "height": 30, "children": [ { "type": "Image", "asset": "frame", "x": 30, "y": 15, "width": 50, "height": 20,
         "sliceLeft": 1, "sliceTop": 1, "sliceRight": 1, "sliceBottom": 1 } ] } ] }`);

@@ -5,6 +5,32 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 14:38:32 - Session 5 (continued): the compositor's shader ready for the engines (no sampler, no vertex buffer)
+
+**Done.** For Unity's HLSL from the same WGSL: naga 30 writes a D3D12 sampler heap for any
+sampler (no option to not), so the shader samples images itself (`sample`: bilinear between the
+four pixels about it, each channel rounded, as `raster.rs`'s, and the opacity a byte with
+div255's rounding): naga's HLSL is plain registers now (`paint` b0, textures t1 to t6). And no
+vertex buffer, so an engine draws it procedurally: each run is read from an integer texture
+(RGBA32UI, 2048 a row) by instance, from the fill's first (`paint.first`). The web compositor:
+a runs texture, no vertex attribute (nor its state to turn off), the textures read a pixel at a
+time (NEAREST; `smooth` gone). `browser.mjs`: an image stretched and seen through (opacity 0.37,
+its edges on whole pixels), over nothing, exactly the CPU's (mutation: the opacity multiplied
+in floats, 1 off; at 0.6 it was not, 0.6 x 255 being whole: so 0.37).
+
+**Reviews.** Ponytail: `smooth` cut. Code review (high), taken: a shader texture made at another
+size made the frame recorded before it wrong (read with the old size): `update` gives true for
+that too, and the frame is recorded again; the shared host's textures NEAREST, its note saying
+the compositor samples it. The exact check (above) for the sampling. Declined a third time: a
+frame the GPU refuses reading shaders back (its color: rare, written).
+
+**Verified.** `browser.mjs`; `tests/compositor.rs`; `verify.sh` under caffeinate.
+
+**Next.** Unity: a ShaderLab wrapper of naga's HLSL (generated, checked), a command buffer drawing
+the stream into a RenderTexture (`DrawProcedural`, 6 vertices an instance a run).
+
+---
+
 ## 2026-12-09 14:25:46 - Session 5 (continued): the page's "hangs" were its clock; the compositor's shader written once in WGSL
 
 **Found (and two wrong guesses taken back).** The browser page that stopped at `refused`

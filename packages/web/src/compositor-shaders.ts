@@ -1,6 +1,6 @@
 // Generated from crates/zuri-import/src/compositor.wgsl by naga: do not edit (`ZURI_BLESS=1 cargo test -p zuri-import --test compositor` writes it).
 
-export const SAMPLERS = ["_group_0_binding_1_fs", "_group_0_binding_2_fs", "_group_0_binding_3_fs", "_group_0_binding_5_fs"];
+export const SAMPLERS = ["_group_0_binding_1_fs", "_group_0_binding_2_fs", "_group_0_binding_3_fs", "_group_0_binding_5_fs", "_group_0_binding_6_vs"];
 
 export const BLOCKS = ["Paint_block_0Vertex", "Paint_block_0Fragment"];
 
@@ -8,6 +8,8 @@ export const VERTEX = `#version 300 es
 
 precision highp float;
 precision highp int;
+
+uniform uint naga_vs_first_instance;
 
 struct Paint {
     vec2 size;
@@ -24,7 +26,8 @@ struct Paint {
     vec4 slice_y;
     int row;
     int blend;
-    ivec2 _pad;
+    uint first;
+    int _pad;
 };
 struct Run {
     vec4 position;
@@ -32,7 +35,8 @@ struct Run {
 };
 layout(std140) uniform Paint_block_0Vertex { Paint _group_0_binding_0_vs; };
 
-layout(location = 0) in uvec4 _p2vs_location0;
+uniform highp usampler2D _group_0_binding_6_vs;
+
 flat out uvec4 _vs2fs_location0;
 
 float lum(vec3 c_1) {
@@ -220,18 +224,21 @@ float stretch(float v, vec3 s_2, float img) {
 
 void main() {
     uint k = uint(gl_VertexID);
-    uvec4 run = _p2vs_location0;
+    uint n = (uint(gl_InstanceID) + naga_vs_first_instance);
     bool local = false;
     bool local_1 = false;
     bool local_2 = false;
     bool local_3 = false;
+    uint _e4 = _group_0_binding_0_vs.first;
+    uint at = (_e4 + n);
+    uvec4 run = texelFetch(_group_0_binding_6_vs, ivec2(int((at & 2047u)), int((at >> 11u))), 0);
     if (!((k == 1u))) {
         local = (k == 4u);
     } else {
         local = true;
     }
-    bool _e10 = local;
-    if (!(_e10)) {
+    bool _e24 = local;
+    if (!(_e24)) {
         local_1 = (k == 5u);
     } else {
         local_1 = true;
@@ -242,18 +249,18 @@ void main() {
     } else {
         local_2 = true;
     }
-    bool _e26 = local_2;
-    if (!(_e26)) {
+    bool _e40 = local_2;
+    if (!(_e40)) {
         local_3 = (k == 5u);
     } else {
         local_3 = true;
     }
     bool below = local_3;
-    float x = (right ? float(run.z) : float(run.y));
-    float y = (float(run.x) + (below ? 1.0 : 0.0));
-    float _e48 = _group_0_binding_0_vs.size.x;
-    float _e57 = _group_0_binding_0_vs.size.y;
-    Run _tmp_return = Run(vec4((((x / _e48) * 2.0) - 1.0), (1.0 - ((y / _e57) * 2.0)), 0.0, 1.0), run);
+    float x_1 = (right ? float(run.z) : float(run.y));
+    float y_1 = (float(run.x) + (below ? 1.0 : 0.0));
+    float _e62 = _group_0_binding_0_vs.size.x;
+    float _e71 = _group_0_binding_0_vs.size.y;
+    Run _tmp_return = Run(vec4((((x_1 / _e62) * 2.0) - 1.0), (1.0 - ((y_1 / _e71) * 2.0)), 0.0, 1.0), run);
     gl_Position = _tmp_return.position;
     _vs2fs_location0 = _tmp_return.run;
     return;
@@ -281,7 +288,8 @@ struct Paint {
     vec4 slice_y;
     int row;
     int blend;
-    ivec2 _pad;
+    uint first;
+    int _pad;
 };
 struct Run {
     vec4 position;
@@ -466,6 +474,29 @@ vec4 blended(int blend_1, vec4 s_1, vec4 d) {
     return vec4(clamp(((((1.0 - d.w) * s_1.xyz) + ((1.0 - s_1.w) * d.xyz)) + ((s_1.w * d.w) * _e46)), vec3(0.0), vec3(1.0)), clamp(((s_1.w + d.w) - (s_1.w * d.w)), 0.0, 1.0));
 }
 
+vec4 byte(int x, int y) {
+    vec4 _e5 = texelFetch(_group_0_binding_3_fs, ivec2(x, y), 0);
+    return floor(((_e5 * 255.0) + vec4(0.5)));
+}
+
+vec4 sample_(vec2 p) {
+    vec2 _e3 = _group_0_binding_0_fs.image_size;
+    vec2 last = (_e3 - vec2(1.0));
+    vec2 xy = clamp((p - vec2(0.5)), vec2(0.0), last);
+    ivec2 i = ivec2(floor(xy));
+    ivec2 j = min((i + ivec2(1)), ivec2(last));
+    vec2 f = (xy - vec2(i));
+    vec4 _e24 = byte(i.x, i.y);
+    vec4 _e27 = byte(j.x, i.y);
+    vec4 _e30 = byte(i.x, i.y);
+    vec4 top = (_e24 + ((_e27 - _e30) * f.x));
+    vec4 _e37 = byte(i.x, j.y);
+    vec4 _e40 = byte(j.x, j.y);
+    vec4 _e43 = byte(i.x, j.y);
+    vec4 bottom = (_e37 + ((_e40 - _e43) * f.x));
+    return floor(((top + ((bottom - top) * f.y)) + vec4(0.5)));
+}
+
 float stretch(float v, vec3 s_2, float img) {
     float fit = min((img / max((s_2.x + s_2.y), 1e-6)), 1.0);
     float a = (s_2.x * fit);
@@ -496,8 +527,8 @@ void main() {
     if (((r.run.w & 2147483648u) != 0u)) {
         cover = (float((r.run.w & 255u)) / 255.0);
     } else {
-        int i = ((int(r.run.w) + int(at.x)) - int(r.run.y));
-        vec4 _e49 = texelFetch(_group_0_binding_1_fs, ivec2((i & 2047), (i >> 11u)), 0);
+        int i_1 = ((int(r.run.w) + int(at.x)) - int(r.run.y));
+        vec4 _e49 = texelFetch(_group_0_binding_1_fs, ivec2((i_1 & 2047), (i_1 >> 11u)), 0);
         cover = _e49.x;
     }
     vec4 _e53 = _group_0_binding_0_fs.inv0_;
@@ -519,47 +550,47 @@ void main() {
             float _e103 = stretch(_e94, _e97.xyz, _e102);
             q = vec2(_e92, _e103);
         }
-        vec2 _e107 = q;
-        vec2 _e110 = _group_0_binding_0_fs.image_size;
-        vec4 _e113 = textureLod(_group_0_binding_3_fs, vec2((_e107 / _e110)), 0.0);
-        float _e116 = _group_0_binding_0_fs.opacity;
-        c = (_e113 * _e116);
+        vec2 _e105 = q;
+        vec4 _e106 = sample_(_e105);
+        float _e109 = _group_0_binding_0_fs.opacity;
+        vec4 x_1 = ((_e106 * floor(((clamp(_e109, 0.0, 1.0) * 255.0) + 0.5))) + vec4(128.0));
+        c = (floor(((x_1 + floor((x_1 / vec4(256.0)))) / vec4(256.0))) / vec4(255.0));
     } else {
-        int _e120 = _group_0_binding_0_fs.kind;
-        if ((_e120 != 0)) {
-            vec4 _e125 = _group_0_binding_0_fs.ends;
-            vec2 p0_ = _e125.xy;
-            vec4 _e129 = _group_0_binding_0_fs.ends;
-            vec2 g_1 = (_e129.zw - p0_);
-            vec2 _e132 = q;
-            t = (dot((_e132 - p0_), g_1) / max(dot(g_1, g_1), 1e-12));
-            int _e142 = _group_0_binding_0_fs.kind;
-            if ((_e142 == 2)) {
-                vec2 _e145 = q;
-                float _e150 = _group_0_binding_0_fs.radius;
-                t = (length((_e145 - p0_)) / max(_e150, 1e-6));
+        int _e136 = _group_0_binding_0_fs.kind;
+        if ((_e136 != 0)) {
+            vec4 _e141 = _group_0_binding_0_fs.ends;
+            vec2 p0_ = _e141.xy;
+            vec4 _e145 = _group_0_binding_0_fs.ends;
+            vec2 g_1 = (_e145.zw - p0_);
+            vec2 _e148 = q;
+            t = (dot((_e148 - p0_), g_1) / max(dot(g_1, g_1), 1e-12));
+            int _e158 = _group_0_binding_0_fs.kind;
+            if ((_e158 == 2)) {
+                vec2 _e161 = q;
+                float _e166 = _group_0_binding_0_fs.radius;
+                t = (length((_e161 - p0_)) / max(_e166, 1e-6));
             }
-            float _e155 = t;
-            int _e166 = _group_0_binding_0_fs.row;
-            uvec4 ramped = texelFetch(_group_0_binding_2_fs, ivec2(int(((clamp(_e155, 0.0, 1.0) * 255.0) + 0.5)), _e166), 0);
+            float _e171 = t;
+            int _e182 = _group_0_binding_0_fs.row;
+            uvec4 ramped = texelFetch(_group_0_binding_2_fs, ivec2(int(((clamp(_e171, 0.0, 1.0) * 255.0) + 0.5)), _e182), 0);
             uint d_1 = (uint(((int(at.x) * 143) + (int(at.y) * 79))) & 255u);
             c = (vec4(((ramped + uvec4(d_1)) >> uvec4(8u))) / vec4(255.0));
         }
     }
-    int _e193 = _group_0_binding_0_fs.blend;
-    if ((_e193 == 0)) {
-        vec4 _e196 = c;
-        float _e197 = cover;
-        _fs2p_location0 = (_e196 * _e197);
+    int _e209 = _group_0_binding_0_fs.blend;
+    if ((_e209 == 0)) {
+        vec4 _e212 = c;
+        float _e213 = cover;
+        _fs2p_location0 = (_e212 * _e213);
         return;
     }
-    vec4 _e199 = c;
-    float _e206 = cover;
-    vec4 x = ((floor(((_e199 * 255.0) + vec4(0.5))) * floor(((_e206 * 255.0) + 0.5))) + vec4(128.0));
-    int _e218 = _group_0_binding_0_fs.blend;
-    vec4 _e234 = texelFetch(_group_0_binding_5_fs, ivec2(frag), 0);
-    vec4 _e235 = blended(_e218, (floor(((x + floor((x / vec4(256.0)))) / vec4(256.0))) / vec4(255.0)), _e234);
-    _fs2p_location0 = _e235;
+    vec4 _e215 = c;
+    float _e222 = cover;
+    vec4 x_2 = ((floor(((_e215 * 255.0) + vec4(0.5))) * floor(((_e222 * 255.0) + 0.5))) + vec4(128.0));
+    int _e234 = _group_0_binding_0_fs.blend;
+    vec4 _e250 = texelFetch(_group_0_binding_5_fs, ivec2(frag), 0);
+    vec4 _e251 = blended(_e234, (floor(((x_2 + floor((x_2 / vec4(256.0)))) / vec4(256.0))) / vec4(255.0)), _e250);
+    _fs2p_location0 = _e251;
     return;
 }
 

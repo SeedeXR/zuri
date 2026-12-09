@@ -272,8 +272,9 @@ Shader paints are drawn in the compositor's own context there, no pixels read ba
 each one asked for into a texture (`textures`, by paint) and tells the instance
 (`setShaderDrawn`); from then on the stream has such a paint as an image of no pixels, with its
 id (`images[i].shader`), and `draw(stream, background, host.textures)` paints it from its
-texture (a CPU frame paints its own color). `update` gives `true` when a paint is drawn so for
-the first time: the stream recorded before has it in its color, so record again before `draw`.
+texture (a CPU frame paints its own color). `update` gives `true` when a paint's texture is made
+anew (its first, or at another size): the stream recorded before has it in its color or at its
+old size, so record again before `draw`.
 
 ## Limits today
 No WebGPU / WebGL vector backend yet; no worker / OffscreenCanvas mode.

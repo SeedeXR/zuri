@@ -12,12 +12,12 @@ fn the_web_compositor_is_the_wgsl_translated() {
             .filter_map(|l| l.split([' ', ';']).rfind(|w| !w.is_empty() && *w != "{" && *w != "}").map(str::to_string))
             .collect()
     };
-    let samplers = named(&shaders.glsl_fragment, "sampler2D ");
+    let samplers = [named(&shaders.glsl_fragment, "sampler2D "), named(&shaders.glsl_vertex, "sampler2D ")].concat();
     let blocks: Vec<String> = [&shaders.glsl_vertex, &shaders.glsl_fragment]
         .iter()
         .flat_map(|g| g.lines().filter(|l| l.contains(") uniform ")).filter_map(|l| l.split(' ').nth(2).map(str::to_string)))
         .collect();
-    assert!(samplers.len() == 4 && blocks.len() == 2, "{samplers:?} {blocks:?}");
+    assert!(samplers.len() == 5 && blocks.len() == 2, "{samplers:?} {blocks:?}");
     let want = format!(
         "// Generated from crates/zuri-import/src/compositor.wgsl by naga: do not edit (`ZURI_BLESS=1 cargo test -p zuri-import --test compositor` writes it).\n\nexport const SAMPLERS = {samplers:?};\n\nexport const BLOCKS = {blocks:?};\n\nexport const VERTEX = `{}`;\n\nexport const FRAGMENT = `{}`;\n",
         shaders.glsl_vertex, shaders.glsl_fragment
