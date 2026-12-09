@@ -116,8 +116,10 @@ pipelines come for free. The plan, in order:
    `packages/web/src/compositor.ts`, solid, gradient and image fills, over; `browser.mjs`:
    `badge` and `card` within 2 levels of the CPU, `hello`, with a blend mode, left to it; the
    player's `renderer: 'webgl2'` (and `<zuri-player renderer="webgl2">`) since 2026-12-09, a
-   frame the GPU cannot draw drawn by the CPU and shown as one image; next: the other blend
-   modes, nine-sliced images, images kept on the GPU, `webgl2` the default once seen on devices).
+   frame the GPU cannot draw drawn by the CPU and shown as one image; the blend modes since
+   2026-12-09 (a frame drawn into a texture, a blended fill reading a copy of the rows it is
+   over: `hello` within 2 levels); next: nine-sliced images, images kept on the GPU, `webgl2`
+   the default once seen on devices).
 3. **WebGL2 / WebGPU compositor** in `packages/web`: upload strips, shade and blend on the
    GPU. Shader paints then run in place (no readback).
 4. **Unity and Unreal backends** using the engine's command buffer / RDG with the same

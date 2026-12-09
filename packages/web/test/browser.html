@@ -16,6 +16,7 @@
 <canvas id="gamepad" style="width: 200px; height: 200px"></canvas>
 <canvas id="gpubadge" style="width: 200px; height: 200px"></canvas>
 <canvas id="gpuhello" style="width: 240px; height: 180px"></canvas>
+<canvas id="gpuslices" style="width: 120px; height: 60px"></canvas>
 <zuri-player src="../../../examples/dist/hello.zur" style="width: 400px; height: 300px"></zuri-player>
 <pre id="result"></pre>
 <script type="module">
@@ -376,11 +377,12 @@
       field.destroy();
     }
 
+    // (The editor's build, which compiles a scene's JSON.)
+    const editor = await loadRuntime(new URL('../dist/zuri-editor.wasm', import.meta.url));
+
     // A file with a script plays, its script run in the page's sandbox (luau-guest.wasm, which the
     // player's runtime fetches as the file first needs it), here on the main thread.
     {
-      const { loadRuntime } = await import('../dist/index.js');
-      const editor = await loadRuntime(new URL('../dist/zuri-editor.wasm', import.meta.url));
       await editor.scripts();
       const code = JSON.stringify('return function(context) return { convert = function(self, n) return n * 2 end } end');
       const zur = editor.compile(`{ "zuri": 1, "children": [ { "type": "ScriptAsset", "name": "twice", "code": ${code} },
@@ -453,8 +455,7 @@
     out.elementEvents = reported;
 
     // A frame drawn by the GPU from its stream: as the CPU draws it, within 2 levels (its
-    // blending rounds otherwise, and gradients are not dithered), and a frame with a blend mode
-    // other than over left for the CPU.
+    // blending rounds otherwise, and gradients are not dithered), blend modes too (hello).
     // (How far the GPU's pixels, read back, are from the CPU's: the most of any channel.)
     const farthest = (gl, w, h, cpu) => {
       const read = new Uint8Array(w * h * 4);
@@ -468,8 +469,16 @@
     const runtime = await loadRuntime();
     const gpu = new StreamCompositor(document.createElement('canvas'));
     out.gpu = {};
-    for (const name of ['badge', 'card', 'hello']) {
-      const inst = runtime.load(new Uint8Array(await (await fetch(`${dist}${name}.zur`)).arrayBuffer())).instantiate();
+    // (And every blend mode: a circle of each, half seen through, over a gradient and over each other.)
+    const modes = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'colorDodge', 'colorBurn', 'hardLight', 'softLight', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'];
+    const blends = editor.compile(`{ "zuri": 1, "children": [ { "type": "Artboard", "width": 160, "height": 60, "children": [
+      { "type": "Shape", "x": 80, "y": 30, "children": [ { "type": "Rectangle", "width": 160, "height": 60 }, { "type": "Fill", "children": [
+        { "type": "LinearGradient", "x0": -80, "x1": 80, "children": [ { "type": "GradientStop", "position": 0, "color": "#ff3366" }, { "type": "GradientStop", "position": 1, "color": "#33ccff80" } ] } ] } ] },
+      ${modes.map((mode, i) => `{ "type": "Shape", "x": ${10 + i * 9.3}, "y": ${20 + (i % 3) * 10}, "blendMode": "${mode}", "children": [
+        { "type": "Ellipse", "width": 22, "height": 22 }, { "type": "Fill", "color": "#${['80c020', '2040e0', 'f0a030'][i % 3]}c0" } ] }`).join(', ')} ] } ] }`);
+    for (const name of ['badge', 'card', 'hello', 'blends']) {
+      const bytes = name === 'blends' ? blends : new Uint8Array(await (await fetch(`${dist}${name}.zur`)).arrayBuffer());
+      const inst = runtime.load(bytes).instantiate();
       inst.advance(0);
       const [w, h] = [Math.round(inst.width * 1.5), Math.round(inst.height * 1.5)];
       const stream = inst.record(w, h);
@@ -478,24 +487,43 @@
       out.gpu[name] = [drawn, stream.fills.length, farthest(gl, w, h, inst.render(w, h, { premultiplied: true }))];
     }
 
-    // A player that draws with WebGL2: a frame the GPU draws (badge), and one it leaves to the CPU
-    // (hello, a blend mode), shown the same way: each as the CPU draws it.
+    // A player that draws with WebGL2: frames the GPU draws (badge, and hello with its blend
+    // modes), and one it leaves to the CPU (a nine-sliced image), shown the same way: each as the
+    // CPU draws it.
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAF0lEQVR4nGP4z8DwHxkzgAkoH7cAMgYANEgf4SpxIwoAAAAASUVORK5CYII=';
+    const slices = editor.compile(`{ "zuri": 1, "children": [ { "type": "ImageAsset", "name": "frame", "bytes": "${png}", "width": 4, "height": 4 },
+      { "type": "Artboard", "width": 60, "height": 30, "children": [ { "type": "Image", "asset": "frame", "x": 30, "y": 15, "width": 50, "height": 20,
+        "sliceLeft": 1, "sliceTop": 1, "sliceRight": 1, "sliceBottom": 1 } ] } ] }`);
     out.gpuPlayer = {};
-    for (const name of ['badge', 'hello']) {
+    for (const name of ['badge', 'hello', 'slices']) {
       const canvas = document.getElementById(`gpu${name}`);
-      const player = await ZuriPlayer.create(canvas, { src: `${dist}${name}.zur`, renderer: 'webgl2', autoplay: false, background: '#202020' });
+      const src = name === 'slices' ? slices : `${dist}${name}.zur`;
+      const player = await ZuriPlayer.create(canvas, { src, renderer: 'webgl2', autoplay: false, background: '#202020' });
+      // (How many frames the CPU drew: none where the GPU drew it.)
+      const [render, inst] = [player.instance.render, player.instance];
+      let byCpu = 0;
+      inst.render = (...args) => (byCpu++, render.apply(inst, args));
+      // (A frame drawn whatever changed: `create` drew the first.)
+      player.resize();
       player.tick(0);
+      inst.render = render;
       const gl = canvas.getContext('webgl2');
       const [w, h] = [canvas.width, canvas.height];
-      out.gpuPlayer[name] = [!!gl, farthest(gl, w, h, player.instance.render(w, h, { background: '#202020', premultiplied: true }))];
+      const cpu = player.instance.render(w, h, { background: '#202020', premultiplied: true });
+      // (And something of the file drawn: a pixel redder than the background.)
+      out.gpuPlayer[name] = [cpu.some((v, i) => i % 4 === 0 && v > 0x60), farthest(gl, w, h, cpu), byCpu];
       // Its context lost and given back, it draws as before.
       if (name === 'badge') {
         const lose = gl.getExtension('WEBGL_lose_context');
-        const back = new Promise((resolve) => canvas.addEventListener('webglcontextrestored', resolve, { once: true }));
+        // (Given back only once the loss has been told, restoreContext before that doing nothing;
+        // each in the browser's own time: `settle`, which fails the page, not hangs it.)
+        let [lost, back] = [false, false];
+        canvas.addEventListener('webglcontextlost', () => (lost = true), { once: true });
+        canvas.addEventListener('webglcontextrestored', () => (back = true), { once: true });
         lose.loseContext();
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await settle('the context lost', () => lost);
         lose.restoreContext();
-        await back;
+        await settle('the context given back', () => back);
         player.tick(0);
         out.gpuPlayer.restored = farthest(gl, w, h, player.instance.render(w, h, { background: '#202020', premultiplied: true }));
       }

@@ -1,9 +1,11 @@
 // Draws a recorded frame (`Instance.record`) with WebGL2: the coverage is the runtime's, the
-// paint is shaded on the GPU and laid over what is there by the GPU's blending.
-// ponytail: where a gradient and an image are along a fill is worked out here as
-// `Raster::compose` (crates/zuri-core/src/raster.rs) works it out on the CPU, by the plan
-// (the GPU shades): a change to one is a change to both; put the paint's place in the stream,
-// as its colors are, if a third host would copy it.
+// paint is shaded on the GPU and laid over what is there, by the GPU's blending where it is
+// over, else by the shader from a copy of the rows under it.
+// ponytail: where a gradient and an image are along a fill, and the blend modes, are worked out
+// here as `Raster::compose`, `blend_px` and `blend_hsl` (crates/zuri-core/src/raster.rs) work
+// them out on the CPU, by the plan (the GPU shades): a change to one is a change to both
+// (`browser.mjs` checks every blend mode against the CPU); put the paint's place in the stream,
+// as its colors are, and the blend in a shader the runtime gives, if a third host would copy them.
 import type { FrameStream } from './index.js';
 
 const VERTEX = `#version 300 es
@@ -33,8 +35,56 @@ uniform int row;
 uniform vec3 inv0, inv1; // device pixels to the paint's: (a, c, tx), (b, d, ty)
 uniform vec2 p0, p1, imageSize;
 uniform float radius;
+uniform int blend;       // 0 over, else the schema's blendMode, by what is there:
+uniform sampler2D under; // a copy of the rows it is over
 flat in uvec4 v_run;
 out vec4 o;
+
+// The runtime's blend modes (blend_px, blend_hsl in raster.rs), on premultiplied colors.
+float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
+float lowest(vec3 c) { return min(min(c.r, c.g), c.b); }
+float highest(vec3 c) { return max(max(c.r, c.g), c.b); }
+vec3 setLum(vec3 c, float l) {
+  c += l - lum(c);
+  float lo = lowest(c), hi = highest(c);
+  if (lo < 0.0) c = l + (c - l) * l / (l - lo);
+  if (hi > 1.0) c = l + (c - l) * (1.0 - l) / (hi - l);
+  return c;
+}
+vec3 setSat(vec3 c, float s) {
+  float lo = lowest(c), hi = highest(c);
+  return hi > lo ? (c - lo) * s / (hi - lo) : vec3(0.0);
+}
+float hardLight(float cb, float cs) { return cs <= 0.5 ? cb * 2.0 * cs : cb + (2.0 * cs - 1.0) - cb * (2.0 * cs - 1.0); }
+float mixed(float cb, float cs) {
+  if (blend == 1) return cb * cs;
+  if (blend == 2) return cb + cs - cb * cs;
+  if (blend == 3) return hardLight(cs, cb);
+  if (blend == 4) return min(cb, cs);
+  if (blend == 5) return max(cb, cs);
+  if (blend == 6) return cb == 0.0 ? 0.0 : cs >= 1.0 ? 1.0 : min(cb / (1.0 - cs), 1.0);
+  if (blend == 7) return cb >= 1.0 ? 1.0 : cs <= 0.0 ? 0.0 : 1.0 - min((1.0 - cb) / cs, 1.0);
+  if (blend == 8) return hardLight(cb, cs);
+  if (blend == 9) {
+    if (cs <= 0.5) return cb - (1.0 - 2.0 * cs) * cb * (1.0 - cb);
+    float g = cb <= 0.25 ? ((16.0 * cb - 12.0) * cb + 4.0) * cb : sqrt(cb);
+    return cb + (2.0 * cs - 1.0) * (g - cb);
+  }
+  if (blend == 10) return abs(cb - cs);
+  if (blend == 11) return cb + cs - 2.0 * cb * cs;
+  return cs;
+}
+vec4 blended(vec4 s, vec4 d) {
+  vec3 cs = s.a > 0.0 ? min(s.rgb / s.a, 1.0) : vec3(0.0);
+  vec3 cb = d.a > 0.0 ? min(d.rgb / d.a, 1.0) : vec3(0.0);
+  vec3 b = vec3(mixed(cb.r, cs.r), mixed(cb.g, cs.g), mixed(cb.b, cs.b));
+  if (blend == 12) b = setLum(setSat(cs, highest(cb) - lowest(cb)), lum(cb));
+  else if (blend == 13) b = setLum(setSat(cb, highest(cs) - lowest(cs)), lum(cb));
+  else if (blend == 14) b = setLum(cs, lum(cb));
+  else if (blend == 15) b = setLum(cb, lum(cs));
+  return vec4(clamp((1.0 - d.a) * s.rgb + (1.0 - s.a) * d.rgb + s.a * d.a * b, 0.0, 1.0), clamp(s.a + d.a - s.a * d.a, 0.0, 1.0));
+}
+
 void main() {
   // The centre of the pixel, rows from the top, as the runtime has it.
   vec2 at = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
@@ -55,16 +105,23 @@ void main() {
     c = texelFetch(ramp, ivec2(int(clamp(t, 0.0, 1.0) * 255.0 + 0.5), row), 0);
   }
   o = c * cover;
+  if (blend != 0) {
+    // (Blended from bytes, as the runtime blends: its color covered in whole numbers with
+    // div255's rounding (exact in floats: whole numbers under 2^24, halved by powers of two),
+    // then straightened; color burn, which divides by it, shows a byte's difference.)
+    vec4 x = floor(c * 255.0 + 0.5) * floor(cover * 255.0 + 0.5) + 128.0;
+    o = blended(floor((x + floor(x / 256.0)) / 256.0) / 255.0, texelFetch(under, ivec2(gl_FragCoord.xy), 0));
+  }
 }`;
 
-const UNIFORMS = ['alpha', 'ramp', 'image', 'size', 'kind', 'color', 'opacity', 'row', 'inv0', 'inv1', 'p0', 'p1', 'imageSize', 'radius'] as const;
+const UNIFORMS = ['alpha', 'ramp', 'image', 'size', 'kind', 'color', 'opacity', 'row', 'inv0', 'inv1', 'p0', 'p1', 'imageSize', 'radius', 'blend', 'under'] as const;
 
 /**
  * Draws frames recorded as streams (`Instance.record`) on a canvas with WebGL2: a fill's
  * coverage is the runtime's, its paint (a color, a gradient's colors, an image) shaded on the
- * GPU and laid over what is there. A frame it cannot draw as the runtime would (a blend mode
- * other than over, a nine-sliced image, more than the GPU holds, its context lost) it leaves
- * for the CPU: `draw` says so.
+ * GPU and laid over what is there (by a blend mode, as the runtime's). A frame it cannot draw
+ * as the runtime would (a nine-sliced image, more than the GPU holds, its context lost) it
+ * leaves for the CPU: `draw` says so.
  */
 export class StreamCompositor {
   readonly gl: WebGL2RenderingContext | null;
@@ -72,6 +129,16 @@ export class StreamCompositor {
   private u = {} as Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>;
   private runs: WebGLBuffer | null = null;
   private textures: WebGLTexture[] = [];
+  /**
+   * What a frame is drawn into (`textures[4]`), then put on the canvas, and of what size; a
+   * blended fill reads a copy of its rows (`textures[3]`).
+   * ponytail: drawn into a texture, not the canvas: a build that copied the rows from the
+   * canvas's own framebuffer hung headless Chrome (SwiftShader) in 4 of about 8 runs, this one
+   * in none of 10 (2026-12-09); draw to the canvas, blending from it, if that is seen to hold
+   * on the browsers it is for.
+   */
+  private target: WebGLFramebuffer | null = null;
+  private targetSize = [0, 0];
   private abort = new AbortController();
 
   constructor(readonly canvas: HTMLCanvasElement | OffscreenCanvas) {
@@ -96,13 +163,14 @@ export class StreamCompositor {
     if (!gl || gl.isContextLost()) return;
     gl.deleteProgram(this.program);
     gl.deleteBuffer(this.runs);
+    gl.deleteFramebuffer(this.target);
     this.textures.forEach((t) => gl.deleteTexture(t));
     this.program = null;
   }
 
-  /** Whether it draws `stream`'s paints as the runtime does: over, and no nine-sliced image (the rest is the GPU's limits). */
+  /** Whether it draws `stream`'s paints as the runtime does: no nine-sliced image (the rest is the GPU's limits). */
   drawable(stream: FrameStream): boolean {
-    return stream.fills.every((f) => f.blend === 0 && !(f.paint.kind === 'image' && f.paint.slice));
+    return stream.fills.every((f) => !(f.paint.kind === 'image' && f.paint.slice));
   }
 
   private setup(): void {
@@ -124,12 +192,15 @@ export class StreamCompositor {
     this.program = program;
     for (const name of UNIFORMS) this.u[name] = gl.getUniformLocation(program, name);
     this.runs = gl.createBuffer();
-    this.textures = [0, 1, 2].map(() => gl.createTexture()!);
+    // (Coverage, ramps, an image, what is under a blended fill, and the frame.)
+    this.textures = [0, 1, 2, 3, 4].map(() => gl.createTexture()!);
+    this.target = gl.createFramebuffer();
+    this.targetSize = [0, 0];
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   }
 
-  /** Put `pixels` (RGBA8, or one byte each) in texture `unit`, `width` across. */
-  private texture(unit: number, width: number, height: number, pixels: Uint8Array, single: boolean, smooth: boolean): void {
+  /** Put `pixels` (RGBA8, or one byte each; none: room for them) in texture `unit`, `width` across. */
+  private texture(unit: number, width: number, height: number, pixels: Uint8Array | null, single: boolean, smooth: boolean): void {
     const gl = this.gl!;
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, this.textures[unit]);
@@ -159,6 +230,20 @@ export class StreamCompositor {
     if (this.canvas.width !== width) this.canvas.width = width;
     if (this.canvas.height !== height) this.canvas.height = height;
     if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height) return false;
+    // (The frame, and a copy of what is under a blended fill, in textures of the canvas's size,
+    // put on a canvas that is not multisampled: a blit into one is refused.)
+    if (width > most || height > most || (gl.getParameter(gl.SAMPLES) as number) > 0) return false;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.target);
+    if (this.targetSize[0] !== width || this.targetSize[1] !== height) {
+      this.texture(3, width, height, null, false, false);
+      this.texture(4, width, height, null, false, false);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.textures[4], 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        return false;
+      }
+      this.targetSize = [width, height];
+    }
     gl.viewport(0, 0, width, height);
     gl.clearColor(...background);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -174,6 +259,7 @@ export class StreamCompositor {
     gl.uniform1i(u.alpha, 0);
     gl.uniform1i(u.ramp, 1);
     gl.uniform1i(u.image, 2);
+    gl.uniform1i(u.under, 3);
     gl.uniform2f(u.size, width, height);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.runs);
     gl.bufferData(gl.ARRAY_BUFFER, stream.runs, gl.STREAM_DRAW);
@@ -181,6 +267,7 @@ export class StreamCompositor {
     gl.vertexAttribDivisor(0, 1);
     for (const fill of stream.fills) {
       const paint = fill.paint;
+      if (fill.end <= fill.first) continue;
       // (An image of no pixels, as on the CPU, paints nothing.)
       if (paint.kind === 'image') {
         const image = stream.images[paint.image];
@@ -207,9 +294,26 @@ export class StreamCompositor {
           gl.uniform1f(u.radius, paint.radius);
         }
       }
+      // A blend mode reads what is there: the rows it is over, copied (the GPU's own blending is over alone).
+      gl.uniform1i(u.blend, fill.blend);
+      if (fill.blend !== 0) {
+        // (A fill's runs go down its rows in order: the band is from its first to its last.)
+        const [top, bottom] = [stream.runs[fill.first * 4], stream.runs[(fill.end - 1) * 4] + 1];
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D, this.textures[3]);
+        gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, height - bottom, 0, height - bottom, width, bottom - top);
+        gl.disable(gl.BLEND);
+      } else {
+        gl.enable(gl.BLEND);
+      }
       gl.vertexAttribIPointer(0, 4, gl.UNSIGNED_INT, 16, fill.first * 16);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, fill.end - fill.first);
     }
+    // The frame onto the canvas.
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.target);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return true;
   }
 }

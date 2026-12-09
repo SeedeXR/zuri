@@ -5,6 +5,33 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 03:48:47 - Session 5 (continued): Milestone 2, the GPU draws blend modes; review fixes
+
+**Done.** `StreamCompositor` draws every blend mode: a frame is drawn into a texture
+(`textures[4]`, a framebuffer, then blitted to the canvas); a fill with a blend mode copies the
+rows it covers (from its first run's to its last's: a fill's runs go down its rows) into
+`textures[3]` and blends in the shader with the runtime's formulas (`blend_px`, `blend_hsl`,
+ported; its source covered in whole numbers with div255's rounding, as the CPU's). `drawable`
+is only "no nine-sliced image" now. `hello` is drawn by the GPU within 2 levels; a scene of all
+16 modes (built in the page) within 2 but color burn, 7 off at a circle's anti-aliased edge (the
+worst pixel's red 55 against 61): not yet found why (todo).
+
+**Reviews.** Ponytail: band from the first and last run, the page's one editor runtime, taken;
+drawing to the canvas without the framebuffer, taken and taken back: that build hung headless
+Chrome in 4 of about 8 runs, the framebuffer's in none of 10 (a `ponytail:` note says so; the
+count is muddled by two runs of a stale build: my GLSL comment had backticks, which ended the
+template string, and the build's failure was hidden by my grep). Code review (high), all taken:
+the framebuffer checked complete and of a size the GPU holds, a multisampled canvas refused (a
+blit into one is refused), a fill with no runs passed over, the test tells the GPU's path from
+the CPU's (it counts the CPU's renders: none for badge and hello, one for the nine-sliced image;
+`resize` first, as `create` drew the first frame), the header and its `ponytail:` note name the
+blend modes as written twice, every blend mode tested; this entry.
+
+**Verified.** `browser.mjs` three times running: the frames as above; a shader that leaves the
+blend out fails it. Untested: a multisampled canvas, an incomplete framebuffer.
+
+---
+
 ## 2026-12-09 03:31:26 - Session 5 (continued): Milestone 2, the player draws with WebGL2 (opt-in); review fixes
 
 **Done.** `PlayerOptions.renderer: 'cpu' | 'webgl2'` (default `cpu`; `<zuri-player renderer>`,

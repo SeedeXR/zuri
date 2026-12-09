@@ -261,10 +261,10 @@ stops and placing, or an image of `images`), opacity and blend; the clip that wa
 coverage; a solid fill's color and a gradient's 256 (`ramps`) are given as they are painted,
 premultiplied, the opacity in. Every build but the lite records one (since 2026-12-09).
 `new StreamCompositor(canvas).draw(stream)` draws one with WebGL2: the coverage is the
-runtime's, the paint shaded on the GPU and laid over what is there by its blending (within a few
-levels of the CPU's pixels: its blending rounds otherwise, and gradients are not dithered). A
-frame with a blend mode other than over, or a nine-sliced image, it does not draw: `draw` gives
-`false`, and the frame is the CPU's (`render`). The player uses it with `renderer: 'webgl2'`.
+runtime's, the paint shaded on the GPU and laid over what is there, by its blend mode as the
+runtime's (within 2 levels of the CPU's pixels: the GPU rounds otherwise, and gradients are not
+dithered; color burn's edges up to 7, not yet explained). A frame with a nine-sliced image, or past what the GPU holds, it does not draw: `draw`
+gives `false`, and the frame is the CPU's (`render`). The player uses it with `renderer: 'webgl2'`.
 
 ## Limits today
 No WebGPU / WebGL vector backend yet; no worker / OffscreenCanvas mode.

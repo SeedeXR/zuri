@@ -948,7 +948,9 @@ fn blend_hsl(cs: [f32; 3], cb: [f32; 3], mode: u32) -> [f32; 3] {
     }
 }
 
-/// W3C blend modes on premultiplied pixels. `mode` > 0 indexes `blendMode`.
+/// W3C blend modes on premultiplied pixels. `mode` > 0 indexes `blendMode`. (The web's GPU
+/// compositor, `packages/web/src/compositor.ts`, blends as this and `blend_hsl` do: a change
+/// here is a change there.)
 fn blend_px(d: &mut [u8], s: [u32; 4], mode: u32) {
     let (sa, da) = (s[3] as f32 / 255.0, d[3] as f32 / 255.0);
     let straight = |p: u8, a: f32| if a > 0.0 { (p as f32 / 255.0 / a).min(1.0) } else { 0.0 };
