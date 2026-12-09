@@ -95,6 +95,39 @@ namespace Zuri
             return new ReadOnlySpan<byte>(bytes, checked((int)length));
         }
 
+        /// <summary>Number of shader assets: the shaders of the file's shader paints (the importer makes a Unity shader of each).</summary>
+        public int ShaderCount
+        {
+            get
+            {
+                int count = (int)ZuriNative.zuri_file_shader_count(Ptr);
+                GC.KeepAlive(this);
+                return count;
+            }
+        }
+
+        /// <summary>The id of shader asset <paramref name="index"/>: a <see cref="ZuriShaderRequest.Asset"/>.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">There is no shader asset at this index.</exception>
+        public uint ShaderId(int index)
+        {
+            uint id = ZuriNative.zuri_file_shader_id(Ptr, unchecked((uint)index));
+            GC.KeepAlive(this);
+            return id != ZuriNative.None ? id : throw new ArgumentOutOfRangeException(nameof(index), index, "The file has no shader asset at this index.");
+        }
+
+        /// <summary>
+        /// The HLSL of the shader asset with this id (from <see cref="ShaderId"/>), as <c>zuri build</c>
+        /// translated it: a fragment entry <c>zuri_fragment</c>, its values a loose
+        /// <c>float4 zuri_values[2]</c> (width, height, time, 0; the paint's p0..p3). Empty for none,
+        /// or for a file built before that form (2026-12-09), which has them in a constant buffer.
+        /// </summary>
+        public string GetShaderHlsl(uint id)
+        {
+            string hlsl = ZuriNative.ReadName(ZuriNative.ShaderHlsl, Ptr, id);
+            GC.KeepAlive(this);
+            return hlsl.Contains("\nfloat4 zuri_values[2];\n") ? hlsl : "";
+        }
+
         /// <summary>Number of audio assets: the sounds that events of this file play. The host decodes and plays them.</summary>
         public int SoundCount
         {

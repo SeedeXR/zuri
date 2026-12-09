@@ -111,6 +111,12 @@ namespace Zuri
         public static extern bool zuri_file_set_script_limits(IntPtr file, uint callMs, uint frameMs, uint memoryMb);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint zuri_file_shader_count(IntPtr file);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint zuri_file_shader_id(IntPtr file, uint index);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern nuint zuri_file_shader_source(IntPtr file, uint asset, uint language, byte* buf, nuint cap);
 
         // ---- instances ----
@@ -376,6 +382,7 @@ namespace Zuri
         public delegate nuint IndexedName(IntPtr handle, uint index, byte* buf, nuint cap);
 
         public static readonly IndexedName ArtboardName = (handle, index, buf, cap) => zuri_file_artboard_name(handle, index, buf, cap);
+        public static readonly IndexedName ShaderHlsl = (handle, asset, buf, cap) => zuri_file_shader_source(handle, asset, 2, buf, cap);
         public static readonly IndexedName AnimationName = (handle, index, buf, cap) => zuri_instance_animation_name(handle, index, buf, cap);
         public static readonly IndexedName StateMachineName = (handle, index, buf, cap) => zuri_instance_state_machine_name(handle, index, buf, cap);
         public static readonly IndexedName DeclaredEventName = (handle, index, buf, cap) => zuri_instance_declared_event_name(handle, index, buf, cap);

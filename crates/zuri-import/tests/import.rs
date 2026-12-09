@@ -4725,7 +4725,8 @@ fn shaders_translate_and_bad_ones_explain_themselves() {
     let shader = zuri_import::translate_shader("fn shade(uv: vec2f) -> vec4f { return vec4f(uv, sin(zuri.time) * zuri.params.x, 1.0); }").unwrap();
     assert!(shader.glsl.starts_with("#version 300 es"), "{}", shader.glsl);
     assert!(shader.glsl.contains("uniform") && shader.glsl.contains("void main()"));
-    assert!(shader.hlsl.contains("zuri_fragment") && shader.hlsl.contains("cbuffer"), "{}", shader.hlsl);
+    // (The engines' HLSL: no constant buffer of its own, the values a loose array.)
+    assert!(shader.hlsl.contains("zuri_fragment") && shader.hlsl.contains("\nfloat4 zuri_values[2];\n") && !shader.hlsl.contains("cbuffer"), "{}", shader.hlsl);
 
     let err = zuri_import::translate_shader("fn shade(uv: vec2f) -> vec4f { return nope; }").unwrap_err().0;
     assert!(err.contains("nope"), "{err}");

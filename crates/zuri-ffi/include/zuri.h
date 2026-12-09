@@ -112,6 +112,10 @@ const uint8_t *zuri_file_sound_bytes(const ZuriFile *file, uint32_t id, size_t *
  * number of samples: 0 for a sound that is no FLAC or does not decode. */
 size_t zuri_file_sound_flac(const ZuriFile *file, uint32_t id, float *out, size_t cap, uint32_t *out_rate, uint32_t *out_channels);
 
+/* Shader assets: how many, and the id of each (UINT32_MAX past the last), for an engine that
+ * makes a shader of each as the file is imported. Not in a build without the stream (the lite wasm). */
+uint32_t zuri_file_shader_count(const ZuriFile *file);
+uint32_t zuri_file_shader_id(const ZuriFile *file, uint32_t index);
 size_t zuri_file_shader_source(const ZuriFile *file, uint32_t asset, uint32_t language, char *buf, size_t cap);
 
 /* ---- instances ---- */

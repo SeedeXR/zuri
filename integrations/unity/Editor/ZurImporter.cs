@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using UnityEditor;
 using UnityEditor.AssetImporters;
 using UnityEngine;
 
@@ -7,9 +8,10 @@ namespace Zuri.Editor
 {
     /// <summary>
     /// Imports <c>.zur</c> files as <see cref="ZuriAsset"/>s, with the first frame of the first
-    /// artboard as the asset's thumbnail.
+    /// artboard as the asset's thumbnail, and a shader made of each shader asset's HLSL (Unity
+    /// compiles none at run time), which the player draws its shader paints with.
     /// </summary>
-    [ScriptedImporter(2, "zur")]
+    [ScriptedImporter(3, "zur")]
     public sealed class ZurImporter : ScriptedImporter
     {
         const int ThumbnailSize = 128;
@@ -23,6 +25,30 @@ namespace Zuri.Editor
                 Texture2D thumbnail = asset.Artboards.Count > 0 ? asset.RenderPreview(ThumbnailSize, ThumbnailSize) : null;
                 ctx.AddObjectToAsset("asset", asset, thumbnail);
                 ctx.SetMainObject(asset);
+                var shaders = new Shader[asset.File.ShaderCount];
+                for (int i = 0; i < shaders.Length; i++)
+                {
+                    uint id = asset.File.ShaderId(i);
+                    string hlsl = asset.File.GetShaderHlsl(id);
+                    if (hlsl.Length == 0)
+                    {
+                        ctx.LogImportWarning("Zuri: shader asset " + id + " of '" + ctx.assetPath + "' has no HLSL Unity takes (a file built before 2026-12-09?): build it again with zuri build. Its paints show their own color.");
+                        continue;
+                    }
+                    // (Named by the asset's GUID: a path may hold a quote. Compiled for the editor's
+                    // graphics API, so that its errors are seen here.)
+                    Shader shader = ShaderUtil.CreateShaderAsset(ctx, ZuriShaderPaints.ShaderLab(hlsl, "Hidden/Zuri/Paint/" + AssetDatabase.AssetPathToGUID(ctx.assetPath) + "/" + id), true);
+                    foreach (ShaderMessage message in ShaderUtil.GetShaderMessages(shader))
+                    {
+                        if (message.severity == UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error)
+                        {
+                            ctx.LogImportWarning("Zuri: shader asset " + id + " of '" + ctx.assetPath + "' does not compile for " + message.platform + ": " + message.message + " (line " + message.line + "). Its paints show their own color.");
+                        }
+                    }
+                    ctx.AddObjectToAsset("shader " + id, shader);
+                    shaders[i] = ShaderUtil.ShaderHasError(shader) ? null : shader;
+                }
+                asset.shaders = shaders;
                 for (int i = 0; i < asset.File.SoundCount; i++)
                 {
                     ReadOnlySpan<byte> sound = asset.File.GetEncodedSound(asset.File.SoundId(i));
@@ -32,9 +58,10 @@ namespace Zuri.Editor
                     }
                 }
             }
-            catch (Exception e) when (e is ZuriException || e is DllNotFoundException)
+            catch (Exception e) when (e is ZuriException || e is DllNotFoundException || e is EntryPointNotFoundException)
             {
-                // DllNotFoundException: the native plugin has not been built for this editor platform.
+                // DllNotFoundException: the native plugin has not been built for this editor platform;
+                // EntryPointNotFoundException: it is older than the package (build it again).
                 ctx.LogImportError("Zuri: cannot import '" + ctx.assetPath + "': " + e.Message);
             }
         }

@@ -32,6 +32,8 @@ int main(int argc, char **argv) {
     ZuriFile *file = zuri_file_load(bytes, (size_t)len);
     CHECK(file);
     free(bytes);
+    /* Its shader assets (none): the first id past the last. */
+    CHECK(zuri_file_shader_count(file) == 0 && zuri_file_shader_id(file, 0) == UINT32_MAX && zuri_file_shader_count(NULL) == 0);
     /* Which scripts run (this file has none): the three choices, and no other; a key, and no NULL. */
     static const uint8_t key[32] = {7};
     CHECK(zuri_file_set_scripts(file, ZURI_SCRIPTS_SIGNED) && zuri_file_set_scripts(file, ZURI_SCRIPTS_OFF) && !zuri_file_set_scripts(file, 3));

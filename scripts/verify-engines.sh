@@ -75,7 +75,7 @@ EOF
     done
     # Every PlayMode test ran: one going missing (a module dropped from the manifest above,
     # a define that stopped resolving) must not pass as "all of the rest passed".
-    grep -q 'total="10"' <<<"$run" || fail "expected 10 PlayMode tests; see $project/PlayMode-Linear.xml (update this number when adding one)"
+    grep -q 'total="12"' <<<"$run" || fail "expected 12 PlayMode tests; see $project/PlayMode-Linear.xml (update this number when adding one)"
 }
 
 unreal() {

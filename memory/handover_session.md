@@ -5,6 +5,44 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 21:22:32 - Session 5 (continued): shader paints in Unity
+
+**Done.**
+- `zuri build`'s HLSL is the engines' now: the values a loose `float4 zuri_values[2]` (width,
+  height, time, 0; p0..p3), copied into `zuri` at the entry (`shader.rs`: a second naga pass with
+  `HLSL_PRELUDE`), no cbuffer (Unity's Metal refused a struct in one; glslang a block named as its
+  member). GLSL unchanged. A file built before has the old HLSL: Unity's import says to rebuild.
+- C ABI: `zuri_file_shader_count` / `zuri_file_shader_id` (feature `stream`, not the lite), in
+  `zuri.h` and `smoke.c`. Not in the web wrapper (it compiles GLSL from requests at run time, no
+  import step; the lite has none): declined on review. Unreal's comes with its shader paints.
+- Unity: the importer (version 3) makes a Shader of each shader asset (`ZuriShaderPaints.ShaderLab`:
+  a full-screen triangle, pass 0 straight, pass 1 premultiplied; named by the asset's GUID;
+  compiled for the editor's API, one with errors left out and warned of). `ZuriShaderPaints` draws
+  the requests into UNorm RenderTextures: for the CPU read back (`CommandBuffer.RequestAsyncReadback`,
+  a frame late, the paint's gray first), for **Gpu** kept there (`SetShaderDrawn`, re-record where
+  one is made anew, `ZuriCompositor.Draw`'s `shaders`, which refuses a missing or wrongly sized one).
+  `ZuriFile.ShaderCount/ShaderId/GetShaderHlsl`, `ZuriInstance.ShaderRequestCount/GetShaderRequest/
+  SetShaderTexture/SetShaderDrawn`, `ZuriShaderRequest`.
+
+**Verified.** `verify-engines.sh unity`: EditMode 29, PlayMode 12/12 Gamma and Linear (Metal):
+`Player_DrawsShaderPaintsReadBackForTheCpu`, `Player_DrawsShaderPaintsOnTheGpu` (fixture
+`Tests~/Fixtures/shader.json`: quarters by uv, blue from p0, within 2). Mutations: the compositor
+binding the paint's texture off, and the readback's hand-off off: each test failed (128 gray).
+
+**Reviews.** Ponytail: readbacks queued in the command buffer, `SetShaders` gone (an internal
+field), Dispose's clears and the HLSL form's run-time check gone (the import test holds it), a
+misplaced summary: all done. Code review: `AsReadOnlySpan` (not in Unity 2021.3, the minimum): a
+pointer span; compile errors unseen (no variants compiled): compiled for the editor's API, a shader
+with errors not used; async compilation drawing nothing: off for the paints' buffer, a new texture
+cleared; no async readback: the paint's color, no draw; a texture of another size: `Draw` false; an
+older native plugin: the import's error; a quote in the path: the GUID: all fixed. The web wrapper:
+declined (above).
+
+**Next.** Unreal's shader paints: no run-time shader compiling either; a material or a global
+shader per asset made at import is the question.
+
+---
+
 ## 2026-12-09 21:02:37 - Session 5 (continued): the engines' other graphics APIs, planned and compiled
 
 **Asked.** The owner: write down the abstract implementation for D3D, Vulkan and OpenGL in the

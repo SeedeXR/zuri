@@ -1,0 +1,18 @@
+{
+  "zuri": 1,
+  "children": [
+    {
+      "type": "ShaderAsset", "name": "quarters",
+      "wgsl": "fn shade(uv: vec2f) -> vec4f {\n    return vec4f(select(0.0, 1.0, uv.x < 0.5), select(0.0, 1.0, uv.y < 0.5), zuri.params.x, 1.0);\n}\n"
+    },
+    {
+      "type": "Artboard", "name": "Shader", "width": 64, "height": 64,
+      "children": [
+        { "type": "Shape", "name": "square", "x": 32, "y": 32, "children": [
+          { "type": "Rectangle", "width": 64, "height": 64 },
+          { "type": "Fill", "color": "#808080", "children": [
+            { "type": "ShaderPaint", "asset": "quarters", "p0": 0.25 } ] } ] }
+      ]
+    }
+  ]
+}

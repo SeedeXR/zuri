@@ -7,7 +7,8 @@
 //! ```
 //! with `zuri.time` (seconds), `zuri.resolution` (pixels) and `zuri.params` (the paint's
 //! p0..p3) in scope. `zuri build` wraps it into a fragment shader, validates it with naga
-//! and stores GLSL ES 3.00 (WebGL2) and HLSL translations next to the source.
+//! and stores GLSL ES 3.00 (WebGL2) and HLSL (the engines': `HLSL_PRELUDE`) translations next
+//! to the source.
 
 use naga::back::{glsl, hlsl};
 use naga::valid::{Capabilities, ValidationFlags, Validator};
@@ -18,6 +19,13 @@ const PRELUDE: &str =
     "struct Zuri {\n    resolution: vec2f,\n    time: f32,\n    _pad: f32,\n    params: vec4f,\n}\n@group(0) @binding(0) var<uniform> zuri: Zuri;\n";
 const ENTRY: &str =
     "\n@fragment\nfn zuri_fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {\n    return shade(position.xy / zuri.resolution);\n}\n";
+
+/// The engines' (HLSL's) form of the same: Unity's Metal compiler refuses a struct in a constant
+/// buffer, and glslang (Vulkan) a block named as its member, so the values are an array, a loose
+/// global (`float4 zuri_values[2]`: resolution, time, 0; params), copied into `zuri` at the entry.
+const HLSL_PRELUDE: &str = "struct Zuri {\n    resolution: vec2f,\n    time: f32,\n    _pad: f32,\n    params: vec4f,\n}\n@group(0) @binding(0) var<uniform> zuri_values: array<vec4f, 2>;\nvar<private> zuri: Zuri;\n";
+const HLSL_ENTRY: &str = "\n@fragment\nfn zuri_fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {\n    zuri = Zuri(zuri_values[0].xy, zuri_values[0].z, 0.0, zuri_values[1]);\n    return shade(position.xy / zuri.resolution);\n}\n";
+const HLSL_BLOCK: &str = "cbuffer zuri_values : register(b0) { float4 zuri_values[2]; }";
 
 #[derive(Debug, Clone)]
 pub struct Shader {
@@ -35,13 +43,18 @@ pub fn translate_shader(wgsl: &str) -> Result<Shader> {
 
     let glsl_out = to_glsl(&module, &info, naga::ShaderStage::Fragment, "zuri_fragment").map_err(|e| Error(format!("shader {e}")))?;
 
+    let full = format!("{HLSL_PRELUDE}{wgsl}{HLSL_ENTRY}");
+    let module = naga::front::wgsl::parse_str(&full).map_err(|e| Error(format!("shader does not parse:\n{}", e.emit_to_string(&full))))?;
+    let info = Validator::new(ValidationFlags::all(), Capabilities::empty())
+        .validate(&module)
+        .map_err(|e| Error(format!("shader is not valid:\n{}", e.emit_to_string(&full))))?;
     let mut hlsl_out = String::new();
     let pipeline = hlsl::PipelineOptions { entry_point: Some((naga::ShaderStage::Fragment, "zuri_fragment".into())) };
     hlsl::Writer::new(&mut hlsl_out, &hlsl::Options::default(), &pipeline)
         .write(&module, &info, None)
         .map_err(|e| Error(format!("shader cannot be translated to HLSL: {e}")))?;
-
-    Ok(Shader { glsl: glsl_out, hlsl: hlsl_out })
+    // (`import.rs: shaders_translate_and_bad_ones_explain_themselves` holds that naga writes it so.)
+    Ok(Shader { glsl: glsl_out, hlsl: hlsl_out.replace(HLSL_BLOCK, "float4 zuri_values[2];") })
 }
 
 /// The compositor's shader (`compositor.wgsl`: draws a recorded frame, `raster::Stream`, on a

@@ -5,6 +5,9 @@ using System.Runtime.InteropServices;
 using UnityEngine;
 using UnityEngine.Networking;
 
+// (The importer gives an asset the shaders it made of the file's.)
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Zuri.Editor")]
+
 namespace Zuri
 {
     /// <summary>What a <see cref="ZuriAsset"/> knows about one artboard without loading it.</summary>
@@ -43,6 +46,8 @@ namespace Zuri
 
         [SerializeField, HideInInspector] byte[] bytes = Array.Empty<byte>();
         [SerializeField] ZuriArtboardInfo[] artboards = Array.Empty<ZuriArtboardInfo>();
+        // The importer's shader of each shader asset, in the file's order (ZuriFile.ShaderId): null where none was made.
+        [SerializeField, HideInInspector] internal Shader[] shaders = Array.Empty<Shader>();
 
         [SerializeField, Tooltip("Which of the file's scripts run: none, those from source, or only those signed by a trusted key.")]
         ZuriScripts scripts = ZuriScripts.Source;
@@ -307,6 +312,20 @@ namespace Zuri
                 }
             }
             _sounds.Clear();
+        }
+
+        /// <summary>The shader the importer made of shader asset <paramref name="id"/>, or null: none, or one this GPU does not run.</summary>
+        internal Shader ShaderOf(uint id)
+        {
+            ZuriFile file = File;
+            for (int i = 0; i < shaders.Length && i < file.ShaderCount; i++)
+            {
+                if (file.ShaderId(i) == id)
+                {
+                    return shaders[i] != null && shaders[i].isSupported ? shaders[i] : null;
+                }
+            }
+            return null;
         }
 
         /// <summary>Destroys a Unity object the right way for play mode and edit mode.</summary>

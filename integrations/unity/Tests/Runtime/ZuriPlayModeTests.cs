@@ -127,6 +127,54 @@ namespace Zuri.Tests
             Assert.LessOrEqual(most, 2, $"the GPU player's texture ({drawn.graphicsFormat}, {QualitySettings.activeColorSpace}) holds the CPU's bytes within 2 levels");
         }
 
+        // Tests~/Fixtures/shader.json: a shader paint over the whole artboard, red on its left half,
+        // green on its top half, blue its p0 (0.25), drawn by the shader the importer made of its HLSL.
+        // Read back for the CPU's frame, a frame late: the paint's own gray before.
+        [Test]
+        public void Player_DrawsShaderPaintsReadBackForTheCpu()
+        {
+            var player = Make<ZuriPlayer>("Shader");
+            player.Asset = Load("shader.zur");
+            var texture = player.Texture as Texture2D;
+            Assert.IsNotNull(texture, "the CPU draws into a Texture2D");
+            AssertQuarters(texture.GetRawTextureData<byte>().ToArray(), texture.width, texture.height, "before the readback", gray: true);
+            AsyncGPUReadback.WaitAllRequests();
+            player.Tick(0f);
+            AssertQuarters(texture.GetRawTextureData<byte>().ToArray(), texture.width, texture.height, "once read back", gray: false);
+        }
+
+        [Test]
+        public void Player_DrawsShaderPaintsOnTheGpu()
+        {
+            Assume.That(ZuriCompositor.Supported, "a GPU the compositor draws with");
+            var player = Make<ZuriPlayer>("Shader");
+            var serialized = new UnityEditor.SerializedObject(player);
+            serialized.FindProperty("gpu").boolValue = true;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            player.Asset = Load("shader.zur");
+            var drawn = player.Texture as RenderTexture;
+            Assert.IsNotNull(drawn, "the player draws into a RenderTexture");
+            Assert.IsFalse(DrewOnTheCpu(player), "the GPU drew it, not the CPU in its place");
+            var read = AsyncGPUReadback.Request(drawn);
+            read.WaitForCompletion();
+            Assert.IsFalse(read.hasError);
+            AssertQuarters(read.GetData<byte>().ToArray(), drawn.width, drawn.height, "in the first frame", gray: false);
+        }
+
+        // Each quarter's middle, its rows from the top: (red, green) by quarter, blue 0.25, opaque.
+        static void AssertQuarters(byte[] rgba, int width, int height, string when, bool gray)
+        {
+            foreach ((int x, int y) in new[] { (1, 1), (3, 1), (1, 3), (3, 3) })
+            {
+                int at = (y * height / 4 * width + x * width / 4) * 4;
+                var want = gray ? new[] { 0x80, 0x80, 0x80, 255 } : new[] { x == 1 ? 255 : 0, y == 1 ? 255 : 0, 64, 255 };
+                for (int c = 0; c < 4; c++)
+                {
+                    Assert.LessOrEqual(Mathf.Abs(rgba[at + c] - want[c]), 2, $"{when}: channel {c} at quarter ({x}, {y}) of {width} x {height}: {rgba[at]} {rgba[at + 1]} {rgba[at + 2]} {rgba[at + 3]}");
+                }
+            }
+        }
+
         [UnityTest]
         public IEnumerator RawImage_ShowsTheArtboardsColors()
         {

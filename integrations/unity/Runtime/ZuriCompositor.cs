@@ -38,7 +38,7 @@ namespace Zuri
         readonly CommandBuffer _commands = new CommandBuffer { name = "Zuri" };
         readonly MaterialPropertyBlock _properties = new MaterialPropertyBlock();
         readonly List<Texture2D> _images = new List<Texture2D>();
-        readonly List<(int w, int h, bool shader)> _sizes = new List<(int, int, bool)>();
+        readonly List<(int w, int h, uint shader)> _sizes = new List<(int, int, uint)>();
         Texture2D _alpha, _ramps, _runs;
         RenderTexture _under, _frame;
         GraphicsBuffer _paints;
@@ -75,9 +75,11 @@ namespace Zuri
         /// (premultiplied, its values the bytes / 255), premultiplied or, with
         /// <paramref name="straight"/>, straight. False, and nothing drawn, where it cannot draw it as
         /// the runtime would: a GPU it does not draw on, a target of another format or multisampled,
-        /// a stream of another size, or past what the GPU holds.
+        /// a stream of another size, or past what the GPU holds, or a shader paint drawn on the GPU
+        /// (<see cref="ZuriInstance.SetShaderDrawn"/>) that is not in <paramref name="shaders"/>: its
+        /// texture by ShaderPaint, premultiplied, of the size its request asked.
         /// </summary>
-        public bool Draw(ReadOnlySpan<byte> stream, RenderTexture target, Color background = default, bool straight = false)
+        public bool Draw(ReadOnlySpan<byte> stream, RenderTexture target, Color background = default, bool straight = false, IReadOnlyDictionary<uint, RenderTexture> shaders = null)
         {
             ReadOnlySpan<uint> u = MemoryMarshal.Cast<byte, uint>(stream);
             ReadOnlySpan<float> f = MemoryMarshal.Cast<byte, float>(stream);
@@ -128,15 +130,15 @@ namespace Zuri
             Upload(ref _alpha, 2048, rows, GraphicsFormat.R8_UNorm, stream, alphaAt, alphaBytes);
             Upload(ref _ramps, 512, Math.Max(1, gradients), GraphicsFormat.R8G8B8A8_UNorm, stream, rampsAt, gradients * 2048);
             Upload(ref _runs, 2048, lines, GraphicsFormat.R8G8B8A8_UNorm, stream, runsAt * 4, runs * 16);
-            // (Each image's size, and whether it is a shader paint drawn on the GPU: no pixels.)
-            List<(int w, int h, bool shader)> sizes = _sizes;
+            // (Each image's size, and the ShaderPaint + 1 of one drawn on the GPU: no pixels.)
+            List<(int w, int h, uint shader)> sizes = _sizes;
             sizes.Clear();
             int at = imagesAt;
             for (int k = 0; k < images; k++)
             {
                 int w = (int)u[at / 4], h = (int)u[at / 4 + 1];
-                bool shader = u[at / 4 + 2] != 0;
-                int size = shader ? 0 : w * h * 4;
+                uint shader = u[at / 4 + 2];
+                int size = shader != 0 ? 0 : w * h * 4;
                 sizes.Add((w, h, shader));
                 if (w > most || h > most)
                 {
@@ -145,6 +147,15 @@ namespace Zuri
                 if (_images.Count <= k)
                 {
                     _images.Add(null);
+                }
+                if (shader != 0)
+                {
+                    if (shaders == null || !shaders.TryGetValue(shader - 1, out RenderTexture shaded) || shaded.width != w || shaded.height != h)
+                    {
+                        return false;
+                    }
+                    at += 12;
+                    continue;
                 }
                 Texture2D image = _images[k];
                 Upload(ref image, Math.Max(w, 1), Math.Max(h, 1), GraphicsFormat.R8G8B8A8_UNorm, stream, at + 12, size);
@@ -226,14 +237,13 @@ namespace Zuri
                 }
                 if (u[w] == 3)
                 {
-                    // (An image of no pixels paints nothing, as on the CPU; nor a shader paint, which
-                    // this does not draw yet.)
+                    // (An image of no pixels paints nothing, as on the CPU; a shader paint is its texture.)
                     int image = (int)u[w + 6];
-                    if (image >= images || sizes[image].w * sizes[image].h == 0 || sizes[image].shader)
+                    if (image >= images || sizes[image].w * sizes[image].h == 0)
                     {
                         continue;
                     }
-                    _properties.SetTexture(ImageId, _images[image]);
+                    _properties.SetTexture(ImageId, sizes[image].shader != 0 ? shaders[sizes[image].shader - 1] : _images[image]);
                 }
                 _properties.SetConstantBuffer(PaintId, _paints, k * stride, PaintBytes);
                 // A blend mode reads what is there: a copy of it (the GPU's own blending is over alone).

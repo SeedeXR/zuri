@@ -9,6 +9,7 @@ All notable changes to this package are documented here. The format follows
 ### Added
 
 - `ZuriCompositor`: draws a frame recorded as a stream (`ZuriInstance.Record`) into a `RenderTexture` on the GPU, with the runtime's own shader (`Resources/ZuriCompositor.shader`), within 2 levels of the CPU's `Render`; premultiplied or straight, into a UNorm or sRGB target. Metal for now.
+- Shader paints: the importer makes a Unity shader of each shader asset's HLSL (`ZuriFile.ShaderCount`, `ShaderId`, `GetShaderHlsl`), and the player draws them: read back for the CPU's frame, a frame late, or into textures the GPU's compositor reads (`ZuriCompositor.Draw`'s `shaders`). `ZuriInstance.ShaderRequestCount`, `GetShaderRequest`, `SetShaderTexture`, `SetShaderDrawn` for drawing them yourself. Needs files built with `zuri build` since 2026-12-09 (their HLSL has its values as a loose array).
 - `ZuriPlayer`'s **Gpu**: draws on the GPU where `ZuriCompositor.Supported` (a `RenderTexture`, sRGB in a Linear project); the CPU elsewhere.
 - An event's sound at its `pitch`, over and over (`loop`), or stopped by an event that `stops` it: `ZuriInstance.GetEventSoundHow`; what plays over and over stops while `Muted` (the Inspector's box too) and plays again when unmuted.
 - FLAC sounds, decoded at once by Zuri's library (`ZuriFile.TryDecodeFlac`).

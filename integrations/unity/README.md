@@ -196,9 +196,12 @@ pixel seen through, at a soft edge, is its premultiplied color divided by its al
 alpha makes a level more than a level). A frame the GPU cannot draw (past what it holds), the
 CPU draws, put on the texture as it is. Its shader is built for Metal alone so far: on D3D,
 Vulkan and OpenGL (not tried yet) `ZuriCompositor.Supported` is false and the CPU draws.
-Shader paints are not drawn on the GPU yet (their color). To draw a frame yourself:
+Shader paints are drawn there too, each into a texture of its own that the compositor reads
+(no readback). To draw a frame yourself:
 `compositor.Draw(instance.Record(width, height), renderTexture, background, straight)`, into a
-`RenderTexture` of 8 bits a channel (UNorm or sRGB: it holds the runtime's bytes either way).
+`RenderTexture` of 8 bits a channel (UNorm or sRGB: it holds the runtime's bytes either way); a
+frame with shader paints you said you draw (`instance.SetShaderDrawn`) takes their textures as
+`Draw`'s `shaders`.
 
 ## Pointer input
 
@@ -413,7 +416,12 @@ an error instead of playing.
 - **CPU rendering.** Every changed frame is rasterized on the CPU and uploaded. Large textures
   that animate continuously are expensive; settle-skipping only helps while nothing moves. (A
   player can draw on the GPU instead, on Metal so far: see [The texture](#the-texture).)
-- **Shader paints are not supported in Unity yet.** They fall back to the paint's color.
+- **Shader paints** (a fragment shader in WGSL, see `docs/user/shaders.md`): the importer makes
+  a Unity shader of each one's HLSL, and the player draws it. With the CPU it is read back, so
+  it shows a frame or so late (the paint's own color first); on the GPU (**Gpu**) it is in the
+  same frame. A file built before 2026-12-09 has HLSL Unity does not take: build it again (the
+  import says so), else its paints show their color. The import compiles it for the editor's
+  graphics API: one that does not compile shows its color (the import warns).
 - **Images**: Unity decodes PNG and JPEG. WebP image assets are skipped with a warning.
 - **Pointer release outside the artboard**: listeners without a target only fire inside the
   artboard, so an artboard that clears its "pressed" state on `up` can stay pressed when the

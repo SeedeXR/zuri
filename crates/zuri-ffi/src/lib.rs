@@ -294,6 +294,21 @@ pub unsafe extern "C" fn zuri_file_set_image(file: *const ZuriFile, id: u32, wid
     })
 }
 
+/// Number of shader assets (an engine makes a shader of each as the file is imported). Not in a
+/// build without the stream (the lite wasm).
+#[cfg(feature = "stream")]
+#[no_mangle]
+pub unsafe extern "C" fn zuri_file_shader_count(file: *const ZuriFile) -> u32 {
+    file.as_ref().map_or(0, |f| f.0.roots_of(t::SHADER_ASSET).len() as u32)
+}
+
+/// Id of the `index`-th shader asset (as a request's `asset`), or `UINT32_MAX`.
+#[cfg(feature = "stream")]
+#[no_mangle]
+pub unsafe extern "C" fn zuri_file_shader_id(file: *const ZuriFile, index: u32) -> u32 {
+    file.as_ref().and_then(|f| f.0.roots_of(t::SHADER_ASSET).get(index as usize).copied()).unwrap_or(u32::MAX)
+}
+
 /// Source of a shader asset. `language`: 0 = WGSL, 1 = GLSL ES 3.00, 2 = HLSL.
 #[no_mangle]
 pub unsafe extern "C" fn zuri_file_shader_source(file: *const ZuriFile, asset: u32, language: u32, buf: *mut u8, cap: usize) -> usize {

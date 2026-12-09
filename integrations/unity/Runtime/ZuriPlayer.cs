@@ -98,6 +98,7 @@ namespace Zuri
         ZuriInstance _instance;
         Texture _texture;
         ZuriCompositor _compositor;
+        ZuriShaderPaints _shaders;
 
         /// <summary>The asset being played. Setting it restarts playback.</summary>
         public ZuriAsset Asset
@@ -247,6 +248,7 @@ namespace Zuri
                 return;
             }
             StartPlayback();
+            _shaders = new ZuriShaderPaints(asset);
 
             int width = TargetSize(resolution.x, _instance.Width);
             int height = TargetSize(resolution.y, _instance.Height);
@@ -617,7 +619,14 @@ namespace Zuri
                 {
                     drawn.Create();
                 }
-                if (_compositor.Draw(_instance.RecordInPlace(drawn.width, drawn.height, fit, alignment), drawn, behind, !premultipliedAlpha))
+                ReadOnlySpan<byte> stream = _instance.RecordInPlace(drawn.width, drawn.height, fit, alignment);
+                // (Its shader paints drawn on the GPU, as the frame saw them; one whose texture is
+                // made anew the frame has in its own color: recorded again.)
+                if (_shaders.Draw(_instance, true))
+                {
+                    stream = _instance.RecordInPlace(drawn.width, drawn.height, fit, alignment);
+                }
+                if (_compositor.Draw(stream, drawn, behind, !premultipliedAlpha, _shaders.Textures))
                 {
                     return;
                 }
@@ -641,6 +650,8 @@ namespace Zuri
                 return;
             }
             RenderInto((Texture2D)_texture);
+            // (Its shader paints, as the render saw them, read back: shown from a later render on.)
+            _shaders.Draw(_instance, false);
         }
 
         unsafe void RenderInto(Texture2D texture)
@@ -665,6 +676,8 @@ namespace Zuri
             _instance = null;
             _compositor?.Dispose();
             _compositor = null;
+            _shaders?.Dispose();
+            _shaders = null;
             _unshown = false;
             if (_cpuFrame != null)
             {

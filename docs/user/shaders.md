@@ -35,7 +35,10 @@ properties to control a shader from your app.
 
 `zuri build` wraps `shade` in a fragment shader, validates it with naga, and stores GLSL
 ES 3.00 and HLSL translations in the file next to the WGSL. A shader that does not compile
-fails the build with the compiler's message and the offending line.
+fails the build with the compiler's message and the offending line. The HLSL is the engines':
+the values a loose `float4 zuri_values[2]` (width, height, time, 0; then `p0`..`p3`), no
+constant buffer of its own, so that each engine's compilers take it (since 2026-12-09: a file
+built before has them in a constant buffer, which Unity does not take: build it again).
 
 ## How it runs
 
@@ -48,7 +51,8 @@ any other paint.
 |---|---|
 | Web (`ZuriPlayer`, `ShaderHost`) | Done: drawn with WebGL2 from the embedded GLSL; with `renderer: 'webgl2'` in place, in the frame's own context, no pixels read back |
 | CLI (`zuri render`) | Falls back to the paint's `color` |
-| Unity, Unreal | Fall back to the paint's `color` (HLSL is in the file; hosts are planned) |
+| Unity | Done: the importer makes a shader of each one's HLSL; the player draws it, read back for the CPU (a frame late) or, with **Gpu**, in place |
+| Unreal | Falls back to the paint's `color` (HLSL is in the file; planned) |
 
 Always give the `Fill` / `Stroke` a `color`: it is what shows where no GPU is available,
 and for the first frame before the first shader texture arrives.

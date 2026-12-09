@@ -110,6 +110,25 @@ namespace Zuri
         public string[] Options;
     }
 
+    /// <summary>A shader paint the last render or record saw: the host draws it (see <see cref="ZuriInstance.GetShaderRequest"/>).</summary>
+    public struct ZuriShaderRequest
+    {
+        /// <summary>The ShaderPaint: pass it back to <see cref="ZuriInstance.SetShaderTexture"/> or <see cref="ZuriInstance.SetShaderDrawn"/>.</summary>
+        public uint Paint;
+
+        /// <summary>The shader asset it draws with (<see cref="ZuriFile.ShaderId"/>).</summary>
+        public uint Asset;
+
+        /// <summary>The size to draw it at, in pixels.</summary>
+        public int Width, Height;
+
+        /// <summary>The paint's p0..p3.</summary>
+        public float P0, P1, P2, P3;
+
+        /// <summary>Seconds since the instance started.</summary>
+        public float Time;
+    }
+
     /// <summary>
     /// A playing artboard: animation or state-machine playback, view-model properties,
     /// pointer input, events and CPU rendering to RGBA8 pixels.
@@ -806,6 +825,61 @@ namespace Zuri
             {
                 throw ZuriException.FromLastError("Could not render");
             }
+        }
+
+        /// <summary>How many shader paints the last render or record saw.</summary>
+        public int ShaderRequestCount
+        {
+            get
+            {
+                int count = (int)ZuriNative.zuri_instance_shader_request_count(Ptr);
+                GC.KeepAlive(this);
+                return count;
+            }
+        }
+
+        /// <summary>Shader paint <paramref name="index"/> of those the last render or record saw.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">There is no request at this index.</exception>
+        public ZuriShaderRequest GetShaderRequest(int index)
+        {
+            ZuriNative.ShaderRequest r;
+            bool ok = ZuriNative.zuri_instance_shader_request(Ptr, unchecked((uint)index), &r);
+            GC.KeepAlive(this);
+            if (!ok)
+            {
+                throw new ArgumentOutOfRangeException(nameof(index), index, "There is no shader request at this index.");
+            }
+            return new ZuriShaderRequest { Paint = r.Paint, Asset = r.Asset, Width = (int)r.Width, Height = (int)r.Height, P0 = r.Params[0], P1 = r.Params[1], P2 = r.Params[2], P3 = r.Params[3], Time = r.Time };
+        }
+
+        /// <summary>
+        /// The pixels of a shader paint (straight alpha RGBA8, rows top to bottom), used from the next
+        /// render on. False for a size of 0 or bytes not of that size.
+        /// </summary>
+        public bool SetShaderTexture(uint paint, int width, int height, ReadOnlySpan<byte> rgba)
+        {
+            if (width <= 0 || height <= 0 || rgba.Length != width * height * 4)
+            {
+                return false;
+            }
+            bool ok;
+            fixed (byte* pixels = rgba)
+            {
+                ok = ZuriNative.zuri_instance_set_shader_texture(Ptr, paint, (uint)width, (uint)height, pixels);
+            }
+            GC.KeepAlive(this);
+            return ok;
+        }
+
+        /// <summary>
+        /// Says the host draws a shader paint on the GPU itself, at that size: a recorded frame then
+        /// has it as an image of no pixels, which a compositor fills (<see cref="ZuriCompositor.Draw"/>).
+        /// </summary>
+        public bool SetShaderDrawn(uint paint, int width, int height)
+        {
+            bool ok = ZuriNative.zuri_instance_set_shader_drawn(Ptr, paint, (uint)Math.Max(width, 0), (uint)Math.Max(height, 0));
+            GC.KeepAlive(this);
+            return ok;
         }
 
         /// <summary>
