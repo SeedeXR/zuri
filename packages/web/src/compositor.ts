@@ -112,15 +112,12 @@ export class StreamCompositor {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   }
 
-  /** Put `pixels` (RGBA8, one byte each, RGBA16UI where 16 bits, RGBA32UI where 32; none: room for them) in texture `unit`, `width` across. */
-  private texture(unit: number, width: number, height: number, pixels: Uint8Array | Uint16Array | Uint32Array | null, single: boolean): void {
+  /** Put `pixels` (RGBA8, or one byte each; none: room for them) in texture `unit`, `width` across. */
+  private texture(unit: number, width: number, height: number, pixels: Uint8Array | null, single: boolean): void {
     const gl = this.gl!;
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, this.textures[unit]);
-    // (16 bits a channel are whole numbers, as the ramps are: read by texelFetch, unfiltered.)
-    if (pixels instanceof Uint16Array) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16UI, width, height, 0, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, pixels);
-    else if (pixels instanceof Uint32Array) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, width, height, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, pixels);
-    else gl.texImage2D(gl.TEXTURE_2D, 0, single ? gl.R8 : gl.RGBA8, width, height, 0, single ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.texImage2D(gl.TEXTURE_2D, 0, single ? gl.R8 : gl.RGBA8, width, height, 0, single ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, pixels);
     // (Each read a pixel at a time, the shader sampling as the CPU does.)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -142,7 +139,7 @@ export class StreamCompositor {
     const most = this.largest;
     const rows = Math.max(1, Math.ceil(stream.alpha.length / 2048));
     const ramps = Math.max(1, stream.ramps.length / 1024);
-    const lines = Math.max(1, Math.ceil(stream.runs.length / 4 / 2048));
+    const lines = Math.max(1, Math.ceil(stream.runs.length / 4 / 512));
     if (rows > most || ramps > most || lines > most || stream.images.some((i) => i.width > most || i.height > most)) return false;
     const { width, height } = stream;
     if (this.canvas.width !== width) this.canvas.width = width;
@@ -168,17 +165,21 @@ export class StreamCompositor {
     gl.useProgram(this.program);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    // (The coverage bytes 2048 a row; the ramps a gradient's a row; the runs 2048 a row.)
+    // (The coverage bytes 2048 a row; the ramps a gradient's a row, its 16-bit words as bytes;
+    // the runs 512 a row, their words as bytes: the shader puts the bytes together.)
     const alpha = new Uint8Array(rows * 2048);
     alpha.set(stream.alpha);
     this.texture(0, 2048, rows, alpha, true);
-    this.texture(1, 256, ramps, stream.ramps.length ? stream.ramps : new Uint16Array(1024), false);
-    const runs = new Uint32Array(lines * 2048 * 4);
+    const ramp = stream.ramps.length ? new Uint8Array(stream.ramps.buffer, stream.ramps.byteOffset, stream.ramps.byteLength) : new Uint8Array(2048);
+    this.texture(1, 512, ramps, ramp, false);
+    const runs = new Uint32Array(lines * 512 * 4);
     runs.set(stream.runs);
-    this.texture(4, 2048, lines, runs, false);
-    // (Its place: the shader's Paint. The frame's size, its rows from the bottom as GL's.)
+    this.texture(4, 2048, lines, new Uint8Array(runs.buffer), false);
+    // (Its place: the shader's Paint. The frame's size, its rows from the bottom as GL's, its
+    // top at clip space's.)
     const [f, i] = [new Float32Array(this.paint), new Int32Array(this.paint)];
     f.set([width, height, 0]);
+    f[35] = 1;
     gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.params);
     for (const fill of stream.fills) {
       const paint = fill.paint;

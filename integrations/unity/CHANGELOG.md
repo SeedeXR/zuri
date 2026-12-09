@@ -8,6 +8,7 @@ All notable changes to this package are documented here. The format follows
 
 ### Added
 
+- `ZuriCompositor`: draws a frame recorded as a stream (`ZuriInstance.Record`) into a `RenderTexture` on the GPU, with the runtime's own shader (`Resources/ZuriCompositor.shader`), within 2 levels of the CPU's `Render`. Not used by `ZuriPlayer` yet.
 - An event's sound at its `pitch`, over and over (`loop`), or stopped by an event that `stops` it: `ZuriInstance.GetEventSoundHow`; what plays over and over stops while `Muted` (the Inspector's box too) and plays again when unmuted.
 - FLAC sounds, decoded at once by Zuri's library (`ZuriFile.TryDecodeFlac`).
 - Sounds in MP3 and Ogg Vorbis, decoded by Unity in the background (`ZuriAsset.PrepareSounds`, which a player calls as it starts in play mode; `ZuriWav.Compressed`). The package now depends on `com.unity.modules.unitywebrequestaudio`.

@@ -133,8 +133,16 @@ pipelines come for free. The plan, in order:
    strip stream and HLSL versions of the same shaders. Begun 2026-12-09: the compositor's
    shader is written once, in WGSL (`crates/zuri-import/src/compositor.wgsl`), and each host's
    is what naga makes of it: the web's GLSL (`packages/web/src/compositor-shaders.ts`, checked
-   by `zuri-import/tests/compositor.rs`; `ZURI_BLESS=1` writes it). The engines' HLSL next: no
-   host keeps a copy of its own of where a paint is or of the blend modes.
+   by `zuri-import/tests/compositor.rs`; `ZURI_BLESS=1` writes it), and Unity's
+   (`integrations/unity/Runtime/Resources/ZuriCompositor.shader`, naga's HLSL in a ShaderLab
+   wrapper, compiled with DXC: Unity's older compiler makes no Metal of a constant buffer holding
+   a struct). To be HLSL every engine compiles, the shader takes no sampler (naga 30's HLSL writes
+   a D3D12 sampler heap: images are sampled in the shader, as the CPU samples them), no vertex
+   buffer (runs read by instance) and no integer texture (Unity on Metal makes none: whole
+   numbers are put together from RGBA8 bytes). `ZuriCompositor` (Unity) draws a stream into a
+   RenderTexture within 2 levels of the CPU on Metal (`Compositor_DrawsAFrameAsTheCpuRendersIt`).
+   Next: the player drawing with it, then Unreal. No host keeps a copy of its own of where a
+   paint is or of the blend modes.
 5. Evaluate `vello_hybrid` (0.2.0 on crates.io as of 2026-11-15) as an alternative to
    steps 2-3 once it is API-stable. It stays behind the trait either way.
 

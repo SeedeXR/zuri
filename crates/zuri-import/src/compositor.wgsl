@@ -5,8 +5,9 @@
 // GPU's blending where it is over, else by this shader from a copy of the rows under it.
 //
 // One source for every host: `zuri-import` translates it (`compositor_shaders`) to GLSL ES 3.00
-// for the web (`packages/web/src/compositor-shaders.ts`, checked to be what this gives:
-// `tests/compositor.rs`); HLSL for the engines next.
+// for the web (`packages/web/src/compositor-shaders.ts`) and HLSL for Unity
+// (`integrations/unity/Runtime/Resources/ZuriCompositor.shader`), each checked to be what this
+// gives (`tests/compositor.rs`).
 // ponytail: where a gradient and an image are along a fill (a nine-sliced one too), the dither,
 // and the blend modes are worked out here as `Raster::compose`, `stretch`, `blend_px` and
 // `blend_hsl` (crates/zuri-core/src/raster.rs) work them out on the CPU, by the rendering plan
@@ -16,7 +17,7 @@
 // What a fill is painted with, and the frame (std140, 144 bytes).
 struct Paint {
     size: vec2f,       // the frame, pixels
-    y_down: f32,       // 1 where the target's rows run from the top (D3D, Metal), 0 from the bottom (GL)
+    y_down: f32,       // 1 where the target's first row is the frame's top (D3D, Metal; Unity's on GL too, by y_clip), 0 where its last is (a WebGL canvas)
     kind: i32,         // 0 solid, 1 linear, 2 radial, 3 image
     color: vec4f,      // a solid's, premultiplied, opacity in
     inv0: vec4f,       // device pixels to the paint's: (a, c, tx), (b, d, ty)
@@ -30,15 +31,17 @@ struct Paint {
     row: i32,          // a gradient's row in `ramp`
     blend: i32,        // 0 over, else the schema's blendMode, by what is there (`under`)
     first: u32,        // the fill's first run in `runs`
-    _pad: i32,
+    y_clip: f32,       // clip space's y of the frame's top: 1, or -1 for a target whose first row is its top on GL (Unity's)
 }
 
 @group(0) @binding(0) var<uniform> paint: Paint;
 @group(0) @binding(1) var alpha: texture_2d<f32>;  // the bytes of coverage, 2048 a row (what every WebGL2 holds)
-@group(0) @binding(2) var ramp: texture_2d<u32>;   // a gradient's 256 colors a row, 8.8 fixed point
+// (Whole numbers are read from bytes, RGBA8 UNorm, the stream's own: what every GPU and engine
+// loads; Unity on Metal makes no integer texture.)
+@group(0) @binding(2) var ramp: texture_2d<f32>;   // a gradient's 256 colors a row, 8.8 fixed point, 16 bits a channel: 2 texels a color
 @group(0) @binding(3) var image: texture_2d<f32>;    // premultiplied RGBA8, read a pixel at a time (no sampler: as the CPU samples)
 @group(0) @binding(5) var under: texture_2d<f32>;  // a copy of the rows a blended fill is over
-@group(0) @binding(6) var runs: texture_2d<u32>;   // the runs, 2048 a row: (row, first pixel, the pixel after the last, coverage)
+@group(0) @binding(6) var runs: texture_2d<f32>;   // the runs, 512 a row, a texel a word: (row, first pixel, the pixel after the last, coverage)
 
 struct Run {
     @builtin(position) position: vec4f,
@@ -46,16 +49,27 @@ struct Run {
     @location(0) @interpolate(flat) run: vec4u,
 }
 
+// A texel's four bytes as a little-endian word.
+fn bytes(t: vec4f) -> vec4u {
+    return vec4u(t * 255.0 + 0.5);
+}
+fn word(x: i32, y: i32) -> u32 {
+    let b = bytes(textureLoad(runs, vec2i(x, y), 0));
+    return b.x | (b.y << 8u) | (b.z << 16u) | (b.w << 24u);
+}
+
 @vertex
 fn vs(@builtin(vertex_index) k: u32, @builtin(instance_index) n: u32) -> Run {
     let at = paint.first + n;
-    let run = textureLoad(runs, vec2i(i32(at & 2047u), i32(at >> 11u)), 0);
+    let column = i32(at & 511u) * 4;
+    let line = i32(at >> 9u);
+    let run = vec4u(word(column, line), word(column + 1, line), word(column + 2, line), word(column + 3, line));
     // Two triangles over the run's pixels, one row high.
     let right = k == 1u || k == 4u || k == 5u;
     let below = k == 2u || k == 3u || k == 5u;
     let x = select(f32(run.y), f32(run.z), right);
     let y = f32(run.x) + select(0.0, 1.0, below);
-    return Run(vec4f(x / paint.size.x * 2.0 - 1.0, 1.0 - y / paint.size.y * 2.0, 0.0, 1.0), run);
+    return Run(vec4f(x / paint.size.x * 2.0 - 1.0, (1.0 - y / paint.size.y * 2.0) * paint.y_clip, 0.0, 1.0), run);
 }
 
 // The runtime's blend modes (blend_px, blend_hsl in raster.rs), on premultiplied colors.
@@ -187,7 +201,10 @@ fn fs(r: Run) -> @location(0) vec4f {
         var t = dot(q - p0, g) / max(dot(g, g), 1e-12);
         if paint.kind == 2 { t = length(q - p0) / max(paint.radius, 1e-6); }
         // (Dithered as the runtime's: its 8 fractional bits rounded by where the pixel is.)
-        let ramped = textureLoad(ramp, vec2i(i32(clamp(t, 0.0, 1.0) * 255.0 + 0.5), paint.row), 0);
+        let i = i32(clamp(t, 0.0, 1.0) * 255.0 + 0.5) * 2;
+        let rg = bytes(textureLoad(ramp, vec2i(i, paint.row), 0));
+        let ba = bytes(textureLoad(ramp, vec2i(i + 1, paint.row), 0));
+        let ramped = vec4u(rg.x | (rg.y << 8u), rg.z | (rg.w << 8u), ba.x | (ba.y << 8u), ba.z | (ba.w << 8u));
         let d = u32(i32(at.x) * 143 + i32(at.y) * 79) & 255u;
         c = vec4f((ramped + vec4u(d)) >> vec4u(8u)) / 255.0;
     }

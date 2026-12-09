@@ -45,10 +45,12 @@ pub fn translate_shader(wgsl: &str) -> Result<Shader> {
 }
 
 /// The compositor's shader (`compositor.wgsl`: draws a recorded frame, `raster::Stream`, on a
-/// GPU) as each host takes it: GLSL ES 3.00 for WebGL2, a vertex and a fragment stage.
+/// GPU) as each host takes it: GLSL ES 3.00 for WebGL2, a vertex and a fragment stage; HLSL
+/// (shader model 5.1) with both, `vs` and `fs`.
 pub struct Compositor {
     pub glsl_vertex: String,
     pub glsl_fragment: String,
+    pub hlsl: String,
 }
 
 pub fn compositor_shaders() -> Result<Compositor> {
@@ -56,7 +58,11 @@ pub fn compositor_shaders() -> Result<Compositor> {
     let module = naga::front::wgsl::parse_str(source).map_err(|e| Error(e.emit_to_string(source)))?;
     let info = Validator::new(ValidationFlags::all(), Capabilities::empty()).validate(&module).map_err(|e| Error(e.emit_to_string(source)))?;
     let glsl = |stage, entry| to_glsl(&module, &info, stage, entry).map_err(|e| Error(format!("the compositor {e}")));
-    Ok(Compositor { glsl_vertex: glsl(naga::ShaderStage::Vertex, "vs")?, glsl_fragment: glsl(naga::ShaderStage::Fragment, "fs")? })
+    let mut hlsl = String::new();
+    hlsl::Writer::new(&mut hlsl, &hlsl::Options::default(), &hlsl::PipelineOptions { entry_point: None })
+        .write(&module, &info, None)
+        .map_err(|e| Error(format!("the compositor cannot be translated to HLSL: {e}")))?;
+    Ok(Compositor { glsl_vertex: glsl(naga::ShaderStage::Vertex, "vs")?, glsl_fragment: glsl(naga::ShaderStage::Fragment, "fs")?, hlsl })
 }
 
 /// GLSL ES 3.00 (WebGL2) of one stage of a module.

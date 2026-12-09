@@ -5,6 +5,45 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 14:56:55 - Session 5 (continued): Unity's GPU compositor, from the same WGSL
+
+**Done.** `ZuriCompositor` (Unity, `Runtime/ZuriCompositor.cs`) draws a frame recorded as a
+stream (`ZuriInstance.Record`) into a RenderTexture: the coverage, ramps and runs uploaded as
+textures of the stream's own bytes, each fill's `Paint` in one constant buffer at the GPU's
+offset alignment, a command buffer clearing and drawing each fill procedurally (6 vertices, an
+instance a run), the frame copied for a blended fill to read; textures and the buffer bound
+through a property block (nothing global). Its shader is generated: naga's HLSL of
+`compositor.wgsl` in a ShaderLab wrapper (`Runtime/Resources/ZuriCompositor.shader`, two passes:
+over, by the GPU's blending; a blend mode, by the shader), checked by
+`zuri-import/tests/compositor.rs`. Test: `Compositor_DrawsAFrameAsTheCpuRendersIt`, the fixture
+`Tests~/Fixtures/composite.json` (every blend mode over a gradient, a nine-sliced image, one
+stretched at 0.37), within 2 levels of `Render`, the first row the top, on Metal (M4).
+
+**Found on the way.** (1) Unity on Metal makes no integer `Texture2D` (R16G16B16A16_UInt,
+R32G32B32A32_UInt: creation throws): the WGSL reads whole numbers from RGBA8 bytes (runs a texel
+a word, 512 a row; ramps two texels a color), the stream's bytes as they are, on the web too.
+(2) Unity's older shader compiler makes no Metal of naga's `cbuffer paint { Paint paint; }`
+("incomplete type"): `#pragma use_dxc`. (3) A new `Paint` word, `y_clip`, the clip space's y of
+the frame's top (-1 for Unity on GL, whose first row is the bottom), with `y_down` 1: untried
+(Metal only). The shader is built for Metal alone (`only_renderers metal`) until D3D, Vulkan and
+GL are tried; elsewhere `Supported` and `Draw` are false.
+
+**Reviews.** Ponytail: a copy helper inlined, the tail of a texture no longer zeroed (never
+read), one loop to let go. Kept: the test's turned-over count (it says which way up, while GL is
+untried). Code review (high), taken: `Supported` checks a constant buffer bound at an offset (an
+alignment of 0 divided by), and `Draw` refuses where it is false; a target not 8-bit UNorm (sRGB
+would encode again) or multisampled refused; nothing global (a property block: a project's shader
+named `image` or `paint` would have read Zuri's); the shader for Metal alone (above); an unused
+local. 
+
+**Verified.** The Unity test alone (Metal), then `verify-engines.sh unity` (28 EditMode, 8 + 8
+PlayMode, no warnings); `browser.mjs` (the web on the byte textures, as before); `verify.sh`.
+
+**Next.** `ZuriPlayer` drawing with it (opt-in, a RenderTexture shown right in a Linear project),
+shader paints in Unity, D3D/Vulkan/GL tried; then Unreal (RDG).
+
+---
+
 ## 2026-12-09 14:38:32 - Session 5 (continued): the compositor's shader ready for the engines (no sampler, no vertex buffer)
 
 **Done.** For Unity's HLSL from the same WGSL: naga 30 writes a D3D12 sampler heap for any

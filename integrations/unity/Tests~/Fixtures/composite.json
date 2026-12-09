@@ -1,0 +1,347 @@
+{
+ "zuri": 1,
+ "children": [
+  {
+   "type": "ImageAsset",
+   "name": "frame",
+   "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAF0lEQVR4nGP4z8DwHxkzgAkoH7cAMgYANEgf4SpxIwoAAAAASUVORK5CYII=",
+   "width": 4,
+   "height": 4
+  },
+  {
+   "type": "Artboard",
+   "name": "Composite",
+   "width": 160,
+   "height": 90,
+   "children": [
+    {
+     "type": "Shape",
+     "x": 80,
+     "y": 30,
+     "children": [
+      {
+       "type": "Rectangle",
+       "width": 160,
+       "height": 60
+      },
+      {
+       "type": "Fill",
+       "children": [
+        {
+         "type": "LinearGradient",
+         "x0": -80,
+         "x1": 80,
+         "children": [
+          {
+           "type": "GradientStop",
+           "position": 0,
+           "color": "#ff3366"
+          },
+          {
+           "type": "GradientStop",
+           "position": 1,
+           "color": "#33ccff80"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "Shape",
+     "x": 10.0,
+     "y": 20,
+     "blendMode": "normal",
+     "children": [
+      {
+       "type": "Ellipse",
+       "width": 22,
+       "height": 22
+      },
+      {
+       "type": "Fill",
+       "color": "#80c020c0"
+      }
+     ]
+    },
+    {
+     "type": "Shape",
+     "x": 19.3,
+     "y": 30,
+     "blendMode": "multiply",
+     "children": [
+      {
+       "type": "Ellipse",
+       "width": 22,
+       "height": 22
+      },
+      {
+       "type": "Fill",
+       "color": "#2040e0c0"
+      }
+     ]
+    },
+    {
+     "type": "Shape",
+     "x": 28.6,
+     "y": 40,
+     "blendMode": "screen",
+     "children": [
+      {
+       "type": "Ellipse",
+       "width": 22,
+       "height": 22
+      },
+      {
+       "type": "Fill",
+       "color": "#f0a030c0"
+      }
+     ]
+    },
+    {
+     "type": "Shape",
+     "x": 37.9,
+     "y": 20,
+     "blendMode": "overlay",
+     "children": [
+      {
+       "type": "Ellipse",
+       "width": 22,
+       "height": 22
+      },
+      {
+       "type": "Fill",
+       "color": "#80c020c0"
+      }
+     ]
+    },
+    {
+     "type": "Shape",
+     "x": 47.2,
+     "y": 30,
+     "blendMode": "darken",
+     "children": [
+      {
+       "type": "Ellipse",
+       "width": 22,
+       "height": 22
+      },
+      {
+       "type": "Fill",
+       "color": "#2040e0c0"
+      }
+     ]
+    },
+    {
+     "type": "Shape",
+     "x": 56.5,
+     "y": 40,
+     "blendMode": "lighten",
+     "children": [
+      {
+       "type": "Ellipse",
+       "width": 22,
+       "height": 22
+      },
+      {
+       "type": "Fill",
+       "color": "#f0a030c0"
+      }
+     ]
+    },
+    {
+     "type": "Shape",
+     "x": 65.8,
+     "y": 20,
+     "blendMode": "colorDodge",
+     "children": [
+      {
+       "type": "Ellipse",
+       "width": 22,
+       "height": 22
+      },
+      {
+       "type": "Fill",
+       "color": "#80c020c0"
+      }
+     ]
+    },
+    {
+     "type": "Shape",
+     "x": 75.1,
+     "y": 30,
+     "blendMode": "colorBurn",
+     "children": [
+      {
+       "type": "Ellipse",
+       "width": 22,
+       "height": 22
+      },
+      {
+       "type": "Fill",
+       "color": "#2040e0c0"
+      }
+     ]
+    },
+    {
+     "type": "Shape",
+     "x": 84.4,
+     "y": 40,
+     "blendMode": "hardLight",
+     "children": [
+      {
+       "type": "Ellipse",
+       "width": 22,
+       "height": 22
+      },
+      {
+       "type": "Fill",
+       "color": "#f0a030c0"
+      }
+     ]
+    },
+    {
+     "type": "Shape",
+     "x": 93.7,
+     "y": 20,
+     "blendMode": "softLight",
+     "children": [
+      {
+       "type": "Ellipse",
+       "width": 22,
+       "height": 22
+      },
+      {
+       "type": "Fill",
+       "color": "#80c020c0"
+      }
+     ]
+    },
+    {
+     "type": "Shape",
+     "x": 103.0,
+     "y": 30,
+     "blendMode": "difference",
+     "children": [
+      {
+       "type": "Ellipse",
+       "width": 22,
+       "height": 22
+      },
+      {
+       "type": "Fill",
+       "color": "#2040e0c0"
+      }
+     ]
+    },
+    {
+     "type": "Shape",
+     "x": 112.3,
+     "y": 40,
+     "blendMode": "exclusion",
+     "children": [
+      {
+       "type": "Ellipse",
+       "width": 22,
+       "height": 22
+      },
+      {
+       "type": "Fill",
+       "color": "#f0a030c0"
+      }
+     ]
+    },
+    {
+     "type": "Shape",
+     "x": 121.6,
+     "y": 20,
+     "blendMode": "hue",
+     "children": [
+      {
+       "type": "Ellipse",
+       "width": 22,
+       "height": 22
+      },
+      {
+       "type": "Fill",
+       "color": "#80c020c0"
+      }
+     ]
+    },
+    {
+     "type": "Shape",
+     "x": 130.9,
+     "y": 30,
+     "blendMode": "saturation",
+     "children": [
+      {
+       "type": "Ellipse",
+       "width": 22,
+       "height": 22
+      },
+      {
+       "type": "Fill",
+       "color": "#2040e0c0"
+      }
+     ]
+    },
+    {
+     "type": "Shape",
+     "x": 140.2,
+     "y": 40,
+     "blendMode": "color",
+     "children": [
+      {
+       "type": "Ellipse",
+       "width": 22,
+       "height": 22
+      },
+      {
+       "type": "Fill",
+       "color": "#f0a030c0"
+      }
+     ]
+    },
+    {
+     "type": "Shape",
+     "x": 149.5,
+     "y": 20,
+     "blendMode": "luminosity",
+     "children": [
+      {
+       "type": "Ellipse",
+       "width": 22,
+       "height": 22
+      },
+      {
+       "type": "Fill",
+       "color": "#80c020c0"
+      }
+     ]
+    },
+    {
+     "type": "Image",
+     "asset": "frame",
+     "x": 40,
+     "y": 75,
+     "width": 50,
+     "height": 20,
+     "sliceLeft": 1,
+     "sliceTop": 1,
+     "sliceRight": 1,
+     "sliceBottom": 1
+    },
+    {
+     "type": "Image",
+     "asset": "frame",
+     "x": 120,
+     "y": 75,
+     "width": 20,
+     "height": 12,
+     "opacity": 0.37
+    }
+   ]
+  }
+ ]
+}

@@ -376,6 +376,49 @@ namespace Zuri.Tests
             Assert.AreEqual("idle", player.GetString("mode"));
         }
 
+        // Tests~/Fixtures/composite.json: every blend mode over a gradient, a nine-sliced image and
+        // one stretched and seen through, at 1.5 times. The GPU compositor draws its stream as the
+        // CPU renders it, within 2 levels, its first row the frame's top.
+        [Test]
+        public void Compositor_DrawsAFrameAsTheCpuRendersIt()
+        {
+            Assume.That(ZuriCompositor.Supported, "a GPU the compositor draws with");
+            ZuriAsset asset = Load("composite.zur");
+            using ZuriInstance instance = asset.File.CreateInstance();
+            instance.Advance(0f);
+            const int width = 240, height = 135;
+            var cpu = new byte[width * height * 4];
+            instance.Render(cpu, width, height, premultiplied: true);
+
+            var target = new RenderTexture(width, height, 0, UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8A8_UNorm);
+            _created.Add(target);
+            target.Create();
+            using var compositor = new ZuriCompositor();
+            Assert.IsTrue(compositor.Draw(instance.Record(width, height), target));
+            var read = UnityEngine.Rendering.AsyncGPUReadback.Request(target, 0, TextureFormat.RGBA32);
+            read.WaitForCompletion();
+            Assert.IsFalse(read.hasError);
+            byte[] gpu = read.GetData<byte>().ToArray();
+
+            // (How far apart at the most, the GPU's rows as they are and turned over: the first says
+            // which way up it is.)
+            int Farthest(bool over)
+            {
+                int most = 0;
+                for (int y = 0; y < height; y++)
+                {
+                    int from = (over ? height - 1 - y : y) * width * 4;
+                    for (int i = 0; i < width * 4; i++)
+                    {
+                        most = System.Math.Max(most, System.Math.Abs(gpu[from + i] - cpu[y * width * 4 + i]));
+                    }
+                }
+                return most;
+            }
+            (int upright, int over) = (Farthest(false), Farthest(true));
+            Assert.LessOrEqual(upright, 2, $"the GPU's frame is the CPU's within 2 levels, its first row the top (turned over it is {over} off)");
+        }
+
         [Test]
         public void ImageAssets_AreDecodedTheRightWayUp()
         {

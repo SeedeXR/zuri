@@ -183,6 +183,15 @@ ratio, or set **Resolution** to the rect's aspect and let **Fit** and **Alignmen
 `ZuriAsset.RenderPreview(width, height)` returns a one-off, upright texture of the first frame,
 which is what the importer uses for the asset's thumbnail.
 
+**On the GPU (begun).** `ZuriCompositor.Draw(instance.Record(width, height), renderTexture)` draws
+a frame into a `RenderTexture` of that size (8-bit UNorm channels, as
+`GraphicsFormat.R8G8B8A8_UNorm`: the bytes are the runtime's, sRGB-encoded and premultiplied, its
+first row the top, as the texture's), with the runtime's own shader (`Resources/ZuriCompositor`,
+generated from the one every host draws with): within 2 levels of `Render`'s pixels on Metal
+(the package's test). `ZuriCompositor.Supported` says whether the GPU can: its shader is built
+for Metal alone so far (D3D, Vulkan and OpenGL not tried yet: there it is false, and `Draw`
+too). `ZuriPlayer` does not use it yet.
+
 ## Pointer input
 
 State machines react to the pointer through listeners (enter, exit, down, up, click, move). Feed
@@ -394,7 +403,8 @@ an error instead of playing.
 ## Limitations
 
 - **CPU rendering.** Every changed frame is rasterized on the CPU and uploaded. Large textures
-  that animate continuously are expensive; settle-skipping only helps while nothing moves.
+  that animate continuously are expensive; settle-skipping only helps while nothing moves. (A
+  GPU compositor, `ZuriCompositor`, is begun: see [The texture](#the-texture).)
 - **Shader paints are not supported in Unity yet.** They fall back to the paint's color.
 - **Images**: Unity decodes PNG and JPEG. WebP image assets are skipped with a warning.
 - **Pointer release outside the artboard**: listeners without a target only fire inside the
