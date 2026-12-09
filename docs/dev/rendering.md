@@ -141,7 +141,9 @@ pipelines come for free. The plan, in order:
    buffer (runs read by instance) and no integer texture (Unity on Metal makes none: whole
    numbers are put together from RGBA8 bytes). `ZuriCompositor` (Unity) draws a stream into a
    RenderTexture within 2 levels of the CPU on Metal (`Compositor_DrawsAFrameAsTheCpuRendersIt`).
-   Next: the player drawing with it, then Unreal. No host keeps a copy of its own of where a
+   The player draws with it with **Gpu** on (2026-12-09: a RenderTexture, sRGB in a Linear
+   project; a frame the GPU refuses drawn by the CPU; `Player_DrawsOnTheGpuAsTheCpuRenders`, both
+   color spaces). Next: Unreal. No host keeps a copy of its own of where a
    paint is or of the blend modes.
 5. Evaluate `vello_hybrid` (0.2.0 on crates.io as of 2026-11-15) as an alternative to
    steps 2-3 once it is API-stable. It stays behind the trait either way.

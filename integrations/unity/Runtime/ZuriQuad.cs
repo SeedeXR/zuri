@@ -28,7 +28,7 @@ namespace Zuri
         }
 
         /// <inheritdoc/>
-        protected override void ShowTexture(Texture2D texture)
+        protected override void ShowTexture(Texture texture)
         {
             if (_material == null)
             {

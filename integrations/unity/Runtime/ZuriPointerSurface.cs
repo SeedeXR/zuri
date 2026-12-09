@@ -70,7 +70,7 @@ namespace Zuri
         /// <param name="pixel">The texture pixel under the position.</param>
         public bool ScreenToPixel(Vector2 screenPosition, Camera eventCamera, out Vector2 pixel)
         {
-            Texture2D texture = player != null ? player.Texture : null;
+            Texture texture = player != null ? player.Texture : null;
             if (texture == null || !TryGetNormalizedPoint(screenPosition, eventCamera, out Vector2 point))
             {
                 pixel = default;
@@ -82,7 +82,7 @@ namespace Zuri
         }
 
         /// <summary>Shows <paramref name="texture"/> (null when nothing is playing) with a flipped V.</summary>
-        protected abstract void ShowTexture(Texture2D texture);
+        protected abstract void ShowTexture(Texture texture);
 
         /// <summary>
         /// Maps a screen position to this surface: (0, 0) is its bottom-left corner and (1, 1) its

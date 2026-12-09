@@ -93,7 +93,7 @@ namespace Zuri.Tests
 
             Assert.AreEqual(320, player.Texture.width);
             Assert.AreEqual(160, player.Texture.height);
-            Assert.AreEqual(TextureFormat.RGBA32, player.Texture.format);
+            Assert.AreEqual(TextureFormat.RGBA32, ((Texture2D)player.Texture).format);
             Assert.AreEqual(Blue, Pixel(player, 100, 80));
             Assert.AreEqual(new Color32(0x0f, 0x12, 0x20, 0xff), Pixel(player, 2, 2), "the artboard's own fill");
         }
@@ -546,7 +546,7 @@ namespace Zuri.Tests
             serialized.FindProperty("playback").intValue = (int)ZuriPlayback.StateMachine;
             serialized.ApplyModifiedPropertiesWithoutUndo();
             player.Rebuild();
-            Texture2D texture = player.Texture;
+            Texture texture = player.Texture;
             var events = new List<string>();
             player.OnEvent.AddListener(events.Add);
 
@@ -672,7 +672,7 @@ namespace Zuri.Tests
         // A pixel of the player's texture in Zuri's convention: origin top-left, y down.
         static Color32 Pixel(ZuriPlayer player, int x, int y)
         {
-            return player.Texture.GetRawTextureData<Color32>()[y * player.Texture.width + x];
+            return ((Texture2D)player.Texture).GetRawTextureData<Color32>()[y * player.Texture.width + x];
         }
 
         static Vector2 ScreenPoint(RectTransform rect, Vector2 local)

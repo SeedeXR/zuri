@@ -817,11 +817,20 @@ namespace Zuri
         /// <exception cref="ZuriException">The runtime rejected the size.</exception>
         public byte[] Record(int width, int height, ZuriFit fit = ZuriFit.Contain, ZuriAlignment alignment = ZuriAlignment.Center)
         {
+            return RecordInPlace(width, height, fit, alignment).ToArray();
+        }
+
+        /// <summary>
+        /// <see cref="Record"/> without the copy: the runtime's own bytes, good until this instance
+        /// records again or is disposed (<see cref="ZuriCompositor"/> draws from them).
+        /// </summary>
+        /// <exception cref="ZuriException">The runtime rejected the size.</exception>
+        public ReadOnlySpan<byte> RecordInPlace(int width, int height, ZuriFit fit = ZuriFit.Contain, ZuriAlignment alignment = ZuriAlignment.Center)
+        {
             UIntPtr len;
             byte* at = ZuriNative.zuri_instance_record(Ptr, (uint)Math.Max(width, 0), (uint)Math.Max(height, 0), (uint)fit | ((uint)alignment << 8), &len);
-            byte[] bytes = at == null ? null : new ReadOnlySpan<byte>(at, (int)len).ToArray();
             GC.KeepAlive(this);
-            return bytes ?? throw ZuriException.FromLastError("Could not record");
+            return at != null ? new ReadOnlySpan<byte>(at, (int)len) : throw ZuriException.FromLastError("Could not record");
         }
 
         /// <summary>Releases the native instance.</summary>

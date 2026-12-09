@@ -5,7 +5,8 @@ state machines, data binding, pointer input and events, drawn into a texture you
 uGUI or on a mesh.
 
 The package is a thin layer over the Zuri runtime (Rust, exposed through a C API). The runtime
-renders on the CPU into a `Texture2D`; a GPU-native renderer is on the roadmap.
+renders on the CPU into a `Texture2D`, or, with the player's **Gpu** on where it can (Metal so
+far), draws on the GPU into a `RenderTexture` (see [The texture](#the-texture)).
 
 - [Install](#install)
 - [Quick start](#quick-start)
@@ -79,7 +80,7 @@ public class Example : MonoBehaviour
 | Type | What it is |
 | --- | --- |
 | `ZuriAsset` | A `.zur` file as a `ScriptableObject`: the bytes plus the names of its artboards, animations, state machines and view-model properties. `ZuriAsset.Create(bytes)` makes one at runtime. |
-| `ZuriPlayer` | `MonoBehaviour` that plays one artboard into a `Texture2D`. Owns the frame loop, the view-model API, `Pointer(...)`, `Key(...)` and the `OnEvent` UnityEvent. |
+| `ZuriPlayer` | `MonoBehaviour` that plays one artboard into a texture (a `Texture2D`, or a `RenderTexture` drawn on the GPU). Owns the frame loop, the view-model API, `Pointer(...)`, `Key(...)` and the `OnEvent` UnityEvent. |
 | `ZuriRawImage` | Shows a player in a uGUI `RawImage` and forwards EventSystem pointer events. |
 | `ZuriQuad` | The same for a world-space quad (`Renderer` + collider). |
 | `ZuriFile`, `ZuriInstance` | The engine-independent wrappers the components are built on. Pure C#, no `UnityEngine` references, `IDisposable`. Use them to render outside the component model. |
@@ -158,12 +159,15 @@ was redrawn. Call it yourself to drive an artboard manually, for example from an
 In edit mode the player shows the first frame and does not animate.
 
 Rendering allocates no managed memory: the runtime writes into
-`Texture2D.GetRawTextureData<byte>()`, and property names are encoded to UTF-8 once and cached.
+`Texture2D.GetRawTextureData<byte>()` (on the GPU, the compositor reads the runtime's recorded
+bytes in place, and sends an image again only when its pixels change), and property names are
+encoded to UTF-8 once and cached.
 
 ## The texture
 
 `ZuriPlayer.Texture` is an `RGBA32` texture without mipmaps, marked sRGB (the runtime writes
-sRGB-encoded colors, so it looks right in both Linear and Gamma projects). It is recreated by
+sRGB-encoded colors, so it looks right in both Linear and Gamma projects); a `RenderTexture` when
+the player draws on the GPU (below). It is recreated by
 `Rebuild()`; subscribe to `ZuriPlayer.TextureChanged` if you hold on to it.
 
 **Its rows run top to bottom**, which is upside down for Unity. Flipping the pixels every frame
@@ -183,14 +187,18 @@ ratio, or set **Resolution** to the rect's aspect and let **Fit** and **Alignmen
 `ZuriAsset.RenderPreview(width, height)` returns a one-off, upright texture of the first frame,
 which is what the importer uses for the asset's thumbnail.
 
-**On the GPU (begun).** `ZuriCompositor.Draw(instance.Record(width, height), renderTexture)` draws
-a frame into a `RenderTexture` of that size (8-bit UNorm channels, as
-`GraphicsFormat.R8G8B8A8_UNorm`: the bytes are the runtime's, sRGB-encoded and premultiplied, its
-first row the top, as the texture's), with the runtime's own shader (`Resources/ZuriCompositor`,
-generated from the one every host draws with): within 2 levels of `Render`'s pixels on Metal
-(the package's test). `ZuriCompositor.Supported` says whether the GPU can: its shader is built
-for Metal alone so far (D3D, Vulkan and OpenGL not tried yet: there it is false, and `Draw`
-too). `ZuriPlayer` does not use it yet.
+**On the GPU.** Turn on **Gpu** and the player draws on the GPU where it can: `Texture` is then
+a `RenderTexture` (sRGB in a Linear project, as the CPU's texture is marked; its rows top to
+bottom too), drawn by `ZuriCompositor` with the runtime's own shader (`Resources/ZuriCompositor`,
+generated from the one every host draws with), within 2 levels of the CPU's pixels where they
+are premultiplied, or straight and opaque (the package's tests, in both color spaces; a straight
+pixel seen through, at a soft edge, is its premultiplied color divided by its alpha, so a small
+alpha makes a level more than a level). A frame the GPU cannot draw (past what it holds), the
+CPU draws, put on the texture as it is. Its shader is built for Metal alone so far: on D3D,
+Vulkan and OpenGL (not tried yet) `ZuriCompositor.Supported` is false and the CPU draws.
+Shader paints are not drawn on the GPU yet (their color). To draw a frame yourself:
+`compositor.Draw(instance.Record(width, height), renderTexture, background, straight)`, into a
+`RenderTexture` of 8 bits a channel (UNorm or sRGB: it holds the runtime's bytes either way).
 
 ## Pointer input
 
@@ -404,7 +412,7 @@ an error instead of playing.
 
 - **CPU rendering.** Every changed frame is rasterized on the CPU and uploaded. Large textures
   that animate continuously are expensive; settle-skipping only helps while nothing moves. (A
-  GPU compositor, `ZuriCompositor`, is begun: see [The texture](#the-texture).)
+  player can draw on the GPU instead, on Metal so far: see [The texture](#the-texture).)
 - **Shader paints are not supported in Unity yet.** They fall back to the paint's color.
 - **Images**: Unity decodes PNG and JPEG. WebP image assets are skipped with a warning.
 - **Pointer release outside the artboard**: listeners without a target only fire inside the

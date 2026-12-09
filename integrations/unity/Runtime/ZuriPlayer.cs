@@ -4,6 +4,7 @@ using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.Experimental.Rendering;
 
 namespace Zuri
 {
@@ -19,7 +20,9 @@ namespace Zuri
     }
 
     /// <summary>
-    /// Plays one artboard of a <see cref="ZuriAsset"/> into a <see cref="Texture2D"/>.
+    /// Plays one artboard of a <see cref="ZuriAsset"/> into a texture: a <see cref="Texture2D"/> the
+    /// CPU renders, or, with <c>gpu</c> on where <see cref="ZuriCompositor.Supported"/>, a
+    /// <see cref="RenderTexture"/> the GPU draws (<see cref="ZuriCompositor"/>).
     /// Show the texture with a <see cref="ZuriRawImage"/> (uGUI) or a <see cref="ZuriQuad"/> (world space).
     /// </summary>
     /// <remarks>
@@ -68,6 +71,9 @@ namespace Zuri
         [SerializeField, Tooltip("Output premultiplied alpha. Use with a material that blends One / OneMinusSrcAlpha.")]
         bool premultipliedAlpha;
 
+        [SerializeField, Tooltip("Draw on the GPU (a RenderTexture) where it can: Metal so far. Elsewhere, and unless set, the CPU draws (a Texture2D).")]
+        bool gpu;
+
         [SerializeField, Tooltip("Advance with unscaled time, so the artboard keeps playing while Time.timeScale is 0.")]
         bool unscaledTime;
 
@@ -90,7 +96,8 @@ namespace Zuri
         readonly List<(uint sound, float volume, float pitch)> _waiting = new List<(uint, float, float)>();
         readonly List<string> _said = new List<string>();
         ZuriInstance _instance;
-        Texture2D _texture;
+        Texture _texture;
+        ZuriCompositor _compositor;
 
         /// <summary>The asset being played. Setting it restarts playback.</summary>
         public ZuriAsset Asset
@@ -107,10 +114,12 @@ namespace Zuri
         public ZuriInstance Instance => _instance;
 
         /// <summary>
-        /// The texture the artboard is rendered into (RGBA32, sRGB, no mipmaps, rows top to bottom:
-        /// sample it with a flipped V), or null while nothing is playing.
+        /// The texture the artboard is rendered into (8 bits a channel, sRGB, no mipmaps, rows top to
+        /// bottom: sample it with a flipped V), or null while nothing is playing: a
+        /// <see cref="Texture2D"/> (RGBA32) the CPU renders, or a <see cref="RenderTexture"/> the GPU
+        /// draws (with <c>gpu</c> on, where it can).
         /// </summary>
-        public Texture2D Texture => _texture;
+        public Texture Texture => _texture;
 
         /// <summary>Invoked with the name of each event the artboard emits.</summary>
         public UnityEvent<string> OnEvent => onEvent;
@@ -241,13 +250,26 @@ namespace Zuri
 
             int width = TargetSize(resolution.x, _instance.Width);
             int height = TargetSize(resolution.y, _instance.Height);
-            // Not linear: the runtime writes sRGB-encoded colors.
-            _texture = new Texture2D(width, height, TextureFormat.RGBA32, false)
+            if (gpu && ZuriCompositor.Supported)
             {
-                name = asset.name,
-                wrapMode = TextureWrapMode.Clamp,
-                hideFlags = HideFlags.HideAndDontSave,
-            };
+                // (sRGB in a Linear project, as the CPU's texture is marked: the compositor writes
+                // the runtime's bytes into it as they are. In a Gamma project nothing is converted.)
+                _compositor = new ZuriCompositor();
+                var format = QualitySettings.activeColorSpace == ColorSpace.Linear ? GraphicsFormat.R8G8B8A8_SRGB : GraphicsFormat.R8G8B8A8_UNorm;
+                var target = new RenderTexture(width, height, 0, format) { name = asset.name, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
+                target.Create();
+                _texture = target;
+            }
+            else
+            {
+                // Not linear: the runtime writes sRGB-encoded colors.
+                _texture = new Texture2D(width, height, TextureFormat.RGBA32, false)
+                {
+                    name = asset.name,
+                    wrapMode = TextureWrapMode.Clamp,
+                    hideFlags = HideFlags.HideAndDontSave,
+                };
+            }
             _instance.Advance(0f);
             Render();
             TextureChanged?.Invoke();
@@ -265,7 +287,8 @@ namespace Zuri
                 return false;
             }
             bool changed = _instance.Advance(deltaSeconds);
-            if (changed)
+            // (A RenderTexture whose contents went, as a device is lost, is drawn again however idle.)
+            if (changed || _texture is RenderTexture drawn && !drawn.IsCreated())
             {
                 Render();
             }
@@ -582,14 +605,55 @@ namespace Zuri
             return Mathf.Clamp(Mathf.RoundToInt(size * resolutionScale), 1, MaxSize);
         }
 
-        // Renders straight into the texture's memory: no managed allocation, no copy.
+        // Renders straight into the texture's memory: no managed allocation, no copy. Or, on the
+        // GPU, the frame recorded and drawn.
         unsafe void Render()
         {
-            NativeArray<byte> pixels = _texture.GetRawTextureData<byte>();
-            var target = new Span<byte>(NativeArrayUnsafeUtility.GetUnsafePtr(pixels), pixels.Length);
-            _instance.Render(target, _texture.width, _texture.height, fit, ToArgb(background), premultipliedAlpha, alignment);
-            _texture.Apply(false);
+            if (_texture is RenderTexture drawn)
+            {
+                float a = background.a / 255f;
+                var behind = new Color(background.r / 255f * a, background.g / 255f * a, background.b / 255f * a, a);
+                if (!drawn.IsCreated())
+                {
+                    drawn.Create();
+                }
+                if (_compositor.Draw(_instance.RecordInPlace(drawn.width, drawn.height, fit, alignment), drawn, behind, !premultipliedAlpha))
+                {
+                    return;
+                }
+                // (A frame the GPU cannot draw as the runtime would, the CPU renders, and it is put on
+                // the texture as it is.)
+                if (!_unshown)
+                {
+                    _unshown = true;
+                    Debug.LogWarning("Zuri: '" + asset.name + "': a frame the GPU could not draw is drawn by the CPU", this);
+                }
+                if (_cpuFrame == null || _cpuFrame.width != drawn.width || _cpuFrame.height != drawn.height || _cpuFrame.graphicsFormat != drawn.graphicsFormat)
+                {
+                    if (_cpuFrame != null)
+                    {
+                        ZuriAsset.DestroySafely(_cpuFrame);
+                    }
+                    _cpuFrame = new Texture2D(drawn.width, drawn.height, drawn.graphicsFormat, TextureCreationFlags.None) { hideFlags = HideFlags.HideAndDontSave };
+                }
+                RenderInto(_cpuFrame);
+                Graphics.CopyTexture(_cpuFrame, drawn);
+                return;
+            }
+            RenderInto((Texture2D)_texture);
         }
+
+        unsafe void RenderInto(Texture2D texture)
+        {
+            NativeArray<byte> pixels = texture.GetRawTextureData<byte>();
+            var target = new Span<byte>(NativeArrayUnsafeUtility.GetUnsafePtr(pixels), pixels.Length);
+            _instance.Render(target, texture.width, texture.height, fit, ToArgb(background), premultipliedAlpha, alignment);
+            texture.Apply(false);
+        }
+
+        /// <summary>Whether a frame the GPU could not draw has been said (once a file); what the CPU drew it in.</summary>
+        bool _unshown;
+        Texture2D _cpuFrame;
 
         void Release()
         {
@@ -599,6 +663,14 @@ namespace Zuri
             _hushed = muted;
             _instance?.Dispose();
             _instance = null;
+            _compositor?.Dispose();
+            _compositor = null;
+            _unshown = false;
+            if (_cpuFrame != null)
+            {
+                ZuriAsset.DestroySafely(_cpuFrame);
+                _cpuFrame = null;
+            }
             if (_texture != null)
             {
                 ZuriAsset.DestroySafely(_texture);

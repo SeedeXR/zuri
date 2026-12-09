@@ -5,6 +5,38 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 15:15:02 - Session 5 (continued): Unity's player draws on the GPU (its Gpu option)
+
+**Done.** `ZuriPlayer`'s **Gpu** (off unless set): where `ZuriCompositor.Supported` (Metal so
+far), `Texture` is a RenderTexture (sRGB in a Linear project, UNorm in Gamma) the compositor
+draws; elsewhere the CPU's Texture2D as before. `ZuriPlayer.Texture` is a `Texture` now (and
+`ZuriPointerSurface.ShowTexture` takes one): CHANGELOG "Changed". The compositor takes a UNorm or
+sRGB target and straight alpha: drawn into a UNorm frame of its own, then put on the target by
+`Resources/ZuriPresent.shader` (hand-written, Unity's alone: unpremultiply, decode to linear for a
+target that encodes), so the target holds the runtime's bytes. `ZuriInstance.RecordInPlace`: the
+runtime's bytes without a copy (the compositor draws from a span); an image is sent to the GPU
+again only when its bytes differ from what the texture holds (`MemCmp` with Unity's copy).
+
+**Reviews.** Ponytail: one helper for the frame and the copy under a fill; the compositor made
+plainly. Code review (high), all taken: a frame the GPU refuses (past what it holds) is the
+CPU's, copied onto the RenderTexture (untested: no file here makes it refuse); no managed copy of
+the stream, images not sent again unchanged (the README's "no managed memory" holds); the claim
+narrowed (within 2 where premultiplied, or straight and opaque: a straight soft edge divides by
+its alpha); a RenderTexture that lost its contents is drawn again however idle; `Supported`
+worked out once; the present shader checked as the compositor's; the warning said again for the
+next file; README, parity.md, rendering.md; the byte check moved to PlayMode so that it runs in
+both color spaces (`Player_DrawsOnTheGpuAsTheCpuRenders`, opaque background), with
+`RawImage_ShowsTheArtboardsColorsDrawnOnTheGpu` (on screen). Mutation: the decode off fails the
+Linear run.
+
+**Verified.** `verify-engines.sh unity` (28 EditMode; 10 + 10 PlayMode, Gamma and Linear, Metal);
+`verify.sh`.
+
+**Next.** Unreal's compositor (RDG + the HLSL), then D3D/Vulkan/GL in Unity, shader paints in
+the engines.
+
+---
+
 ## 2026-12-09 14:56:55 - Session 5 (continued): Unity's GPU compositor, from the same WGSL
 
 **Done.** `ZuriCompositor` (Unity, `Runtime/ZuriCompositor.cs`) draws a frame recorded as a

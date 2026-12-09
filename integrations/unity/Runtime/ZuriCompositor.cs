@@ -15,10 +15,10 @@ namespace Zuri
     /// (<c>Resources/ZuriCompositor.shader</c>, naga's HLSL of the one every host draws with) and
     /// laid over what is there, by its blend mode as the runtime's. What it draws is the CPU's
     /// <see cref="ZuriInstance.Render"/> within a level or two: its bytes, sRGB-encoded as they
-    /// are, premultiplied, the frame's first row its top (sample it with a flipped V, as the
-    /// player's texture).
+    /// are, premultiplied (or straight, asked), the frame's first row its top (sample it with a
+    /// flipped V, as the player's texture).
     /// </summary>
-    public sealed class ZuriCompositor : IDisposable
+    public sealed unsafe class ZuriCompositor : IDisposable
     {
         // The shader's Paint (std140): 36 words.
         const int PaintBytes = 144;
@@ -30,13 +30,17 @@ namespace Zuri
         static readonly int UnderId = Shader.PropertyToID("under");
         static readonly int RunsId = Shader.PropertyToID("runs");
         static readonly int PaintId = Shader.PropertyToID("paint");
+        static readonly int FrameId = Shader.PropertyToID("_Frame");
+        static readonly int StraightId = Shader.PropertyToID("_Straight");
+        static readonly int DecodeId = Shader.PropertyToID("_Decode");
 
-        readonly Material _material;
+        readonly Material _material, _present;
         readonly CommandBuffer _commands = new CommandBuffer { name = "Zuri" };
         readonly MaterialPropertyBlock _properties = new MaterialPropertyBlock();
         readonly List<Texture2D> _images = new List<Texture2D>();
+        readonly List<(int w, int h, bool shader)> _sizes = new List<(int, int, bool)>();
         Texture2D _alpha, _ramps, _runs;
-        RenderTexture _under;
+        RenderTexture _under, _frame;
         GraphicsBuffer _paints;
         byte[] _paintBytes = Array.Empty<byte>();
 
@@ -45,33 +49,34 @@ namespace Zuri
         /// buffer bound at an offset, and its shader (built for Metal alone so far: the others are
         /// not tried yet).
         /// </summary>
-        public static bool Supported =>
+        public static bool Supported => _supported ??=
             SystemInfo.graphicsShaderLevel >= 45
             && SystemInfo.supportsInstancing
             && SystemInfo.supportsSetConstantBuffer
             && SystemInfo.constantBufferOffsetAlignment > 0
             && Resources.Load<Shader>("ZuriCompositor") is Shader shader
-            && shader.isSupported;
+            && shader.isSupported
+            && Resources.Load<Shader>("ZuriPresent") is Shader present
+            && present.isSupported;
+
+        static bool? _supported;
 
         public ZuriCompositor()
         {
-            var shader = Resources.Load<Shader>("ZuriCompositor");
-            if (shader == null)
-            {
-                throw new InvalidOperationException("Zuri: the compositor's shader (Resources/ZuriCompositor) is missing");
-            }
-            _material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+            Shader Find(string name) => Resources.Load<Shader>(name) ?? throw new InvalidOperationException("Zuri: the compositor's shader (Resources/" + name + ") is missing");
+            _material = new Material(Find("ZuriCompositor")) { hideFlags = HideFlags.HideAndDontSave };
+            _present = new Material(Find("ZuriPresent")) { hideFlags = HideFlags.HideAndDontSave };
         }
 
         /// <summary>
-        /// Draw <paramref name="stream"/> into <paramref name="target"/> (its size, a format of 8-bit
-        /// UNorm channels: the bytes are the runtime's, not converted) over
-        /// <paramref name="background"/>, premultiplied. False, and nothing drawn, where it cannot
-        /// draw it as the runtime would: a GPU it does not draw on, a target not of 8-bit UNorm
-        /// channels (sRGB would encode the bytes again) or multisampled, a stream of another size,
-        /// or past what the GPU holds.
+        /// Draw <paramref name="stream"/> into <paramref name="target"/> (its size, 8 bits a channel:
+        /// UNorm, or sRGB, which then holds the same bytes) over <paramref name="background"/>
+        /// (premultiplied, its values the bytes / 255), premultiplied or, with
+        /// <paramref name="straight"/>, straight. False, and nothing drawn, where it cannot draw it as
+        /// the runtime would: a GPU it does not draw on, a target of another format or multisampled,
+        /// a stream of another size, or past what the GPU holds.
         /// </summary>
-        public bool Draw(byte[] stream, RenderTexture target, Color background = default)
+        public bool Draw(ReadOnlySpan<byte> stream, RenderTexture target, Color background = default, bool straight = false)
         {
             ReadOnlySpan<uint> u = MemoryMarshal.Cast<byte, uint>(stream);
             ReadOnlySpan<float> f = MemoryMarshal.Cast<byte, float>(stream);
@@ -79,10 +84,17 @@ namespace Zuri
             {
                 return false;
             }
-            if (target.graphicsFormat != GraphicsFormat.R8G8B8A8_UNorm && target.graphicsFormat != GraphicsFormat.B8G8R8A8_UNorm)
+            GraphicsFormat format = target.graphicsFormat;
+            bool srgb = format == GraphicsFormat.R8G8B8A8_SRGB || format == GraphicsFormat.B8G8R8A8_SRGB;
+            if (!srgb && format != GraphicsFormat.R8G8B8A8_UNorm && format != GraphicsFormat.B8G8R8A8_UNorm)
             {
                 return false;
             }
+            // (Drawn as the bytes are: straight into a UNorm target, else into a frame of its own
+            // put on the target as asked. An sRGB target encodes what is written only in a Linear
+            // project.)
+            bool decode = srgb && QualitySettings.activeColorSpace == ColorSpace.Linear;
+            bool direct = !straight && !decode;
             int width = (int)u[0], height = (int)u[1], fills = (int)u[2], stops = (int)u[3], runs = (int)u[4], alphaBytes = (int)u[5], images = (int)u[6];
             if (width != target.width || height != target.height)
             {
@@ -116,14 +128,15 @@ namespace Zuri
             Upload(ref _ramps, 512, Math.Max(1, gradients), GraphicsFormat.R8G8B8A8_UNorm, stream, rampsAt, gradients * 2048);
             Upload(ref _runs, 2048, lines, GraphicsFormat.R8G8B8A8_UNorm, stream, runsAt * 4, runs * 16);
             // (Each image's size, and whether it is a shader paint drawn on the GPU: no pixels.)
-            var sizes = new (int w, int h, bool shader)[images];
+            List<(int w, int h, bool shader)> sizes = _sizes;
+            sizes.Clear();
             int at = imagesAt;
             for (int k = 0; k < images; k++)
             {
                 int w = (int)u[at / 4], h = (int)u[at / 4 + 1];
                 bool shader = u[at / 4 + 2] != 0;
                 int size = shader ? 0 : w * h * 4;
-                sizes[k] = (w, h, shader);
+                sizes.Add((w, h, shader));
                 if (w > most || h > most)
                 {
                     return false;
@@ -191,10 +204,11 @@ namespace Zuri
             }
             _paints.SetData(_paintBytes);
 
-            RenderTexture under = Under(target);
+            RenderTexture into = direct ? target : Sized(ref _frame, target, GraphicsFormat.R8G8B8A8_UNorm);
+            RenderTexture under = Sized(ref _under, into, into.graphicsFormat);
             CommandBuffer cmd = _commands;
             cmd.Clear();
-            cmd.SetRenderTarget(target);
+            cmd.SetRenderTarget(into);
             cmd.ClearRenderTarget(false, true, background);
             _properties.Clear();
             _properties.SetTexture(AlphaId, _alpha);
@@ -227,44 +241,60 @@ namespace Zuri
                 // file with many shows in a profile.
                 if (blend != 0)
                 {
-                    cmd.CopyTexture(target, under);
+                    cmd.CopyTexture(into, under);
                 }
                 // (The block's values are copied as the draw is recorded.)
                 cmd.DrawProcedural(Matrix4x4.identity, _material, blend == 0 ? 0 : 1, MeshTopology.Triangles, 6, end - first, _properties);
+            }
+            if (!direct)
+            {
+                _properties.Clear();
+                _properties.SetTexture(FrameId, into);
+                _properties.SetFloat(StraightId, straight ? 1f : 0f);
+                _properties.SetFloat(DecodeId, decode ? 1f : 0f);
+                cmd.SetRenderTarget(target);
+                cmd.DrawProcedural(Matrix4x4.identity, _present, 0, MeshTopology.Triangles, 3, 1, _properties);
             }
             Graphics.ExecuteCommandBuffer(cmd);
             return true;
         }
 
-        /// <summary>A copy of the target's size and format, for what a blended fill is over.</summary>
-        RenderTexture Under(RenderTexture target)
+        /// <summary>
+        /// <paramref name="held"/>, made again where it is not of <paramref name="like"/>'s size or of
+        /// <paramref name="format"/>: the frame drawn into before it is put on the target, and the
+        /// copy of what a blended fill is over.
+        /// </summary>
+        static RenderTexture Sized(ref RenderTexture held, RenderTexture like, GraphicsFormat format)
         {
-            if (_under == null || _under.width != target.width || _under.height != target.height || _under.graphicsFormat != target.graphicsFormat)
+            if (held == null || held.width != like.width || held.height != like.height || held.graphicsFormat != format)
             {
-                if (_under != null)
+                if (held != null)
                 {
-                    _under.Release();
-                    UnityEngine.Object.DestroyImmediate(_under);
+                    held.Release();
+                    UnityEngine.Object.DestroyImmediate(held);
                 }
-                _under = new RenderTexture(target.width, target.height, 0, target.graphicsFormat) { hideFlags = HideFlags.HideAndDontSave };
-                _under.Create();
+                held = new RenderTexture(like.width, like.height, 0, format) { hideFlags = HideFlags.HideAndDontSave };
+                held.Create();
             }
-            return _under;
+            return held;
         }
 
         /// <summary>
         /// Put <paramref name="count"/> bytes of <paramref name="stream"/> from <paramref name="from"/>
         /// in <paramref name="texture"/> (made, or made again at this size and format; the rest left
-        /// as it was, never read): read a pixel at a time, as the shader samples it.
+        /// as it was, never read): read a pixel at a time, as the shader samples it. The same bytes
+        /// as it holds are not sent again (an image that stays as it was, frame after frame).
         /// </summary>
-        static void Upload(ref Texture2D texture, int width, int height, GraphicsFormat format, byte[] stream, int from, int count)
+        static void Upload(ref Texture2D texture, int width, int height, GraphicsFormat format, ReadOnlySpan<byte> stream, int from, int count)
         {
+            bool made = false;
             if (texture == null || texture.width != width || texture.height != height || texture.graphicsFormat != format)
             {
                 if (texture != null)
                 {
                     UnityEngine.Object.DestroyImmediate(texture);
                 }
+                made = true;
                 texture = new Texture2D(width, height, format, TextureCreationFlags.None)
                 {
                     filterMode = FilterMode.Point,
@@ -274,9 +304,18 @@ namespace Zuri
             }
             var pixels = texture.GetPixelData<byte>(0);
             int n = Math.Min(count, pixels.Length);
-            if (n > 0)
+            void* held = Unity.Collections.LowLevel.Unsafe.NativeArrayUnsafeUtility.GetUnsafePtr(pixels);
+            fixed (byte* given = stream.Slice(from, n))
             {
-                Unity.Collections.NativeArray<byte>.Copy(stream, from, pixels, 0, n);
+                // (One just made is sent whatever it holds: the GPU has none of it yet.)
+                if (!made && (n == 0 || Unity.Collections.LowLevel.Unsafe.UnsafeUtility.MemCmp(held, given, n) == 0))
+                {
+                    return;
+                }
+                if (n > 0)
+                {
+                    Unity.Collections.LowLevel.Unsafe.UnsafeUtility.MemCpy(held, given, n);
+                }
             }
             texture.Apply(false);
         }
@@ -286,7 +325,7 @@ namespace Zuri
         {
             _commands.Release();
             _paints?.Release();
-            foreach (UnityEngine.Object made in new UnityEngine.Object[] { _alpha, _ramps, _runs, _under, _material }.Concat(_images))
+            foreach (UnityEngine.Object made in new UnityEngine.Object[] { _alpha, _ramps, _runs, _under, _frame, _material, _present }.Concat(_images))
             {
                 if (made != null)
                 {

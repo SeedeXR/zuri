@@ -80,6 +80,51 @@ namespace Zuri.Tests
             AssertColor(new Color32(0, 0, 255, 255), Seen(screen, 160, 140), "the bottom of the view");
         }
 
+        // Drawn on the GPU (a RenderTexture, sRGB in a Linear project): the same colors on screen,
+        // in either color space.
+        [UnityTest]
+        public IEnumerator RawImage_ShowsTheArtboardsColorsDrawnOnTheGpu()
+        {
+            Assume.That(ZuriCompositor.Supported, "a GPU the compositor draws with");
+            ZuriPlayer player = ShowOnCanvas("button.zur", gpu: true);
+            Assert.IsInstanceOf<RenderTexture>(player.Texture);
+            yield return null;
+            Color32[] screen = Capture();
+
+            AssertColor(Blue, Seen(screen, 100, 80), "the button, drawn on the GPU");
+            AssertColor(ArtboardFill, Seen(screen, 2, 2), "the artboard's fill, drawn on the GPU");
+        }
+
+        // The player with `gpu` on: a RenderTexture (sRGB in a Linear project) the compositor draws,
+        // over an opaque background (so no edge's color is divided by a small alpha, straight),
+        // holding the CPU's bytes within 2 levels, in either color space.
+        [Test]
+        public void Player_DrawsOnTheGpuAsTheCpuRenders()
+        {
+            Assume.That(ZuriCompositor.Supported, "a GPU the compositor draws with");
+            var player = Make<ZuriPlayer>("Zuri Test");
+            var serialized = new UnityEditor.SerializedObject(player);
+            serialized.FindProperty("gpu").boolValue = true;
+            serialized.FindProperty("background").colorValue = new Color32(20, 40, 60, 255);
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            player.Asset = Load("composite.zur");
+            var drawn = player.Texture as RenderTexture;
+            Assert.IsNotNull(drawn, "the player draws into a RenderTexture");
+
+            var read = AsyncGPUReadback.Request(drawn);
+            read.WaitForCompletion();
+            Assert.IsFalse(read.hasError);
+            byte[] gpu = read.GetData<byte>().ToArray();
+            var cpu = new byte[drawn.width * drawn.height * 4];
+            player.Instance.Render(cpu, drawn.width, drawn.height, background: 0xff14283c);
+            int most = 0;
+            for (int i = 0; i < cpu.Length; i++)
+            {
+                most = Mathf.Max(most, Mathf.Abs(gpu[i] - cpu[i]));
+            }
+            Assert.LessOrEqual(most, 2, $"the GPU player's texture ({drawn.graphicsFormat}, {QualitySettings.activeColorSpace}) holds the CPU's bytes within 2 levels");
+        }
+
         [UnityTest]
         public IEnumerator RawImage_ShowsTheArtboardsColors()
         {
@@ -375,7 +420,7 @@ namespace Zuri.Tests
         }
 
         // A 320 x 160 view on a canvas the camera draws, showing `file`.
-        ZuriPlayer ShowOnCanvas(string file)
+        ZuriPlayer ShowOnCanvas(string file, bool gpu = false)
         {
             var canvas = Make<Canvas>("Canvas");
             canvas.renderMode = RenderMode.ScreenSpaceCamera;
@@ -389,6 +434,12 @@ namespace Zuri.Tests
             rect.sizeDelta = new Vector2(320f, 160f);
             rect.anchoredPosition = new Vector2(Left + 160 - Width / 2, Top - 80 - Height / 2);
             var player = view.GetComponent<ZuriPlayer>();
+            if (gpu)
+            {
+                var serialized = new UnityEditor.SerializedObject(player);
+                serialized.FindProperty("gpu").boolValue = true;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+            }
             player.Asset = Load(file);
             return player;
         }

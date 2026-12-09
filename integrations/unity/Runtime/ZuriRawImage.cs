@@ -18,7 +18,7 @@ namespace Zuri
     public sealed class ZuriRawImage : ZuriPointerSurface
     {
         /// <inheritdoc/>
-        protected override void ShowTexture(Texture2D texture)
+        protected override void ShowTexture(Texture texture)
         {
             RawImage image = GetComponent<RawImage>();
             image.texture = texture;
