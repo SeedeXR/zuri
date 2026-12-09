@@ -5,6 +5,29 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 17:37:37 - Session 5 (continued): what is left of Milestone 2, and why each waits
+
+**Where it stands.** Main at 1a51566 (CI on macOS, Windows and Linux): the web's WebGL2
+compositor (every paint, blend mode and shader paint, on the GPU), Unity's (`ZuriCompositor`,
+the player's **Gpu**) and Unreal's (`Zuri::DrawStream`, an instance's `SetDrawOnGpu`), all from
+one WGSL shader (`crates/zuri-import/src/compositor.wgsl`).
+
+**Left, and why it waits** (in `memory/todo.md`, its lines marked `[~]` now):
+- The engines on D3D, Vulkan and OpenGL: this Mac has Metal alone, and CI runs no engine.
+- WebGPU: not begun. WebGL2 draws on the browsers that have it (the CPU the rest), and the WGSL
+  would port as it is: worth it where WebGL2 is missing or refused, or for compute.
+- vello_hybrid (crates.io, 2026-12-09): still 0.2.0 of 2026-08-07, not stable; it draws through
+  wgpu or (its `webgl` feature) WebGL2, on no engine's own device. Revisit at 1.0, if measured
+  faster than Zuri's compositor. (Code review caught a first note that said "wgpu only", not
+  checked: checked and corrected.)
+- The worker mode: the owner's to decide (the player's API is synchronous on the page; a worker
+  makes each part a message; with WebGL2 the main thread's frame is a `record` and the drawing:
+  measure a heavy file first).
+- `webgl2` as the web's default: once it is seen on real devices.
+- Shader paints in the engines (Milestone 3's line).
+
+---
+
 ## 2026-12-09 16:58:19 - Session 5 (continued): Unreal's instance draws on the GPU (SetDrawOnGpu)
 
 **Done.** `UZuriInstance::SetDrawOnGpu` (off unless set): where SM5, `Render` draws with
