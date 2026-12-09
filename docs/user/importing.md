@@ -49,10 +49,12 @@ picture, and the Model's `texture`:
 { "type": "Model", "name": "model", "asset": "crate", "texture": "wood", "width": 300, "height": 300 }
 ```
 
-**Skins and their animations (glTF).** A glTF whose mesh is skinned comes in with its
-skeleton: its first skin's joints, each vertex's four joints and weights, and the file's
-animations of those joints (translation, rotation, scale; a cubic spline's keys by their
-values) as the mesh's own clips. A Model is posed by its `take` (which clip, 0 the first) and
+**Skins and their animations (glTF, FBX).** A glTF or FBX whose mesh is skinned comes in with
+its skeleton: its first skin's joints (an FBX's bones, and the bones above them), each
+vertex's four weightiest joints, and the file's animations of those joints as the mesh's own
+clips (a glTF's translation, rotation and scale keys, a cubic spline's by their values; an FBX's
+animation stacks, baked by ufbx). Exporters differ on where a clip starts: Blender's glTF has
+its frame 1 at 1/24 s, its FBX at 0. A Model is posed by its `take` (which clip, 0 the first) and
 `takeTime` (seconds into it): `zuri import` writes a Zuri Animation for each clip that keys
 them, so the file's animations play, and a state machine or the host can pick and scrub them
 like any property. A mesh of the file that is not on the skin stays where it is.
@@ -60,7 +62,7 @@ like any property. A mesh of the file that is not on the skin stays where it is.
 The lite web build (`zuri-lite.wasm`) has no textures or skins: its models show their colors,
 as they were bound.
 
-What is not imported yet: FBX skins and animations, a second skin of a file, morph targets,
+What is not imported yet: a second skin of a file, morph targets,
 cameras and lights, a texture's transform (`KHR_texture_transform`), normal and other maps.
 Lighting is one fixed key light plus ambient.
 

@@ -4,8 +4,8 @@
 //! per-vertex position, normal, color and texture coordinates (where the source has them for
 //! every corner), and bring the texture its materials are painted with (its encoded image): one
 //! texture a model, so one whose materials are painted with more than one, or some with none,
-//! comes in without it, and says so. A glTF's first skin comes in as the mesh's skeleton, with
-//! the file's animations of its joints as clips; FBX's skins and animations do not.
+//! comes in without it, and says so. A glTF's or FBX's first skin comes in as the mesh's
+//! skeleton, with the file's animations of its joints as clips.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -396,26 +396,7 @@ fn skeleton(
             inverse_bind: inverse.get(*i).map_or(IDENTITY, flat),
         });
     }
-    let still = sk.joints.len() as u16;
-    if bound.iter().any(Option::is_none) {
-        sk.joints.push(Joint { parent: u32::MAX, base: IDENTITY, rest: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], inverse_bind: IDENTITY });
-    }
-    // (Each vertex's joints as ours, its weights adding up to 1.)
-    sk.skin = bound
-        .iter()
-        .map(|b| match b {
-            Some((joints, weights)) => {
-                let sum: f32 = weights.iter().sum();
-                let joints = joints.map(|j| nodes.get(j as usize).and_then(|n| ours.get(&n.index())).copied().unwrap_or(0) as u16);
-                if sum > 0.0 {
-                    (joints, weights.map(|w| w / sum))
-                } else {
-                    (joints, [1.0, 0.0, 0.0, 0.0])
-                }
-            }
-            None => ([still, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]),
-        })
-        .collect();
+    bind(&mut sk, bound, |j| nodes.get(j as usize).and_then(|n| ours.get(&n.index())).copied().unwrap_or(0) as u16);
     for (a, animation) in document.animations().enumerate() {
         let mut clip = Clip { name: animation.name().map_or_else(|| format!("clip {}", a + 1), String::from), duration: 0.0, channels: Vec::new() };
         for channel in animation.channels() {
@@ -447,8 +428,38 @@ fn skeleton(
             sk.clips.push(clip);
         }
     }
-    let numbers = sk.joints.iter().flat_map(|j| j.base.iter().chain(&j.rest).chain(&j.inverse_bind)).chain(sk.skin.iter().flat_map(|s| &s.1));
-    if numbers.clone().any(|v| !v.is_finite()) {
+    finite(sk)
+}
+
+/// Each vertex's joints (by `joint`, from its file's to the skeleton's), its weights adding up to
+/// 1; one with none, or no weight, on one joint more that never moves.
+fn bind(sk: &mut zuri_core::skin::Skeleton, bound: &[Option<([u16; 4], [f32; 4])>], joint: impl Fn(u16) -> u16) {
+    let still = sk.joints.len() as u16;
+    let mut any_still = false;
+    sk.skin = bound
+        .iter()
+        .map(|b| match b {
+            Some((joints, weights)) if weights.iter().sum::<f32>() > 0.0 => {
+                let sum: f32 = weights.iter().sum();
+                (joints.map(&joint), weights.map(|w| w / sum))
+            }
+            _ => {
+                any_still = true;
+                ([still, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])
+            }
+        })
+        .collect();
+    if any_still {
+        let rest = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+        sk.joints.push(zuri_core::skin::Joint { parent: u32::MAX, base: zuri_core::skin::IDENTITY, rest, inverse_bind: zuri_core::skin::IDENTITY });
+    }
+}
+
+/// The skeleton, where every number in it is finite (one that is not, a file's load would refuse).
+fn finite(sk: zuri_core::skin::Skeleton) -> std::result::Result<zuri_core::skin::Skeleton, String> {
+    let joints = sk.joints.iter().flat_map(|j| j.base.iter().chain(&j.rest).chain(&j.inverse_bind));
+    let clips = sk.clips.iter().flat_map(|c| c.channels.iter().flat_map(|ch| ch.times.iter().chain(&ch.values)));
+    if joints.chain(sk.skin.iter().flat_map(|s| &s.1)).chain(clips).any(|v| !v.is_finite()) {
         return Err("its skin has a number that is not finite".into());
     }
     Ok(sk)
@@ -456,7 +467,9 @@ fn skeleton(
 
 /// FBX (binary or ASCII, any version ufbx reads), and its base color (or diffuse) texture:
 /// embedded in the file, or a file beside it (`dir`). A textured material is white, its texture
-/// as it is (FBX's tools let a texture stand for the color).
+/// as it is (FBX's tools let a texture stand for the color). The first skinned mesh's skin, as
+/// a glTF's: its bones (and the bones above them), each vertex's four weightiest, and the
+/// file's animation stacks, baked by ufbx, as its clips.
 pub fn fbx(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
     let opts = ufbx::LoadOpts {
         target_axes: ufbx::CoordinateAxes::right_handed_y_up(),
@@ -471,8 +484,18 @@ pub fn fbx(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
     let mut textures: HashMap<String, Option<Vec<u8>>> = HashMap::new();
     let mut uvs_complete = true;
     let mut tri = Vec::new();
+    // (The skin of the first skinned mesh; each vertex's joints on it, as its clusters.)
+    let skin: Option<&ufbx::SkinDeformer> = scene.nodes.iter().find_map(|n| n.mesh.as_deref().and_then(|m| m.skin_deformers.first().map(|d| &**d)));
+    let mut bound: Vec<Option<([u16; 4], [f32; 4])>> = Vec::new();
+    // (Where the skinned mesh's geometry is in the scene, as it was bound: its vertices are
+    // there, so its skin takes them back to its geometry before binding them.)
+    let mut skinned_at = None;
     for node in &scene.nodes {
         let Some(m) = &node.mesh else { continue };
+        let deformer = skin.filter(|skin| m.skin_deformers.first().is_some_and(|d| d.element.element_id == skin.element.element_id));
+        if deformer.is_some() && skinned_at.is_none() {
+            skinned_at = Some(ufbx::matrix_invert(&node.geometry_to_world));
+        }
         let world = &node.geometry_to_world;
         for (f, face) in m.faces.iter().enumerate() {
             let material = m.face_material.get(f).and_then(|i| m.materials.get(*i as usize));
@@ -508,6 +531,25 @@ pub fn fbx(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
                 } else {
                     tint
                 };
+                // (A vertex of no weight, or of clusters past what a vertex names, is not on the skin.)
+                bound.push(deformer.and_then(|d| {
+                    let v = d.vertices.get(*m.vertex_indices.get(ix)? as usize)?;
+                    let mut weights: Vec<&ufbx::SkinWeight> = d
+                        .weights
+                        .get(v.weight_begin as usize..(v.weight_begin + v.num_weights) as usize)?
+                        .iter()
+                        .filter(|w| w.cluster_index <= u16::MAX as u32)
+                        .collect();
+                    if weights.is_empty() {
+                        return None;
+                    }
+                    weights.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+                    let (mut joints, mut each) = ([0u16; 4], [0.0f32; 4]);
+                    for (k, w) in weights.iter().take(4).enumerate() {
+                        (joints[k], each[k]) = (w.cluster_index as u16, w.weight as f32);
+                    }
+                    Some((joints, each))
+                }));
                 mesh.idx.push(mesh.pos.len() as u32);
                 mesh.pos.push([p.x as f32, p.y as f32, p.z as f32]);
                 mesh.nrm.push([n.x as f32, n.y as f32, n.z as f32]);
@@ -521,5 +563,118 @@ pub fn fbx(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
     if !uvs_complete {
         mesh.uv.clear();
     }
-    done(mesh, &painted, |id| textures.get(id).cloned().flatten(), "FBX")
+    let mut notes = Vec::new();
+    if let (Some(skin), Some(at)) = (skin.filter(|_| bound.iter().any(Option::is_some)), skinned_at) {
+        match fbx_skeleton(&scene, skin, &bound, &at, &mut notes) {
+            Ok(sk) => mesh.skeleton = Some(sk),
+            Err(why) => notes.push(format!("FBX: {why}: it comes in at rest, without its skin")),
+        }
+    }
+    let mut model = done(mesh, &painted, |id| textures.get(id).cloned().flatten(), "FBX")?;
+    model.notes.extend(notes);
+    Ok(model)
+}
+
+/// ufbx's 3 x 4 matrix (column after column) as a 4 x 4.
+fn of_ufbx(m: &ufbx::Matrix) -> zuri_core::skin::M4 {
+    [m.m00, m.m10, m.m20, 0.0, m.m01, m.m11, m.m21, 0.0, m.m02, m.m12, m.m22, 0.0, m.m03, m.m13, m.m23, 1.0].map(|v| v as f32)
+}
+
+/// An FBX skin as Zuri's skeleton (`skeleton`'s, for a glTF, says how): its clusters' bones and
+/// every node above them up to the scene's root (a helper's too, which moves them), parents first;
+/// a cluster's geometry-to-bone its bone's inverse bind; each vertex's clusters (`bound`) as those
+/// bones, each vertex where its mesh is in the scene (`to_geometry` takes it back); each animation
+/// stack, baked, a clip (one that will not bake, said in `notes`).
+fn fbx_skeleton(
+    scene: &ufbx::Scene,
+    skin: &ufbx::SkinDeformer,
+    bound: &[Option<([u16; 4], [f32; 4])>],
+    to_geometry: &ufbx::Matrix,
+    notes: &mut Vec<String>,
+) -> std::result::Result<zuri_core::skin::Skeleton, String> {
+    use zuri_core::skin::{Channel, Clip, Joint, Skeleton, IDENTITY};
+    // (Each joint by its node's index, with the inverse bind of its cluster, if it has one.)
+    let mut bones: HashMap<u32, Option<zuri_core::skin::M4>> = HashMap::new();
+    for cluster in &skin.clusters {
+        let Some(bone) = cluster.bone_node.as_deref() else { return Err("a cluster of its skin has no bone".into()) };
+        bones.insert(bone.element.typed_id, Some(of_ufbx(&ufbx::matrix_mul(&cluster.geometry_to_bone, to_geometry))));
+        for above in std::iter::successors(bone.parent.as_deref(), |n| n.parent.as_deref()).take_while(|n| !n.is_root) {
+            bones.entry(above.element.typed_id).or_insert(None);
+        }
+    }
+    if bones.len() >= 4096 {
+        return Err("its skin has more than 4095 joints".into());
+    }
+    // (Zuri's joint takes all of its parent's scale: one that takes it otherwise would stretch.)
+    if bones.keys().any(|i| scene.nodes[*i as usize].inherit_mode != ufbx::InheritMode::Normal) {
+        return Err("a joint of its skin takes its parent's scale otherwise than Zuri does (Maya's segment scale compensate)".into());
+    }
+    let depth = |n: &ufbx::Node| std::iter::successors(n.parent.as_deref(), |p| p.parent.as_deref()).count();
+    let mut order: Vec<u32> = bones.keys().copied().collect();
+    order.sort_by_key(|i| (depth(&scene.nodes[*i as usize]), *i));
+    let ours: HashMap<u32, u32> = order.iter().enumerate().map(|(o, i)| (*i, o as u32)).collect();
+    let mut sk = Skeleton::default();
+    for i in &order {
+        let node = &scene.nodes[*i as usize];
+        let parent: Option<&ufbx::Node> = node.parent.as_deref();
+        let t = &node.local_transform;
+        sk.joints.push(Joint {
+            parent: parent.and_then(|p| ours.get(&p.element.typed_id)).copied().unwrap_or(u32::MAX),
+            base: parent.filter(|p| !ours.contains_key(&p.element.typed_id)).map_or(IDENTITY, |p| of_ufbx(&p.node_to_world)),
+            rest: [t.translation.x, t.translation.y, t.translation.z, t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w, t.scale.x, t.scale.y, t.scale.z]
+                .map(|v| v as f32),
+            inverse_bind: bones[i].unwrap_or(IDENTITY),
+        });
+    }
+    let cluster_joint: Vec<u16> =
+        skin.clusters.iter().map(|c| c.bone_node.as_deref().and_then(|n| ours.get(&n.element.typed_id)).copied().unwrap_or(0) as u16).collect();
+    bind(&mut sk, bound, |c| cluster_joint.get(c as usize).copied().unwrap_or(0));
+    for stack in &scene.anim_stacks {
+        let baked = match ufbx::bake_anim(scene, &stack.anim, ufbx::BakeOpts::default()) {
+            Ok(baked) => baked,
+            Err(e) => {
+                notes.push(format!("FBX: its animation \"{}\" will not bake ({}): left out", stack.element.name, e.description));
+                continue;
+            }
+        };
+        let begin = baked.playback_time_begin;
+        let mut clip = Clip { name: stack.element.name.to_string(), duration: baked.playback_duration as f32, channels: Vec::new() };
+        for node in &baked.nodes {
+            let Some(joint) = ours.get(&node.typed_id) else { continue };
+            let vec3 = |k: &ufbx::BakedVec3| (k.time, vec![k.value.x, k.value.y, k.value.z]);
+            // (Each channel: what it moves, and its keys' times and values.)
+            type Keys = Vec<(f64, Vec<f64>)>;
+            let keyed: [(u8, Keys); 3] = [
+                (0, node.translation_keys.iter().map(vec3).collect()),
+                (1, node.rotation_keys.iter().map(|k| (k.time, vec![k.value.x, k.value.y, k.value.z, k.value.w])).collect()),
+                (2, node.scale_keys.iter().map(vec3).collect()),
+            ];
+            for (what, keys) in keyed.into_iter().filter(|(_, keys)| !keys.is_empty()) {
+                let times = keys.iter().map(|(t, _)| (t - begin) as f32).collect();
+                let values = keys.iter().flat_map(|(_, v)| v.iter().map(|x| *x as f32)).collect();
+                clip.channels.push(Channel { joint: *joint, what, steps: false, times, values });
+            }
+        }
+        if !clip.channels.is_empty() {
+            sk.clips.push(clip);
+        }
+    }
+    finite(sk)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bind;
+    use zuri_core::skin::{Joint, Skeleton, IDENTITY};
+
+    /// A vertex of no weight hangs on one joint more that never moves (as a file's own tools
+    /// leave it still), and weights add up to 1.
+    #[test]
+    fn a_vertex_of_no_weight_hangs_still() {
+        let rest = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+        let mut sk = Skeleton { joints: vec![Joint { parent: u32::MAX, base: IDENTITY, rest, inverse_bind: IDENTITY }], ..Skeleton::default() };
+        bind(&mut sk, &[Some(([0; 4], [0.0; 4])), Some(([0; 4], [2.0, 0.0, 0.0, 0.0])), None], |j| j);
+        assert_eq!(sk.skin, [([1, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]), ([0; 4], [1.0, 0.0, 0.0, 0.0]), ([1, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])]);
+        assert_eq!(sk.joints.len(), 2);
+    }
 }

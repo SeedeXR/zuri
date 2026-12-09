@@ -1,5 +1,5 @@
 //! A mesh's skeleton: joints that move its vertices (each by up to four, weighted), and the
-//! animations (clips) of its file that move the joints. Imported from glTF (`zuri import`);
+//! animations (clips) of its file that move the joints. Imported from glTF or FBX (`zuri import`);
 //! a Model plays a clip (a take) by its `take` and `takeTime`.
 //!
 //! Matrices are 4 x 4, column after column (glTF's order). The block, after a mesh's indices

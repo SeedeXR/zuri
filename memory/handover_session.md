@@ -5,6 +5,41 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-10 01:13:19 - Session 5 (continued): FBX skins and their animations
+
+**Done.**
+- `mesh.rs: fbx()`: the first skinned mesh's skin. Its vertices are where the mesh is in the scene
+  (its geometry-to-world, as an unskinned mesh's), each with its four weightiest clusters (none of
+  no weight, or of a cluster index past u16: those hang still). `fbx_skeleton()`: joints are the
+  clusters' bones and every node above them up to the scene's root (a helper between bones too),
+  ordered by depth; a cluster's inverse bind is its geometry-to-bone after the mesh's
+  world-to-geometry (bound in the scene: at rest the posed mesh is where it was bound, and the lite
+  shows it the right way round); rest from `local_transform`; each animation stack baked by
+  `ufbx::bake_anim` a clip (from its playback start; one that will not bake, a note). A joint whose
+  `inherit_mode` is not Normal (Maya's segment scale compensate) refuses the skin with a note.
+- Shared with the glTF path: `bind` (a vertex of no weight on the still joint; weights add to 1)
+  and `finite`.
+- `scripts/make-rig-fixture.py` (Blender, `-b --factory-startup`): `examples/assets/rig.fbx`
+  and `rig.glb`, one rig (two bones, a bar, "bend" a quarter about x over a second at 24 fps).
+  Blender's glTF has its frame 1 at 1/24 s, its FBX at 0 (said in importing.md).
+
+**Verified.** `verify.sh`; `import.rs: an_fbx_rig_moves_as_its_glb` (both a skeleton and a clip
+of about a second, at rest where bound, silhouettes within 40 pixels of 16,384 at 0, 0.5, 0.95 s
+(the GLB a frame later), the FBX bending); `mesh.rs: a_vertex_of_no_weight_hangs_still`. Seen
+too: both rigs drawn at 0, 0.5, 0.95 s (`zuri render`). Mutations, each failed: the bind without
+the world-to-geometry ("at rest where bound"); the stacks not baked (no clip). Not tried on a
+file: a helper between bones, inherit modes, a stack that will not bake.
+
+**Reviews.** Ponytail (6): the shared tail (`bind`, `finite`), the alias, the bone-less cluster's
+marker (a let-else), the identity fallback (both skin and its place, or neither), the channels'
+three closures as one table, `numbers`' clone: done. Code review (3 important, 5 nits): a vertex
+of no weight moving with cluster 0; inherit modes; helpers between bones; cluster indices past u16;
+an unbaked stack unsaid; the fixtures untracked; docs saying glTF only; the trail: all done.
+
+**Next.** GPU model rendering (Milestone 3's 3D line), or morph targets.
+
+---
+
 ## 2026-12-10 00:22:10 - Session 5 (continued): skinned glTF models and their animations
 
 **Done.**

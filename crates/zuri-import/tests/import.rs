@@ -226,6 +226,32 @@ fn a_skinned_gltf_comes_in_with_its_animation() {
     assert_eq!((broken.mesh.skeleton.is_none(), broken.notes.len()), (true, 1), "{:?}", broken.notes);
 }
 
+/// One rigged scene from Blender (`scripts/make-rig-fixture.py`), as FBX and as GLB: both come in
+/// with a skeleton and a clip of about a second, posed at rest where they were bound (as a build
+/// without skins, the lite, shows them), and drawn the same at each time; between the clip's start
+/// and its end the bar bends.
+#[test]
+fn an_fbx_rig_moves_as_its_glb() {
+    let read = |name: &str| std::fs::read(assets().join(name)).unwrap();
+    for model in [zuri_import::fbx(&read("rig.fbx"), None).unwrap(), zuri_import::gltf(&read("rig.glb"), None).unwrap()] {
+        let sk = model.mesh.skeleton.as_ref().unwrap();
+        assert!(sk.clips.len() == 1 && (sk.clips[0].duration - 1.0).abs() < 0.05, "{:?}", sk.clips.iter().map(|c| (&c.name, c.duration)).collect::<Vec<_>>());
+        let rest = zuri_core::model::posed(&model.mesh, 0, 0.0).unwrap();
+        assert!(rest.pos.iter().zip(&model.mesh.pos).all(|(a, b)| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3)), "at rest where bound");
+    }
+    // (Silhouettes: their colors are each format's default, with no material in the scene.)
+    let shape = |file: &str, t: f32| -> Vec<bool> {
+        render(&zuri_import::import_file(&assets().join(file)).unwrap(), 128, 128, t).chunks(4).map(|p| p[3] > 128).collect()
+    };
+    let apart = |a: &[bool], b: &[bool]| a.iter().zip(b).filter(|(x, y)| x != y).count();
+    // (Blender's glTF has its frame 1 at 1/24 s, its FBX at 0: the GLB a frame later.)
+    for t in [0.0, 0.5, 0.95] {
+        let (fbx, glb) = (shape("rig.fbx", t), shape("rig.glb", t + 1.0 / 24.0));
+        assert!(apart(&fbx, &glb) < 40, "at {t}: {} pixels apart", apart(&fbx, &glb));
+    }
+    assert!(apart(&shape("rig.fbx", 0.0), &shape("rig.fbx", 0.95)) > 400, "it bends");
+}
+
 #[test]
 fn imported_models_render_the_same_picture() {
     let frames: Vec<Vec<u8>> =
