@@ -109,7 +109,9 @@ pipelines come for free. The plan, in order:
    `Renderer` that records it: per fill, runs of a row (x0, x1, and the alpha
    bytes of tiles an edge crosses, or one value), the clip that is on already multiplied in, and
    the paint (solid, gradient, image), opacity and blend; replayed on the CPU, the same pixels
-   as `render`; (B) the stream through the wasm ABI; (C) the WebGL2 compositor (step 3) draws it,
+   as `render`; (B, done 2026-12-09: `Stream::encode`, `zuri_instance_record`,
+   `Instance.record` in the web package; `runtime.test.mjs` composites a frame's solid fills
+   from it to `render`'s pixels) the stream through the wasm ABI; (C) the WebGL2 compositor (step 3) draws it,
    src-over first, the CPU for a frame it cannot.
 3. **WebGL2 / WebGPU compositor** in `packages/web`: upload strips, shade and blend on the
    GPU. Shader paints then run in place (no readback).

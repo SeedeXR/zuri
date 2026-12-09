@@ -19,6 +19,80 @@ type Exports = { memory: WebAssembly.Memory } & Record<string, (...args: number[
 /** What `File.setScripts` takes, by its number in the C ABI (`ZURI_SCRIPTS_*`). */
 const SCRIPTS = ['off', 'source', 'signed'] as const;
 
+/**
+ * A frame as a compositor takes it (`Instance.record`): fills in order, each over what is
+ * there (premultiplied, its `blend` by the schema's `blendMode`), each a list of runs of
+ * pixels of a row and how much of each it covers (the clip that was on is in it).
+ */
+export interface FrameStream {
+  width: number;
+  height: number;
+  fills: StreamFill[];
+  /**
+   * Four numbers a run: its row, its first pixel, the pixel after its last, and its coverage:
+   * with the top bit set, one value for all of it (the low byte); else where its bytes begin in `alpha`.
+   */
+  runs: Uint32Array;
+  /** The coverage of runs that have it a pixel at a time, a byte each. */
+  alpha: Uint8Array;
+  images: { width: number; height: number; pixels: Uint8Array }[];
+}
+
+export interface StreamFill {
+  /** Its runs: `runs` from `first * 4` up to `end * 4`. */
+  first: number;
+  end: number;
+  paint:
+    | { kind: 'solid'; color: number }
+    | { kind: 'linear' | 'radial'; stops: [number, number][]; inv: number[]; p0: [number, number]; p1: [number, number]; radius: number; straight: boolean }
+    | { kind: 'image'; image: number; inv: number[]; slice?: number[] };
+  opacity: number;
+  blend: number;
+  /** The first pixel of the box it was covered in, where a paint's place along a row is stepped from. */
+  from: number;
+}
+
+/** A fit and an alignment as the C ABI takes them: a name the runtime does not know becomes a byte it does not know (contain, center). */
+function fitOf(options: { fit?: Fit; align?: Alignment }): number {
+  return (FITS.indexOf(options.fit ?? 'contain') & 0xff) | (ALIGNS.indexOf(options.align ?? 'center') << 8);
+}
+
+/** The bytes `zuri_instance_record` gives (`raster::Stream::encode` in zuri-core): a copy, whole words. */
+function decodeStream(bytes: Uint8Array): FrameStream {
+  const [u, f] = [new Uint32Array(bytes.buffer, 0, bytes.length >> 2), new Float32Array(bytes.buffer, 0, bytes.length >> 2)];
+  const [width, height, fills, , runs, alpha, images] = u;
+  const stops = 7 + fills * 28;
+  const fillList: StreamFill[] = Array.from({ length: fills }, (_, k) => {
+    const w = 7 + k * 28;
+    const inv = Array.from(f.subarray(w + 8, w + 14));
+    const kind = u[w];
+    const paint: StreamFill['paint'] =
+      kind === 0 ? { kind: 'solid', color: u[w + 6] }
+      : kind === 3 ? { kind: 'image', image: u[w + 6], inv, slice: u[w + 26] ? Array.from(f.subarray(w + 20, w + 26)) : undefined }
+      : {
+          kind: kind === 2 ? 'radial' : 'linear',
+          stops: Array.from({ length: u[w + 7] }, (_, s) => [f[stops + (u[w + 6] + s) * 2], u[stops + (u[w + 6] + s) * 2 + 1]] as [number, number]),
+          inv,
+          p0: [f[w + 14], f[w + 15]],
+          p1: [f[w + 16], f[w + 17]],
+          radius: f[w + 18],
+          straight: u[w + 19] === 1,
+        };
+    return { first: u[w + 1], end: u[w + 2], blend: u[w + 3], opacity: f[w + 4], from: u[w + 5] | 0, paint };
+  });
+  const at = stops + u[3] * 2;
+  let byte = (at + runs * 4) * 4;
+  const alphaBytes = bytes.subarray(byte, byte + alpha);
+  byte += Math.ceil(alpha / 4) * 4;
+  const imageList = Array.from({ length: images }, () => {
+    const [w, h] = [u[byte >> 2], u[(byte >> 2) + 1]];
+    const pixels = bytes.subarray(byte + 8, byte + 8 + w * h * 4);
+    byte += 8 + w * h * 4;
+    return { width: w, height: h, pixels };
+  });
+  return { width, height, fills: fillList, runs: u.subarray(at, at + runs * 4), alpha: alphaBytes, images: imageList };
+}
+
 /** Numbers as the bytes of 32-bit floats, for the runtime. */
 const floats = (v: number[]) => new Uint8Array(new Float32Array(v).buffer);
 
@@ -869,11 +943,23 @@ export class Instance {
       this.f32().set(options.view);
       ok = this.x.zuri_instance_render_view(this.handle, this.pixels, width, height, this.scratch, background, 0);
     } else {
-      ok = this.x.zuri_instance_render(this.handle, this.pixels, width, height, // A name the runtime does not know becomes a byte it does not know: contain, center.
-        (FITS.indexOf(options.fit ?? 'contain') & 0xff) | (ALIGNS.indexOf(options.align ?? 'center') << 8), background, 0);
+      ok = this.x.zuri_instance_render(this.handle, this.pixels, width, height, fitOf(options), background, 0);
     }
     if (!ok) throw this.runtime.error('could not render');
     return new Uint8ClampedArray(this.x.memory.buffer, this.pixels, len);
+  }
+
+  /**
+   * A frame as a stream of rows and paints, for a compositor of the page's own: what
+   * `render` would draw, not drawn (see `FrameStream`). The arrays are copies. Every build
+   * but the lite records one.
+   */
+  record(width: number, height: number, options: Pick<RenderOptions, 'fit' | 'align'> = {}): FrameStream {
+    if (!this.x.zuri_instance_record) throw new Error('this build records no stream (the lite)');
+    const at = this.x.zuri_instance_record(this.handle, width, height, fitOf(options), this.scratch);
+    if (!at) throw this.runtime.error('could not record');
+    const len = new Uint32Array(this.x.memory.buffer, this.scratch, 1)[0];
+    return decodeStream(new Uint8Array(this.x.memory.buffer, at, len).slice());
   }
 
   /** Shader paints the last render needs pixels for (see `ShaderHost`). */

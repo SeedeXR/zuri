@@ -310,6 +310,9 @@ namespace Zuri
         public static extern bool zuri_instance_render_view(IntPtr inst, byte* rgba, uint width, uint height, float* view, uint background, [MarshalAs(UnmanagedType.U1)] bool premultiplied);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern byte* zuri_instance_record(IntPtr inst, uint width, uint height, uint fit, UIntPtr* len);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern uint zuri_instance_shader_request_count(IntPtr inst);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]

@@ -165,6 +165,17 @@ int main(int argc, char **argv) {
     CHECK(!zuri_instance_render(inst, NULL, W, H, 0, 0, false));
     CHECK(!zuri_instance_render(inst, px, 0, H, 0, 0, false));
 
+    /* A frame as a stream: its header is the frame's size, then how many fills, stops and runs
+     * (each fill 28 words, each stop 2, each run 4), all within the bytes; none for a frame of
+     * no size. */
+    size_t stream_len = 0;
+    const uint8_t *stream = zuri_instance_record(inst, W, H, ZURI_FIT_CONTAIN, &stream_len);
+    uint32_t head[7];
+    CHECK(stream != NULL && stream_len >= sizeof head);
+    memcpy(head, stream, sizeof head);
+    CHECK(head[0] == W && head[1] == H && head[2] > 0 && head[4] > 0 && 28 + ((size_t)head[2] * 28 + (size_t)head[3] * 2 + (size_t)head[4] * 4) * 4 <= stream_len);
+    CHECK(zuri_instance_record(inst, 0, H, 0, &stream_len) == NULL && zuri_instance_record(inst, W, H, 0, NULL) == NULL);
+
     float view[6] = {2, 0, 0, 2, 0, 0}, box[4];
     CHECK(zuri_instance_render_view(inst, px, W, H, view, 0, false));
     uint32_t hit = zuri_instance_hit_test(inst, 320, 160); /* artboard (160, 80) at 2x */

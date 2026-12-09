@@ -457,14 +457,18 @@ bool FZuriSoundTest::RunTest(const FString& Parameters)
 	// (Seamlessly, as the engine loops a wave: what plays it ends no time round to be started again, which leaves a gap.)
 	int32 Rounds = 0;
 	TArray<TPair<TWeakObjectPtr<UAudioComponent>, FDelegateHandle>> Watched;
+	USoundCue* Cued = nullptr;
 	for (TObjectIterator<UAudioComponent> It; It; ++It)
 	{
 		// (What plays hum: its wave, or a cue of it; not what is still playing the other test's click.)
 		if (It->GetWorld() == World && It->IsPlaying() && (It->Sound == Hum || Cast<USoundCue>(It->Sound)))
 		{
 			Watched.Emplace(*It, It->OnAudioFinishedNative.AddLambda([&Rounds](UAudioComponent*) { ++Rounds; }));
+			Cued = Cast<USoundCue>(It->Sound);
 		}
 	}
+	// (At the wave's own volume and pitch: a new cue's are three quarters and one.)
+	TestTrue(TEXT("the loop at its wave's volume"), Cued && Cued->VolumeMultiplier == 1.0f && Cued->PitchMultiplier == 1.0f);
 	Run(1.0f);
 	for (const auto& [Weak, Handle] : Watched)
 	{

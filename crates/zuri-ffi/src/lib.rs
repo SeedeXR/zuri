@@ -26,6 +26,9 @@ pub struct ZuriInstance {
     events: Vec<(u32, String)>,
     /// What the scripts said, as of the last poll (none in a build without scripting).
     said: Vec<String>,
+    /// The last frame recorded (`zuri_instance_record`), and its bytes.
+    #[cfg(feature = "stream")]
+    stream: (raster::Stream, Vec<u8>),
 }
 
 /// `ZuriShaderRequest` in zuri.h; the core struct is `#[repr(C)]` with that layout.
@@ -306,7 +309,14 @@ pub unsafe extern "C" fn zuri_instance_new(file: *const ZuriFile, artboard: u32)
     guard(std::ptr::null_mut(), || {
         let Some(f) = file.as_ref() else { return fail("file is NULL", std::ptr::null_mut()) };
         match Instance::new(&f.0, artboard as usize) {
-            Ok(inst) => Box::into_raw(Box::new(ZuriInstance { inst, raster: Raster::default(), events: Vec::new(), said: Vec::new() })),
+            Ok(inst) => Box::into_raw(Box::new(ZuriInstance {
+                inst,
+                raster: Raster::default(),
+                events: Vec::new(),
+                said: Vec::new(),
+                #[cfg(feature = "stream")]
+                stream: Default::default(),
+            })),
             Err(e) => fail(e, std::ptr::null_mut()),
         }
     })
@@ -794,6 +804,14 @@ pub unsafe extern "C" fn zuri_instance_event_url(inst: *const ZuriInstance, inde
 
 // ---- rendering ---------------------------------------------------------------------
 
+/// A ZURI_FIT_* value, maybe OR-ed with a ZURI_ALIGN_*: the low byte is the fit, the next
+/// one the alignment: 0 = center, then the eight others row by row from the top left.
+fn fit_of(fit: u32) -> (Fit, (f32, f32)) {
+    const FITS: [Fit; 7] = [Fit::Contain, Fit::Cover, Fit::Fill, Fit::None, Fit::FitWidth, Fit::FitHeight, Fit::ScaleDown];
+    const ALIGNS: [(f32, f32); 9] = [(0.5, 0.5), (0.0, 0.0), (0.5, 0.0), (1.0, 0.0), (0.0, 0.5), (1.0, 0.5), (0.0, 1.0), (0.5, 1.0), (1.0, 1.0)];
+    (FITS.get((fit & 0xff) as usize).copied().unwrap_or(Fit::Contain), ALIGNS.get((fit >> 8 & 0xff) as usize).copied().unwrap_or(ALIGNS[0]))
+}
+
 unsafe fn render(inst: *mut ZuriInstance, rgba: *mut u8, width: u32, height: u32, view: Mat, background: u32, premultiplied: bool) -> bool {
     guard(false, || {
         let Some(i) = inst.as_mut() else { return fail("instance is NULL", false) };
@@ -825,15 +843,33 @@ pub unsafe extern "C" fn zuri_instance_render(
     background: u32,
     premultiplied: bool,
 ) -> bool {
-    // The low byte is the fit, the next one the alignment: 0 = center, then the eight
-    // others row by row from the top left (the order of ZURI_ALIGN_* in zuri.h).
-    const FITS: [Fit; 7] = [Fit::Contain, Fit::Cover, Fit::Fill, Fit::None, Fit::FitWidth, Fit::FitHeight, Fit::ScaleDown];
-    const ALIGNS: [(f32, f32); 9] = [(0.5, 0.5), (0.0, 0.0), (0.5, 0.0), (1.0, 0.0), (0.0, 0.5), (1.0, 0.5), (0.0, 1.0), (0.5, 1.0), (1.0, 1.0)];
-    let fit_kind = FITS.get((fit & 0xff) as usize).copied().unwrap_or(Fit::Contain);
-    let (ax, ay) = ALIGNS.get((fit >> 8 & 0xff) as usize).copied().unwrap_or(ALIGNS[0]);
+    let (fit_kind, (ax, ay)) = fit_of(fit);
     // A NULL instance is reported by `render`; the view is then never used.
     let view = inst.as_ref().map_or(Mat::IDENTITY, |i| i.inst.fit(fit_kind, ax, ay, width as f32, height as f32));
     render(inst, rgba, width, height, view, background, premultiplied)
+}
+
+/// Record a frame of `width` by `height`, fit as `zuri_instance_render`'s, as a stream of
+/// rows and paints for a compositor of the host's (`raster::Stream::encode` in zuri-core has
+/// its bytes). Gives the bytes, and their length in `*len`; they are the instance's until it
+/// records again or is freed. NULL for a NULL instance or `len`, or a size of 0 or over
+/// 16384. (A build without the `stream` feature has no such function: the lite wasm.)
+#[cfg(feature = "stream")]
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_record(inst: *mut ZuriInstance, width: u32, height: u32, fit: u32, len: *mut usize) -> *const u8 {
+    guard(std::ptr::null(), || {
+        let Some(i) = inst.as_mut() else { return fail("instance is NULL", std::ptr::null()) };
+        if len.is_null() || width == 0 || height == 0 || width > 16384 || height > 16384 {
+            return fail("len must be non-NULL, and the frame between 1 and 16384 pixels per side", std::ptr::null());
+        }
+        let (kind, (ax, ay)) = fit_of(fit);
+        let view = i.inst.fit(kind, ax, ay, width as f32, height as f32);
+        let (stream, bytes) = &mut i.stream;
+        i.inst.render_with(&mut raster::Recorder::new(&mut i.raster, stream, width, height), view);
+        stream.encode(bytes);
+        *len = bytes.len();
+        bytes.as_ptr()
+    })
 }
 
 /// Like `zuri_instance_render`, with an explicit artboard-to-pixel transform

@@ -5,6 +5,35 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 03:08:08 - Session 5 (continued): Milestone 2, the stream through the ABI (stage B); review fixes
+
+**Done.** `raster::Stream::encode`: little-endian words (a header of 7: size, fills, stops,
+runs, alpha bytes, images; a fill 28 words; stops; runs 4 words, the top bit of the coverage
+word for one value; alpha bytes padded; images). `zuri_instance_record(inst, w, h, fit, &len)`
+behind zuri-ffi's feature `stream` (default: every build but the lite, which is built without
+defaults; 98,645 unchanged), in both `zuri.h` copies, `smoke.c`; `fit_of` shared with
+`zuri_instance_render`. The web: `Instance.record(w, h, { fit, align })` gives a
+`FrameStream` (fills with their paints decoded, runs and alpha as typed arrays over a copy);
+`runtime.test.mjs` lays a frame's solid fills over each other from it in JS, as the runtime
+does, and gets `render`'s bytes (two squares, one half seen through, one under a clip). Unity:
+`ZuriInstance.Record` gives the bytes (`DotnetHarness`). Unreal reads `zuri.h`.
+
+**Reviews.** Ponytail, taken: the decoder over one pair of typed arrays (no second copy), the
+stops counted in the header, no `coverOf` (the top bit said in the docs), `fitOf` shared in the
+web wrapper, a plain loop in `encode`. Declined: no objects for the fills till the compositor
+exists (`record` is now API a page uses; the runs are already a flat array). Code review (high),
+all taken: Unreal's loop played at three quarters of its volume (a new `USoundCue` is 0.75: its
+volume and pitch are set to 1; `Zuri.Sound` checks it, `verify-engines.sh unreal` green);
+`record` took `view` and `background` and drew neither (its options are now fit and align
+alone); the header said NULL for a build without the stream, which has no such function; the
+Unity binding (rule 3); this entry; the guest checked.
+
+**Verified.** `runtime.test.mjs` (a mutant that writes a run's ends the other way round fails
+it), `smoke.c`, the dotnet harness, `verify-engines.sh unreal`, `verify.sh`. Untested: a
+gradient's and an image's fills read from the stream (decoded, drawn by none yet).
+
+---
+
 ## 2026-12-09 02:41:49 - Session 5 (continued): Milestone 2, the stream (stage A); review fixes
 
 **Done.** `Raster::fill` is now `cover_rows` (coverage, a row at a time, the tiles an edge

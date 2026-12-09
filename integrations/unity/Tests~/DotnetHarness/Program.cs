@@ -150,6 +150,11 @@ namespace Zuri.Harness
                 instance.Render(large, Width * 2, Height * 2, ZuriFit.None, alignment: ZuriAlignment.BottomRight);
                 Check(large[(80 * Width * 2 + 100) * 4 + 3] == 0 && large[((Height + 80) * Width * 2 + Width + 100) * 4 + 3] == 0xff, "fit None + BottomRight: the top-left quadrant is transparent, the bottom-right one is drawn");
 
+                // A frame as a stream: its header is its size, then its fills (one at least).
+                var stream = instance.Record(Width, Height);
+                Check(BitConverter.ToUInt32(stream, 0) == Width && BitConverter.ToUInt32(stream, 4) == Height && BitConverter.ToUInt32(stream, 8) > 0, "a frame recorded as a stream: " + stream.Length + " bytes");
+                Check(Throws<ZuriException>(() => instance.Record(0, Height)), "a stream of no size throws the runtime's error");
+
                 Check(instance.PlayAnimation("idle") && instance.Seek(0.5f) && instance.LayerStates.Length == 0, "an animation can be sought and has no layers");
 
                 Check(Throws<ArgumentException>(() => instance.Render(new byte[16], Width, Height)), "a too-small buffer is rejected before the native call");

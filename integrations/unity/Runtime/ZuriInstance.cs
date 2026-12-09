@@ -808,6 +808,21 @@ namespace Zuri
             }
         }
 
+        /// <summary>
+        /// A frame as a stream of rows and paints, for a compositor of the host's own: what
+        /// <see cref="Render"/> would draw, not drawn. The bytes are 32-bit words, little-endian,
+        /// laid out as <c>raster::Stream::encode</c> in zuri-core says (a copy).
+        /// </summary>
+        /// <exception cref="ZuriException">The runtime rejected the size.</exception>
+        public byte[] Record(int width, int height, ZuriFit fit = ZuriFit.Contain, ZuriAlignment alignment = ZuriAlignment.Center)
+        {
+            UIntPtr len;
+            byte* at = ZuriNative.zuri_instance_record(Ptr, (uint)Math.Max(width, 0), (uint)Math.Max(height, 0), (uint)fit | ((uint)alignment << 8), &len);
+            byte[] bytes = at == null ? null : new ReadOnlySpan<byte>(at, (int)len).ToArray();
+            GC.KeepAlive(this);
+            return bytes ?? throw ZuriException.FromLastError("Could not record");
+        }
+
         /// <summary>Releases the native instance.</summary>
         public void Dispose()
         {

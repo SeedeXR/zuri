@@ -507,3 +507,49 @@ test('a script runs in the page\'s sandbox, fetched when a file first has one', 
   assert.ok(own !== shared && (await loadRuntime()) === shared);
   await own.scripts();
 });
+
+test('a frame recorded as a stream: solid fills laid over in order are what render draws', async () => {
+  // Two squares, one half seen through, and one under a clip by a circle: composited from the
+  // stream as the runtime does (premultiplied, over), the pixels `render` gives.
+  const zur = editor.compile(`{ "zuri": 1, "children": [ { "type": "Artboard", "width": 60, "height": 40, "children": [
+    { "type": "Shape", "x": 20, "y": 20, "children": [ { "type": "Rectangle", "width": 30, "height": 30 }, { "type": "Fill", "color": "#3366cc" } ] },
+    { "type": "Shape", "x": 35, "y": 22, "opacity": 0.5, "children": [ { "type": "Rectangle", "width": 30.5, "height": 21.25 }, { "type": "Fill", "color": "#ff8800" } ] },
+    { "type": "Shape", "name": "round", "x": 45, "y": 20, "children": [ { "type": "Ellipse", "width": 24, "height": 24 } ] },
+    { "type": "Node", "children": [ { "type": "Clip", "source": "round" },
+      { "type": "Shape", "x": 45, "y": 20, "children": [ { "type": "Rectangle", "width": 40, "height": 12 }, { "type": "Fill", "color": "#22aa44" } ] } ] } ] } ] }`);
+  const inst = editor.load(zur).instantiate();
+  inst.advance(0);
+  const [w, h] = [120, 80];
+  const stream = inst.record(w, h);
+  assert.equal(stream.fills.length, 3);
+  assert.ok(stream.fills.every((f) => f.paint.kind === 'solid' && f.blend === 0));
+  const div255 = (x) => (x + 128 + ((x + 128) >> 8)) >> 8;
+  const px = new Uint8Array(w * h * 4);
+  for (const fill of stream.fills) {
+    const argb = fill.paint.color >>> 0;
+    const a = Math.trunc((argb >>> 24) * Math.min(Math.max(fill.opacity, 0), 1) + 0.5);
+    const src = [div255(((argb >>> 16) & 255) * a), div255(((argb >>> 8) & 255) * a), div255((argb & 255) * a), a];
+    for (let r = fill.first; r < fill.end; r++) {
+      const [y, x0, x1, word] = stream.runs.subarray(r * 4, r * 4 + 4);
+      for (let x = x0; x < x1; x++) {
+        const m = word & 0x80000000 ? word & 0xff : stream.alpha[word + x - x0];
+        if (m === 0) continue;
+        const d = (y * w + x) * 4;
+        if (m === 255 && src[3] === 255) {
+          px.set(src, d);
+          continue;
+        }
+        const s = src.map((c) => div255(c * m));
+        for (let c = 0; c < 4; c++) px[d + c] = s[c] + div255(px[d + c] * (255 - s[3]));
+      }
+    }
+  }
+  for (let i = 0; i < px.length; i += 4) {
+    const a = px[i + 3];
+    if (a !== 0 && a !== 255) for (let c = 0; c < 3; c++) px[i + c] = Math.min(255, Math.floor((px[i + c] * 255 + Math.floor(a / 2)) / a));
+  }
+  assert.deepEqual(px, new Uint8Array(inst.render(w, h)));
+  // The lite records none.
+  const lite = await loadRuntime(new URL('../dist/zuri-lite.wasm', import.meta.url));
+  assert.throws(() => lite.load(zur).instantiate().record(w, h), /records no stream/);
+});

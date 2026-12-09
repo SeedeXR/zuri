@@ -293,6 +293,13 @@ size_t zuri_instance_event_url(const ZuriInstance *inst, uint32_t index, char *b
 bool zuri_instance_render(ZuriInstance *inst, uint8_t *rgba, uint32_t width, uint32_t height, uint32_t fit, uint32_t background, bool premultiplied);
 bool zuri_instance_render_view(ZuriInstance *inst, uint8_t *rgba, uint32_t width, uint32_t height, const float *view, uint32_t background, bool premultiplied);
 
+/* Record a frame of width by height, fit as zuri_instance_render's, as a stream of rows and
+ * paints for a compositor of the host's (its bytes: raster::Stream::encode in zuri-core).
+ * Gives the bytes and their length in *len; they are the instance's until it records again
+ * or is freed. NULL for a NULL instance or len, or a size of 0 or over 16384. A build without
+ * the stream (the lite wasm) has no such function. */
+const uint8_t *zuri_instance_record(ZuriInstance *inst, uint32_t width, uint32_t height, uint32_t fit, size_t *len);
+
 uint32_t zuri_instance_shader_request_count(const ZuriInstance *inst);
 bool zuri_instance_shader_request(const ZuriInstance *inst, uint32_t index, ZuriShaderRequest *out);
 /* A scene with shader paints keeps asking for frames only once the host has supplied a

@@ -252,5 +252,13 @@ pixel rendered, with a band of the paint's coverage and each clip's mask (1.6 MB
 a font's bytes unread, since it draws no text). That is right for UI-sized content; a GPU renderer for large canvases is on
 the [roadmap](../dev/rendering.md). Shader paints are drawn with WebGL2 (see [shaders](shaders.md)).
 
+`instance.record(width, height, { fit, align })` gives a frame as a compositor of the page's own
+would draw it, not drawn: a `FrameStream` of fills in order, each over what is there
+(premultiplied), each with its runs (a row, its first pixel, the pixel after its last, and its
+coverage: with its top bit set one value, the low byte, else where its bytes begin in `alpha`), its paint (a color, a gradient's
+stops and placing, or an image of `images`), opacity and blend; the clip that was on is in the
+coverage. Every build but the lite records one (since 2026-12-09); the player's own WebGL2
+compositor is next.
+
 ## Limits today
 No WebGPU / WebGL vector backend yet; no worker / OffscreenCanvas mode.

@@ -126,6 +126,87 @@ pub enum Painted {
 }
 
 impl Stream {
+    /// The stream as bytes, for a host in another language: 32-bit words, little-endian (`f`
+    /// a float, the rest whole numbers), in this order:
+    /// - 7 words: width, height, fills, stops, runs, alpha bytes, images;
+    /// - each fill, 28 words: kind (0 solid, 1 linear gradient, 2 radial, 3 image), its first
+    ///   run, its run after the last, blend, opacity `f`, `from` (the box's first x, signed);
+    ///   the color (0xAARRGGBB, solid), the first of its stops and how many (a gradient), or the
+    ///   image's place in the images (an image), and a word to spare; `inv` (a, b, c, d, tx, ty:
+    ///   device pixels to the paint's space) `f`; p0 and p1 (x, y) `f`, the radius `f`,
+    ///   straight (1 or 0); the slices (x's start, end, size, then y's) `f`, and 1 where sliced;
+    ///   a word to spare;
+    /// - the stops, 2 words each: position `f`, color;
+    /// - each run, 4 words: y, x0, x1, and its coverage: 0x8000_0000 with the value in the low
+    ///   byte where it is one value, else where its bytes begin in the alpha bytes;
+    /// - the alpha bytes, then nothing up to a multiple of 4;
+    /// - each image, 2 words (width, height), then its pixels (premultiplied RGBA8).
+    pub fn encode(&self, out: &mut Vec<u8>) {
+        out.clear();
+        let mut put = |w: u32| out.extend_from_slice(&w.to_le_bytes());
+        let stops_in = |f: &Fill| if let Painted::Gradient { stops, .. } = &f.paint { stops.len() as u32 } else { 0 };
+        let all: u32 = self.fills.iter().map(stops_in).sum();
+        for n in [self.w, self.h, self.fills.len() as u32, all, self.runs.len() as u32, self.alpha.len() as u32, self.images.len() as u32] {
+            put(n);
+        }
+        let mut stops = 0u32;
+        for f in &self.fills {
+            let mut words = [0u32; 28];
+            words[1..6].copy_from_slice(&[f.runs.start as u32, f.runs.end as u32, f.blend, f.opacity.to_bits(), f.from as u32]);
+            let (inv, ends) = match &f.paint {
+                Painted::Solid(c) => {
+                    words[6] = *c;
+                    (Mat::IDENTITY, None)
+                }
+                Painted::Gradient { stops: list, inv, p0, p1, radius, straight } => {
+                    words[0] = if radius.is_some() { 2 } else { 1 };
+                    (words[6], words[7]) = (stops, list.len() as u32);
+                    stops += list.len() as u32;
+                    words[18] = radius.unwrap_or(0.0).to_bits();
+                    words[19] = u32::from(*straight);
+                    (*inv, Some([*p0, *p1]))
+                }
+                Painted::Image { image, inv, slice } => {
+                    (words[0], words[6]) = (3, *image as u32);
+                    if let Some([x, y]) = slice {
+                        let s = [x.0, x.1, x.2, y.0, y.1, y.2];
+                        (0..6).for_each(|k| words[20 + k] = s[k].to_bits());
+                        words[26] = 1;
+                    }
+                    (*inv, None)
+                }
+            };
+            let m = [inv.a, inv.b, inv.c, inv.d, inv.tx, inv.ty];
+            (0..6).for_each(|k| words[8 + k] = m[k].to_bits());
+            if let Some([p0, p1]) = ends {
+                (words[14], words[15], words[16], words[17]) = (p0.x.to_bits(), p0.y.to_bits(), p1.x.to_bits(), p1.y.to_bits());
+            }
+            words.iter().for_each(|w| put(*w));
+        }
+        for f in &self.fills {
+            if let Painted::Gradient { stops, .. } = &f.paint {
+                for (at, c) in stops {
+                    put(at.to_bits());
+                    put(*c);
+                }
+            }
+        }
+        for r in &self.runs {
+            let cover = match r.cover {
+                Cover::Same(m) => 0x8000_0000 | u32::from(m),
+                Cover::Bytes(at) => at as u32,
+            };
+            [r.y as u32, r.x0 as u32, r.x1 as u32, cover].iter().for_each(|w| put(*w));
+        }
+        out.extend_from_slice(&self.alpha);
+        out.resize(out.len().next_multiple_of(4), 0);
+        for (px, w, h) in &self.images {
+            out.extend_from_slice(&w.to_le_bytes());
+            out.extend_from_slice(&h.to_le_bytes());
+            out.extend_from_slice(px);
+        }
+    }
+
     /// Draw it into `px`, of its size, with `raster` (begun for it here): the pixels `render`
     /// gives.
     pub fn replay(&self, raster: &mut Raster, px: &mut [u8]) {

@@ -96,6 +96,9 @@ void UZuriInstance::Spawn(const UWorld* World, USoundWave* Sound, float Volume, 
 		Cue->AttenuationSettings = Sound->AttenuationSettings;
 		Cue->SoundSubmixObject = Sound->SoundSubmixObject;
 		Cue->bEnableBaseSubmix = Sound->bEnableBaseSubmix;
+		// (A new cue is at three quarters of the volume: the wave's own, as it is played once.)
+		Cue->VolumeMultiplier = 1.0f;
+		Cue->PitchMultiplier = 1.0f;
 		Cue->CacheAggregateValues();
 		Played = Cue;
 	}
