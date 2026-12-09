@@ -25,7 +25,7 @@ const FRAGMENT = `#version 300 es
 precision highp float;
 precision highp int;
 uniform sampler2D alpha; // the bytes of coverage, 2048 a row (what every WebGL2 holds)
-uniform sampler2D ramp;  // a gradient's 256 colors a row
+uniform highp usampler2D ramp; // a gradient's 256 colors a row, 8.8 fixed point
 uniform sampler2D image;
 uniform vec2 size;
 uniform int kind;        // 0 solid, 1 linear, 2 radial, 3 image
@@ -102,7 +102,9 @@ void main() {
   } else if (kind != 0) {
     vec2 g = p1 - p0;
     float t = kind == 2 ? length(q - p0) / max(radius, 1e-6) : dot(q - p0, g) / max(dot(g, g), 1e-12);
-    c = texelFetch(ramp, ivec2(int(clamp(t, 0.0, 1.0) * 255.0 + 0.5), row), 0);
+    // (Dithered as the runtime's: its 8 fractional bits rounded by where the pixel is.)
+    uvec4 r = texelFetch(ramp, ivec2(int(clamp(t, 0.0, 1.0) * 255.0 + 0.5), row), 0);
+    c = vec4((r + (uint(int(at.x) * 143 + int(at.y) * 79) & 255u)) >> 8u) / 255.0;
   }
   o = c * cover;
   if (blend != 0) {
@@ -215,13 +217,14 @@ export class StreamCompositor {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   }
 
-  /** Put `pixels` (RGBA8, or one byte each; none: room for them) in texture `unit`, `width` across. */
-  private texture(unit: number, width: number, height: number, pixels: Uint8Array | null, single: boolean, smooth: boolean): void {
+  /** Put `pixels` (RGBA8, one byte each, or RGBA16UI where 16 bits; none: room for them) in texture `unit`, `width` across. */
+  private texture(unit: number, width: number, height: number, pixels: Uint8Array | Uint16Array | null, single: boolean, smooth: boolean): void {
     const gl = this.gl!;
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, this.textures[unit]);
-    const format = single ? gl.RED : gl.RGBA;
-    gl.texImage2D(gl.TEXTURE_2D, 0, single ? gl.R8 : gl.RGBA8, width, height, 0, format, gl.UNSIGNED_BYTE, pixels);
+    // (16 bits a channel are whole numbers, as the ramps are: read by texelFetch, unfiltered.)
+    if (pixels instanceof Uint16Array) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16UI, width, height, 0, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, pixels);
+    else gl.texImage2D(gl.TEXTURE_2D, 0, single ? gl.R8 : gl.RGBA8, width, height, 0, single ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, pixels);
     const filter = smooth ? gl.LINEAR : gl.NEAREST;
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
@@ -270,7 +273,7 @@ export class StreamCompositor {
     const alpha = new Uint8Array(rows * 2048);
     alpha.set(stream.alpha);
     this.texture(0, 2048, rows, alpha, true, false);
-    this.texture(1, 256, ramps, stream.ramps.length ? stream.ramps : new Uint8Array(1024), false, false);
+    this.texture(1, 256, ramps, stream.ramps.length ? stream.ramps : new Uint16Array(1024), false, false);
     const u = this.u;
     gl.uniform1i(u.alpha, 0);
     gl.uniform1i(u.ramp, 1);

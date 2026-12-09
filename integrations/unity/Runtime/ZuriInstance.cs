@@ -810,8 +810,9 @@ namespace Zuri
 
         /// <summary>
         /// A frame as a stream of rows and paints, for a compositor of the host's own: what
-        /// <see cref="Render"/> would draw, not drawn. The bytes are 32-bit words, little-endian,
-        /// laid out as <c>raster::Stream::encode</c> in zuri-core says (a copy).
+        /// <see cref="Render"/> would draw, not drawn. The bytes are little-endian, 32-bit words
+        /// but the ramps (16-bit) and the alpha bytes, laid out as <c>raster::Stream::encode</c>
+        /// in zuri-core says (a copy).
         /// </summary>
         /// <exception cref="ZuriException">The runtime rejected the size.</exception>
         public byte[] Record(int width, int height, ZuriFit fit = ZuriFit.Contain, ZuriAlignment alignment = ZuriAlignment.Center)

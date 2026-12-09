@@ -39,8 +39,8 @@ export interface FrameStream {
   runs: Uint32Array;
   /** The coverage of runs that have it a pixel at a time, a byte each. */
   alpha: Uint8Array;
-  /** Each gradient's colors along it as it is painted: 256 RGBA8, premultiplied, its opacity in (`ramp`). */
-  ramps: Uint8Array;
+  /** Each gradient's 256 colors as it is painted (`ramp`), premultiplied RGBA, 8.8 fixed point, dithered as `Stream::encode` (raster.rs) says. */
+  ramps: Uint16Array;
   images: { width: number; height: number; pixels: Uint8Array }[];
 }
 
@@ -68,7 +68,7 @@ function wholeFrame(pixels: Uint8ClampedArray, width: number, height: number): F
     fills: [{ first: 0, end: height, paint: { kind: 'image', image: 0, inv: [1, 0, 0, 1, 0, 0] }, opacity: 1, blend: 0, from: 0 }],
     runs,
     alpha: new Uint8Array(0),
-    ramps: new Uint8Array(0),
+    ramps: new Uint16Array(0),
     images: [{ width, height, pixels: new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.length) }],
   };
 }
@@ -78,7 +78,7 @@ function fitOf(options: { fit?: Fit; align?: Alignment }): number {
   return (FITS.indexOf(options.fit ?? 'contain') & 0xff) | (ALIGNS.indexOf(options.align ?? 'center') << 8);
 }
 
-/** The bytes `zuri_instance_record` gives (`raster::Stream::encode` in zuri-core): a copy, whole words. */
+/** The bytes `zuri_instance_record` gives (`raster::Stream::encode` in zuri-core): a copy, whole words, its own buffer from 0 (the views are of `bytes.buffer`). */
 function decodeStream(bytes: Uint8Array): FrameStream {
   const [u, f] = [new Uint32Array(bytes.buffer, 0, bytes.length >> 2), new Float32Array(bytes.buffer, 0, bytes.length >> 2)];
   const [width, height, fills, , runs, alpha, images] = u;
@@ -104,7 +104,7 @@ function decodeStream(bytes: Uint8Array): FrameStream {
     return { first: u[w + 1], end: u[w + 2], blend: u[w + 3], opacity: f[w + 4], from: u[w + 5] | 0, paint };
   });
   const ramps = (stops + u[3] * 2) * 4;
-  const at = (ramps >> 2) + gradients * 256;
+  const at = (ramps >> 2) + gradients * 512;
   let byte = (at + runs * 4) * 4;
   const alphaBytes = bytes.subarray(byte, byte + alpha);
   byte += Math.ceil(alpha / 4) * 4;
@@ -114,7 +114,7 @@ function decodeStream(bytes: Uint8Array): FrameStream {
     byte += 8 + w * h * 4;
     return { width: w, height: h, pixels };
   });
-  return { width, height, fills: fillList, runs: u.subarray(at, at + runs * 4), alpha: alphaBytes, ramps: bytes.subarray(ramps, ramps + gradients * 1024), images: imageList };
+  return { width, height, fills: fillList, runs: u.subarray(at, at + runs * 4), alpha: alphaBytes, ramps: new Uint16Array(bytes.buffer, ramps, gradients * 1024), images: imageList };
 }
 
 /** Numbers as the bytes of 32-bit floats, for the runtime. */

@@ -5,6 +5,33 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 12:19:59 - Session 5 (continued): color burn on the GPU, found; gradients dithered as the CPU's
+
+**Found.** Color burn 7 levels off the CPU at a circle's edge (`blends` in `browser.mjs`): the
+gradient under the circles was drawn from an 8-bit ramp, undithered, so a level off the CPU's
+dithered one, and burn divides by its color (the blue circle's red, 0x20: about 8 times what is
+under it). Tried first: drew it again with the stream's ramps dithered: `blends` 7 to 1, `card`
+and `hello` 1.
+
+**Done.** The stream's ramps are the CPU's own, 8.8 fixed point, 16 bits a channel (2048 bytes a
+gradient; `Stream::encode`); the web package's `FrameStream.ramps` is a `Uint16Array`; the
+compositor uploads them as RGBA16UI and dithers each pixel as `Raster::compose` does
+(`(c + ((x * 143 + y * 79) & 255)) >> 8`), a twin note at both. `browser.mjs` holds every frame,
+`blends` too, within 2 (was 7 for `blends`). Docs: web.md, rendering.md, the Unity `Record` doc
+and `encode`'s (the ramps 16-bit). Ponytail: the encoder in one `extend`, the type's doc pointing
+at `encode`, the texture's doc. Code review (high): docs saying "32-bit words" fixed;
+`decodeStream`'s views from the buffer's 0 written in its doc. Declined: `blends` held to 1, not 2
+(a wrong dither puts burn back near 7, which 2 catches; 1 would hang on a GPU rounding otherwise,
+not seen on CI's three yet); `bytes.byteOffset` in `decodeStream` (its one caller gives a copy,
+and its other views assume it as well).
+
+**Verified.** `browser.mjs` (blends 1, card 1, hello 1, badge 2); `verify.sh` under caffeinate.
+
+**Open.** Milestone 2: nine-sliced images on the GPU, images kept on the GPU between frames,
+`webgl2` the default once seen on devices, the engines' GPU backends.
+
+---
+
 ## 2026-12-09 04:57:16 - Session 5 (continued): CI's Linux page hung in the GPU checks; the page says where; review fixes
 
 **Found.** CI on dfba88d (the tip of fourteen reviewed commits): Linux's headless Chrome page

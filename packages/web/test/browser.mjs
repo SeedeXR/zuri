@@ -72,10 +72,9 @@ check(r.cancelled === 0, `a sound stopped before it could start does not start: 
 check(same(r.looped, [2, true, [true, false]]), `a sound played twice as fast, over and over, and stopped by its id (not by another's): ${JSON.stringify(r.looped)}`);
 check(r.scripted?.[0] === '6', `a file with a script plays, the script run in the page's sandbox: ${JSON.stringify(r.scripted)}`);
 check(
-  // (Every blend mode within 2 levels but color burn, 7 off at its circle's edge on 2026-12-09:
-  // not yet found why, the bytes it starts from being the CPU's.)
-  ['badge', 'card', 'hello'].every((name) => r.gpu[name][0] && r.gpu[name][1] > 0 && r.gpu[name][2] <= 2) && r.gpu.blends[0] && r.gpu.blends[2] <= 7,
-  `a frame drawn by WebGL2 from its stream is as the CPU draws it, within 2 levels, and every blend mode within 7 (${JSON.stringify(r.gpu)})`,
+  // (Color burn divides by its color: a gradient under it undithered, a level off, was 7 off.)
+  ['badge', 'card', 'hello', 'blends'].every((name) => r.gpu[name][0] && r.gpu[name][1] > 0 && r.gpu[name][2] <= 2),
+  `a frame drawn by WebGL2 from its stream is as the CPU draws it, every blend mode and a dithered gradient, within 2 levels (${JSON.stringify(r.gpu)})`,
 );
 check(
   r.gpuPlayer.badge[1] <= 2 && r.gpuPlayer.badge[2] === 0 && r.gpuPlayer.hello[1] <= 2 && r.gpuPlayer.hello[2] === 0 && r.gpuPlayer.restored <= 2

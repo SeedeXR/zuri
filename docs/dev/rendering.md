@@ -63,6 +63,9 @@ case is what the GPU backend is for.
 **Gradients are dithered.** The color ramp keeps 8 fractional bits and each pixel rounds
 up or down by its position (a threshold that steps evenly along both axes), so a slow
 ramp has no bands. It is a pure function of the pixel position: the same frame every time.
+The stream carries the ramp with its fractional bits, and the WebGL2 compositor dithers it
+the same way (without it, color burn, which divides by its color, was 7 levels off over a
+gradient a level off).
 
 **Idle is free.** `advance` returns `false` when nothing changed; hosts skip the render
 and the upload. Measured: 0 of 600 idle frames rendered.
@@ -118,7 +121,8 @@ pipelines come for free. The plan, in order:
    player's `renderer: 'webgl2'` (and `<zuri-player renderer="webgl2">`) since 2026-12-09, a
    frame the GPU cannot draw drawn by the CPU and shown as one image; the blend modes since
    2026-12-09 (a frame drawn into a texture, a blended fill reading a copy of the rows it is
-   over: `hello` within 2 levels); next: nine-sliced images, images kept on the GPU, `webgl2`
+   over: `hello` within 2 levels; every mode within 2 since gradients are dithered as on the
+   CPU); next: nine-sliced images, images kept on the GPU, `webgl2`
    the default once seen on devices).
 3. **WebGL2 / WebGPU compositor** in `packages/web`: upload strips, shade and blend on the
    GPU. Shader paints then run in place (no readback).

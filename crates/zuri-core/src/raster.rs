@@ -127,7 +127,7 @@ pub enum Painted {
 
 impl Stream {
     /// The stream as bytes, for a host in another language: 32-bit words, little-endian (`f`
-    /// a float, the rest whole numbers), in this order:
+    /// a float, the rest whole numbers), but the ramps' 16-bit values and the alpha bytes, in this order:
     /// - 7 words: width, height, fills, stops, runs, alpha bytes, images;
     /// - each fill, 28 words: kind (0 solid, 1 linear gradient, 2 radial, 3 image), its first
     ///   run, its run after the last, blend, opacity `f`, `from` (the box's first x, signed);
@@ -139,7 +139,9 @@ impl Stream {
     ///   a word to spare;
     /// - the stops, 2 words each: position `f`, color;
     /// - the ramps, a gradient's each, in the fills' order (the first gradient's first): 256 colors along it, as it is painted
-    ///   (RGBA8, premultiplied, its opacity in; the CPU's own, rounded, undithered);
+    ///   (RGBA, premultiplied, its opacity in), each channel 16 bits, 8.8 fixed point (255 is
+    ///   0xff00): the CPU's own. A pixel at (x, y) takes `(c + d) >> 8`, `d` being
+    ///   `((x * 143 + y * 79) & 255)`, as the CPU dithers it (`Raster::compose`);
     /// - each run, 4 words: y, x0, x1, and its coverage: 0x8000_0000 with the value in the low
     ///   byte where it is one value, else where its bytes begin in the alpha bytes;
     /// - the alpha bytes, then nothing up to a multiple of 4;
@@ -198,7 +200,7 @@ impl Stream {
         for f in &self.fills {
             if let Painted::Gradient { stops, straight, .. } = &f.paint {
                 build_lut(&mut lut, stops, f.opacity, *straight);
-                lut.iter().for_each(|c| out.extend(c.map(|v| ((v + 128) >> 8).min(255) as u8)));
+                out.extend(lut.iter().flatten().flat_map(|v| v.to_le_bytes()));
             }
         }
         let mut put = |w: u32| out.extend_from_slice(&w.to_le_bytes());
@@ -626,7 +628,7 @@ impl Raster {
     /// which of the tiles (from `x`) an edge crossed; each of the rest is one value all across,
     /// passed over where it is none, and an opaque color, over, unclipped, copied in where whole.
     /// (The web's GPU compositor, `packages/web/src/compositor.ts`, shades as this does: a
-    /// change to where a gradient or an image is along a row is a change to both.)
+    /// change to where a gradient or an image is along a row, or to the dither, is a change to both.)
     #[allow(clippy::too_many_arguments)]
     fn compose(
         &self,

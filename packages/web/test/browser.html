@@ -460,7 +460,7 @@
     out.elementEvents = reported;
 
     // A frame drawn by the GPU from its stream: as the CPU draws it, within 2 levels (its
-    // blending rounds otherwise, and gradients are not dithered), blend modes too (hello).
+    // blending rounds otherwise), gradients dithered as the CPU's, blend modes too (hello).
     // (How far the GPU's pixels, read back, are from the CPU's: the most of any channel.)
     const farthest = (gl, w, h, cpu) => {
       const read = new Uint8Array(w * h * 4);
