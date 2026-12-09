@@ -5,6 +5,44 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 13:07:02 - Session 5 (continued): shader paints in place on WebGL2; the browser page's hang found
+
+**Done.** A shader paint in a WebGL2 player is drawn in the compositor's own context, no pixels
+read back: `ShaderHost(file, gl)` draws each one asked for into a texture of that context
+(premultiplied as it is written, by blending: filtered as the CPU's), and tells the instance
+(`Instance::set_shader_drawn`, C `zuri_instance_set_shader_drawn` behind `stream`, web
+`setShaderDrawn`, Unity's `DllImport`); the runtime then has an image of no pixels for it, tagged
+with the paint and its own color (`Paint::Image::shader`), which the stream carries (an image's
+third word: the paint + 1) and the CPU paints as that color (`Raster::fill`, `Stream::replay`:
+an app's `render` and a refused frame show the paint's color, as before a host drew it). The
+player: record, then the shaders, then `draw(stream, background, host.textures)`: no frame's
+latency either. The compositor turns its vertex attribute off after a frame (the shader host's
+triangle has none); `ShaderHost.dispose` on `destroy`; `StreamCompositor.supported` tries once a
+page. Tests: `features.rs: shader_scenes_settle_unless_the_host_draws_shaders` (the stream's
+image, the CPU's color, replayed as rendered), `smoke.c`, the Unity harness, `browser.mjs`
+`gpuShader` (no CPU frame, no readback, within 2 of the CPU's read back; mutation: without the
+textures, 241 off). Docs: shaders.md, web.md, rendering.md.
+
+**Found.** The browser page hung in about 4 of 10 runs since `refused` came (nine-slice unit),
+inside `ZuriPlayer.create` of its fourth WebGL2 canvas (progress marks put in for it: before
+"created"); Chrome's `CVDisplayLink` lines are there on every run (the tail is printed only on a
+failure) with the display on, so not sleep, as written before (auto-memory corrected).
+`refused` on badge's canvas (its player gone): 6 of 6 since.
+
+**Reviews.** Ponytail: the compositor's VAO cut (its attribute off instead), the decode shorter,
+the shader texture looked up once. Declined: `set_shader_texture` with NULL meaning "drawn by the
+host" (a NULL that was an error would mean something). Code review (high), all taken: a shader
+texture with pixels (read back) was tagged and the stream misread (only pixel-less ones are);
+straight alpha filtered then premultiplied (fringes): written premultiplied; the CPU drew them
+clear (their color now); the shader host's GPU objects let go; Unity's binding; web.md.
+
+**Lite.** 98,779 brotli on the Mac (98,612 before): a `Clone` and a helper were 300 bytes and
+went for an `if let` in `fill` and a `match` in `replay`. Linux about 130 more: under 99,100.
+
+**Verified.** `browser.mjs` 6 times; `verify.sh`, `verify-engines.sh` under caffeinate.
+
+---
+
 ## 2026-12-09 12:48:55 - Session 5 (continued): CI's Mac past a script's 200 ms; a WebGL2 player held to its GPU; images measured
 
 **Found.** CI on 8c38296: macOS failed `a_host_sets_how_long_and_how_much_scripts_may_take`, a

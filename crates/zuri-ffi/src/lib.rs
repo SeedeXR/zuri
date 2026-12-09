@@ -918,6 +918,16 @@ pub unsafe extern "C" fn zuri_instance_set_shader_texture(inst: *mut ZuriInstanc
     })
 }
 
+/// A shader paint the host draws itself on the GPU, `width` by `height` (as its request asked),
+/// in place of handing its pixels back: a recorded frame has it as an image of no pixels, of
+/// that paint (`zuri_instance_record`); a render draws it clear. False for a NULL instance or a
+/// size of 0. (Only where there is a stream: not in the lite wasm.)
+#[cfg(feature = "stream")]
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_set_shader_drawn(inst: *mut ZuriInstance, paint: u32, width: u32, height: u32) -> bool {
+    guard(false, || inst.as_mut().is_some_and(|i| i.inst.set_shader_drawn(paint, width, height)))
+}
+
 // ---- editor helpers ----------------------------------------------------------------
 
 /// The value `object` currently draws with for schema property `key` (number, bool, enum).

@@ -21,8 +21,10 @@ pub enum Paint<'a> {
     /// Premultiplied RGBA8 pixels; `inv` maps device pixels to image pixels. With `slice`
     /// the image is nine-sliced into a box, and `inv` maps device pixels into that box:
     /// per axis (x, then y), `(start, end, size)` are the lengths of the two ends that keep
-    /// their size and of the box, all in image pixels.
-    Image { px: &'a [u8], w: u32, h: u32, inv: Mat, slice: Option<[(f32, f32, f32); 2]> },
+    /// their size and of the box, all in image pixels. `shader`: a ShaderPaint the host draws
+    /// on the GPU (`Instance::set_shader_drawn`), its file index and its own color: no pixels
+    /// here, so the CPU paints that color, as before the host drew it.
+    Image { px: &'a [u8], w: u32, h: u32, inv: Mat, slice: Option<[(f32, f32, f32); 2]>, shader: Option<(u32, u32)> },
 }
 
 /// What drawing needs of a target, and all it asks of one (`draw.rs`): a backend implements
@@ -88,9 +90,14 @@ pub struct Stream {
     pub runs: Vec<Run>,
     /// The coverage of runs of `Cover::Bytes`, a byte a pixel.
     pub alpha: Vec<u8>,
-    /// The images painted with, each once: premultiplied RGBA8 pixels, width and height.
-    pub images: Vec<(Vec<u8>, u32, u32)>,
+    /// The images painted with, each once: premultiplied RGBA8 pixels, width and height, and
+    /// the ShaderPaint the host draws on the GPU, with its color (`Paint::Image`).
+    pub images: Vec<StreamImage>,
 }
+
+/// An image of a `Stream`: its pixels, width, height, and the ShaderPaint the host draws on
+/// the GPU with its color (`Paint::Image`).
+pub type StreamImage = (Vec<u8>, u32, u32, Option<(u32, u32)>);
 
 /// A fill of the stream: its runs, and what it paints them with (the clip that was on is in
 /// their coverage). `from` is the first x of the box it was covered in, where a gradient's or
@@ -145,7 +152,9 @@ impl Stream {
     /// - each run, 4 words: y, x0, x1, and its coverage: 0x8000_0000 with the value in the low
     ///   byte where it is one value, else where its bytes begin in the alpha bytes;
     /// - the alpha bytes, then nothing up to a multiple of 4;
-    /// - each image, 2 words (width, height), then its pixels (premultiplied RGBA8).
+    /// - each image, 3 words (width, height, and a ShaderPaint the host draws on the GPU, its
+    ///   file index + 1, or 0), then its pixels (premultiplied RGBA8), none of such a paint
+    ///   (`Instance::set_shader_drawn`).
     pub fn encode(&self, out: &mut Vec<u8>) {
         out.clear();
         let mut put = |w: u32| out.extend_from_slice(&w.to_le_bytes());
@@ -213,9 +222,8 @@ impl Stream {
         }
         out.extend_from_slice(&self.alpha);
         out.resize(out.len().next_multiple_of(4), 0);
-        for (px, w, h) in &self.images {
-            out.extend_from_slice(&w.to_le_bytes());
-            out.extend_from_slice(&h.to_le_bytes());
+        for (px, w, h, shader) in &self.images {
+            [*w, *h, shader.map_or(0, |(s, _)| s + 1)].iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
             out.extend_from_slice(px);
         }
     }
@@ -235,9 +243,14 @@ impl Stream {
                     Paint::Gradient { stops, inv: *inv, p0: *p0, p1: *p1, radius: *radius, straight: *straight }
                 }
                 Painted::Image { image, inv, slice } => {
-                    let (px, w, h) = &self.images[*image];
-                    Paint::Image { px, w: *w, h: *h, inv: *inv, slice: *slice }
+                    let (px, w, h, shader) = &self.images[*image];
+                    Paint::Image { px, w: *w, h: *h, inv: *inv, slice: *slice, shader: *shader }
                 }
+            };
+            // (As `fill` paints it: a shader paint drawn on the GPU, its own color.)
+            let paint = match paint {
+                Paint::Image { px: [], shader: Some((_, color)), .. } => Paint::Solid(color),
+                paint => paint,
             };
             let solid = raster.prepare(&paint, f.opacity);
             for run in &self.runs[f.runs.clone()] {
@@ -333,15 +346,15 @@ impl Renderer for Recorder<'_> {
             Paint::Gradient { stops, inv, p0, p1, radius, straight } => {
                 Painted::Gradient { stops: stops.to_vec(), inv: *inv, p0: *p0, p1: *p1, radius: *radius, straight: *straight }
             }
-            Paint::Image { px, w, h, inv, slice } => {
+            Paint::Image { px, w, h, inv, slice, shader } => {
                 // (One seen before where it was: the same pixels, of the same size, or another
                 // in its place, a model's drawn this frame and let go.)
                 let at = px.as_ptr() as usize;
-                let same = |seen: &(usize, usize)| matches!(&stream.images[seen.1], (kept, kw, kh) if seen.0 == at && kept[..] == px[..] && (kw, kh) == (w, h));
+                let same = |seen: &(usize, usize)| matches!(&stream.images[seen.1], (kept, kw, kh, ks) if seen.0 == at && kept[..] == px[..] && (kw, kh, ks) == (w, h, shader));
                 let image = match self.seen.iter().find(|seen| same(seen)) {
                     Some(seen) => seen.1,
                     None => {
-                        stream.images.push((px.to_vec(), *w, *h));
+                        stream.images.push((px.to_vec(), *w, *h, *shader));
                         self.seen.push((at, stream.images.len() - 1));
                         stream.images.len() - 1
                     }
@@ -536,6 +549,10 @@ impl Raster {
     pub fn fill(&mut self, px: &mut [u8], cs: &[Contour], rule: u32, paint: &Paint, opacity: f32, blend: u32, feather: f32, inner: Option<P>) {
         if opacity <= 0.0 || px.len() < self.w * self.h * 4 {
             return;
+        }
+        // (A shader paint the host draws on the GPU has no pixels here: its own color.)
+        if let Paint::Image { px: [], shader: Some((_, color)), .. } = paint {
+            return self.fill(px, cs, rule, &Paint::Solid(*color), opacity, blend, feather, inner);
         }
         let solid = self.prepare(paint, opacity);
         self.cover_rows(cs, rule, feather, inner, |r, y, x0, alpha, touched| {

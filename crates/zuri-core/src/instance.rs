@@ -5259,6 +5259,18 @@ impl Instance {
         self.dirty = true;
         true
     }
+
+    /// Say the host draws a ShaderPaint itself, on the GPU, `w` by `h` (as its request asked),
+    /// in place of handing its pixels back: a recorded frame (`raster::Stream`) has it as an
+    /// image of no pixels, of that paint; `render` paints its own color. Used from the next frame.
+    pub fn set_shader_drawn(&mut self, paint: u32, w: u32, h: u32) -> bool {
+        if w == 0 || h == 0 {
+            return false;
+        }
+        self.textures.insert(paint, Arc::new(Image { w, h, px: Vec::new() }));
+        self.dirty = true;
+        true
+    }
 }
 
 /// Whether node `inner` is `outer` or inside it.

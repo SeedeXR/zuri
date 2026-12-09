@@ -376,6 +376,7 @@ namespace Zuri.Harness
             {
                 Check(ZuriNative.zuri_instance_render_view(instance, rgba, Width, Height, view, 0, false), "raw: render_view at 2x");
                 Check(!ZuriNative.zuri_instance_set_shader_texture(instance, 0, 0, 0, rgba), "raw: an empty shader texture is refused");
+                Check(!ZuriNative.zuri_instance_set_shader_drawn(instance, 0, 0, 4), "raw: a shader paint drawn by the host at no size is refused");
             }
             Check(Pixel(pixels, 200, 160 - 1) == (0x4f, 0x7c, 0xff, 0xff), "raw: the 2x view moved the button: " + Pixel(pixels, 200, 159));
 

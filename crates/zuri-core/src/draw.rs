@@ -17,7 +17,7 @@ const TOLERANCE: f32 = 0.2;
 enum Source {
     Solid(u32),
     Gradient { stops: Vec<(f32, u32)>, inv: Mat, p0: geom::P, p1: geom::P, radius: Option<f32>, straight: bool },
-    Image { img: Arc<Image>, inv: Mat },
+    Image { img: Arc<Image>, inv: Mat, shader: Option<(u32, u32)> },
 }
 
 impl Source {
@@ -27,7 +27,7 @@ impl Source {
             Source::Gradient { stops, inv, p0, p1, radius, straight } => {
                 Paint::Gradient { stops, inv: *inv, p0: *p0, p1: *p1, radius: *radius, straight: *straight }
             }
-            Source::Image { img, inv } => Paint::Image { px: &img.px, w: img.w, h: img.h, inv: *inv, slice: None },
+            Source::Image { img, inv, shader } => Paint::Image { px: &img.px, w: img.w, h: img.h, inv: *inv, slice: None, shader: *shader },
         }
     }
 }
@@ -348,7 +348,7 @@ impl Instance {
                     // Without slices the box is simply the whole image.
                     let (bw, bh) = if slice.is_some() { (w * fx, h * fy) } else { (img.w as f32, img.h as f32) };
                     let inv = box_to_pixels(w, h, bw, bh).mul(&inv);
-                    r.fill(&cs, 0, &Paint::Image { px: &img.px, w: img.w, h: img.h, inv, slice }, opacity, 0, 0.0, None);
+                    r.fill(&cs, 0, &Paint::Image { px: &img.px, w: img.w, h: img.h, inv, slice, shader: None }, opacity, 0, 0.0, None);
                 }
             }
             t::MODEL => {
@@ -359,7 +359,7 @@ impl Instance {
                         let (x0, y0, x1, y1) = (out.x as f32, out.y as f32, (out.x + out.w as i32) as f32, (out.y + out.h as i32) as f32);
                         let cs = [Contour { pts: vec![pt(x0, y0), pt(x1, y0), pt(x1, y1), pt(x0, y1)], closed: true }];
                         let inv = Mat { tx: -x0, ty: -y0, ..Mat::IDENTITY };
-                        r.fill(&cs, 0, &Paint::Image { px: &out.px, w: out.w, h: out.h, inv, slice: None }, opacity, 0, 0.0, None);
+                        r.fill(&cs, 0, &Paint::Image { px: &out.px, w: out.w, h: out.h, inv, slice: None, shader: None }, opacity, 0, 0.0, None);
                     }
                 }
             }
@@ -570,7 +570,9 @@ impl Instance {
                     let Some(img) = self.textures.get(&obj).cloned() else { break };
                     let to_px =
                         Mat { a: img.w as f32 / bw, b: 0.0, c: 0.0, d: img.h as f32 / bh, tx: -lb[0] * img.w as f32 / bw, ty: -lb[1] * img.h as f32 / bh };
-                    return Some(Source::Image { inv: to_px.mul(&m.invert()?), img });
+                    // (One the host draws on the GPU has no pixels: its place, and its color for the CPU.)
+                    let shader = img.px.is_empty().then_some((obj, color));
+                    return Some(Source::Image { inv: to_px.mul(&m.invert()?), img, shader });
                 }
                 _ => {}
             }

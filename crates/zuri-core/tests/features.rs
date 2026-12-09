@@ -820,6 +820,18 @@ fn shader_scenes_settle_unless_the_host_draws_shaders() {
     assert!(inst.set_shader_texture(request.paint, 1, 1, &[0, 0, 255, 255]));
     assert!(inst.advance(0.1) && inst.advance(0.1), "a host that draws shaders is driven every frame");
     assert_eq!(pixels(&mut inst)(10, 10), [0, 0, 255, 255]);
+    // One the host draws itself, on the GPU: an image of that paint in a recorded frame, of
+    // the size asked and no pixels; its own color on the CPU.
+    assert!(inst.set_shader_drawn(request.paint, 8, 6) && !inst.set_shader_drawn(request.paint, 0, 6));
+    inst.advance(0.1);
+    let (mut raster, mut stream) = (Raster::default(), raster::Stream::default());
+    inst.render_with(&mut raster::Recorder::new(&mut raster, &mut stream, 20, 20), Mat::IDENTITY);
+    assert!(matches!(&stream.images[..], [(px, 8, 6, Some((paint, 0xffff0000)))] if px.is_empty() && *paint == request.paint));
+    assert!(stream.fills.iter().any(|f| matches!(f.paint, raster::Painted::Image { image: 0, .. })));
+    assert_eq!(pixels(&mut inst)(10, 10), RED);
+    let mut replayed = vec![0u8; 20 * 20 * 4];
+    stream.replay(&mut raster, &mut replayed);
+    assert_eq!(replayed[(10 * 20 + 10) * 4..][..4], [255, 0, 0, 255], "replayed as rendered");
 }
 
 #[test]

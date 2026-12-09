@@ -125,7 +125,10 @@ pipelines come for free. The plan, in order:
    CPU; nine-sliced images since 2026-12-09, the same pixels in the test, though a part ending on a pixel's very centre may round to the column beside); next: images kept on the GPU, `webgl2`
    the default once seen on devices).
 3. **WebGL2 / WebGPU compositor** in `packages/web`: upload strips, shade and blend on the
-   GPU. Shader paints then run in place (no readback).
+   GPU. Shader paints then run in place (no readback; since 2026-12-09: `ShaderHost` given the
+   compositor's context draws each into a texture there, `set_shader_drawn` tells the runtime,
+   whose stream then has an image of no pixels, of that paint; `browser.mjs`, as the CPU's
+   frame read back within 2 levels).
 4. **Unity and Unreal backends** using the engine's command buffer / RDG with the same
    strip stream and HLSL versions of the same shaders.
 5. Evaluate `vello_hybrid` (0.2.0 on crates.io as of 2026-11-15) as an alternative to

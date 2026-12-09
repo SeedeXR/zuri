@@ -267,6 +267,12 @@ runtime's (within 2 levels of the CPU's pixels, every blend mode: the GPU rounds
 gradients dithered as the CPU's; a nine-sliced image's part that ends on a pixel's very centre
 may round to the image's pixel beside, a seam a column over). A frame past what the GPU holds it does not draw: `draw`
 gives `false`, and the frame is the CPU's (`render`). The player uses it with `renderer: 'webgl2'`.
+Shader paints are drawn in the compositor's own context there, no pixels read back:
+`new ShaderHost(file, compositor.gl).update(instance)` after `record` and before `draw` draws
+each one asked for into a texture (`textures`, by paint) and tells the instance
+(`setShaderDrawn`); from then on the stream has such a paint as an image of no pixels, with its
+id (`images[i].shader`), and `draw(stream, background, host.textures)` paints it from its
+texture (a CPU frame paints its own color).
 
 ## Limits today
 No WebGPU / WebGL vector backend yet; no worker / OffscreenCanvas mode.

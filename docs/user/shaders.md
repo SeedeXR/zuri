@@ -46,7 +46,7 @@ any other paint.
 
 | Host | Status |
 |---|---|
-| Web (`ZuriPlayer`, `ShaderHost`) | Done: drawn with WebGL2 from the embedded GLSL |
+| Web (`ZuriPlayer`, `ShaderHost`) | Done: drawn with WebGL2 from the embedded GLSL; with `renderer: 'webgl2'` in place, in the frame's own context, no pixels read back |
 | CLI (`zuri render`) | Falls back to the paint's `color` |
 | Unity, Unreal | Fall back to the paint's `color` (HLSL is in the file; hosts are planned) |
 
@@ -55,11 +55,15 @@ and for the first frame before the first shader texture arrives.
 
 Hosts written against the C API see each shader paint as a request
 (`zuri_instance_shader_request`: which shader, what size, time, parameters) and answer
-with pixels (`zuri_instance_set_shader_texture`).
+with pixels (`zuri_instance_set_shader_texture`), or, drawing it on the GPU themselves with
+a compositor of the frame's stream, with its size (`zuri_instance_set_shader_drawn`: the stream
+then has it as an image of no pixels, of that paint, which the host's texture fills).
 
 ## Limits today
-One frame of latency between a parameter change and the picture; one readback per shader
-paint per frame (fine for cards and backgrounds, not for hundreds of shader fills);
+One frame of latency between a parameter change and the picture, and one readback per shader
+paint per frame (fine for cards and backgrounds, not for hundreds of shader fills), on the
+2D canvas; with `renderer: 'webgl2'`, neither (a frame the GPU refuses, drawn by the CPU, has
+the shader paints clear);
 no textures or other inputs to the shader yet. A shader paint inside a nested artboard
 works, but every instance of that component shows the same texture (the first instance's
 size and parameters), and one that comes into sight (a row scrolled into a list) shows the

@@ -17,11 +17,11 @@
 <canvas id="gpubadge" style="width: 200px; height: 200px"></canvas>
 <canvas id="gpuhello" style="width: 240px; height: 180px"></canvas>
 <canvas id="gpuslices" style="width: 120px; height: 60px"></canvas>
-<canvas id="gpurefused" style="width: 200px; height: 200px"></canvas>
+<canvas id="gpushader" style="width: 400px; height: 240px"></canvas>
 <zuri-player src="../../../examples/dist/hello.zur" style="width: 400px; height: 300px"></zuri-player>
 <pre id="result"></pre>
 <script type="module">
-  import { Sounds, ZuriPlayer, wheelPixels, loadRuntime, StreamCompositor } from '../dist/index.js';
+  import { Sounds, ZuriPlayer, wheelPixels, loadRuntime, StreamCompositor, ShaderHost } from '../dist/index.js';
   import '../dist/element.js';
 
   const dist = '../../../examples/dist/';
@@ -504,7 +504,9 @@
     out.gpuPlayer = {};
     for (const name of ['badge', 'hello', 'slices', 'refused']) {
       reach(`a WebGL2 player of ${name}`);
-      const canvas = document.getElementById(`gpu${name}`);
+      // (Refused on badge's canvas, its player gone: a WebGL context the fewer, headless Chrome
+      // having hung at times making one more there, 2026-12-09.)
+      const canvas = document.getElementById(`gpu${name === 'refused' ? 'badge' : name}`);
       const src = name === 'slices' ? slices : `${dist}${name === 'refused' ? 'badge' : name}.zur`;
       const player = await ZuriPlayer.create(canvas, { src, renderer: 'webgl2', autoplay: false, background: '#202020' });
       // (How many frames the CPU drew: none where the GPU drew it.)
@@ -563,6 +565,29 @@
       out.gpuWide = [canvas.width === largest, canvas.height, [...px]];
       player.destroy();
       canvas.remove();
+    }
+
+    // A shader paint in a WebGL2 player: drawn in the compositor's context, in place (no frame of
+    // the CPU's, no pixels read back), as the CPU's frame of the same shader read back draws it.
+    reach('a WebGL2 player of a shader paint');
+    {
+      const canvas = document.getElementById('gpushader');
+      const player = await ZuriPlayer.create(canvas, { src: `${dist}shader.zur`, renderer: 'webgl2', autoplay: false });
+      const [inst, gl] = [player.instance, canvas.getContext('webgl2')];
+      const [render, readPixels] = [inst.render, gl.readPixels];
+      let [byCpu, read] = [0, 0];
+      inst.render = (...args) => (byCpu++, render.apply(inst, args));
+      gl.readPixels = (...args) => (read++, readPixels.apply(gl, args));
+      // (Its first frame asks for the shader, drawn with the frame after; drawn again to be read.)
+      player.resize();
+      player.tick(0);
+      player.tick(0);
+      [inst.render, gl.readPixels] = [render, readPixels];
+      const [w, h] = [canvas.width, canvas.height];
+      new ShaderHost(player.file).update(inst);
+      const cpu = inst.render(w, h, { premultiplied: true });
+      out.gpuShader = [byCpu, read, inst.shaderRequests().length, farthest(gl, w, h, cpu)];
+      player.destroy();
     }
 
     // destroy() releases cleanly and stops the loop.

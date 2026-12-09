@@ -175,6 +175,8 @@ int main(int argc, char **argv) {
     memcpy(head, stream, sizeof head);
     CHECK(head[0] == W && head[1] == H && head[2] > 0 && head[4] > 0 && 28 + ((size_t)head[2] * 28 + (size_t)head[3] * 2 + (size_t)head[4] * 4) * 4 <= stream_len);
     CHECK(zuri_instance_record(inst, 0, H, 0, &stream_len) == NULL && zuri_instance_record(inst, W, H, 0, NULL) == NULL);
+    /* A shader paint the host draws on the GPU: said so for a size, not for none. */
+    CHECK(zuri_instance_set_shader_drawn(inst, 0, 4, 4) && !zuri_instance_set_shader_drawn(inst, 0, 0, 4) && !zuri_instance_set_shader_drawn(NULL, 0, 4, 4));
 
     float view[6] = {2, 0, 0, 2, 0, 0}, box[4];
     CHECK(zuri_instance_render_view(inst, px, W, H, view, 0, false));

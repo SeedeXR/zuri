@@ -323,6 +323,11 @@ namespace Zuri
         [return: MarshalAs(UnmanagedType.U1)]
         public static extern bool zuri_instance_set_shader_texture(IntPtr inst, uint paint, uint width, uint height, byte* rgba);
 
+        /// <summary>A shader paint the host draws itself on the GPU (a compositor of the frame's stream): its size, no pixels.</summary>
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        public static extern bool zuri_instance_set_shader_drawn(IntPtr inst, uint paint, uint width, uint height);
+
         // ---- editor helpers ----
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]

@@ -178,6 +178,13 @@ export class StreamCompositor {
    * go, so that a canvas a player would draw on keeps its 2D drawing where it cannot.
    */
   static supported(): boolean {
+    // (Tried once a page: a WebGL context made is one more of the few a page may hold.)
+    return (StreamCompositor.tried ??= StreamCompositor.probe());
+  }
+
+  private static tried?: boolean;
+
+  private static probe(): boolean {
     const canvas = typeof OffscreenCanvas === 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(1, 1);
     const tried = new StreamCompositor(canvas);
     const ready = tried.ready;
@@ -251,9 +258,10 @@ export class StreamCompositor {
 
   /**
    * Draw `stream` on the canvas (sized to it), over `background` (premultiplied RGBA, 0 to 1);
-   * false, and nothing drawn, where it cannot draw it as the runtime would.
+   * false, and nothing drawn, where it cannot draw it as the runtime would. `shaders`: the
+   * textures of the shader paints drawn in its context (`ShaderHost.textures`), by paint.
    */
-  draw(stream: FrameStream, background: [number, number, number, number] = [0, 0, 0, 0]): boolean {
+  draw(stream: FrameStream, background: [number, number, number, number] = [0, 0, 0, 0], shaders?: ReadonlyMap<number, { texture: WebGLTexture }>): boolean {
     const gl = this.gl;
     if (!gl || !this.program || gl.isContextLost()) return false;
     // (No more than the GPU holds: a texture's side, and the canvas it gives.)
@@ -303,10 +311,11 @@ export class StreamCompositor {
     for (const fill of stream.fills) {
       const paint = fill.paint;
       if (fill.end <= fill.first) continue;
-      // (An image of no pixels, as on the CPU, paints nothing.)
+      // (An image of no pixels, as on the CPU, paints nothing; a shader paint's is its texture.)
       if (paint.kind === 'image') {
         const image = stream.images[paint.image];
-        if (!image || image.width * image.height === 0 || image.pixels.length < image.width * image.height * 4) continue;
+        if (!image || image.width * image.height === 0) continue;
+        if (image.shader === undefined ? image.pixels.length < image.width * image.height * 4 : !shaders?.has(image.shader)) continue;
       }
       const kind = { solid: 0, linear: 1, radial: 2, image: 3 }[paint.kind];
       gl.uniform1i(u.kind, kind);
@@ -320,7 +329,12 @@ export class StreamCompositor {
         gl.uniform3f(u.inv1, b, d, ty);
         if (paint.kind === 'image') {
           const image = stream.images[paint.image];
-          this.texture(2, image.width, image.height, image.pixels, false, true);
+          const shaded = image.shader === undefined ? undefined : shaders!.get(image.shader)!.texture;
+          if (!shaded) this.texture(2, image.width, image.height, image.pixels, false, true);
+          else {
+            gl.activeTexture(gl.TEXTURE2);
+            gl.bindTexture(gl.TEXTURE_2D, shaded);
+          }
           gl.uniform2f(u.imageSize, image.width, image.height);
           const slice = paint.slice ?? [0, 0, 0, 0, 0, 0];
           gl.uniform3f(u.sliceX, slice[0], slice[1], slice[2]);
@@ -352,6 +366,8 @@ export class StreamCompositor {
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
     gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    // (A shader paint drawn in this context, ShaderHost's, has no vertices to read.)
+    gl.disableVertexAttribArray(0);
     return true;
   }
 }

@@ -41,7 +41,8 @@ export interface FrameStream {
   alpha: Uint8Array;
   /** Each gradient's 256 colors as it is painted (`ramp`), premultiplied RGBA, 8.8 fixed point, dithered as `Stream::encode` (raster.rs) says. */
   ramps: Uint16Array;
-  images: { width: number; height: number; pixels: Uint8Array }[];
+  /** Premultiplied RGBA8; of a shader paint the page draws on the GPU (`shader`, its id), no pixels. */
+  images: { width: number; height: number; pixels: Uint8Array; shader?: number }[];
 }
 
 export interface StreamFill {
@@ -109,10 +110,12 @@ function decodeStream(bytes: Uint8Array): FrameStream {
   const alphaBytes = bytes.subarray(byte, byte + alpha);
   byte += Math.ceil(alpha / 4) * 4;
   const imageList = Array.from({ length: images }, () => {
-    const [w, h] = [u[byte >> 2], u[(byte >> 2) + 1]];
-    const pixels = bytes.subarray(byte + 8, byte + 8 + w * h * 4);
-    byte += 8 + w * h * 4;
-    return { width: w, height: h, pixels };
+    const [w, h, shader] = [u[byte >> 2], u[(byte >> 2) + 1], u[(byte >> 2) + 2]];
+    // (A shader paint drawn on the GPU has no pixels here.)
+    const size = shader ? 0 : w * h * 4;
+    const pixels = bytes.subarray(byte + 12, byte + 12 + size);
+    byte += 12 + size;
+    return { width: w, height: h, pixels, shader: shader ? shader - 1 : undefined };
   });
   return { width, height, fills: fillList, runs: u.subarray(at, at + runs * 4), alpha: alphaBytes, ramps: new Uint16Array(bytes.buffer, bytes.byteOffset + ramps, gradients * 1024), images: imageList };
 }
@@ -1006,6 +1009,14 @@ export class Instance {
   setShaderTexture(paint: number, width: number, height: number, rgba: Uint8Array): void {
     this.runtime.with(rgba, (ptr) => this.x.zuri_instance_set_shader_texture(this.handle, paint, width, height, ptr));
   }
+  /**
+   * Say the page draws a shader paint itself on the GPU, `width` by `height` (as its request
+   * asked), in place of `setShaderTexture`: a recorded frame has it as an image of no pixels,
+   * with `shader`, the paint's id; `render` draws it clear. Every build but the lite.
+   */
+  setShaderDrawn(paint: number, width: number, height: number): void {
+    this.x.zuri_instance_set_shader_drawn?.(this.handle, paint, width, height);
+  }
 
   /** Id of the top-most object under a pixel of the last render, or null. For editors. */
   hitTest(x: number, y: number): number | null {
@@ -1049,16 +1060,28 @@ export class Instance {
 }
 
 /**
- * Draws shader paints with WebGL2 and hands the pixels back to an instance.
+ * Draws shader paints with WebGL2 and hands the pixels back to an instance; or, given a
+ * compositor's context (`StreamCompositor.gl`), draws each into a texture of that context
+ * (`textures`, by paint), and tells the instance so (`setShaderDrawn`): no pixels read back.
  * The GLSL comes from the file (`zuri build` translates each shader's WGSL).
  */
 export class ShaderHost {
-  private canvas: OffscreenCanvas | HTMLCanvasElement;
+  private canvas?: OffscreenCanvas | HTMLCanvasElement;
   private gl: WebGL2RenderingContext | null;
   private programs = new Map<number, WebGLProgram | null>();
   private uniforms: WebGLBuffer | null = null;
+  /** Each paint drawn on the GPU (with a compositor's context): its texture (premultiplied, its rows from the top) and its size. */
+  readonly textures = new Map<number, { texture: WebGLTexture; width: number; height: number }>();
+  private target: WebGLFramebuffer | null = null;
 
-  constructor(private file: ZuriFile) {
+  constructor(
+    private file: ZuriFile,
+    gl?: WebGL2RenderingContext,
+  ) {
+    if (gl) {
+      this.gl = gl;
+      return;
+    }
     this.canvas = typeof OffscreenCanvas === 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(1, 1);
     this.gl = this.canvas.getContext('webgl2', { premultipliedAlpha: false, alpha: true, antialias: false }) as WebGL2RenderingContext | null;
   }
@@ -1093,9 +1116,28 @@ export class ShaderHost {
       const program = this.program(request.asset);
       if (!program) continue;
       const { width, height } = request;
-      if (this.canvas.width !== width || this.canvas.height !== height) {
-        this.canvas.width = width;
-        this.canvas.height = height;
+      const canvas = this.canvas;
+      let texture: WebGLTexture | undefined;
+      if (!canvas) {
+        // (Into a texture of the paint's own, of the size asked, premultiplied as it is written,
+        // as the runtime premultiplies what is read back: filtered as the CPU's.)
+        const had = this.textures.get(request.paint);
+        texture = had?.texture ?? gl.createTexture()!;
+        if (had?.width !== width || had.height !== height) {
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+          for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, key, value);
+          this.textures.set(request.paint, { texture, width, height });
+        }
+        this.target ??= gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.target);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        gl.enable(gl.BLEND);
+        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ZERO, gl.ONE, gl.ZERO);
+      } else if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
       }
       gl.viewport(0, 0, width, height);
       gl.useProgram(program);
@@ -1105,12 +1147,30 @@ export class ShaderHost {
       gl.bufferData(gl.UNIFORM_BUFFER, new Float32Array([width, height, request.time, 0, ...request.params]), gl.DYNAMIC_DRAW);
       gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.uniforms);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (texture) {
+        // (Its rows from the top as the readback's: the row at gl_FragCoord.y = 0.5 first.)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        instance.setShaderDrawn(request.paint, width, height);
+        continue;
+      }
       // WGSL's position has y = 0 at the top; readPixels returns the row with
       // gl_FragCoord.y = 0.5 first. Treating that row as the top row matches WGSL exactly.
       const pixels = new Uint8Array(width * height * 4);
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       instance.setShaderTexture(request.paint, width, height, pixels);
     }
+  }
+
+  /** Let go of what it made on the GPU (in a compositor's context, which outlives it). */
+  dispose(): void {
+    const gl = this.gl;
+    if (!gl || gl.isContextLost()) return;
+    this.textures.forEach(({ texture }) => gl.deleteTexture(texture));
+    this.programs.forEach((program) => gl.deleteProgram(program));
+    gl.deleteFramebuffer(this.target);
+    gl.deleteBuffer(this.uniforms);
+    this.textures.clear();
+    this.programs.clear();
   }
 }
 
@@ -1356,6 +1416,8 @@ export class ZuriPlayer {
       canvas.addEventListener(
         'webglcontextrestored',
         () => {
+          // (What a shader host made there is gone with it.)
+          this.shaders = undefined;
           this.stale = true;
           if (!this.playing) this.tick(0);
         },
@@ -1659,7 +1721,14 @@ export class ZuriPlayer {
     const { width, height } = canvas;
     if (this.gpu) {
       // (What the GPU cannot draw as the runtime would, the CPU draws: an image the size of the canvas.)
-      const drawn = this.gpu.draw(instance.record(width, height, view), this.behind) || this.gpu.draw(wholeFrame(instance.render(width, height, { ...view, background: options.background, premultiplied: true }), width, height));
+      // (A shader paint is drawn in the compositor's context, for this frame's requests, before the
+      // frame: no pixels read back.)
+      const stream = instance.record(width, height, view);
+      if (instance.shaderRequests().length) {
+        this.shaders ??= new ShaderHost(this.file, this.gpu.gl!);
+        this.shaders.update(instance);
+      }
+      const drawn = this.gpu.draw(stream, this.behind, this.shaders?.textures) || this.gpu.draw(wholeFrame(instance.render(width, height, { ...view, background: options.background, premultiplied: true }), width, height));
       if (!drawn && !this.unshown) {
         this.unshown = true;
         console.warn('Zuri: a frame could not be drawn with WebGL2 (its context lost, or the canvas past what the GPU holds)');
@@ -1670,7 +1739,7 @@ export class ZuriPlayer {
     }
     // (The hidden text box follows the caret as it is drawn.)
     this.atCaret?.();
-    if (instance.shaderRequests().length) {
+    if (!this.gpu && instance.shaderRequests().length) {
       this.shaders ??= new ShaderHost(this.file);
       this.shaders.update(instance);
     }
@@ -1764,6 +1833,7 @@ export class ZuriPlayer {
     this.pause();
     this.abort.abort();
     for (const o of this.observers) o.disconnect();
+    this.shaders?.dispose();
     this.gpu?.dispose();
     this.instance.free();
     this.file.free();
