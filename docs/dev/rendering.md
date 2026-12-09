@@ -135,8 +135,9 @@ pipelines come for free. The plan, in order:
    is what naga makes of it: the web's GLSL (`packages/web/src/compositor-shaders.ts`, checked
    by `zuri-import/tests/compositor.rs`; `ZURI_BLESS=1` writes it), and Unity's
    (`integrations/unity/Runtime/Resources/ZuriCompositor.shader`, naga's HLSL in a ShaderLab
-   wrapper, compiled with DXC: Unity's older compiler makes no Metal of a constant buffer holding
-   a struct). To be HLSL every engine compiles, the shader takes no sampler (naga 30's HLSL writes
+   wrapper). To be HLSL every engine compiles, the shader takes its values as nine `vec4`s, not a
+   struct (Unity's compiler makes no Metal of a constant buffer holding a struct, DXC no valid
+   SPIR-V of the array unpacked; Unreal binds a loose array), no sampler (naga 30's HLSL writes
    a D3D12 sampler heap: images are sampled in the shader, as the CPU samples them), no vertex
    buffer (runs read by instance) and no integer texture (Unity on Metal makes none: whole
    numbers are put together from RGBA8 bytes). `ZuriCompositor` (Unity) draws a stream into a

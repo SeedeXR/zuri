@@ -45,7 +45,7 @@ fn unitys_compositor_is_the_wgsl_translated() {
         format!("        Pass\n        {{\n            Name \"{name}\"\n            Blend {blend}\n            HLSLPROGRAM\n            #pragma vertex vs\n            #pragma fragment fs\n            ENDHLSL\n        }}\n")
     };
     let want = format!(
-        "// Generated from crates/zuri-import/src/compositor.wgsl by naga: do not edit (`ZURI_BLESS=1 cargo test -p zuri-import --test compositor` writes it).\nShader \"Hidden/Zuri/Compositor\"\n{{\n    SubShader\n    {{\n        Cull Off ZWrite Off ZTest Always\n        HLSLINCLUDE\n        #pragma target 4.5\n        // (DXC: Unity's older compiler makes no Metal of a constant buffer that holds a struct. Metal\n        // alone until the others are tried: elsewhere ZuriCompositor.Supported is false.)\n        #pragma use_dxc\n        #pragma only_renderers metal\n{hlsl}\n        ENDHLSL\n{}{}    }}\n}}\n",
+        "// Generated from crates/zuri-import/src/compositor.wgsl by naga: do not edit (`ZURI_BLESS=1 cargo test -p zuri-import --test compositor` writes it).\nShader \"Hidden/Zuri/Compositor\"\n{{\n    SubShader\n    {{\n        Cull Off ZWrite Off ZTest Always\n        HLSLINCLUDE\n        #pragma target 4.5\n        // (Metal alone until the others are tried: elsewhere ZuriCompositor.Supported is false.)\n        #pragma only_renderers metal\n{hlsl}\n        ENDHLSL\n{}{}    }}\n}}\n",
         pass("Over", "One OneMinusSrcAlpha"),
         pass("Blended", "Off")
     );

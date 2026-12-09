@@ -17,7 +17,7 @@ import { BLOCKS, FRAGMENT, SAMPLERS, VERTEX } from './compositor-shaders.js';
 export class StreamCompositor {
   readonly gl: WebGL2RenderingContext | null;
   private program: WebGLProgram | null = null;
-  /** What a fill is painted with (the shader's `Paint`, std140): its bytes, and where they go. */
+  /** What a fill is painted with (the shader's nine vec4s, in `Paint`'s order, its whole numbers as float values): its bytes, and where they go. */
   private paint = new ArrayBuffer(144);
   private params: WebGLBuffer | null = null;
   private textures: WebGLTexture[] = [];
@@ -177,7 +177,7 @@ export class StreamCompositor {
     this.texture(4, 2048, lines, new Uint8Array(runs.buffer), false);
     // (Its place: the shader's Paint. The frame's size, its rows from the bottom as GL's, its
     // top at clip space's.)
-    const [f, i] = [new Float32Array(this.paint), new Int32Array(this.paint)];
+    const f = new Float32Array(this.paint);
     f.set([width, height, 0]);
     f[35] = 1;
     gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.params);
@@ -190,10 +190,10 @@ export class StreamCompositor {
         if (!image || image.width * image.height === 0) continue;
         if (image.shader === undefined && image.pixels.length < image.width * image.height * 4) continue;
       }
-      i[3] = { solid: 0, linear: 1, radial: 2, image: 3 }[paint.kind];
+      f[3] = { solid: 0, linear: 1, radial: 2, image: 3 }[paint.kind];
       f[23] = Math.min(Math.max(fill.opacity, 0), 1);
-      i[33] = fill.blend;
-      i[34] = fill.first;
+      f[33] = fill.blend;
+      f[34] = fill.first;
       if (paint.kind === 'solid') {
         const p = paint.painted;
         f.set([(p & 255) / 255, ((p >>> 8) & 255) / 255, ((p >>> 16) & 255) / 255, (p >>> 24) / 255], 4);
@@ -212,7 +212,7 @@ export class StreamCompositor {
           const slice = paint.slice ?? [0, 0, 0, 0, 0, 0];
           f.set([slice[0], slice[1], slice[2], 0, slice[3], slice[4], slice[5], 0], 24);
         } else {
-          i[32] = paint.ramp;
+          f[32] = paint.ramp;
           f.set([...paint.p0, ...paint.p1], 16);
           f[22] = paint.radius;
         }

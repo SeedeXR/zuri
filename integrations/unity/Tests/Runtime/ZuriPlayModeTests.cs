@@ -88,6 +88,7 @@ namespace Zuri.Tests
             Assume.That(ZuriCompositor.Supported, "a GPU the compositor draws with");
             ZuriPlayer player = ShowOnCanvas("button.zur", gpu: true);
             Assert.IsInstanceOf<RenderTexture>(player.Texture);
+            Assert.IsFalse(DrewOnTheCpu(player), "the GPU drew it, not the CPU in its place");
             yield return null;
             Color32[] screen = Capture();
 
@@ -110,6 +111,7 @@ namespace Zuri.Tests
             player.Asset = Load("composite.zur");
             var drawn = player.Texture as RenderTexture;
             Assert.IsNotNull(drawn, "the player draws into a RenderTexture");
+            Assert.IsFalse(DrewOnTheCpu(player), "the GPU drew it, not the CPU in its place");
 
             var read = AsyncGPUReadback.Request(drawn);
             read.WaitForCompletion();
@@ -482,6 +484,14 @@ namespace Zuri.Tests
         {
             int error = Mathf.Max(Mathf.Abs(expected.r - drawn.r), Mathf.Abs(expected.g - drawn.g), Mathf.Abs(expected.b - drawn.b));
             Assert.LessOrEqual(error, 2, what + ": expected " + expected + ", drawn " + drawn + " (" + QualitySettings.activeColorSpace + " color space)");
+        }
+
+        // Whether a GPU player had a frame the GPU refused drawn by the CPU (its frame for that made).
+        static bool DrewOnTheCpu(ZuriPlayer player)
+        {
+            var field = typeof(ZuriPlayer).GetField("_cpuFrame", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            Assert.IsNotNull(field, "ZuriPlayer keeps the CPU's frame in _cpuFrame");
+            return field.GetValue(player) != null;
         }
 
         static ZuriAsset Load(string file)

@@ -2,7 +2,7 @@
 
 export const SAMPLERS = ["_group_0_binding_1_fs", "_group_0_binding_2_fs", "_group_0_binding_3_fs", "_group_0_binding_5_fs", "_group_0_binding_6_vs"];
 
-export const BLOCKS = ["Paint_block_0Vertex", "Paint_block_0Fragment"];
+export const BLOCKS = ["type_5_block_0Vertex", "type_5_block_0Fragment"];
 
 export const VERTEX = `#version 300 es
 
@@ -33,11 +33,16 @@ struct Run {
     vec4 position;
     uvec4 run;
 };
-layout(std140) uniform Paint_block_0Vertex { Paint _group_0_binding_0_vs; };
+layout(std140) uniform type_5_block_0Vertex { vec4 _group_0_binding_0_vs[9]; };
 
 uniform highp sampler2D _group_0_binding_6_vs;
 
 flat out uvec4 _vs2fs_location0;
+
+Paint unpack() {
+    vec4 w[9] = _group_0_binding_0_vs;
+    return Paint(w[0].xy, w[0].z, int(w[0].w), w[1], w[2], w[3], w[4], w[5].xy, w[5].z, w[5].w, w[6], w[7], int(w[8].x), int(w[8].y), uint(w[8].z), w[8].w);
+}
 
 uvec4 bytes(vec4 t_1) {
     return uvec4(((t_1 * 255.0) + vec4(0.5)));
@@ -219,17 +224,17 @@ float stretch(float v, vec3 s_2, float img) {
     float fit = min((img / max((s_2.x + s_2.y), 1e-6)), 1.0);
     float a = (s_2.x * fit);
     float b_1 = (s_2.y * fit);
-    float size = s_2.z;
-    float k_1 = min((size / max((a + b_1), 1e-6)), 1.0);
+    float size_1 = s_2.z;
+    float k_1 = min((size_1 / max((a + b_1), 1e-6)), 1.0);
     float da = (a * k_1);
     float db = (b_1 * k_1);
     if ((v < da)) {
         return min((v / k_1), (a - 0.5));
     }
-    if ((v > (size - db))) {
-        return max((img - ((size - v) / k_1)), ((img - b_1) + 0.5));
+    if ((v > (size_1 - db))) {
+        return max((img - ((size_1 - v) / k_1)), ((img - b_1) + 0.5));
     }
-    return min(max((a + (((v - da) * ((img - a) - b_1)) / max(((size - da) - db), 1e-6))), (a + 0.5)), ((img - b_1) - 0.5));
+    return min(max((a + (((v - da) * ((img - a) - b_1)) / max(((size_1 - da) - db), 1e-6))), (a + 0.5)), ((img - b_1) - 0.5));
 }
 
 void main() {
@@ -239,22 +244,22 @@ void main() {
     bool local_1 = false;
     bool local_2 = false;
     bool local_3 = false;
-    uint _e4 = _group_0_binding_0_vs.first;
-    uint at = (_e4 + n);
+    Paint _e2 = unpack();
+    uint at = (_e2.first + n);
     int column = (int((at & 511u)) * 4);
     int line = int((at >> 9u));
-    uint _e14 = word(column, line);
-    uint _e17 = word((column + 1), line);
-    uint _e20 = word((column + 2), line);
-    uint _e23 = word((column + 3), line);
-    uvec4 run = uvec4(_e14, _e17, _e20, _e23);
+    uint _e13 = word(column, line);
+    uint _e16 = word((column + 1), line);
+    uint _e19 = word((column + 2), line);
+    uint _e22 = word((column + 3), line);
+    uvec4 run = uvec4(_e13, _e16, _e19, _e22);
     if (!((k == 1u))) {
         local = (k == 4u);
     } else {
         local = true;
     }
-    bool _e33 = local;
-    if (!(_e33)) {
+    bool _e32 = local;
+    if (!(_e32)) {
         local_1 = (k == 5u);
     } else {
         local_1 = true;
@@ -265,8 +270,8 @@ void main() {
     } else {
         local_2 = true;
     }
-    bool _e49 = local_2;
-    if (!(_e49)) {
+    bool _e48 = local_2;
+    if (!(_e48)) {
         local_3 = (k == 5u);
     } else {
         local_3 = true;
@@ -274,10 +279,7 @@ void main() {
     bool below = local_3;
     float x_2 = (right ? float(run.z) : float(run.y));
     float y_2 = (float(run.x) + (below ? 1.0 : 0.0));
-    float _e71 = _group_0_binding_0_vs.size.x;
-    float _e80 = _group_0_binding_0_vs.size.y;
-    float _e88 = _group_0_binding_0_vs.y_clip;
-    Run _tmp_return = Run(vec4((((x_2 / _e71) * 2.0) - 1.0), ((1.0 - ((y_2 / _e80) * 2.0)) * _e88), 0.0, 1.0), run);
+    Run _tmp_return = Run(vec4((((x_2 / _e2.size.x) * 2.0) - 1.0), ((1.0 - ((y_2 / _e2.size.y) * 2.0)) * _e2.y_clip), 0.0, 1.0), run);
     gl_Position = _tmp_return.position;
     _vs2fs_location0 = _tmp_return.run;
     return;
@@ -312,7 +314,7 @@ struct Run {
     vec4 position;
     uvec4 run;
 };
-layout(std140) uniform Paint_block_0Fragment { Paint _group_0_binding_0_fs; };
+layout(std140) uniform type_5_block_0Fragment { vec4 _group_0_binding_0_fs[9]; };
 
 uniform highp sampler2D _group_0_binding_1_fs;
 
@@ -324,6 +326,11 @@ uniform highp sampler2D _group_0_binding_5_fs;
 
 flat in uvec4 _vs2fs_location0;
 layout(location = 0) out vec4 _fs2p_location0;
+
+Paint unpack() {
+    vec4 w[9] = _group_0_binding_0_fs;
+    return Paint(w[0].xy, w[0].z, int(w[0].w), w[1], w[2], w[3], w[4], w[5].xy, w[5].z, w[5].w, w[6], w[7], int(w[8].x), int(w[8].y), uint(w[8].z), w[8].w);
+}
 
 uvec4 bytes(vec4 t_1) {
     return uvec4(((t_1 * 255.0) + vec4(0.5)));
@@ -500,21 +507,20 @@ vec4 byte(int x_1, int y_1) {
     return floor(((_e5 * 255.0) + vec4(0.5)));
 }
 
-vec4 sample_(vec2 p) {
-    vec2 _e3 = _group_0_binding_0_fs.image_size;
-    vec2 last = (_e3 - vec2(1.0));
+vec4 sample_(vec2 p, vec2 size) {
+    vec2 last = (size - vec2(1.0));
     vec2 xy = clamp((p - vec2(0.5)), vec2(0.0), last);
     ivec2 i = ivec2(floor(xy));
     ivec2 j = min((i + ivec2(1)), ivec2(last));
     vec2 f = (xy - vec2(i));
-    vec4 _e24 = byte(i.x, i.y);
-    vec4 _e27 = byte(j.x, i.y);
-    vec4 _e30 = byte(i.x, i.y);
-    vec4 top = (_e24 + ((_e27 - _e30) * f.x));
-    vec4 _e37 = byte(i.x, j.y);
-    vec4 _e40 = byte(j.x, j.y);
-    vec4 _e43 = byte(i.x, j.y);
-    vec4 bottom = (_e37 + ((_e40 - _e43) * f.x));
+    vec4 _e22 = byte(i.x, i.y);
+    vec4 _e25 = byte(j.x, i.y);
+    vec4 _e28 = byte(i.x, i.y);
+    vec4 top = (_e22 + ((_e25 - _e28) * f.x));
+    vec4 _e35 = byte(i.x, j.y);
+    vec4 _e38 = byte(j.x, j.y);
+    vec4 _e41 = byte(i.x, j.y);
+    vec4 bottom = (_e35 + ((_e38 - _e41) * f.x));
     return floor(((top + ((bottom - top) * f.y)) + vec4(0.5)));
 }
 
@@ -522,17 +528,17 @@ float stretch(float v, vec3 s_2, float img) {
     float fit = min((img / max((s_2.x + s_2.y), 1e-6)), 1.0);
     float a = (s_2.x * fit);
     float b_1 = (s_2.y * fit);
-    float size = s_2.z;
-    float k_1 = min((size / max((a + b_1), 1e-6)), 1.0);
+    float size_1 = s_2.z;
+    float k_1 = min((size_1 / max((a + b_1), 1e-6)), 1.0);
     float da = (a * k_1);
     float db = (b_1 * k_1);
     if ((v < da)) {
         return min((v / k_1), (a - 0.5));
     }
-    if ((v > (size - db))) {
-        return max((img - ((size - v) / k_1)), ((img - b_1) + 0.5));
+    if ((v > (size_1 - db))) {
+        return max((img - ((size_1 - v) / k_1)), ((img - b_1) + 0.5));
     }
-    return min(max((a + (((v - da) * ((img - a) - b_1)) / max(((size - da) - db), 1e-6))), (a + 0.5)), ((img - b_1) - 0.5));
+    return min(max((a + (((v - da) * ((img - a) - b_1)) / max(((size_1 - da) - db), 1e-6))), (a + 0.5)), ((img - b_1) - 0.5));
 }
 
 void main() {
@@ -541,83 +547,63 @@ void main() {
     vec2 q = vec2(0.0);
     vec4 c = vec4(0.0);
     float t = 0.0;
+    Paint _e1 = unpack();
     vec2 frag = r.position.xy;
-    float _e7 = _group_0_binding_0_fs.size.y;
-    float _e13 = _group_0_binding_0_fs.y_down;
-    vec2 at = vec2(frag.x, ((_e13 != 0.0) ? frag.y : (_e7 - frag.y)));
+    vec2 at = vec2(frag.x, ((_e1.y_down != 0.0) ? frag.y : (_e1.size.y - frag.y)));
     if (((r.run.w & 2147483648u) != 0u)) {
         cover = (float((r.run.w & 255u)) / 255.0);
     } else {
         int i_1 = ((int(r.run.w) + int(at.x)) - int(r.run.y));
-        vec4 _e49 = texelFetch(_group_0_binding_1_fs, ivec2((i_1 & 2047), (i_1 >> 11u)), 0);
-        cover = _e49.x;
+        vec4 _e46 = texelFetch(_group_0_binding_1_fs, ivec2((i_1 & 2047), (i_1 >> 11u)), 0);
+        cover = _e46.x;
     }
-    vec4 _e53 = _group_0_binding_0_fs.inv0_;
-    vec4 _e60 = _group_0_binding_0_fs.inv1_;
-    q = vec2(dot(_e53.xyz, vec3(at, 1.0)), dot(_e60.xyz, vec3(at, 1.0)));
-    vec4 _e69 = _group_0_binding_0_fs.color;
-    c = _e69;
-    int _e73 = _group_0_binding_0_fs.kind;
-    if ((_e73 == 3)) {
-        float _e79 = _group_0_binding_0_fs.slice_x.z;
-        if ((_e79 > 0.0)) {
-            float _e83 = q.x;
-            vec4 _e86 = _group_0_binding_0_fs.slice_x;
-            float _e91 = _group_0_binding_0_fs.image_size.x;
-            float _e92 = stretch(_e83, _e86.xyz, _e91);
-            float _e94 = q.y;
-            vec4 _e97 = _group_0_binding_0_fs.slice_y;
-            float _e102 = _group_0_binding_0_fs.image_size.y;
-            float _e103 = stretch(_e94, _e97.xyz, _e102);
-            q = vec2(_e92, _e103);
+    q = vec2(dot(_e1.inv0_.xyz, vec3(at, 1.0)), dot(_e1.inv1_.xyz, vec3(at, 1.0)));
+    c = _e1.color;
+    if ((_e1.kind == 3)) {
+        if ((_e1.slice_x.z > 0.0)) {
+            float _e70 = q.x;
+            float _e75 = stretch(_e70, _e1.slice_x.xyz, _e1.image_size.x);
+            float _e77 = q.y;
+            float _e82 = stretch(_e77, _e1.slice_y.xyz, _e1.image_size.y);
+            q = vec2(_e75, _e82);
         }
-        vec2 _e105 = q;
-        vec4 _e106 = sample_(_e105);
-        float _e109 = _group_0_binding_0_fs.opacity;
-        vec4 x_2 = ((_e106 * floor(((clamp(_e109, 0.0, 1.0) * 255.0) + 0.5))) + vec4(128.0));
+        vec2 _e84 = q;
+        vec4 _e86 = sample_(_e84, _e1.image_size);
+        vec4 x_2 = ((_e86 * floor(((clamp(_e1.opacity, 0.0, 1.0) * 255.0) + 0.5))) + vec4(128.0));
         c = (floor(((x_2 + floor((x_2 / vec4(256.0)))) / vec4(256.0))) / vec4(255.0));
     } else {
-        int _e136 = _group_0_binding_0_fs.kind;
-        if ((_e136 != 0)) {
-            vec4 _e141 = _group_0_binding_0_fs.ends;
-            vec2 p0_ = _e141.xy;
-            vec4 _e145 = _group_0_binding_0_fs.ends;
-            vec2 g_1 = (_e145.zw - p0_);
-            vec2 _e148 = q;
-            t = (dot((_e148 - p0_), g_1) / max(dot(g_1, g_1), 1e-12));
-            int _e158 = _group_0_binding_0_fs.kind;
-            if ((_e158 == 2)) {
-                vec2 _e161 = q;
-                float _e166 = _group_0_binding_0_fs.radius;
-                t = (length((_e161 - p0_)) / max(_e166, 1e-6));
+        if ((_e1.kind != 0)) {
+            vec2 p0_ = _e1.ends.xy;
+            vec2 g_1 = (_e1.ends.zw - p0_);
+            vec2 _e120 = q;
+            t = (dot((_e120 - p0_), g_1) / max(dot(g_1, g_1), 1e-12));
+            if ((_e1.kind == 2)) {
+                vec2 _e131 = q;
+                t = (length((_e131 - p0_)) / max(_e1.radius, 1e-6));
             }
-            float _e170 = t;
-            int i_2 = (int(((clamp(_e170, 0.0, 1.0) * 255.0) + 0.5)) * 2);
-            int _e184 = _group_0_binding_0_fs.row;
-            vec4 _e187 = texelFetch(_group_0_binding_2_fs, ivec2(i_2, _e184), 0);
-            uvec4 _e188 = bytes(_e187);
-            int _e194 = _group_0_binding_0_fs.row;
-            vec4 _e197 = texelFetch(_group_0_binding_2_fs, ivec2((i_2 + 1), _e194), 0);
-            uvec4 _e198 = bytes(_e197);
-            uvec4 ramped = uvec4((_e188.x | (_e188.y << 8u)), (_e188.z | (_e188.w << 8u)), (_e198.x | (_e198.y << 8u)), (_e198.z | (_e198.w << 8u)));
+            float _e138 = t;
+            int i_2 = (int(((clamp(_e138, 0.0, 1.0) * 255.0) + 0.5)) * 2);
+            vec4 _e153 = texelFetch(_group_0_binding_2_fs, ivec2(i_2, _e1.row), 0);
+            uvec4 _e154 = bytes(_e153);
+            vec4 _e161 = texelFetch(_group_0_binding_2_fs, ivec2((i_2 + 1), _e1.row), 0);
+            uvec4 _e162 = bytes(_e161);
+            uvec4 ramped = uvec4((_e154.x | (_e154.y << 8u)), (_e154.z | (_e154.w << 8u)), (_e162.x | (_e162.y << 8u)), (_e162.z | (_e162.w << 8u)));
             uint d_1 = (uint(((int(at.x) * 143) + (int(at.y) * 79))) & 255u);
             c = (vec4(((ramped + uvec4(d_1)) >> uvec4(8u))) / vec4(255.0));
         }
     }
-    int _e243 = _group_0_binding_0_fs.blend;
-    if ((_e243 == 0)) {
-        vec4 _e246 = c;
-        float _e247 = cover;
-        _fs2p_location0 = (_e246 * _e247);
+    if ((_e1.blend == 0)) {
+        vec4 _e208 = c;
+        float _e209 = cover;
+        _fs2p_location0 = (_e208 * _e209);
         return;
     }
-    vec4 _e249 = c;
-    float _e256 = cover;
-    vec4 x_3 = ((floor(((_e249 * 255.0) + vec4(0.5))) * floor(((_e256 * 255.0) + 0.5))) + vec4(128.0));
-    int _e268 = _group_0_binding_0_fs.blend;
-    vec4 _e284 = texelFetch(_group_0_binding_5_fs, ivec2(frag), 0);
-    vec4 _e285 = blended(_e268, (floor(((x_3 + floor((x_3 / vec4(256.0)))) / vec4(256.0))) / vec4(255.0)), _e284);
-    _fs2p_location0 = _e285;
+    vec4 _e211 = c;
+    float _e218 = cover;
+    vec4 x_3 = ((floor(((_e211 * 255.0) + vec4(0.5))) * floor(((_e218 * 255.0) + 0.5))) + vec4(128.0));
+    vec4 _e244 = texelFetch(_group_0_binding_5_fs, ivec2(frag), 0);
+    vec4 _e245 = blended(_e1.blend, (floor(((x_3 + floor((x_3 / vec4(256.0)))) / vec4(256.0))) / vec4(255.0)), _e244);
+    _fs2p_location0 = _e245;
     return;
 }
 

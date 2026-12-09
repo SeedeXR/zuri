@@ -20,7 +20,7 @@ namespace Zuri
     /// </summary>
     public sealed unsafe class ZuriCompositor : IDisposable
     {
-        // The shader's Paint (std140): 36 words.
+        // The shader's values: nine vec4s in Paint's order, its whole numbers as float values (36 words).
         const int PaintBytes = 144;
 
         // (Each draw's own, through a property block: nothing global a project's shaders would see.)
@@ -49,7 +49,8 @@ namespace Zuri
         /// buffer bound at an offset, and its shader (built for Metal alone so far: the others are
         /// not tried yet).
         /// </summary>
-        public static bool Supported => _supported ??=
+        // (Worked out once it is yes; a no again each time, as a shader not imported yet says no.)
+        public static bool Supported => _supported == true || (_supported =
             SystemInfo.graphicsShaderLevel >= 45
             && SystemInfo.supportsInstancing
             && SystemInfo.supportsSetConstantBuffer
@@ -57,7 +58,7 @@ namespace Zuri
             && Resources.Load<Shader>("ZuriCompositor") is Shader shader
             && shader.isSupported
             && Resources.Load<Shader>("ZuriPresent") is Shader present
-            && present.isSupported;
+            && present.isSupported) == true;
 
         static bool? _supported;
 
@@ -91,10 +92,10 @@ namespace Zuri
                 return false;
             }
             // (Drawn as the bytes are: straight into a UNorm target, else into a frame of its own
-            // put on the target as asked. An sRGB target encodes what is written only in a Linear
-            // project.)
+            // put on the target as asked: blended from bytes, as the runtime blends, whatever the
+            // target does with what is written. An sRGB target encodes it only in a Linear project.)
             bool decode = srgb && QualitySettings.activeColorSpace == ColorSpace.Linear;
-            bool direct = !straight && !decode;
+            bool direct = !straight && !srgb;
             int width = (int)u[0], height = (int)u[1], fills = (int)u[2], stops = (int)u[3], runs = (int)u[4], alphaBytes = (int)u[5], images = (int)u[6];
             if (width != target.width || height != target.height)
             {
@@ -162,7 +163,6 @@ namespace Zuri
             }
             Array.Clear(_paintBytes, 0, _paintBytes.Length);
             Span<float> pf = MemoryMarshal.Cast<byte, float>(_paintBytes);
-            Span<int> pi = MemoryMarshal.Cast<byte, int>(_paintBytes);
             int ramp = 0;
             for (int k = 0; k < fills; k++)
             {
@@ -170,10 +170,10 @@ namespace Zuri
                 uint kind = u[w];
                 // The frame's size; its first row its top (y_down), at clip space's top or bottom
                 // as the GPU's target has it (y_clip).
-                (pf[p], pf[p + 1], pf[p + 2], pi[p + 3]) = (width, height, 1f, (int)kind);
+                (pf[p], pf[p + 1], pf[p + 2], pf[p + 3]) = (width, height, 1f, kind);
                 pf[p + 35] = SystemInfo.graphicsUVStartsAtTop ? 1f : -1f;
                 pf[p + 23] = Mathf.Clamp01(f[w + 4]);
-                (pi[p + 33], pi[p + 34]) = ((int)u[w + 3], (int)u[w + 1]);
+                (pf[p + 33], pf[p + 34]) = (u[w + 3], u[w + 1]);
                 if (kind == 0)
                 {
                     // (A solid's color as painted: premultiplied bytes r, g, b, a.)
@@ -200,7 +200,7 @@ namespace Zuri
                 }
                 (pf[p + 16], pf[p + 17], pf[p + 18], pf[p + 19]) = (f[w + 14], f[w + 15], f[w + 16], f[w + 17]);
                 pf[p + 22] = f[w + 18];
-                pi[p + 32] = ramp++;
+                pf[p + 32] = ramp++;
             }
             _paints.SetData(_paintBytes);
 

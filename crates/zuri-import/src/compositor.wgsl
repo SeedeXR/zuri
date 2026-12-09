@@ -14,7 +14,10 @@
 // (the GPU shades): a change to one is a change to both (`browser.mjs` checks every blend mode,
 // a dithered gradient and a nine-sliced image against the CPU).
 
-// What a fill is painted with, and the frame (std140, 144 bytes).
+// What a fill is painted with, and the frame (144 bytes): given as nine vec4s (`paint`, a
+// plain array: what every host binds, Unreal's loose parameters too; a struct in a constant
+// buffer is not), read as this (`unpack`), the whole numbers as float values (exact below 2^24:
+// as bits, a small one is a subnormal, which a driver may flush to 0).
 struct Paint {
     size: vec2f,       // the frame, pixels
     y_down: f32,       // 1 where the target's first row is the frame's top (D3D, Metal; Unity's on GL too, by y_clip), 0 where its last is (a WebGL canvas)
@@ -34,7 +37,18 @@ struct Paint {
     y_clip: f32,       // clip space's y of the frame's top: 1, or -1 for a target whose first row is its top on GL (Unity's)
 }
 
-@group(0) @binding(0) var<uniform> paint: Paint;
+@group(0) @binding(0) var<uniform> paint: array<vec4f, 9>;
+
+fn unpack() -> Paint {
+    let w = paint;
+    return Paint(
+        w[0].xy, w[0].z, i32(w[0].w),
+        w[1], w[2], w[3], w[4],
+        w[5].xy, w[5].z, w[5].w,
+        w[6], w[7],
+        i32(w[8].x), i32(w[8].y), u32(w[8].z), w[8].w,
+    );
+}
 @group(0) @binding(1) var alpha: texture_2d<f32>;  // the bytes of coverage, 2048 a row (what every WebGL2 holds)
 // (Whole numbers are read from bytes, RGBA8 UNorm, the stream's own: what every GPU and engine
 // loads; Unity on Metal makes no integer texture.)
@@ -60,6 +74,7 @@ fn word(x: i32, y: i32) -> u32 {
 
 @vertex
 fn vs(@builtin(vertex_index) k: u32, @builtin(instance_index) n: u32) -> Run {
+    let paint = unpack();
     let at = paint.first + n;
     let column = i32(at & 511u) * 4;
     let line = i32(at >> 9u);
@@ -146,8 +161,8 @@ fn blended(blend: i32, s: vec4f, d: vec4f) -> vec4f {
 fn byte(x: i32, y: i32) -> vec4f {
     return floor(textureLoad(image, vec2i(x, y), 0) * 255.0 + 0.5);
 }
-fn sample(p: vec2f) -> vec4f {
-    let last = paint.image_size - 1.0;
+fn sample(p: vec2f, size: vec2f) -> vec4f {
+    let last = size - 1.0;
     let xy = clamp(p - 0.5, vec2f(0.0), last);
     let i = vec2i(floor(xy));
     let j = min(i + 1, vec2i(last));
@@ -176,6 +191,7 @@ fn stretch(v: f32, s: vec3f, img: f32) -> f32 {
 
 @fragment
 fn fs(r: Run) -> @location(0) vec4f {
+    let paint = unpack();
     // The centre of the pixel, rows from the top, as the runtime has it.
     let frag = r.position.xy;
     let at = vec2f(frag.x, select(paint.size.y - frag.y, frag.y, paint.y_down != 0.0));
@@ -193,7 +209,7 @@ fn fs(r: Run) -> @location(0) vec4f {
             q = vec2f(stretch(q.x, paint.slice_x.xyz, paint.image_size.x), stretch(q.y, paint.slice_y.xyz, paint.image_size.y));
         }
         // (Its opacity a byte, multiplied in with div255's rounding, as the CPU's.)
-        let x = sample(q) * floor(clamp(paint.opacity, 0.0, 1.0) * 255.0 + 0.5) + 128.0;
+        let x = sample(q, paint.image_size) * floor(clamp(paint.opacity, 0.0, 1.0) * 255.0 + 0.5) + 128.0;
         c = floor((x + floor(x / 256.0)) / 256.0) / 255.0;
     } else if paint.kind != 0 {
         let p0 = paint.ends.xy;

@@ -5,6 +5,31 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 15:49:39 - Session 5 (continued): the compositor's values as nine vec4s (for Unreal); Unity without DXC
+
+**Done.** `compositor.wgsl` takes its values as `array<vec4f, 9>` (the same 144 bytes, `Paint`'s
+order), unpacked into `Paint` in each stage: Unreal binds a loose array where it binds no struct
+in a constant buffer, and Unity's own compiler takes it (DXC made invalid SPIR-V of it: `use_dxc`
+gone; the struct was why it was there). The whole numbers (kind, row, blend, first) are float
+values now, not bits (exact below 2^24; as bits a small one is a subnormal, which a driver may
+flush to 0: code review). Web and Unity write floats there.
+
+**Reviews.** Ponytail: lean. Code review (high), taken: the floats (above); an sRGB target is
+always drawn through the UNorm frame (blended from bytes, whatever the target does with what is
+written: a Gamma project's sRGB target was drawn into directly, its `under` of that format);
+the PlayMode tests fail where the CPU drew in the GPU's place (`DrewOnTheCpu`, the player's
+`_cpuFrame`); `Supported` remembers only a yes (a shader not imported yet says no); comments that
+said std140.
+
+**Verified.** `browser.mjs` (46 checks); `verify-engines.sh unity` (28; 10 + 10, Gamma and
+Linear); `verify.sh`.
+
+**Next.** Unreal's compositor: a module of global shaders loaded at PostConfigInit, the .usf
+generated from the WGSL (naga's HLSL, its registers taken off, the array a loose parameter), RDG
+passes into a render target.
+
+---
+
 ## 2026-12-09 15:15:02 - Session 5 (continued): Unity's player draws on the GPU (its Gpu option)
 
 **Done.** `ZuriPlayer`'s **Gpu** (off unless set): where `ZuriCompositor.Supported` (Metal so

@@ -6,9 +6,7 @@ Shader "Hidden/Zuri/Compositor"
         Cull Off ZWrite Off ZTest Always
         HLSLINCLUDE
         #pragma target 4.5
-        // (DXC: Unity's older compiler makes no Metal of a constant buffer that holds a struct. Metal
-        // alone until the others are tried: elsewhere ZuriCompositor.Supported is false.)
-        #pragma use_dxc
+        // (Metal alone until the others are tried: elsewhere ZuriCompositor.Supported is false.)
         #pragma only_renderers metal
 struct Paint {
     float2 size;
@@ -34,7 +32,7 @@ struct Run {
     nointerpolation uint4 run : LOC0;
 };
 
-cbuffer paint : register(b0) { Paint paint; }
+cbuffer paint : register(b0) { float4 paint[9]; }
 Texture2D<float4> alpha : register(t1);
 Texture2D<float4> ramp : register(t2);
 Texture2D<float4> image : register(t3);
@@ -50,6 +48,42 @@ struct FragmentInput_fs {
     nointerpolation uint4 run_1 : LOC0;
     float4 position_1 : SV_Position;
 };
+
+Paint ConstructPaint(float2 arg0, float arg1, int arg2, float4 arg3, float4 arg4, float4 arg5, float4 arg6, float2 arg7, float arg8, float arg9, float4 arg10, float4 arg11, int arg12, int arg13, uint arg14, float arg15) {
+    Paint ret = (Paint)0;
+    ret.size = arg0;
+    ret.y_down = arg1;
+    ret.kind = arg2;
+    ret.color = arg3;
+    ret.inv0_ = arg4;
+    ret.inv1_ = arg5;
+    ret.ends = arg6;
+    ret.image_size = arg7;
+    ret.radius = arg8;
+    ret.opacity = arg9;
+    ret.slice_x = arg10;
+    ret.slice_y = arg11;
+    ret.row = arg12;
+    ret.blend = arg13;
+    ret.first = arg14;
+    ret.y_clip = arg15;
+    return ret;
+}
+
+int naga_f2i32(float value) {
+    return int(clamp(value, -2147483600.0, 2147483500.0));
+}
+
+uint naga_f2u32(float value) {
+    return uint(clamp(value, 0.0, 4294967000.0));
+}
+
+Paint unpack()
+{
+    float4 w[9] = paint;
+    const Paint paint_1 = ConstructPaint(w[0].xy, w[0].z, naga_f2i32(w[0].w), w[1], w[2], w[3], w[4], w[5].xy, w[5].z, w[5].w, w[6], w[7], naga_f2i32(w[8].x), naga_f2i32(w[8].y), naga_f2u32(w[8].z), w[8].w);
+    return paint_1;
+}
 
 uint4 naga_f2u32(float4 value) {
     return uint4(clamp(value, 0.0, 4294967000.0));
@@ -255,22 +289,21 @@ int2 naga_f2i32(float2 value) {
     return int2(clamp(value, -2147483600.0, 2147483500.0));
 }
 
-float4 sample_(float2 p)
+float4 sample_(float2 p, float2 size)
 {
-    float2 _e3 = paint.image_size;
-    float2 last = (_e3 - (1.0).xx);
+    float2 last = (size - (1.0).xx);
     float2 xy = clamp((p - (0.5).xx), (0.0).xx, last);
     int2 i = naga_f2i32(floor(xy));
     int2 j = min(asint(asuint(i) + asuint((int(1)).xx)), naga_f2i32(last));
     float2 f = (xy - float2(i));
-    const float4 _e24 = byte(i.x, i.y);
-    const float4 _e27 = byte(j.x, i.y);
-    const float4 _e30 = byte(i.x, i.y);
-    float4 top = (_e24 + ((_e27 - _e30) * f.x));
-    const float4 _e37 = byte(i.x, j.y);
-    const float4 _e40 = byte(j.x, j.y);
-    const float4 _e43 = byte(i.x, j.y);
-    float4 bottom = (_e37 + ((_e40 - _e43) * f.x));
+    const float4 _e22 = byte(i.x, i.y);
+    const float4 _e25 = byte(j.x, i.y);
+    const float4 _e28 = byte(i.x, i.y);
+    float4 top = (_e22 + ((_e25 - _e28) * f.x));
+    const float4 _e35 = byte(i.x, j.y);
+    const float4 _e38 = byte(j.x, j.y);
+    const float4 _e41 = byte(i.x, j.y);
+    float4 bottom = (_e35 + ((_e38 - _e41) * f.x));
     return floor(((top + ((bottom - top) * f.y)) + (0.5).xxxx));
 }
 
@@ -279,17 +312,17 @@ float stretch(float v, float3 s_2, float img)
     float fit = min((img / max((s_2.x + s_2.y), 1e-6)), 1.0);
     float a = (s_2.x * fit);
     float b_1 = (s_2.y * fit);
-    float size = s_2.z;
-    float k_1 = min((size / max((a + b_1), 1e-6)), 1.0);
+    float size_1 = s_2.z;
+    float k_1 = min((size_1 / max((a + b_1), 1e-6)), 1.0);
     float da = (a * k_1);
     float db = (b_1 * k_1);
     if ((v < da)) {
         return min((v / k_1), (a - 0.5));
     }
-    if ((v > (size - db))) {
-        return max((img - ((size - v) / k_1)), ((img - b_1) + 0.5));
+    if ((v > (size_1 - db))) {
+        return max((img - ((size_1 - v) / k_1)), ((img - b_1) + 0.5));
     }
-    return min(max((a + (((v - da) * ((img - a) - b_1)) / max(((size - da) - db), 1e-6))), (a + 0.5)), ((img - b_1) - 0.5));
+    return min(max((a + (((v - da) * ((img - a) - b_1)) / max(((size_1 - da) - db), 1e-6))), (a + 0.5)), ((img - b_1) - 0.5));
 }
 
 Run ConstructRun(float4 arg0, uint4 arg1) {
@@ -306,22 +339,22 @@ VertexOutput_vs vs(uint k : SV_VertexID, uint n : SV_InstanceID)
     bool local_2 = (bool)0;
     bool local_3 = (bool)0;
 
-    uint _e4 = paint.first;
-    uint at = (_e4 + n);
+    const Paint _e2 = unpack();
+    uint at = (_e2.first + n);
     int column = asint(asuint(int((at & 511u))) * asuint(int(4)));
     int line_ = int((at >> 9u));
-    const uint _e14 = word(column, line_);
-    const uint _e17 = word(asint(asuint(column) + asuint(int(1))), line_);
-    const uint _e20 = word(asint(asuint(column) + asuint(int(2))), line_);
-    const uint _e23 = word(asint(asuint(column) + asuint(int(3))), line_);
-    uint4 run_2 = uint4(_e14, _e17, _e20, _e23);
+    const uint _e13 = word(column, line_);
+    const uint _e16 = word(asint(asuint(column) + asuint(int(1))), line_);
+    const uint _e19 = word(asint(asuint(column) + asuint(int(2))), line_);
+    const uint _e22 = word(asint(asuint(column) + asuint(int(3))), line_);
+    uint4 run_2 = uint4(_e13, _e16, _e19, _e22);
     if (!((k == 1u))) {
         local = (k == 4u);
     } else {
         local = true;
     }
-    bool _e33 = local;
-    if (!(_e33)) {
+    bool _e32 = local;
+    if (!(_e32)) {
         local_1 = (k == 5u);
     } else {
         local_1 = true;
@@ -332,8 +365,8 @@ VertexOutput_vs vs(uint k : SV_VertexID, uint n : SV_InstanceID)
     } else {
         local_2 = true;
     }
-    bool _e49 = local_2;
-    if (!(_e49)) {
+    bool _e48 = local_2;
+    if (!(_e48)) {
         local_3 = (k == 5u);
     } else {
         local_3 = true;
@@ -341,16 +374,9 @@ VertexOutput_vs vs(uint k : SV_VertexID, uint n : SV_InstanceID)
     bool below = local_3;
     float x_2 = (right ? float(run_2.z) : float(run_2.y));
     float y_2 = (float(run_2.x) + (below ? 1.0 : 0.0));
-    float _e71 = paint.size.x;
-    float _e80 = paint.size.y;
-    float _e88 = paint.y_clip;
-    const Run run_3 = ConstructRun(float4((((x_2 / _e71) * 2.0) - 1.0), ((1.0 - ((y_2 / _e80) * 2.0)) * _e88), 0.0, 1.0), run_2);
+    const Run run_3 = ConstructRun(float4((((x_2 / _e2.size.x) * 2.0) - 1.0), ((1.0 - ((y_2 / _e2.size.y) * 2.0)) * _e2.y_clip), 0.0, 1.0), run_2);
     const VertexOutput_vs run_3_ = { run_3.run, run_3.position };
     return run_3_;
-}
-
-int naga_f2i32(float value) {
-    return int(clamp(value, -2147483600.0, 2147483500.0));
 }
 
 float4 fs(FragmentInput_fs fragmentinput_fs) : SV_Target0
@@ -361,82 +387,62 @@ float4 fs(FragmentInput_fs fragmentinput_fs) : SV_Target0
     float4 c = (float4)0;
     float t = (float)0;
 
+    const Paint _e1 = unpack();
     float2 frag = r.position.xy;
-    float _e7 = paint.size.y;
-    float _e13 = paint.y_down;
-    float2 at_1 = float2(frag.x, ((_e13 != 0.0) ? frag.y : (_e7 - frag.y)));
+    float2 at_1 = float2(frag.x, ((_e1.y_down != 0.0) ? frag.y : (_e1.size.y - frag.y)));
     if (((r.run.w & 2147483648u) != 0u)) {
         cover = (float((r.run.w & 255u)) / 255.0);
     } else {
         int i_1 = asint(asuint(asint(asuint(int(r.run.w)) + asuint(naga_f2i32(at_1.x)))) - asuint(int(r.run.y)));
-        float4 _e49 = alpha.Load(int3(int2((i_1 & int(2047)), (i_1 >> 11u)), int(0)));
-        cover = _e49.x;
+        float4 _e46 = alpha.Load(int3(int2((i_1 & int(2047)), (i_1 >> 11u)), int(0)));
+        cover = _e46.x;
     }
-    float4 _e53 = paint.inv0_;
-    float4 _e60 = paint.inv1_;
-    q = float2(dot(_e53.xyz, float3(at_1, 1.0)), dot(_e60.xyz, float3(at_1, 1.0)));
-    float4 _e69 = paint.color;
-    c = _e69;
-    int _e73 = paint.kind;
-    if ((_e73 == int(3))) {
-        float _e79 = paint.slice_x.z;
-        if ((_e79 > 0.0)) {
-            float _e83 = q.x;
-            float4 _e86 = paint.slice_x;
-            float _e91 = paint.image_size.x;
-            const float _e92 = stretch(_e83, _e86.xyz, _e91);
-            float _e94 = q.y;
-            float4 _e97 = paint.slice_y;
-            float _e102 = paint.image_size.y;
-            const float _e103 = stretch(_e94, _e97.xyz, _e102);
-            q = float2(_e92, _e103);
+    q = float2(dot(_e1.inv0_.xyz, float3(at_1, 1.0)), dot(_e1.inv1_.xyz, float3(at_1, 1.0)));
+    c = _e1.color;
+    if ((_e1.kind == int(3))) {
+        if ((_e1.slice_x.z > 0.0)) {
+            float _e70 = q.x;
+            const float _e75 = stretch(_e70, _e1.slice_x.xyz, _e1.image_size.x);
+            float _e77 = q.y;
+            const float _e82 = stretch(_e77, _e1.slice_y.xyz, _e1.image_size.y);
+            q = float2(_e75, _e82);
         }
-        float2 _e105 = q;
-        const float4 _e106 = sample_(_e105);
-        float _e109 = paint.opacity;
-        float4 x_3 = ((_e106 * floor(((clamp(_e109, 0.0, 1.0) * 255.0) + 0.5))) + (128.0).xxxx);
+        float2 _e84 = q;
+        const float4 _e86 = sample_(_e84, _e1.image_size);
+        float4 x_3 = ((_e86 * floor(((clamp(_e1.opacity, 0.0, 1.0) * 255.0) + 0.5))) + (128.0).xxxx);
         c = (floor(((x_3 + floor((x_3 / (256.0).xxxx))) / (256.0).xxxx)) / (255.0).xxxx);
     } else {
-        int _e136 = paint.kind;
-        if ((_e136 != int(0))) {
-            float4 _e141 = paint.ends;
-            float2 p0_ = _e141.xy;
-            float4 _e145 = paint.ends;
-            float2 g_1 = (_e145.zw - p0_);
-            float2 _e148 = q;
-            t = (dot((_e148 - p0_), g_1) / max(dot(g_1, g_1), 1e-12));
-            int _e158 = paint.kind;
-            if ((_e158 == int(2))) {
-                float2 _e161 = q;
-                float _e166 = paint.radius;
-                t = (length((_e161 - p0_)) / max(_e166, 1e-6));
+        if ((_e1.kind != int(0))) {
+            float2 p0_ = _e1.ends.xy;
+            float2 g_1 = (_e1.ends.zw - p0_);
+            float2 _e120 = q;
+            t = (dot((_e120 - p0_), g_1) / max(dot(g_1, g_1), 1e-12));
+            if ((_e1.kind == int(2))) {
+                float2 _e131 = q;
+                t = (length((_e131 - p0_)) / max(_e1.radius, 1e-6));
             }
-            float _e170 = t;
-            int i_2 = asint(asuint(naga_f2i32(((clamp(_e170, 0.0, 1.0) * 255.0) + 0.5))) * asuint(int(2)));
-            int _e184 = paint.row;
-            float4 _e187 = ramp.Load(int3(int2(i_2, _e184), int(0)));
-            const uint4 _e188 = bytes(_e187);
-            int _e194 = paint.row;
-            float4 _e197 = ramp.Load(int3(int2(asint(asuint(i_2) + asuint(int(1))), _e194), int(0)));
-            const uint4 _e198 = bytes(_e197);
-            uint4 ramped = uint4((_e188.x | (_e188.y << 8u)), (_e188.z | (_e188.w << 8u)), (_e198.x | (_e198.y << 8u)), (_e198.z | (_e198.w << 8u)));
+            float _e138 = t;
+            int i_2 = asint(asuint(naga_f2i32(((clamp(_e138, 0.0, 1.0) * 255.0) + 0.5))) * asuint(int(2)));
+            float4 _e153 = ramp.Load(int3(int2(i_2, _e1.row), int(0)));
+            const uint4 _e154 = bytes(_e153);
+            float4 _e161 = ramp.Load(int3(int2(asint(asuint(i_2) + asuint(int(1))), _e1.row), int(0)));
+            const uint4 _e162 = bytes(_e161);
+            uint4 ramped = uint4((_e154.x | (_e154.y << 8u)), (_e154.z | (_e154.w << 8u)), (_e162.x | (_e162.y << 8u)), (_e162.z | (_e162.w << 8u)));
             uint d_1 = (uint(asint(asuint(asint(asuint(naga_f2i32(at_1.x)) * asuint(int(143)))) + asuint(asint(asuint(naga_f2i32(at_1.y)) * asuint(int(79)))))) & 255u);
             c = (float4(((ramped + (d_1).xxxx) >> (8u).xxxx)) / (255.0).xxxx);
         }
     }
-    int _e243 = paint.blend;
-    if ((_e243 == int(0))) {
-        float4 _e246 = c;
-        float _e247 = cover;
-        return (_e246 * _e247);
+    if ((_e1.blend == int(0))) {
+        float4 _e208 = c;
+        float _e209 = cover;
+        return (_e208 * _e209);
     }
-    float4 _e249 = c;
-    float _e256 = cover;
-    float4 x_4 = ((floor(((_e249 * 255.0) + (0.5).xxxx)) * floor(((_e256 * 255.0) + 0.5))) + (128.0).xxxx);
-    int _e268 = paint.blend;
-    float4 _e284 = under.Load(int3(naga_f2i32(frag), int(0)));
-    const float4 _e285 = blended(_e268, (floor(((x_4 + floor((x_4 / (256.0).xxxx))) / (256.0).xxxx)) / (255.0).xxxx), _e284);
-    return _e285;
+    float4 _e211 = c;
+    float _e218 = cover;
+    float4 x_4 = ((floor(((_e211 * 255.0) + (0.5).xxxx)) * floor(((_e218 * 255.0) + 0.5))) + (128.0).xxxx);
+    float4 _e244 = under.Load(int3(naga_f2i32(frag), int(0)));
+    const float4 _e245 = blended(_e1.blend, (floor(((x_4 + floor((x_4 / (256.0).xxxx))) / (256.0).xxxx)) / (255.0).xxxx), _e244);
+    return _e245;
 }
 
         ENDHLSL
