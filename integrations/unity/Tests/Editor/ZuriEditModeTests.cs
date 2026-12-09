@@ -376,6 +376,49 @@ namespace Zuri.Tests
             Assert.AreEqual("idle", player.GetString("mode"));
         }
 
+        // The compositor's shaders draw on Metal alone (their only_renderers) until the others are
+        // seen to draw; each compiles for them now, so that turning one on is that line. Vulkan's
+        // refused a block and a member of one name (2026-12-09). See memory/engine_graphics_apis.md.
+        [Test]
+        public void Compositor_CompilesForEachGraphicsApi()
+        {
+            var apis = new[]
+            {
+                (UnityEditor.Rendering.ShaderCompilerPlatform.D3D, BuildTarget.StandaloneWindows64),
+                (UnityEditor.Rendering.ShaderCompilerPlatform.Vulkan, BuildTarget.StandaloneWindows64),
+                (UnityEditor.Rendering.ShaderCompilerPlatform.OpenGLCore, BuildTarget.StandaloneLinux64),
+                (UnityEditor.Rendering.ShaderCompilerPlatform.Metal, BuildTarget.StandaloneOSX),
+            };
+            foreach (string name in new[] { "ZuriCompositor", "ZuriPresent" })
+            {
+                string source = System.IO.File.ReadAllText($"Packages/com.seedexr.zuri/Runtime/Resources/{name}.shader");
+                StringAssert.Contains("#pragma only_renderers metal", source);
+                // (Named apart, so the real one, loaded beside it, keeps its name.)
+                source = source.Replace("Shader \"Hidden/Zuri/", "Shader \"Hidden/Zuri/CompileCheck/").Replace("#pragma only_renderers metal", "#pragma only_renderers metal d3d11 vulkan glcore");
+                Shader shader = ShaderUtil.CreateShaderAsset(source, false);
+                StringAssert.StartsWith("Hidden/Zuri/CompileCheck/", shader.name);
+                try
+                {
+                    ShaderData.Subshader subshader = ShaderUtil.GetShaderData(shader).GetSubshader(0);
+                    for (int pass = 0; pass < subshader.PassCount; pass++)
+                    {
+                        foreach (var (api, target) in apis)
+                        {
+                            foreach (var stage in new[] { UnityEditor.Rendering.ShaderType.Vertex, UnityEditor.Rendering.ShaderType.Fragment })
+                            {
+                                ShaderData.VariantCompileInfo compiled = subshader.GetPass(pass).CompileVariant(stage, new string[0], api, target);
+                                Assert.IsTrue(compiled.Success, $"{name} pass {pass} {stage} for {api}: " + string.Join(" | ", System.Linq.Enumerable.Select(compiled.Messages, m => m.message)));
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    Object.DestroyImmediate(shader);
+                }
+            }
+        }
+
         // Tests~/Fixtures/composite.json: every blend mode over a gradient, a nine-sliced image and
         // one stretched and seen through, at 1.5 times. The GPU compositor draws its stream as the
         // CPU renders it, within 2 levels, its first row the frame's top.

@@ -29,7 +29,7 @@ namespace Zuri
         static readonly int ImageId = Shader.PropertyToID("image");
         static readonly int UnderId = Shader.PropertyToID("under");
         static readonly int RunsId = Shader.PropertyToID("runs");
-        static readonly int PaintId = Shader.PropertyToID("paint");
+        static readonly int PaintId = Shader.PropertyToID("ZuriPaint");
         static readonly int FrameId = Shader.PropertyToID("_Frame");
         static readonly int StraightId = Shader.PropertyToID("_Straight");
         static readonly int DecodeId = Shader.PropertyToID("_Decode");

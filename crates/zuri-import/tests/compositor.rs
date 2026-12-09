@@ -38,7 +38,10 @@ fn the_web_compositor_is_the_wgsl_translated() {
 
 #[test]
 fn unitys_compositor_is_the_wgsl_translated() {
-    let hlsl = zuri_import::compositor_shaders().unwrap().hlsl;
+    // (Its constant buffer named apart from the array in it: glslang, for Vulkan, refuses a
+    // block and a member of one name.)
+    let hlsl = zuri_import::compositor_shaders().unwrap().hlsl.replace("cbuffer paint :", "cbuffer ZuriPaint :");
+    assert!(hlsl.contains("cbuffer ZuriPaint : register(b0) { float4 paint[9]; }"), "{hlsl}");
     // (Two passes: over, by the GPU's blending; a blend mode, by the shader from a copy of what
     // is under.)
     let pass = |name: &str, blend: &str| {

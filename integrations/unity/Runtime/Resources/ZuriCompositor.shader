@@ -32,7 +32,7 @@ struct Run {
     nointerpolation uint4 run : LOC0;
 };
 
-cbuffer paint : register(b0) { float4 paint[9]; }
+cbuffer ZuriPaint : register(b0) { float4 paint[9]; }
 Texture2D<float4> alpha : register(t1);
 Texture2D<float4> ramp : register(t2);
 Texture2D<float4> image : register(t3);

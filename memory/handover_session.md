@@ -5,6 +5,42 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 21:02:37 - Session 5 (continued): the engines' other graphics APIs, planned and compiled
+
+**Asked.** The owner: write down the abstract implementation for D3D, Vulkan and OpenGL in the
+engines, lean proof code and the ideal tests, in `memory/`; then go on with the other items.
+
+**Done.**
+- `memory/engine_graphics_apis.md`: what is known, what turns each API on (Unity: one pragma line
+  per shader; Unreal: nothing expected, `y_clip` the place if an RHI's rows differ), the proof
+  code, the per-API test matrix and where it could run (a Windows/Linux machine; CI with WARP,
+  lavapipe, llvmpipe needs the owner's Unity license).
+- Unity compiles both shaders for D3D11, Vulkan, OpenGL Core and Metal on this Mac
+  (`ShaderData.Pass.CompileVariant`, no device needed); GLES 3 and Vulkan for Android once by hand.
+  **Vulkan refused the compositor**: glslang will not take a cbuffer and its member of one name
+  (naga's `cbuffer paint { float4 paint[9]; }`). Unity's is `ZuriPaint` now (the generator in
+  `tests/compositor.rs`, the binding in `ZuriCompositor.cs`); Unreal's `.usf` has no cbuffer.
+- `Compositor_CompilesForEachGraphicsApi` (EditMode) holds it: a copy of each shader, renamed and
+  with the other renderers in its pragma. Mutation: the old name failed it with glslang's message.
+- On GL, read from the GLSL Unity writes: `gl_Position.y` times `y_clip`, `gl_FragCoord` unflipped,
+  so the rows are as on Metal (inferred: no pixel seen on GL).
+
+**Verified.** `verify-engines.sh unity`: EditMode 29/29, PlayMode 10/10 Gamma and Linear (Metal);
+`cargo test -p zuri-import --test compositor`. The shipped shaders still say Metal alone.
+
+**Reviews.** Ponytail: the doc's proof snippet repeats the test: kept (the owner asked for proof
+code in the doc), its pointer to a scratch folder dropped. Code review (5 nits): the copied
+shader's duplicate name, an assert with no message, the trail, the Android rows held by no test:
+fixed (the doc says by hand); a `Packages/` path read with System.IO: declined, the gate runs it
+under the `file:` manifest and it passes.
+
+**Next.** Shader paints in Unity (then Unreal): the HLSL `zuri build` stores has a struct in a
+cbuffer (`cbuffer zuri { Zuri zuri; }`), which Unity's Metal compiler refused for the compositor,
+and Unity compiles no shader at run time: the importer makes a Shader of each, from HLSL with the
+values as an array.
+
+---
+
 ## 2026-12-09 17:37:37 - Session 5 (continued): what is left of Milestone 2, and why each waits
 
 **Where it stands.** Main at 1a51566 (CI on macOS, Windows and Linux): the web's WebGL2
