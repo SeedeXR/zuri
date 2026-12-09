@@ -186,6 +186,13 @@ export class StreamCompositor {
     return ready;
   }
 
+  /** The most pixels a side it draws: its GPU's textures and viewport (16384, the runtime's, where it cannot tell). */
+  get largest(): number {
+    const gl = this.gl;
+    if (!gl || gl.isContextLost()) return 16384;
+    return Math.min(16384, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number, ...(gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array));
+  }
+
   /** Let go of what it made on the GPU, and of its canvas's events. */
   dispose(): void {
     this.abort.abort();
@@ -250,7 +257,7 @@ export class StreamCompositor {
     const gl = this.gl;
     if (!gl || !this.program || gl.isContextLost()) return false;
     // (No more than the GPU holds: a texture's side, and the canvas it gives.)
-    const most = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    const most = this.largest;
     const rows = Math.max(1, Math.ceil(stream.alpha.length / 2048));
     const ramps = Math.max(1, stream.ramps.length / 1024);
     if (rows > most || ramps > most || stream.images.some((i) => i.width > most || i.height > most)) return false;

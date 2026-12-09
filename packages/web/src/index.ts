@@ -78,9 +78,9 @@ function fitOf(options: { fit?: Fit; align?: Alignment }): number {
   return (FITS.indexOf(options.fit ?? 'contain') & 0xff) | (ALIGNS.indexOf(options.align ?? 'center') << 8);
 }
 
-/** The bytes `zuri_instance_record` gives (`raster::Stream::encode` in zuri-core): a copy, whole words, its own buffer from 0 (the views are of `bytes.buffer`). */
+/** The bytes `zuri_instance_record` gives (`raster::Stream::encode` in zuri-core): a copy, whole words. */
 function decodeStream(bytes: Uint8Array): FrameStream {
-  const [u, f] = [new Uint32Array(bytes.buffer, 0, bytes.length >> 2), new Float32Array(bytes.buffer, 0, bytes.length >> 2)];
+  const [u, f] = [new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.length >> 2), new Float32Array(bytes.buffer, bytes.byteOffset, bytes.length >> 2)];
   const [width, height, fills, , runs, alpha, images] = u;
   const stops = 7 + fills * 28;
   let gradients = 0;
@@ -114,7 +114,7 @@ function decodeStream(bytes: Uint8Array): FrameStream {
     byte += 8 + w * h * 4;
     return { width: w, height: h, pixels };
   });
-  return { width, height, fills: fillList, runs: u.subarray(at, at + runs * 4), alpha: alphaBytes, ramps: new Uint16Array(bytes.buffer, ramps, gradients * 1024), images: imageList };
+  return { width, height, fills: fillList, runs: u.subarray(at, at + runs * 4), alpha: alphaBytes, ramps: new Uint16Array(bytes.buffer, bytes.byteOffset + ramps, gradients * 1024), images: imageList };
 }
 
 /** Numbers as the bytes of 32-bit floats, for the runtime. */
@@ -1632,9 +1632,11 @@ export class ZuriPlayer {
   resize(): void {
     const ratio = Math.min(globalThis.devicePixelRatio || 1, this.options.maxPixelRatio ?? 2);
     const rect = this.canvas.getBoundingClientRect();
-    // (No more than the runtime draws, 16384 a side: the page stretches the rest.)
-    const width = Math.min(16384, Math.max(1, Math.round(rect.width * ratio)));
-    const height = Math.min(16384, Math.max(1, Math.round(rect.height * ratio)));
+    // (No more a side than the runtime draws, 16384, nor the GPU where it draws: the page
+    // stretches the rest, both sides alike.)
+    const k = ratio * Math.min(1, (this.gpu?.largest ?? 16384) / Math.max(rect.width * ratio, rect.height * ratio, 1));
+    const width = Math.max(1, Math.round(rect.width * k));
+    const height = Math.max(1, Math.round(rect.height * k));
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width;
       this.canvas.height = height;

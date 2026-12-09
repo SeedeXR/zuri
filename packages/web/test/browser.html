@@ -546,6 +546,25 @@
       player.destroy();
     }
 
+    // A WebGL2 player wider than its GPU draws: held to what it draws, both sides alike, and drawn
+    // (its background there: a frame refused leaves the canvas as it was, clear).
+    reach('a WebGL2 player wider than its GPU draws');
+    {
+      const canvas = document.body.appendChild(document.createElement('canvas'));
+      const largest = new StreamCompositor(document.createElement('canvas')).largest;
+      Object.assign(canvas.style, { width: `${largest * 2}px`, height: '40px' });
+      const player = await ZuriPlayer.create(canvas, { src: `${dist}badge.zur`, renderer: 'webgl2', autoplay: false, background: '#202020', maxPixelRatio: 1 });
+      // (Drawn again to be read: the frame `create` drew has been shown since.)
+      player.resize();
+      player.tick(0);
+      const gl = canvas.getContext('webgl2');
+      const px = new Uint8Array(4);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      out.gpuWide = [canvas.width === largest, canvas.height, [...px]];
+      player.destroy();
+      canvas.remove();
+    }
+
     // destroy() releases cleanly and stops the loop.
     element.player.pause();
     out.destroyed = !element.player.playing;

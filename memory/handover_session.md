@@ -5,6 +5,31 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-09 12:48:55 - Session 5 (continued): CI's Mac past a script's 200 ms; a WebGL2 player held to its GPU; images measured
+
+**Found.** CI on 8c38296: macOS failed `a_host_sets_how_long_and_how_much_scripts_may_take`, a
+memory subtest's `string.rep` past its 200 ms call limit in the sandbox (CI's Mac is slow; the
+frame subtest had been given 10 s for the same, 2026-12-03). Not this change's.
+
+**Done.** The memory subtests give a call 10 s (they are of memory). Code review (high) of the
+branch: a WebGL2 player wider than its GPU's textures or viewport drew nothing, ever (the stream
+and the CPU's whole frame both refused): `resize` holds the canvas to `StreamCompositor.largest`
+(new: the GPU's limits, and 16384), both sides by one factor (the 16384 hold was per side, out of
+shape); `browser.mjs` checks a player twice as wide as its GPU draws (mutation: without the hold,
+`record` throws); `decodeStream`'s views from `bytes.byteOffset` (asked twice; three words);
+web.md says what the nine-slice seam may do. Declined again: the rule-3 note (the exception is
+recorded). Ponytail: lean.
+
+Images kept on the GPU between frames, measured first (Chrome on the M1, a 1024 x 1024 image
+filling a 1024 px frame): `record` 1.5 ms, `draw` with its upload 1.7 ms, the CPU's `render`
+5.9 ms. Not worth an ABI yet: written in the todo with the way to do it.
+
+**Verified.** The test in both script builds; `browser.mjs`; `verify.sh` under caffeinate.
+
+**Open.** Next by the todo: shader paints in place on the WebGL2 compositor (no readback).
+
+---
+
 ## 2026-12-09 12:35:32 - Session 5 (continued): nine-sliced images on the GPU
 
 **Done.** The WebGL2 compositor nine-slices an image as the CPU does (`stretch` in GLSL, its

@@ -8091,9 +8091,10 @@ fn a_host_sets_how_long_and_how_much_scripts_may_take() {
     }
     // The memory of all a file's instances: each holds 0.8 MB for each of its two Binds,
     // 1.6 MB in all, and its VM about half a megabyte of its own (Luau's libraries and the
-    // runtime's), in a budget of 3 MB: the first instance's fit, the second's do not.
+    // runtime's), in a budget of 3 MB: the first instance's fit, the second's do not. (A call
+    // may take 10 s in these, which are of memory: 200 ms was past on CI's Mac, 2026-12-09.)
     let file = scene(0, "self.kept = self.kept or string.rep('x', 800000)");
-    assert!(file.set_script_limits(200, 0, 3));
+    assert!(file.set_script_limits(10_000, 0, 3));
     let (mut first, mut second) = (play(&file), play(&file));
     let said = first.script_errors();
     assert!(said.is_empty() && x_of(&first, "b") == 6.0, "{said:?}");
@@ -8107,14 +8108,14 @@ fn a_host_sets_how_long_and_how_much_scripts_may_take() {
     // What a script made and let go is not counted as held: two instances that each make
     // 1.5 MB of garbage (over a VM's own 0.45 MB or so) both run in 4 MB.
     let file = scene(0, "local t = string.rep('x', 1500000)");
-    assert!(file.set_script_limits(200, 0, 4));
+    assert!(file.set_script_limits(10_000, 0, 4));
     let (mut first, mut second) = (play(&file), play(&file));
     let said: Vec<_> = first.script_errors().into_iter().chain(second.script_errors()).collect();
     assert!(said.is_empty() && x_of(&second, "b") == 6.0, "{said:?}");
     // A budget of 4 GB or more is no less than one under it (the sandbox's guest is 32-bit),
     // in a file with no other instance to take from it.
     let file = scene(0, "local t = string.rep('x', 1500000)");
-    assert!(file.set_script_limits(200, 0, 4096));
+    assert!(file.set_script_limits(10_000, 0, 4096));
     let mut roomy = play(&file);
     let said = roomy.script_errors();
     assert!(said.is_empty() && x_of(&roomy, "b") == 6.0, "{said:?}");
