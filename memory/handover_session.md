@@ -5,6 +5,34 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-10 19:59:18 - Session 5 (continued): mobile wrappers: stage 2 seen green, stage 3 (Flutter) written
+
+**Stage 2 on CI:** the Android library built on its first run; the host test and 3 tests on an
+emulator (API 34) passed; main ca91232. Stage 1's simulator tests ran in CI too ("OK (Swift:
+macOS and the iOS simulator)").
+
+**Stage 3, done.** `integrations/flutter`: a plugin over `dart:ffi` straight (no shim):
+`ZuriFile.load` (images decoded by Flutter, straight), `ZuriInstance` (NativeFinalizers, a native
+buffer per render), `ZuriWidget` (a Ticker, `decodeImageFromPixels`, a Listener and MouseRegion);
+Android packaging (`src/CMakeLists.txt`: the Android library's archive linked whole into
+libzuri.so); `test/zuri_test.dart` (8 tests on the host); `example/` with an integration test
+(its `android/` made by `flutter create` in CI); `scripts/verify-flutter.sh`; CI job `flutter`.
+iOS and macOS packaging: stage 3b (the plan says why).
+
+**Verified.** `verify.sh`. **Nothing of the Dart ran here: no Flutter (the owner's choice); CI's
+first run is its first compile.**
+
+**Reviews.** Code review (4 important): the lazy Ticker (the widget would never have played);
+a mouse dragged out left a press open; hovers not left on a new instance or dispose; asset bytes
+read without their offset: all fixed. Ponytail: one library path, no Java options, a Completer,
+a render and a `rm` dropped, the minSdk check made real: done; the example's button shared with
+the tests: declined.
+
+**Next.** Fix what CI's first Flutter run finds; then 3b (iOS and macOS packaging), then React
+Native.
+
+---
+
 ## 2026-12-10 18:42:18 - Session 5 (continued): mobile wrappers, stage 2 of 4 (Android), written
 
 **Done.** `integrations/android`: a Gradle library over the C ABI: a C JNI shim (`zuri_jni.c`:

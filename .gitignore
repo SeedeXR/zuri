@@ -44,3 +44,13 @@ integrations/android/zuri/libs/
 integrations/android/**/build/
 integrations/android/.gradle/
 integrations/android/**/.cxx/
+# Flutter: tools' output, and the example's platform folders (`flutter create` makes them in CI).
+integrations/flutter/**/.dart_tool/
+integrations/flutter/**/build/
+integrations/flutter/**/pubspec.lock
+integrations/flutter/**/.flutter-plugins*
+integrations/flutter/example/*
+!integrations/flutter/example/pubspec.yaml
+!integrations/flutter/example/lib/
+!integrations/flutter/example/integration_test/
+!integrations/flutter/example/assets/

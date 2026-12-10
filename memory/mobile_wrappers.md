@@ -35,9 +35,12 @@ tests run here on macOS (`swift test`).
    ABI (CMake, the NDK), `ZuriFile`, `ZuriInstance`, `ZuriView` (a View drawing a Bitmap). Java,
    not Kotlin: Kotlin uses it as it is, and the Java layer and shim are then tested on any host's
    JVM (`scripts/verify-android.sh`, no SDK), the rest instrumented on an emulator in CI.
-3. **Flutter**: `integrations/flutter`: a plugin over `dart:ffi` (the C ABI straight), the
-   libraries of stages 1 and 2; a `ZuriWidget`. Tests: `flutter test` on Linux in CI against the
-   host's `libzuri.so` (dart:ffi runs on the host).
+3. **Flutter**: `integrations/flutter`: a plugin over `dart:ffi` (the C ABI straight), a
+   `ZuriWidget`; Android packaging (a `libzuri.so` per ABI linked whole from stage 2's archives).
+   Tests: `flutter test` on Linux in CI against the host's `libzuri.so`; an example app's
+   integration test on the emulator (the packaging). **3b**: iOS and macOS packaging (the
+   XCFramework is static: the plugin must keep the symbols `DynamicLibrary.process()` looks up,
+   which the linker drops unreferenced); an integration test on the simulator.
 4. **React Native**: a native module over stages 1 and 2 (Swift and Kotlin), a `<Zuri>` component.
    Tests: to settle at the stage (the platform's own run in CI).
 
@@ -51,7 +54,8 @@ tests run here on macOS (`swift test`).
   resets when the system takes the touch away (no onEnded): a press still open leaves; on iOS
   an up is followed by an exit (no hover). Sizes: iOS 11.9 MB static archive (arm64), simulator
   and macOS 23.6 / 23.9 MB (two architectures each), before an app's linker strips them.
-- Stage 2 (written 2026-12-10; its Android half not yet seen to build: CI's first run):
+- Stage 2 (done 2026-12-10: CI's first run built it and passed, the host test and 3 tests on an
+  emulator, API 34; archives 18.3 MB arm64-v8a, 18.3 MB x86_64):
   `integrations/android` (`Native`, `ZuriFile`, `ZuriInstance`, `ZuriImages`, `ZuriView`,
   `zuri_jni.c`, CMake, Gradle: AGP 8.7.3, Gradle 8.11.1, compileSdk 35, minSdk 24, NDK
   27.0.12077973 pinned in `zuri/build.gradle` and read by `scripts/build-android.sh`; arm64-v8a
@@ -60,3 +64,12 @@ tests run here on macOS (`swift test`).
   `connectedDebugAndroidTest`. On review: `setImage` sizes checked in 64 bits (the old 32-bit
   check let 65536 x 16384 wrap to 0: a SIGSEGV, the host test has it); events polled with no
   listener; frames only while seen (`onVisibilityAggregated`); the press follows its finger.
+- Stage 3 (written 2026-12-10; not yet seen to build: CI's job `flutter` is its first compile):
+  `integrations/flutter` (`lib/zuri.dart`, `lib/src/bindings.dart`, `lib/src/widget.dart`;
+  Android packaging: `src/CMakeLists.txt` links the Android library's archive whole into
+  libzuri.so), `test/zuri_test.dart` (host, `ZURI_LIBRARY`), `example/` (its `android/` made
+  by `flutter create` in CI, minSdk raised to 24) with an integration test on the emulator;
+  `scripts/verify-flutter.sh`. One question the host test settles: that `decodeImageFromPixels`
+  takes premultiplied pixels (the widget gives them so). On review: the Ticker was a lazy
+  `late final` (never started: started in `initState` now); a mouse dragged out leaves the
+  press; a hover is left on a new instance or dispose; asset bytes read by offset and length.

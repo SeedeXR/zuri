@@ -123,3 +123,41 @@ jobs:
           api-level: 34
           arch: x86_64
           script: gradle -p integrations/android connectedDebugAndroidTest
+
+  # The Flutter plugin (integrations/flutter): its Dart API and widget on the host
+  # (scripts/verify-flutter.sh), then the example app's integration test on an Android emulator,
+  # with the runtime the plugin packages. Only here: the owner's choice, no Flutter on the Mac.
+  flutter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.98 --profile minimal --target aarch64-linux-android,x86_64-linux-android && rustup default 1.98
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: bash scripts/verify-flutter.sh
+      # (The Android library's archives, which the plugin links: with the NDK it names.)
+      - run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$(grep -o "ndkVersion '[^']*'" integrations/android/zuri/build.gradle | cut -d"'" -f2)" > /dev/null
+          bash scripts/build-android.sh
+      # (The example's Android folder is made here, not kept: its minSdk raised to the plugin's.)
+      - run: |
+          cd integrations/flutter/example
+          flutter create --platforms=android --project-name zuri_example . > /dev/null
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/; s/minSdkVersion flutter.minSdkVersion/minSdkVersion 24/' android/app/build.gradle*
+          grep -q 'minSdk.* 24' android/app/build.gradle*
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          working-directory: integrations/flutter/example
+          script: flutter test integration_test -d emulator-5554

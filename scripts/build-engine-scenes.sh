@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The .zur files the Unity package, the Unreal plugin and the Swift and Android libraries ship and
-# test with. They are compiled from the examples and the fixtures, and tracked all the same: a
-# package has to come with its sample, and a plugin's tests with their scenes. So they are made here and
-# nowhere else:
+# The .zur files the Unity package, the Unreal plugin and the Swift, Android and Flutter libraries
+# ship and test with. They are compiled from the examples and the fixtures, and tracked all the
+# same: a package has to come with its sample, and a plugin's tests with their scenes. So they are
+# made here and nowhere else:
 #
 #   bash scripts/build-engine-scenes.sh           # compile each into its place
 #   bash scripts/build-engine-scenes.sh --check   # fail if one is not what its source compiles to
@@ -44,6 +44,10 @@ scenes=(
   "examples/button.json integrations/android/zuri/src/androidTest/assets/button.zur"
   "$unity/Tests~/Fixtures/image.json integrations/android/zuri/src/androidTest/assets/image.zur"
   "integrations/apple/fixtures/translucent.json integrations/android/zuri/src/androidTest/assets/translucent.zur"
+  "examples/button.json integrations/flutter/test/fixtures/button.zur"
+  "$unity/Tests~/Fixtures/image.json integrations/flutter/test/fixtures/image.zur"
+  "integrations/apple/fixtures/translucent.json integrations/flutter/test/fixtures/translucent.zur"
+  "examples/button.json integrations/flutter/example/assets/button.zur"
   "$unity/Tests~/Fixtures/shader.json $unreal/Zuri/Resources/shader.zur"
   "$unreal/fixtures/enum.json $unreal/Zuri/Resources/enum.zur"
   "$unreal/fixtures/keys.json $unreal/Zuri/Resources/keys.zur"

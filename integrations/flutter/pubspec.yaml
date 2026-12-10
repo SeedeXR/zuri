@@ -1,0 +1,25 @@
+name: zuri
+description: Play Zuri interactive vector animations (.zur files) in Flutter, over the runtime's C API.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+  flutter: ">=3.22.0"
+
+dependencies:
+  ffi: ^2.1.0
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      # The runtime as a library of the plugin's own (src/CMakeLists.txt, from the Android
+      # library's archives: scripts/build-android.sh). iOS and macOS: not yet (stage 3b).
+      android:
+        ffiPlugin: true
