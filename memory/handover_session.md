@@ -5,6 +5,33 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 01:32:54 - Session 5 (continued): importers begun: Lottie luma mattes of one still color
+
+**The owner's order:** mobile wrappers (done), then the importers. First, Lottie's luma track
+mattes (`tt` 3 and 4), the first item left in todo.md's Lottie line.
+
+**Done.** `lottie.rs`: a matte's outline carries how bright it is (`Matte`: its Fill's color,
+where still and opaque: unnamed, alpha ff; Rec. 709 weights, as SVG's luminanceToAlpha that
+lottie-web draws a luma matte by). Luma (3): clipped to the outline at that brightness as the
+layer's opacity, where the layer draws one thing with one paint (`draws`), or the matte is white
+or black; inverted luma (4): of white, the inverted alpha matte; of black, no matte. Otherwise
+the MATTES note (its text now names brightness). `docs/user/importing.md`.
+
+**Verified.** The matte test: green 182 of 255 inside, 0 outside; white 255; black 0; inverted
+white (0, 255); inverted black whole; a gray inverted, a gradient matte, and two things under a
+gray matte drawn whole and said. Mutations, each failed: no opacity from the brightness; no
+one-paint guard. `verify.sh`.
+
+**Reviews.** Code review (2 important): the notes test's old MATTES text (fixed); a brightness as
+a Node's opacity is each child's in Zuri, not the layer's as one (taken only where it draws one
+thing: `draws`; documented). Ponytail: the brightness read from the matte's Fill, not a second
+walk of the JSON; no NaN marker: done; the white test kept (it is the full-opacity branch).
+
+**Next.** Lottie's next: what is outside a matte with masks; mattes that are not a solid or one
+filled shape; then the rest of the line.
+
+---
+
 ## 2026-12-11 01:22:17 - Session 5 (continued): mobile wrappers done
 
 **CI on d6fa590, all green, main moved:** React Native's example app in Release, "the button

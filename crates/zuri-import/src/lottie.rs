@@ -383,6 +383,9 @@ type Time = [Pace];
 
 /// What a layer is cut to: Shapes by name, each with whether its rule is even-odd.
 type Cuts = Vec<(String, bool)>;
+/// A matte's outline, and how bright it is all over where it is one still, opaque color (what
+/// a matte by brightness shows its layer by).
+type Matte = (Cuts, Option<f64>);
 
 /// A Clip to a cut; `invert`: to all but it.
 fn clip((source, evenodd): &(String, bool), invert: bool) -> J {
@@ -409,6 +412,18 @@ fn painted<'a>(nodes: &'a mut [J], out: &mut Vec<&'a mut Obj>) {
     }
 }
 
+/// How many things nodes draw: each paint of each Shape, and each Image.
+fn draws(nodes: &[J]) -> usize {
+    nodes
+        .iter()
+        .map(|node| match node["type"].as_str() {
+            Some("Image") => 1,
+            Some("Shape") => node["children"].as_array().map_or(0, |c| c.iter().filter(|c| matches!(c["type"].as_str(), Some("Fill" | "Stroke"))).count()),
+            _ => node["children"].as_array().map_or(0, |c| draws(c)),
+        })
+        .sum()
+}
+
 /// Whether a Lottie transform leaves what it holds where it is, at its size, for good.
 fn still(ks: &J) -> bool {
     let fixed = |prop: &J, rest: f64| frames(prop).is_empty() && nums(&prop["k"]).iter().take(2).all(|v| *v == rest);
@@ -417,7 +432,7 @@ fn still(ks: &J) -> bool {
     unmoved && fixed(&ks["s"], 100.0) && fixed(if ks["r"].is_null() { &ks["rz"] } else { &ks["r"] }, 0.0)
 }
 
-const MATTES: &str = "track mattes other than the alpha of a solid or of one filled shape, and what is outside one with masks (what they cut is drawn whole)";
+const MATTES: &str = "track mattes other than the alpha of a solid or of one filled shape (or its brightness, of one still color), and what is outside one with masks (what they cut is drawn whole)";
 
 struct Lottie<'a> {
     assets: &'a [J],
@@ -1008,7 +1023,7 @@ impl Lottie<'_> {
         // The mattes first: what they cut asks for their outlines.
         let mut order: Vec<usize> = (0..layers.len()).collect();
         order.sort_by_key(|i| layers[*i]["td"] != 1);
-        let mut made: Vec<(Vec<J>, Option<Cuts>)> = vec![Default::default(); layers.len()];
+        let mut made: Vec<(Vec<J>, Option<Matte>)> = vec![Default::default(); layers.len()];
         for i in order {
             made[i] = self.layer(layers, i, &made, time, size, depth).unwrap_or_default();
         }
@@ -1023,7 +1038,15 @@ impl Lottie<'_> {
     // to each other in that order could share one. A matte cuts as its outline, at any
     // time: its own opacity, and when it comes in and goes, are not looked at. Its
     // paints, and their Tracks, are written though they are never seen.
-    fn layer(&mut self, layers: &[J], i: usize, made: &[(Vec<J>, Option<Cuts>)], time: &Time, size: (f64, f64), depth: u32) -> Option<(Vec<J>, Option<Cuts>)> {
+    fn layer(
+        &mut self,
+        layers: &[J],
+        i: usize,
+        made: &[(Vec<J>, Option<Matte>)],
+        time: &Time,
+        size: (f64, f64),
+        depth: u32,
+    ) -> Option<(Vec<J>, Option<Matte>)> {
         let layer = &layers[i];
         let hint = layer["nm"].as_str().unwrap_or("layer");
         // When it shows, on the artboard's timeline: one that never does is left out.
@@ -1169,9 +1192,19 @@ impl Lottie<'_> {
         if matte {
             let mut shapes = Vec::new();
             painted(&mut content, &mut shapes);
-            let fill =
-                |shape: &Obj| shape["children"].as_array().and_then(|c| c.iter().find(|c| c["type"] == "Fill")).map(|fill| fill["fillRule"] == "evenodd");
-            let Some((shape, evenodd)) = shapes.pop().filter(|_| shapes.is_empty()).and_then(|shape| fill(shape).map(|rule| (shape, rule))) else {
+            // (Its Fill's rule; and how bright it is where its color is still and opaque: a Fill
+            // is named where its color or opacity is keyed, and a gradient's has no color.
+            // Rec. 709's weights on the color as written: SVG's luminanceToAlpha, by which
+            // lottie-web draws a matte by brightness.)
+            let bright = |fill: &J| {
+                let argb = fill["color"].as_str().filter(|_| fill.get("name").is_none()).and_then(zuri_core::json::parse_color)?;
+                let channel = |shift: u32| f64::from(argb >> shift & 255) / 255.0;
+                (argb >> 24 == 255).then(|| 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0))
+            };
+            let fill = |shape: &Obj| {
+                shape["children"].as_array().and_then(|c| c.iter().find(|c| c["type"] == "Fill")).map(|fill| (fill["fillRule"] == "evenodd", bright(fill)))
+            };
+            let Some((shape, (evenodd, lit))) = shapes.pop().filter(|_| shapes.is_empty()).and_then(|shape| fill(shape).map(|rule| (shape, rule))) else {
                 self.tracks.truncate(mark);
                 self.notes.insert(MATTES);
                 return None;
@@ -1181,7 +1214,7 @@ impl Lottie<'_> {
             }
             shape.insert("opacity".into(), json!(0));
             cuts.insert(0, (self.name(shape, "matte"), evenodd));
-            outline = Some(cuts);
+            outline = Some((cuts, lit));
         }
         let mut nodes = self.transform(&layer["ks"], hint, true, time, content);
         // A parent hands on its transform and not its opacity. (Not more of them than there are layers: a ring of parents ends.)
@@ -1194,12 +1227,33 @@ impl Lottie<'_> {
         // It shows where its matte does (`tt` 1), or where it does not (2): the matte is
         // the layer it names, or else the one before it. Outside a matte is all but its
         // outline; one with masks of its own is where several outlines all are, and what
-        // is outside that is no one Clip.
-        if layer["tt"].as_i64().is_some_and(|tt| tt != 0) && !matte {
-            let by = layer["tp"].as_i64().and_then(|ind| layers.iter().position(|l| l["ind"].as_i64() == Some(ind))).or(i.checked_sub(1));
-            let invert = layer["tt"] == 2;
-            match by.and_then(|by| made[by].1.as_ref()).filter(|cuts| layer["tt"] == 1 || invert && cuts.len() == 1) {
-                Some(cuts) => nodes = vec![json!({ "type": "Node", "children": cuts.iter().map(|cut| clip(cut, invert)).chain(nodes).collect::<Vec<J>>() })],
+        // is outside that is no one Clip. By the matte's brightness (3), or as much as it is
+        // dark (4): a matte of one still color is as bright all over, so its layer shows
+        // inside it at that brightness; outside it as much as it is dark, which is a Clip
+        // where it is white (outside it, whole) or black (no matte at all), and none between.
+        // (A brightness between as the layer's opacity is that of each thing it draws, not of
+        // all of it as one: so only where it draws one thing with one paint.)
+        let tt = layer["tt"].as_i64().unwrap_or(0);
+        let by = layer["tp"].as_i64().and_then(|ind| layers.iter().position(|l| l["ind"].as_i64() == Some(ind))).or(i.checked_sub(1));
+        let matted = by.and_then(|by| made[by].1.as_ref());
+        let black = matted.and_then(|m| m.1).is_some_and(|lit| lit <= 0.001);
+        if tt != 0 && !matte && !(tt == 4 && black) {
+            // (Inside it or outside it, and how much of the layer shows there; None: not taken.)
+            let how = match (tt, matted.and_then(|m| m.1)) {
+                (1, _) => Some((false, 1.0)),
+                (2, _) => Some((true, 1.0)),
+                (3, Some(lit)) if lit >= 0.999 || lit <= 0.001 || draws(&nodes) == 1 => Some((false, lit)),
+                (4, Some(lit)) if lit >= 0.999 => Some((true, 1.0)),
+                _ => None,
+            };
+            match how.zip(matted.map(|m| &m.0)).filter(|((invert, _), cuts)| !invert || cuts.len() == 1) {
+                Some(((invert, shows), cuts)) => {
+                    let mut cut = json!({ "type": "Node", "children": cuts.iter().map(|cut| clip(cut, invert)).chain(nodes).collect::<Vec<J>>() });
+                    if shows < 1.0 {
+                        cut["opacity"] = num(shows);
+                    }
+                    nodes = vec![cut];
+                }
                 None => drop(self.notes.insert(MATTES)),
             }
         }

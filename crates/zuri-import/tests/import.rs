@@ -639,7 +639,7 @@ fn a_lottie_animation_comes_in_with_its_layers_and_keys() {
             "a precomposition that the file does not have, or one more than 16 deep",
             "a solid's color that is not written #rrggbb (it is black)",
             "an image that the file does not have",
-            "track mattes other than the alpha of a solid or of one filled shape, and what is outside one with masks (what they cut is drawn whole)"
+            "track mattes other than the alpha of a solid or of one filled shape (or its brightness, of one still color), and what is outside one with masks (what they cut is drawn whole)"
         ]
     );
     let dir = std::env::temp_dir().join("zuri-import-test");
@@ -4774,15 +4774,54 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     assert_eq!(matted(json!([with(whole(1), "tp", json!(7)), about.clone(), under()])), ([[0, 0, 1, 1], red, [0, 0, 1, 1]], 0));
     // (The next matte is a matte as it was: blue shows in its own square, lower down, and
     // not in the first one's, where the red above it has its hole. And a matte by
-    // brightness is still not taken, which is said.)
+    // brightness: the red in the green square, as bright as green is, blue about it.)
     let lower = with(with(square([100.0, 150.0], GREEN), "td", json!(1)), "ind", json!(8));
     let inside = with(with(solid("#0000ff", json!([])), "tt", json!(1)), "tp", json!(8));
     assert_eq!(matted(json!([with(whole(2), "tp", json!(7)), under(), inside, lower])), ([red, none, red], 0));
-    assert_eq!(
-        matted(json!([with(whole(3), "tp", json!(7)), about.clone(), under()])),
-        ([red, red, red], 1),
-        "also where another layer shows outside the same matte"
+    assert_eq!(matted(json!([with(whole(3), "tp", json!(7)), about.clone(), under()])), ([[0, 0, 1, 1], red, [0, 0, 1, 1]], 0));
+    // A matte by brightness, of one still color: its layer shows inside it as much as the
+    // color is bright (Rec. 709: green 0.7152), and nothing outside; by how dark it is, white
+    // is all but the matte, black no matte at all, and a gray between is not taken (said),
+    // nor is a matte of a gradient. (The red's alpha at (100, 60), in the square, and at
+    // (30, 60), outside it.)
+    let alpha = |matte: Value, tt: i32| {
+        let (source, notes) = imported("luma.json", json!([]), json!([with(whole(tt), "tp", json!(7)), with(with(matte, "td", json!(1)), "ind", json!(7))]));
+        let px = render(&source, 200, 200, 0.0);
+        (pixel(&px, 200, 100, 60)[3], pixel(&px, 200, 30, 60)[3], notes.len())
+    };
+    let gray = |level: f64| square([100.0, 60.0], [level, level, level]);
+    assert_eq!(alpha(square([100.0, 60.0], GREEN), 3), ((0.7152f64 * 255.0).round() as u8, 0, 0));
+    assert_eq!(alpha(gray(1.0), 3), (255, 0, 0));
+    assert_eq!(alpha(gray(0.0), 3), (0, 0, 0));
+    assert_eq!(alpha(gray(1.0), 4), (0, 255, 0));
+    assert_eq!(alpha(gray(0.0), 4), (255, 255, 0));
+    assert_eq!(alpha(gray(0.5), 4), (255, 255, 1));
+    let shaded = with(
+        layer(
+            [100.0, 60.0],
+            json!([rect([0.0, 0.0], 20.0), { "ty": "gf", "o": v(100), "s": v([0, 0]), "e": v([10, 0]), "t": 1, "g": { "p": 2, "k": v([0, 0, 0, 0, 1, 1, 1, 1]) } }]),
+        ),
+        "ind",
+        json!(9),
     );
+    assert_eq!(alpha(shaded, 3).2, 1, "a matte of a gradient, by brightness, is not taken");
+    // (Nor a gray one for a layer that draws two things: as its opacity, the brightness would
+    // be each one's, the lower showing through the upper. It is drawn whole, and said.)
+    let (source, notes) = imported(
+        "luma.json",
+        json!([]),
+        json!([
+            with(
+                with(layer([100.0, 60.0], json!([rect([0.0, 0.0], 20.0), fill(GREEN), rect([0.0, 0.0], 10.0), fill([0.0, 0.0, 1.0])])), "tt", json!(3)),
+                "tp",
+                json!(7)
+            ),
+            with(with(square([100.0, 60.0], GREEN), "td", json!(1)), "ind", json!(7))
+        ]),
+    );
+    assert_eq!((pixel(&render(&source, 200, 200, 0.0), 200, 100, 60)[3], notes.len()), (255, 1));
+    // (A white solid is a matte by brightness too, whole.)
+    assert_eq!(matted(json!([with(solid("#ffffff", json!([mask("a", small.clone())])), "td", json!(1)), whole(3)])).1, 0);
     // (Outside two bars that cross, filled the usual way, is outside both: not the middle
     // of the cross, not an arm of it, and the corner beyond them. And outside a matte
     // that is scaled to nothing is everywhere: an iris that opens from nothing.)

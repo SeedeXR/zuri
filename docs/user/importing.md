@@ -169,6 +169,11 @@ What is imported:
   masks): what it cuts is clipped to its outline, and the matte is not drawn. A layer
   that shows where its matte is not (an inverted matte) is clipped to all but the
   outline (a Clip with `invert`).
+- Track mattes by brightness (luma), where the matte is a solid or one shape with one
+  still, opaque color: as bright all over, so what it cuts is clipped to its outline at
+  that brightness as its opacity (Rec. 709 weights, as lottie-web's SVG filter), where
+  the layer draws one thing with one paint (or the matte is white or black). By how dark
+  it is (inverted luma): of white, all but the outline; of black, no matte.
 - A precomposition's time: where it starts, how fast it goes (time stretch), and a time
   remap, forwards, backwards and standing still (an eased remap goes in twelve straight
   pieces from key to key); the keys in it are moved to where they
@@ -184,9 +189,11 @@ What is not imported: the command says which of these a file has ("not imported:
 
 - Text layers, effects, expressions (the keys under them are kept), blend modes of
   layers, auto-orient, 3D layers (the turn about z is kept).
-- Track mattes by brightness; what is outside a matte that has masks; and mattes that are neither a solid
-  nor one filled shape (a stroke, several shapes, a precomposition): what they cut is
-  drawn whole. A matte's stroke about its fill (it cuts by the fill). A mask's opacity, feather and expansion; masks that lighten or darken.
+- Track mattes by brightness of a gradient or a keyed color, a gray one over a layer that
+  draws more than one thing (Zuri's opacity is each thing's, not the layer's as one), and
+  inverted ones of a gray between white and black; what is outside a matte that has masks; and mattes that are
+  neither a solid nor one filled shape (a stroke, several shapes, a precomposition): what
+  they cut is drawn whole. A matte's stroke about its fill (it cuts by the fill). A mask's opacity, feather and expansion; masks that lighten or darken.
 - Skew; a motion path's curve (the way from key to key is straight).
 - A group's opacity, and a repeater's fade, on shapes that a fill or stroke after the
   group paints, and the group's scale on such a stroke's width: lottie-web gives those
