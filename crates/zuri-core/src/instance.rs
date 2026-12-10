@@ -5268,8 +5268,8 @@ impl Instance {
 
     /// Say the host draws 3D Models on the GPU (its compositor of the frame's stream), in textures
     /// of at most `most` texels a side (its GPU's): a recorded frame has each as an image of no
-    /// pixels, and a request of its triangles (`model_requests`); one whose texture, or its
-    /// corners' (1024 texels a row), would pass `most` is in the stream as the CPU draws it, as
+    /// pixels, and a request of its triangles (`model_requests`); one whose texture, its
+    /// corners' (1024 texels a row), or its picture would pass `most` is in the stream as the CPU draws it, as
     /// all are with `most` 0. A render draws on the CPU either way. (A build without `model3d`,
     /// the lite, draws them on the CPU always.)
     pub fn set_models_drawn(&mut self, most: u32) {

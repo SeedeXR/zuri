@@ -87,7 +87,7 @@ export class ModelHost {
       gl.clearDepth(1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       // (Its picture on unit 0, its corners on unit 1: 1024 texels a row, three a corner. A
-      // picture that cannot be had, not decoded or past the GPU's textures: its lit colors.)
+      // picture not decoded yet: its lit colors. One past the GPU's textures the CPU draws.)
       const picture = r.texture !== null ? this.picture(r.texture) : null;
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, picture ?? this.blank);
@@ -117,8 +117,7 @@ export class ModelHost {
     const had = this.pictures.get(id);
     if (had) return had;
     const image = this.file.imagePixels(id);
-    const most = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
-    if (!image || image.width > most || image.height > most) return null;
+    if (!image) return null;
     gl.activeTexture(gl.TEXTURE0);
     const texture = this.texture();
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, image.width, image.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, image.pixels);

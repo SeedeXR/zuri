@@ -59,13 +59,20 @@ draw the triangles itself.
    texture side passed to `set_models_drawn` (a model past it on the CPU, not the whole frame);
    the far bound from the deepest corner; a picture past the GPU's textures left out (lit colors);
    the color mixed screen-linear (sent times w, and w: GLSL ES has no `noperspective`).
-3. **Unity**: the same with a command buffer (RenderTexture with depth), the generated ShaderLab;
-   PlayMode test.
+3. **Unity** (done 2026-12-10): `ZuriModels.cs` (each request into a RenderTexture with depth by a
+   command buffer, its corners an RGBAFloat texture per model: the buffer runs after the loop);
+   `Resources/ZuriModel.shader` generated (`compositor.rs: unitys_model_shader_is_the_wgsl_translated`),
+   a loose `float4 model[1]`; the player turns it on with `SystemInfo.maxTextureSize`. **Unity turns
+   the depth test and its clear for a reversed depth (Metal, D3D), not a shader's z:** the wrapper's
+   `unity_vs` turns z (`UNITY_REVERSED_Z`, which needs `#include "HLSLSupport.cginc"` in an
+   HLSLPROGRAM: without it the far faces won, 33,264 pixels apart). `ZTest Less`: a tie the first
+   drawn, as the CPU and the web. PlayMode `Player_DrawsModelsOnTheGpuAsTheCpuRenders`: 0 of
+   160,000 more than 24 apart, 14 at the most, Gamma and Linear. On review: the core sends a model
+   whose picture passes `most` to the CPU (the hosts' own checks dropped).
 4. **Unreal**: the same on the render graph; `Zuri.Model` test.
 
 ## Open
 
 - How close the GPU's edges are to the CPU's (its sample positions, its rounding): measure, and
   set the tests' tolerance from it, not before.
-- Lighting is per vertex on both paths; colors are mixed perspective-correct on the GPU and
-  across the screen on the CPU: a small difference inside a triangle; measure.
+- Lighting is per vertex on both paths, colors mixed across the screen on both (stage 2).

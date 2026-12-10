@@ -366,9 +366,9 @@ impl Instance {
                     let texture: Option<std::sync::Arc<crate::file::Image>> = None;
                     // (On the GPU, where the host's compositor draws it: its box, an image of no
                     // pixels of twice its size that the host's texture fills, and its triangles;
-                    // within the host's GPU's textures, `models_drawn`, or on the CPU.)
+                    // within the host's GPU's textures, `models_drawn`, its picture too, or on the CPU.)
                     let most = self.models_drawn;
-                    let gpu = cfg!(feature = "model3d") && most > 0 && r.records();
+                    let gpu = cfg!(feature = "model3d") && most > 0 && r.records() && texture.as_ref().is_none_or(|t| t.w <= most && t.h <= most);
                     let fits = |at: &model::Projected, corners: &Vec<f32>| at.w * 2 <= most && at.h * 2 <= most && corners.len() / 4 <= 1024 * most as usize;
                     let on_gpu = gpu.then(|| model::project(mesh, rot, self.f(n, p::FOV), w, h, &m, r.scissor())).flatten().map(|at| {
                         let corners = at.corners(mesh);

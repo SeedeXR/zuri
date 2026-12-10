@@ -114,6 +114,17 @@ fn a_gltf_texture_comes_in_and_paints_the_model() {
         [quarter(1, 1), quarter(3, 1), quarter(1, 3), quarter(3, 3)],
         [[true, false, false, true], [false, false, true, true], [false, true, false, true], [true; 4]]
     );
+    // On the GPU, a request painted with it; with a picture past the GPU's textures (600 a side
+    // here), on the CPU, textured.
+    inst.set_models_drawn(600);
+    let mut record = || {
+        let mut stream = raster::Stream::default();
+        inst.render_with(&mut raster::Recorder::new(&mut Raster::default(), &mut stream, w, h), view);
+        inst.model_requests().iter().map(|r| r.texture).collect::<Vec<_>>()
+    };
+    assert_eq!(record(), [ids[0]]);
+    file.set_image(ids[0], 601, 1, &[255; 601 * 4]).unwrap();
+    assert!(record().is_empty());
 }
 
 /// An OBJ's texture comes in from its `.mtl`: the `map_Kd` of the material its faces use (not

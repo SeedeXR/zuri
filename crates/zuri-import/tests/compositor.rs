@@ -100,3 +100,16 @@ fn the_model_shader_translates_for_every_host() {
     assert!(model.glsl_vertex.contains("gl_VertexID") && model.glsl_fragment.contains("texelFetch"), "{}", model.glsl_vertex);
     assert!(model.hlsl.contains(" vs(") && model.hlsl.contains(" fs("), "{}", model.hlsl);
 }
+
+/// Unity's model shader (`Resources/ZuriModel.shader`) is `src/model.wgsl` translated: one pass,
+/// depth tested (the nearer kept, the first of a tie, as the CPU and the web) and written, no blending; its values a loose `float4 model[1]` (Unity sets it
+/// from a property block, and glslang refuses a block named as its member).
+#[test]
+fn unitys_model_shader_is_the_wgsl_translated() {
+    let hlsl = zuri_import::model_shaders().unwrap().hlsl.replace("cbuffer model : register(b0) { float4 model[1]; }", "float4 model[1];");
+    assert!(hlsl.contains("\nfloat4 model[1];\n") && !hlsl.contains("cbuffer"), "{hlsl}");
+    let want = format!(
+        "// Generated from crates/zuri-import/src/model.wgsl by naga: do not edit (`ZURI_BLESS=1 cargo test -p zuri-import --test compositor` writes it).\nShader \"Hidden/Zuri/Model\"\n{{\n    SubShader\n    {{\n        Cull Off ZWrite On ZTest Less Blend Off\n        Pass\n        {{\n            HLSLPROGRAM\n            #pragma vertex unity_vs\n            #pragma fragment fs\n            #pragma target 4.5\n            // (Metal alone until the others are tried, as the compositor's.)\n            #pragma only_renderers metal\n            #include \"HLSLSupport.cginc\"\n{hlsl}\n// (Unity turns the depth test and clear for a reversed depth, Metal's and D3D's, not a shader's\n// z: turned here, so the nearer corner is kept. `UNITY_REVERSED_Z` is HLSLSupport's.)\nVertexOutput_vs unity_vs(uint k : SV_VertexID)\n{{\n    VertexOutput_vs o = vs(k);\n#if UNITY_REVERSED_Z\n    o.position.z = o.position.w - o.position.z;\n#endif\n    return o;\n}}\n            ENDHLSL\n        }}\n    }}\n}}\n"
+    );
+    generated("integrations/unity/Runtime/Resources/ZuriModel.shader", &want);
+}

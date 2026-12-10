@@ -329,8 +329,8 @@ bool zuri_instance_set_shader_drawn(ZuriInstance *inst, uint32_t paint, uint32_t
  * its depth; lit color, straight; texture coordinates), drawn into a texture of the request's
  * size with a depth buffer, premultiplied, painted with its texture's pixels (decoded, mixed from
  * the four nearest, repeating) times the color. `most`: the largest texture side the host's GPU
- * makes (0: models drawn on the CPU); one whose texture, or its corners' texture (1024 texels a
- * row), would pass it is drawn on the CPU, in the stream as pixels. A render draws them on the
+ * makes (0: models drawn on the CPU); one whose texture, its corners' texture (1024 texels a
+ * row), or its picture would pass it is drawn on the CPU, in the stream as pixels. A render draws them on the
  * CPU either way, and leaves the record's requests and corners as they were. Not in a build
  * without the stream (the lite wasm). */
 bool zuri_instance_set_models_drawn(ZuriInstance *inst, uint32_t most);

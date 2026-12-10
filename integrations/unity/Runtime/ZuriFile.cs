@@ -95,6 +95,20 @@ namespace Zuri
             return new ReadOnlySpan<byte>(bytes, checked((int)length));
         }
 
+        /// <summary>
+        /// A decoded image's pixels (premultiplied RGBA8, a copy), as <see cref="SetImage"/> gave
+        /// them; false for one not decoded.
+        /// </summary>
+        public bool TryGetImagePixels(uint id, out byte[] pixels, out int width, out int height)
+        {
+            uint w, h;
+            byte* at = ZuriNative.zuri_file_image_pixels(Ptr, id, &w, &h);
+            pixels = at != null ? new ReadOnlySpan<byte>(at, checked((int)(w * h * 4))).ToArray() : null;
+            GC.KeepAlive(this);
+            (width, height) = ((int)w, (int)h);
+            return at != null;
+        }
+
         /// <summary>Number of shader assets: the shaders of the file's shader paints (the importer makes a Unity shader of each).</summary>
         public int ShaderCount
         {

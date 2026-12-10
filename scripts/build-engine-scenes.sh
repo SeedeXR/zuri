@@ -30,6 +30,7 @@ scenes=(
   "$unity/Tests~/Fixtures/hum.json $unity/Tests/Editor/hum.zur"
   "$unity/Tests~/Fixtures/flac.json $unity/Tests/Editor/flac.zur"
   "$unity/Tests~/Fixtures/composite.json $unity/Tests/Editor/composite.zur"
+  "examples/model.json $unity/Tests/Editor/model.zur"
   "$unity/Tests~/Fixtures/shader.json $unity/Tests/Editor/shader.zur"
   "examples/button.json $unreal/Zuri/Resources/button.zur"
   "examples/sound.json $unreal/Zuri/Resources/sound.zur"

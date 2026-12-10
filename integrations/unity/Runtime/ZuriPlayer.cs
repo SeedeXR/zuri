@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using UnityEngine;
@@ -99,6 +100,9 @@ namespace Zuri
         Texture _texture;
         ZuriCompositor _compositor;
         ZuriShaderPaints _shaders;
+        // (Its 3D Models drawn on the GPU, with Gpu; and what the compositor reads: theirs and the shader paints'.)
+        ZuriModels _models;
+        readonly Dictionary<uint, RenderTexture> _drawnOnGpu = new Dictionary<uint, RenderTexture>();
 
         /// <summary>The asset being played. Setting it restarts playback.</summary>
         public ZuriAsset Asset
@@ -257,6 +261,11 @@ namespace Zuri
                 // (sRGB in a Linear project, as the CPU's texture is marked: the compositor writes
                 // the runtime's bytes into it as they are. In a Gamma project nothing is converted.)
                 _compositor = new ZuriCompositor();
+                if (ZuriModels.Supported)
+                {
+                    _instance.SetModelsDrawn(SystemInfo.maxTextureSize);
+                    _models = new ZuriModels(asset.File);
+                }
                 var format = QualitySettings.activeColorSpace == ColorSpace.Linear ? GraphicsFormat.R8G8B8A8_SRGB : GraphicsFormat.R8G8B8A8_UNorm;
                 var target = new RenderTexture(width, height, 0, format) { name = asset.name, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
                 target.Create();
@@ -626,7 +635,14 @@ namespace Zuri
                 {
                     stream = _instance.RecordInPlace(drawn.width, drawn.height, fit, alignment);
                 }
-                if (_compositor.Draw(stream, drawn, behind, !premultipliedAlpha, _shaders.Textures))
+                // (Its 3D Models, as the frame has them, into textures of their own: with the paints'.)
+                _models?.Draw(_instance);
+                _drawnOnGpu.Clear();
+                foreach (var each in _models == null ? _shaders.Textures : _shaders.Textures.Concat(_models.Textures))
+                {
+                    _drawnOnGpu[each.Key] = each.Value;
+                }
+                if (_compositor.Draw(stream, drawn, behind, !premultipliedAlpha, _drawnOnGpu))
                 {
                     return;
                 }
@@ -677,6 +693,8 @@ namespace Zuri
             _compositor?.Dispose();
             _compositor = null;
             _shaders?.Dispose();
+            _models?.Dispose();
+            _models = null;
             _shaders = null;
             _unshown = false;
             if (_cpuFrame != null)

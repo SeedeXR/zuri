@@ -389,7 +389,7 @@ namespace Zuri.Tests
                 (UnityEditor.Rendering.ShaderCompilerPlatform.OpenGLCore, BuildTarget.StandaloneLinux64),
                 (UnityEditor.Rendering.ShaderCompilerPlatform.Metal, BuildTarget.StandaloneOSX),
             };
-            foreach (string name in new[] { "ZuriCompositor", "ZuriPresent" })
+            foreach (string name in new[] { "ZuriCompositor", "ZuriPresent", "ZuriModel" })
             {
                 string source = System.IO.File.ReadAllText($"Packages/com.seedexr.zuri/Runtime/Resources/{name}.shader");
                 StringAssert.Contains("#pragma only_renderers metal", source);

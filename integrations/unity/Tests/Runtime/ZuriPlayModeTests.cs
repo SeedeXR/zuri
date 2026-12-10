@@ -162,6 +162,43 @@ namespace Zuri.Tests
             AssertQuarters(read.GetData<byte>().ToArray(), drawn.width, drawn.height, "in the first frame", gray: false);
         }
 
+        // examples/model.json: the rings model (1,646 triangles) over a gradient, drawn on the GPU (a
+        // request of its triangles, drawn with a depth buffer into a texture of its own), as the CPU
+        // renders it: an edge's pixels may round otherwise, 0.5 % of them allowed (the web's rule).
+        [Test]
+        public void Player_DrawsModelsOnTheGpuAsTheCpuRenders()
+        {
+            Assume.That(ZuriCompositor.Supported, "a GPU the compositor draws with");
+            var player = Make<ZuriPlayer>("Model");
+            var serialized = new UnityEditor.SerializedObject(player);
+            serialized.FindProperty("gpu").boolValue = true;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            player.Asset = Load("model.zur");
+            var drawn = player.Texture as RenderTexture;
+            Assert.IsNotNull(drawn, "the player draws into a RenderTexture");
+            Assert.IsFalse(DrewOnTheCpu(player), "the GPU drew it, not the CPU in its place");
+            Assert.AreEqual(1, player.Instance.ModelRequestCount, "the model drawn on the GPU");
+            var read = AsyncGPUReadback.Request(drawn);
+            read.WaitForCompletion();
+            Assert.IsFalse(read.hasError);
+            byte[] gpu = read.GetData<byte>().ToArray();
+            var cpu = new byte[drawn.width * drawn.height * 4];
+            player.Instance.Render(cpu, drawn.width, drawn.height);
+            int apart = 0, most = 0;
+            for (int i = 0; i < cpu.Length; i += 4)
+            {
+                int off = 0;
+                for (int c = 0; c < 4; c++)
+                {
+                    off = Mathf.Max(off, Mathf.Abs(gpu[i + c] - cpu[i + c]));
+                }
+                apart += off > 24 ? 1 : 0;
+                most = Mathf.Max(most, off);
+            }
+            Debug.Log($"Zuri models on the GPU: {apart} pixels more than 24 apart of {cpu.Length / 4}, {most} at the most");
+            Assert.LessOrEqual(apart, cpu.Length / 4 / 200, $"the model drawn on the GPU as the CPU renders it ({apart} pixels apart, {most} at the most)");
+        }
+
         // Each quarter's middle, its rows from the top: (red, green) by quarter, blue 0.25, straight
         // alpha: the bottom right's half.
         static void AssertQuarters(byte[] rgba, int width, int height, string when, bool gray)

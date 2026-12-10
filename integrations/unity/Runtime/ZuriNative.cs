@@ -79,6 +79,9 @@ namespace Zuri
         public static extern byte* zuri_file_image_bytes(IntPtr file, uint id, nuint* outLen);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern byte* zuri_file_image_pixels(IntPtr file, uint id, uint* outWidth, uint* outHeight);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         public static extern uint zuri_file_sound_count(IntPtr file);
 
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
@@ -333,6 +336,31 @@ namespace Zuri
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         [return: MarshalAs(UnmanagedType.U1)]
         public static extern bool zuri_instance_set_shader_drawn(IntPtr inst, uint paint, uint width, uint height);
+
+        /// <summary><c>ZuriModelRequest</c>: a 3D Model the host draws on the GPU.</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct ModelRequest
+        {
+            public uint Key;
+            public uint Width;
+            public uint Height;
+            public uint Texture;
+            public uint Corners;
+        }
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        public static extern bool zuri_instance_set_models_drawn(IntPtr inst, uint most);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint zuri_instance_model_request_count(IntPtr inst);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        public static extern bool zuri_instance_model_request(IntPtr inst, uint index, ModelRequest* request);
+
+        [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+        public static extern float* zuri_instance_model_corners(IntPtr inst, uint index);
 
         // ---- editor helpers ----
 

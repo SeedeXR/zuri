@@ -129,6 +129,22 @@ namespace Zuri
         public float Time;
     }
 
+    /// <summary>A 3D Model the last record has drawn on the GPU (see <see cref="ZuriInstance.SetModelsDrawn"/>).</summary>
+    public struct ZuriModelRequest
+    {
+        /// <summary>The recorded frame's image of no pixels has <c>Key + 1</c> as its third word.</summary>
+        public uint Key;
+
+        /// <summary>Its texture's size: twice its box.</summary>
+        public int Width, Height;
+
+        /// <summary>The image asset it is painted with, or <c>uint.MaxValue</c>.</summary>
+        public uint Texture;
+
+        /// <summary>Its triangles' corners, 12 floats each (a copy).</summary>
+        public float[] Corners;
+    }
+
     /// <summary>
     /// A playing artboard: animation or state-machine playback, view-model properties,
     /// pointer input, events and CPU rendering to RGBA8 pixels.
@@ -880,6 +896,50 @@ namespace Zuri
             bool ok = ZuriNative.zuri_instance_set_shader_drawn(Ptr, paint, (uint)Math.Max(width, 0), (uint)Math.Max(height, 0));
             GC.KeepAlive(this);
             return ok;
+        }
+
+        /// <summary>
+        /// Draw 3D Models on the GPU (<see cref="ZuriModels"/>), in textures of at most
+        /// <paramref name="most"/> texels a side (the GPU's: <c>SystemInfo.maxTextureSize</c>; 0:
+        /// not): a recorded frame has each as an image of no pixels, keyed as a request of its
+        /// triangles; one past <paramref name="most"/> the CPU draws. A render draws them on the
+        /// CPU either way.
+        /// </summary>
+        public bool SetModelsDrawn(int most)
+        {
+            bool ok = ZuriNative.zuri_instance_set_models_drawn(Ptr, (uint)Math.Max(most, 0));
+            GC.KeepAlive(this);
+            return ok;
+        }
+
+        /// <summary>How many Models the last record has drawn on the GPU.</summary>
+        public int ModelRequestCount
+        {
+            get
+            {
+                int count = (int)ZuriNative.zuri_instance_model_request_count(Ptr);
+                GC.KeepAlive(this);
+                return count;
+            }
+        }
+
+        /// <summary>
+        /// Model request <paramref name="index"/> of the last record: its key (the frame's image),
+        /// its texture's size, the image asset it is painted with, and its corners (12 floats each:
+        /// clip position; lit color; texture coordinates), the runtime's until it records again.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">There is no request at this index.</exception>
+        public ZuriModelRequest GetModelRequest(int index)
+        {
+            ZuriNative.ModelRequest r;
+            bool ok = ZuriNative.zuri_instance_model_request(Ptr, unchecked((uint)index), &r);
+            float* corners = ok ? ZuriNative.zuri_instance_model_corners(Ptr, unchecked((uint)index)) : null;
+            GC.KeepAlive(this);
+            if (!ok)
+            {
+                throw new ArgumentOutOfRangeException(nameof(index), index, "There is no model request at this index.");
+            }
+            return new ZuriModelRequest { Key = r.Key, Width = (int)r.Width, Height = (int)r.Height, Texture = r.Texture, Corners = new ReadOnlySpan<float>(corners, checked((int)r.Corners * 12)).ToArray() };
         }
 
         /// <summary>

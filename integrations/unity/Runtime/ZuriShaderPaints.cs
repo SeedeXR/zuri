@@ -118,20 +118,26 @@ namespace Zuri
             }
             Graphics.ExecuteCommandBuffer(_commands);
             // (A paint not asked for, out of sight, lets its texture go.)
-            _gone.Clear();
-            foreach (uint paint in _textures.Keys)
+            LetGo(_textures, _asked, _gone);
+            return made;
+        }
+
+        /// <summary>Let each texture whose key was not <paramref name="asked"/> for go (<paramref name="gone"/>: room for their keys).</summary>
+        internal static void LetGo(Dictionary<uint, RenderTexture> textures, HashSet<uint> asked, List<uint> gone)
+        {
+            gone.Clear();
+            foreach (uint key in textures.Keys)
             {
-                if (!_asked.Contains(paint))
+                if (!asked.Contains(key))
                 {
-                    _gone.Add(paint);
+                    gone.Add(key);
                 }
             }
-            foreach (uint paint in _gone)
+            foreach (uint key in gone)
             {
-                ZuriAsset.DestroySafely(_textures[paint]);
-                _textures.Remove(paint);
+                ZuriAsset.DestroySafely(textures[key]);
+                textures.Remove(key);
             }
-            return made;
         }
 
         Material MaterialOf(uint asset)

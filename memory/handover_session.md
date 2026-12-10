@@ -5,6 +5,34 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-10 17:07:54 - Session 5 (continued): GPU model rendering, stage 3 of 4 (Unity)
+
+**Done.** (Details in `memory/gpu_models.md`, stage 3.)
+- `integrations/unity/Runtime/ZuriModels.cs`: each model request into a RenderTexture with depth
+  (command buffer), corners an RGBAFloat texture, the picture from `ZuriFile.TryGetImagePixels`
+  (new, `zuri_file_image_pixels`); `ZuriInstance.SetModelsDrawn`, `ModelRequestCount`,
+  `GetModelRequest`; the player merges model and shader-paint textures for the compositor.
+  `ZuriShaderPaints.LetGo` shared.
+- `Resources/ZuriModel.shader` generated from `model.wgsl`, with a `unity_vs` that turns z for a
+  reversed depth (Unity turns the test and clear only), `#include "HLSLSupport.cginc"` for
+  `UNITY_REVERSED_Z`; `ZTest Less`.
+- Core on review: a model whose picture passes the host's largest texture is drawn on the CPU
+  (`draw.rs`), tested in `a_gltf_texture_comes_in_and_paints_the_model`.
+
+**Verified.** `verify-engines.sh unity`: EditMode 29, PlayMode 13 + 13 (Gamma, Linear); the model
+on the GPU 0 of 160,000 pixels more than 24 from the CPU's, 14 at the most. `browser.mjs` [1,0,1].
+Mutations, each failed: no z turn (33,264 apart); no draw (the CPU drew it); no picture check in
+`fits`. `verify.sh`.
+
+**Reviews.** Code review (3 important): `ZTest LEqual` kept a tie's last (fixed: `Less`; no test,
+a tie needs duplicate faces); a picture past the GPU drawn untextured (fixed in the core); a
+picture past the GPU copied every frame (gone with that: the hosts' checks dropped). Ponytail:
+the shared `LetGo`; the merge in one loop: done.
+
+**Next.** Stage 4: Unreal.
+
+---
+
 ## 2026-12-10 16:37:54 - Session 5 (continued): GPU model rendering, stage 2 of 4 (the web)
 
 **Done.** (Details in `memory/gpu_models.md`, stage 2.)
