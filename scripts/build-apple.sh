@@ -28,12 +28,15 @@ for triple in aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aarch64
 done
 
 rm -rf "$WORK" "$OUT"
-mkdir -p "$WORK/headers" "$WORK/macos" "$WORK/simulator"
+mkdir -p "$WORK/headers" "$WORK/macos" "$WORK/simulator" "$WORK/ios"
 cp "$ROOT/crates/zuri-ffi/include/zuri.h" "$WORK/headers/zuri.h"
 printf 'module ZuriC {\n    header "zuri.h"\n    link "c++"\n    export *\n}\n' > "$WORK/headers/module.modulemap"
 
-lipo -create "$(lib aarch64-apple-darwin)" "$(lib x86_64-apple-darwin)" -output "$WORK/macos/libzuri.a"
-lipo -create "$(lib aarch64-apple-ios-sim)" "$(lib x86_64-apple-ios)" -output "$WORK/simulator/libzuri.a"
-xcodebuild -create-xcframework -library "$WORK/macos/libzuri.a" -headers "$WORK/headers" -library "$(lib aarch64-apple-ios)" -headers "$WORK/headers" \
-    -library "$WORK/simulator/libzuri.a" -headers "$WORK/headers" -output "$OUT" >/dev/null
-find "$OUT" -name libzuri.a -exec ls -l {} +
+# (Named libzuri_runtime.a, not libzuri.a: the Flutter plugin's pod is `zuri`, whose own archive
+# is libzuri.a; linked statically, an app would find one of the two.)
+lipo -create "$(lib aarch64-apple-darwin)" "$(lib x86_64-apple-darwin)" -output "$WORK/macos/libzuri_runtime.a"
+lipo -create "$(lib aarch64-apple-ios-sim)" "$(lib x86_64-apple-ios)" -output "$WORK/simulator/libzuri_runtime.a"
+cp "$(lib aarch64-apple-ios)" "$WORK/ios/libzuri_runtime.a"
+xcodebuild -create-xcframework -library "$WORK/macos/libzuri_runtime.a" -headers "$WORK/headers" -library "$WORK/ios/libzuri_runtime.a" -headers "$WORK/headers" \
+    -library "$WORK/simulator/libzuri_runtime.a" -headers "$WORK/headers" -output "$OUT" >/dev/null
+find "$OUT" -name libzuri_runtime.a -exec ls -l {} +

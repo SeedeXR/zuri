@@ -54,3 +54,5 @@ integrations/flutter/example/*
 !integrations/flutter/example/lib/
 !integrations/flutter/example/integration_test/
 !integrations/flutter/example/assets/
+# The Flutter plugin's copy of the Swift package's XCFramework (see its README).
+integrations/flutter/darwin/ZuriC.xcframework/

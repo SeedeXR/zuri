@@ -5,6 +5,30 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-10 21:08:13 - Session 5 (continued): mobile wrappers, stage 3b (Flutter on iOS and macOS), written
+
+**Stage 3 on CI:** the first run failed on `flutter analyze` alone (`material.dart` deprecated in
+current Flutter: the example uses widgets alone; a two-line fix pushed without the review pass,
+as it changes the example's imports only); the second ran the tests: 7 of 8 passed, the
+widget test read its picture before the decode finished (its frames reordered: e1204a6).
+
+**Done (3b).** `integrations/flutter/darwin`: the podspec vendoring ZuriC.xcframework and
+`Classes/zuri_keep.c` (each looked-up function referred to, so the static archive's members are
+linked: checked here with `-dead_strip`, 94 exports with it, 0 without); the Apple branch of the
+library lookup (`DynamicLibrary.process()`); `verify-flutter.sh` checks the keep list against the
+lookups (a mutation dropping one failed it); `scripts/flutter-example.sh` (the example's platform
+folders, patched); CI job `flutter-apple` (macOS with static pods, the iOS simulator).
+`build-apple.sh` names the archive `libzuri_runtime.a` (`verify-apple.sh` passes with it).
+
+**Reviews.** Code review (2 important): the pod's `libzuri.a` and the runtime's shared a name
+(renamed); release builds with static pods strip the names `dlsym` needs (README: Strip Style
+Non-Global Symbols; CI tests static pods on macOS). Ponytail: `KEEP` names each function once,
+the lookup a conditional, the podspec comment corrected: done.
+
+**Next.** CI's first run of `flutter-apple`; then stage 4, React Native.
+
+---
+
 ## 2026-12-10 19:59:18 - Session 5 (continued): mobile wrappers: stage 2 seen green, stage 3 (Flutter) written
 
 **Stage 2 on CI:** the Android library built on its first run; the host test and 3 tests on an

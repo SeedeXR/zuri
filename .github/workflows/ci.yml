@@ -145,12 +145,7 @@ jobs:
       - run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$(grep -o "ndkVersion '[^']*'" integrations/android/zuri/build.gradle | cut -d"'" -f2)" > /dev/null
           bash scripts/build-android.sh
-      # (The example's Android folder is made here, not kept: its minSdk raised to the plugin's.)
-      - run: |
-          cd integrations/flutter/example
-          flutter create --platforms=android --project-name zuri_example . > /dev/null
-          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/; s/minSdkVersion flutter.minSdkVersion/minSdkVersion 24/' android/app/build.gradle*
-          grep -q 'minSdk.* 24' android/app/build.gradle*
+      - run: bash scripts/flutter-example.sh android
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -161,3 +156,31 @@ jobs:
           arch: x86_64
           working-directory: integrations/flutter/example
           script: flutter test integration_test -d emulator-5554
+
+  # The Flutter plugin on iOS and macOS: the example's integration test with the Swift package's
+  # XCFramework linked in (the functions looked up kept), on this Mac and on an iOS simulator.
+  flutter-apple:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.98 --profile minimal --target x86_64-apple-darwin,aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios && rustup default 1.98
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: bash scripts/build-apple.sh && cp -R integrations/apple/ZuriC.xcframework integrations/flutter/darwin/
+      - run: bash scripts/flutter-example.sh ios,macos
+      # (macOS with its pods linked statically, the iOS simulator with Flutter's own frameworks:
+      # the runtime's archive linked into the app, and into the plugin's framework.)
+      - name: on macOS, pods linked statically
+        working-directory: integrations/flutter/example
+        run: |
+          perl -pi -e 's/^(\s*)use_frameworks!.*$/$1use_frameworks! :linkage => :static/' macos/Podfile
+          grep -q 'linkage => :static' macos/Podfile
+          flutter test integration_test -d macos
+      - name: on an iOS simulator
+        working-directory: integrations/flutter/example
+        run: |
+          device=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone[^(]*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$device"
+          flutter test integration_test -d "$device"

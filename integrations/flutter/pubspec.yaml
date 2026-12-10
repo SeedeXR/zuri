@@ -20,6 +20,14 @@ flutter:
   plugin:
     platforms:
       # The runtime as a library of the plugin's own (src/CMakeLists.txt, from the Android
-      # library's archives: scripts/build-android.sh). iOS and macOS: not yet (stage 3b).
+      # library's archives: scripts/build-android.sh).
       android:
         ffiPlugin: true
+      # The Swift package's XCFramework (scripts/build-apple.sh), linked into the app, the
+      # functions looked up kept (darwin/: one folder for both).
+      ios:
+        ffiPlugin: true
+        sharedDarwinSource: true
+      macos:
+        ffiPlugin: true
+        sharedDarwinSource: true

@@ -8,13 +8,17 @@ the CPU each frame.
 
 ## Install
 
-Android (API 24 or newer, 64-bit) so far; iOS and macOS are next. The runtime is not in the
-repository: build the Android library's archives once (Rust and the Android NDK), then depend on
-the plugin by path.
+Android (API 24 or newer, 64-bit), iOS 16 and macOS 13. The runtime is not in the repository:
+build it once for the platforms you ship (Rust, and the Android NDK or Xcode), then depend on the
+plugin by path.
 
 ```sh
+# Android: the Android library's archives, which the plugin links
 rustup target add aarch64-linux-android x86_64-linux-android
-bash scripts/build-android.sh     # integrations/android/zuri/libs, which the plugin links
+bash scripts/build-android.sh
+# iOS and macOS: the Swift package's XCFramework, copied into the plugin
+rustup target add x86_64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+bash scripts/build-apple.sh && cp -R integrations/apple/ZuriC.xcframework integrations/flutter/darwin/
 ```
 
 ```yaml
@@ -23,7 +27,11 @@ dependencies:
     path: <path to the repository>/integrations/flutter
 ```
 
-Your app's `minSdk` must be 24 or more (`android/app/build.gradle`).
+Your app's `minSdk` must be 24 or more (`android/app/build.gradle`), and its iOS and macOS
+deployment targets 16.0 and 13.0 (its `Podfile`s and Xcode projects). On iOS and macOS the
+package finds the runtime's functions by name in the app: if your `Podfile` links pods
+statically (`use_frameworks! :linkage => :static`, or no `use_frameworks!`), set the Runner
+target's Strip Style to Non-Global Symbols, or a release build strips the names away.
 
 ## Quick start
 
@@ -57,7 +65,6 @@ Files and instances are freed when nothing reaches them, or at once with `dispos
 
 ## Limitations
 
-- Android alone so far; iOS and macOS next.
 - Drawn on the CPU; the engines' GPU compositor is not used here yet.
 - No sounds, keys, text input, gamepads or scripts' messages through the Dart API yet (the C
   API has them).

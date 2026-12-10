@@ -73,3 +73,17 @@ tests run here on macOS (`swift test`).
   takes premultiplied pixels (the widget gives them so). On review: the Ticker was a lazy
   `late final` (never started: started in `initState` now); a mouse dragged out leaves the
   press; a hover is left on a new instance or dispose; asset bytes read by offset and length.
+  CI's first runs: `material.dart` is deprecated in current Flutter (the example uses widgets
+  alone); the widget test read the picture before its decode finished (its frames reordered).
+  7 of the 8 host tests passed on the first run, the premultiplied question among them: Flutter's
+  `decodeImageFromPixels` takes premultiplied pixels.
+- Stage 3b (written 2026-12-10, CI's job `flutter-apple` its first run): `darwin/` (one folder
+  for iOS and macOS): `zuri.podspec` vendors ZuriC.xcframework (copied from integrations/apple);
+  `Classes/zuri_keep.c` refers to every function the package looks up (`KEEP`), so the static
+  archive's members are linked and found by `DynamicLibrary.process()`: checked here (a dylib
+  with `-dead_strip` exports 94 `zuri_` symbols with it, 0 without), and `verify-flutter.sh`
+  fails when the list and the lookups differ. The runtime archive is `libzuri_runtime.a` (the
+  pod's own is `libzuri.a`: linked statically one hid the other). Release builds with static pods
+  need Strip Style Non-Global Symbols (README). `scripts/flutter-example.sh` makes and patches
+  the example's platform folders (minSdk 24, iOS 16, macOS 13). CI: macOS with static pods, the
+  iOS simulator with Flutter's frameworks.

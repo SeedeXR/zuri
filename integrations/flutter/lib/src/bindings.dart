@@ -6,9 +6,14 @@ import 'dart:io';
 
 typedef Handle = Pointer<Void>;
 
-/// Where the runtime is: ZURI_LIBRARY if set (tests on a desktop), else the plugin's libzuri.so
-/// (Android). (iOS and macOS: stage 3b.)
-final DynamicLibrary library = DynamicLibrary.open(Platform.environment['ZURI_LIBRARY'] ?? 'libzuri.so');
+/// Where the runtime is: ZURI_LIBRARY if set (tests on a desktop); on iOS and macOS linked into
+/// the app (darwin/Classes/zuri_keep.c keeps what is looked up); else the plugin's libzuri.so.
+final _path = Platform.environment['ZURI_LIBRARY'];
+final DynamicLibrary library = _path != null
+    ? DynamicLibrary.open(_path!)
+    : Platform.isIOS || Platform.isMacOS
+        ? DynamicLibrary.process()
+        : DynamicLibrary.open('libzuri.so');
 
 final lastError = library.lookupFunction<Size Function(Pointer<Uint8>, Size), int Function(Pointer<Uint8>, int)>('zuri_last_error');
 

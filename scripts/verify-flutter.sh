@@ -17,6 +17,11 @@ case "$(uname -s)" in
     *) lib=zuri.dll ;;
 esac
 cd integrations/flutter
+# (Each function the package looks up is one iOS and macOS keep, and only those: see
+# darwin/Classes/zuri_keep.c.)
+diff <(grep -oh "'zuri_[a-z_]*'" lib/src/bindings.dart lib/zuri.dart | tr -d "'" | sort -u) \
+    <(grep -o '^KEEP(zuri_[a-z_]*)' darwin/Classes/zuri_keep.c | cut -d'(' -f2 | tr -d ')' | sort -u) \
+    || { echo "darwin/Classes/zuri_keep.c does not keep what the package looks up" >&2; exit 1; }
 flutter pub get
 flutter analyze
 ZURI_LIBRARY="$ROOT/target/release/$lib" flutter test
