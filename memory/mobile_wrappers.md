@@ -64,7 +64,9 @@ tests run here on macOS (`swift test`).
   `connectedDebugAndroidTest`. On review: `setImage` sizes checked in 64 bits (the old 32-bit
   check let 65536 x 16384 wrap to 0: a SIGSEGV, the host test has it); events polled with no
   listener; frames only while seen (`onVisibilityAggregated`); the press follows its finger.
-- Stage 3 (written 2026-12-10; not yet seen to build: CI's job `flutter` is its first compile):
+- Stage 3 (done 2026-12-10, main eec45a9: CI's `flutter` and `flutter-apple` green: 8 host
+  tests, the example's integration test on an Android emulator, on macOS with static pods, on an
+  iOS simulator, and a macOS release build keeping the names):
   `integrations/flutter` (`lib/zuri.dart`, `lib/src/bindings.dart`, `lib/src/widget.dart`;
   Android packaging: `src/CMakeLists.txt` links the Android library's archive whole into
   libzuri.so), `test/zuri_test.dart` (host, `ZURI_LIBRARY`), `example/` (its `android/` made
