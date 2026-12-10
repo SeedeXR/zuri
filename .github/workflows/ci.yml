@@ -1,6 +1,7 @@
-# The gate, on the three systems Zuri has to work on. Each job runs what a developer runs:
-# scripts/verify.sh, then the pieces verify.sh leaves out because they need system packages
-# (the Tauri editor shell) or are per-platform artifacts (the Unreal static library).
+# The gate, on the three systems Zuri has to work on (and the Swift package's, on a Mac). Each
+# job runs what a developer runs: scripts/verify.sh, then the pieces verify.sh leaves out
+# because they need system packages (the Tauri editor shell) or are per-platform artifacts (the
+# Unreal static library).
 # Not here: the Unity and Unreal editors themselves (scripts/verify-engines.sh needs them installed).
 name: ci
 on: push
@@ -78,3 +79,15 @@ jobs:
         run: bash scripts/build-unreal-libs.sh
       - name: Unity native plugin for this system
         run: bash scripts/build-unity-plugins.sh
+
+  # The Swift package (integrations/apple): its tests on macOS and on an iOS simulator, which
+  # GitHub's Macs have (scripts/verify-apple.sh; ZURI_SIMULATOR makes a missing one fail).
+  apple:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.98 --profile minimal --target x86_64-apple-darwin,aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios && rustup default 1.98
+      - run: bash scripts/verify-apple.sh
+        env:
+          ZURI_SIMULATOR: "1"

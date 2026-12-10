@@ -1,0 +1,26 @@
+{
+  "zuri": 1,
+  "children": [
+    {
+      "type": "ImageAsset",
+      "name": "halfRed",
+      "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR4nGP4z8DQAMIMMAYAOOgF/REzMMkAAAAASUVORK5CYII="
+    },
+    {
+      "type": "Artboard",
+      "name": "Translucent",
+      "width": 16,
+      "height": 16,
+      "children": [
+        {
+          "type": "Image",
+          "x": 8,
+          "y": 8,
+          "width": 16,
+          "height": 16,
+          "asset": "halfRed"
+        }
+      ]
+    }
+  ]
+}

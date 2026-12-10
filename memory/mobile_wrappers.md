@@ -1,0 +1,52 @@
+# Mobile wrappers (Milestone 3): the plan
+
+The owner's order (2026-12-10): mobile wrappers, then the importers. Where: **Android, Flutter and
+React Native's Android side in CI only** (the owner's choice: the disk was 97 % full, the Android
+SDK, NDK, an emulator image and Flutter would have taken 10 to 13 GB). Nothing of those is
+installed here. **iOS: built here, its simulator tests in CI** (this Mac has Xcode 27.2 but no
+simulator runtime, another 7 to 8 GB: the same reasoning; the owner was told). The Swift package's
+tests run here on macOS (`swift test`).
+
+## Decisions
+
+- **One surface: the C ABI** (`crates/zuri-ffi/include/zuri.h`), as the engines have it. Each
+  wrapper is a thin layer of its language over it; no second Rust API (no `jni` crate, no
+  `uniffi`): what a wrapper needs that the ABI lacks goes into the ABI, for every host.
+- **Libraries built by scripts, never committed** (as the engines'): `scripts/build-apple.sh`
+  makes `integrations/apple/ZuriC.xcframework` (static: macOS and the iOS simulator each arm64 +
+  x86_64, iOS arm64; built for macOS 13 and iOS 16, `MACOSX_DEPLOYMENT_TARGET` and
+  `IPHONEOS_DEPLOYMENT_TARGET`, which Luau's C++ needs too); Android's `.so`s by `cargo ndk` in CI.
+- **Features as the engines'**: `scripting,shaping,flac` (Luau links libc++, which iOS and the
+  NDK have). Sizes measured per platform at each stage.
+- **Drawing: the CPU's render into the platform's image first** (CGImage, Bitmap), as the Unity
+  and Unreal players began; the GPU compositor on Metal / GLES / Vulkan is a later stage, after
+  the wrappers exist (`ponytail:` note where the image is made).
+- **Tests**: each wrapper has its own, run by a script and in CI: the file loads, an artboard
+  renders the pixels the CPU does, a state machine plays, a pointer press fires its event, a
+  property set changes the picture: the engines' first tests again.
+
+## Stages
+
+1. **Apple (Swift)**: `integrations/apple`: a Swift package `Zuri` (iOS 16, macOS 13): `ZuriFile`,
+   `ZuriInstance`, `ZuriView` (SwiftUI, both systems: a timeline that advances and draws the
+   render's CGImage; pointer by a drag gesture). Tests: `swift test` on macOS (here and in CI's
+   macOS job), `xcodebuild test` on an iOS simulator (CI's macOS job alone).
+2. **Android (Kotlin)**: `integrations/android`: a Gradle library (AAR): a C JNI shim over the C
+   ABI (CMake, the NDK), `ZuriFile`, `ZuriInstance`, `ZuriView` (a View drawing a Bitmap). Tests:
+   instrumented on an emulator in CI (Linux, KVM).
+3. **Flutter**: `integrations/flutter`: a plugin over `dart:ffi` (the C ABI straight), the
+   libraries of stages 1 and 2; a `ZuriWidget`. Tests: `flutter test` on Linux in CI against the
+   host's `libzuri.so` (dart:ffi runs on the host).
+4. **React Native**: a native module over stages 1 and 2 (Swift and Kotlin), a `<Zuri>` component.
+   Tests: to settle at the stage (the platform's own run in CI).
+
+## Status
+
+- Stage 1 (done 2026-12-10): `integrations/apple` (`Zuri.swift`, `ZuriView.swift`, 7 tests),
+  `scripts/build-apple.sh` (5 slices; deployment targets set: without them Luau's C++ was built
+  for the building Mac's macOS 27.2), `scripts/verify-apple.sh`, CI job `apple` (the simulator
+  run there). Images: ImageIO draws premultiplied only, the ABI takes straight: unpremultiplied
+  with vImage (`testATranslucentImageIsPremultipliedOnce`). The view's press: `@GestureState`
+  resets when the system takes the touch away (no onEnded): a press still open leaves; on iOS
+  an up is followed by an exit (no hover). Sizes: iOS 11.9 MB static archive (arm64), simulator
+  and macOS 23.6 / 23.9 MB (two architectures each), before an app's linker strips them.

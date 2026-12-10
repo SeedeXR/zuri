@@ -20,14 +20,15 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLUGIN="$ROOT/integrations/unreal/Zuri"
 DEST="$PLUGIN/Source/ThirdParty/ZuriLibrary"
 
-# build <rust-triple> [features]: prints the directory holding the built archive.
+# build <rust-triple> [features]: builds the archive into target/<rust-triple>/release, run as a
+# command of its own (in a `$(...)` its failure would not stop the script).
 # Every one shapes text (`shaping`). Luau scripting is in the Mac and Win64 libraries; not yet
 # in Linux's: `cc` builds Luau against libstdc++, and Unreal's Linux toolchain links a libc++
 # of its own (untried).
 build() {
-    bash "$ROOT/scripts/cargo-ship.sh" rustc --manifest-path "$ROOT/Cargo.toml" -p zuri-ffi --release --features "${2-scripting,shaping}" --target "$1" --crate-type staticlib >&2
-    echo "$ROOT/target/$1/release"
+    bash "$ROOT/scripts/cargo-ship.sh" rustc --manifest-path "$ROOT/Cargo.toml" -p zuri-ffi --release --features "${2-scripting,shaping}" --target "$1" --crate-type staticlib
 }
+built() { echo "$ROOT/target/$1/release"; }
 
 if [ $# -eq 0 ]; then
     case "$(uname -s)" in
@@ -45,15 +46,19 @@ for platform in "$@"; do
     case "$platform" in
         mac)
             rm -rf "$DEST/lib/Mac" && mkdir -p "$DEST/lib/Mac"
-            lipo -create "$(build aarch64-apple-darwin)/libzuri.a" "$(build x86_64-apple-darwin)/libzuri.a" -output "$DEST/lib/Mac/libzuri.a"
+            build aarch64-apple-darwin
+            build x86_64-apple-darwin
+            lipo -create "$(built aarch64-apple-darwin)/libzuri.a" "$(built x86_64-apple-darwin)/libzuri.a" -output "$DEST/lib/Mac/libzuri.a"
             ;;
         win64)
             rm -rf "$DEST/lib/Win64" && mkdir -p "$DEST/lib/Win64"
-            cp "$(build x86_64-pc-windows-msvc)/zuri.lib" "$DEST/lib/Win64/zuri.lib"
+            build x86_64-pc-windows-msvc
+            cp "$(built x86_64-pc-windows-msvc)/zuri.lib" "$DEST/lib/Win64/zuri.lib"
             ;;
         linux)
             rm -rf "$DEST/lib/Linux" && mkdir -p "$DEST/lib/Linux"
-            cp "$(build x86_64-unknown-linux-gnu shaping)/libzuri.a" "$DEST/lib/Linux/libzuri.a"
+            build x86_64-unknown-linux-gnu shaping
+            cp "$(built x86_64-unknown-linux-gnu)/libzuri.a" "$DEST/lib/Linux/libzuri.a"
             ;;
         *)
             echo "unknown platform '$platform' (expected mac, win64 or linux)" >&2

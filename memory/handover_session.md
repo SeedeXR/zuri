@@ -5,6 +5,39 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-10 18:27:17 - Session 5 (continued): mobile wrappers, stage 1 of 4 (Swift: iOS and macOS)
+
+**The owner's order (2026-12-10):** mobile wrappers, then the importers. Android, Flutter and React
+Native's Android side are built and tested in CI only (the owner's choice: the disk at 97 %). This
+Mac has no iOS simulator runtime (7 to 8 GB): iOS is built here, its simulator tests run in CI;
+the owner was told. The plan: `memory/mobile_wrappers.md`.
+
+**Done.** `integrations/apple`: a Swift package (iOS 16, macOS 13) over the C ABI: `ZuriFile`
+(images decoded by ImageIO, unpremultiplied with vImage), `ZuriInstance` (animations, state
+machines, view-model properties, pointer, events, `render` to a CGImage), `ZuriView` (SwiftUI:
+a timeline, a Canvas, touches and the mouse). `scripts/build-apple.sh` (ZuriC.xcframework, not
+committed: macOS and the simulator arm64 + x86_64, iOS arm64; deployment targets 13 and 16),
+`scripts/verify-apple.sh`, CI job `apple` (`ZURI_SIMULATOR=1`). README on the docs site
+(`swift.html`). Fixtures from `scripts/build-engine-scenes.sh` (button, image, a translucent one).
+`build-unreal-libs.sh`: each build its own command (as `build-apple.sh`).
+
+**Verified.** `verify-apple.sh`: 7 tests on macOS; iOS device and simulator built and linked, not
+run (no runtime here). Mutations, each failed: no image handed back; a name's last byte dropped;
+no unpremultiply. A failing build stops `build-apple.sh` (exit 101). `verify.sh`. The engines'
+gate not run: the C ABI and the plugins did not change (`build-unreal-libs.sh` built the Mac
+library as before).
+
+**Reviews.** Code review (5 important): images premultiplied twice; `$(...)` hid build failures
+(here and in `build-unreal-libs.sh`); a press the system takes away stayed open; hover stuck on
+iOS; the README's instance made again on each rebuild: all fixed. Ponytail: the unused `macos`
+mode, the string read, the README's contents list, `Clock` named `Frame`: done; the local
+simulator build (it caught the missing x86_64 slice) and the size print (the plan measures
+sizes): kept.
+
+**Next.** CI's run of the simulator tests (first time); then stage 2, Android.
+
+---
+
 ## 2026-12-10 17:36:02 - Session 5 (continued): GPU model rendering, stage 4 of 4 (Unreal): the line done
 
 **Done.** (Details in `memory/gpu_models.md`, stage 4.)

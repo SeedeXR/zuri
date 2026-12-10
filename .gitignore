@@ -35,3 +35,7 @@ research/
 .env
 
 
+# The Swift package's runtime, put there by scripts/build-apple.sh; and SwiftPM's builds.
+integrations/apple/ZuriC.xcframework/
+integrations/apple/.build/
+integrations/apple/.swiftpm/

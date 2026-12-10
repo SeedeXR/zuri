@@ -21,7 +21,7 @@ const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclud
 const there = (path) => files.some((file) => file === path || file.startsWith(`${path}/`));
 
 // Where each page comes from (a path in the repository) and where it goes (one in the site).
-const beside = { 'integrations/unity/README.md': 'unity.html', 'integrations/unreal/Zuri/README.md': 'unreal.html', 'apps/editor/README.md': 'editor.html' };
+const beside = { 'integrations/unity/README.md': 'unity.html', 'integrations/unreal/Zuri/README.md': 'unreal.html', 'integrations/apple/README.md': 'swift.html', 'apps/editor/README.md': 'editor.html' };
 const inDocs = files.filter((file) => file.startsWith('docs/') && file.endsWith('.md'));
 const pages = { ...Object.fromEntries(inDocs.map((file) => [file, file === 'docs/README.md' ? 'index.html' : file.slice(5).replace(/\.md$/, '.html')])), ...beside };
 
