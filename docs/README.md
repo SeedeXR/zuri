@@ -8,7 +8,7 @@
 - [Importing SVG and 3D models](user/importing.md)
 - [Shader paints](user/shaders.md)
 - [Unity](../integrations/unity/README.md) and [Unreal](../integrations/unreal/Zuri/README.md)
-- [Swift (iOS and macOS)](../integrations/apple/README.md), [Android](../integrations/android/README.md) and [Flutter](../integrations/flutter/README.md)
+- [Swift (iOS and macOS)](../integrations/apple/README.md), [Android](../integrations/android/README.md), [Flutter](../integrations/flutter/README.md) and [React Native](../integrations/react-native/README.md)
 - [The editor](../apps/editor/README.md)
 
 **Reference**

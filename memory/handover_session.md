@@ -5,6 +5,33 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-10 23:00:52 - Session 5 (continued): mobile wrappers, stage 4 (React Native), written
+
+**Stage 3 done:** CI green on eec45a9 (Flutter on Android, iOS, macOS; a release build keeping
+the names). **The owner's choice for React Native:** bare, the New Architecture, no Expo.
+
+**Done.** `integrations/react-native`: a Fabric view `ZuriView` by codegen (props: base64, artboard,
+layout; event `onZuriEvent`; commands fire, setNumber, setString, setColor, pointer) and `<Zuri>`
+with a ref; iOS over the Swift package (its sources and XCFramework vendored), Android over the
+Java library (its sources, shim and archives vendored); `scripts/build-react-native.sh`,
+`scripts/verify-react-native.sh`, CI jobs `react-native-android` and `react-native-ios`; README
+(`react-native.html`). The Swift package's `ZuriInstance` refuses a negative artboard (it
+trapped).
+
+**Verified.** `verify.sh`; the Swift package's tests (7). **The rest not built here (the owner's
+choice); CI's run is its first build.**
+
+**Reviews.** Code review (7 important): Release drops `console.log` (the signal an error now);
+negative values trap in Swift; recycled views kept their scenes; a failed Android load leaked;
+the safe area offset the drawing; two `ZuriC` module maps; framework pods' Swift header: all
+fixed. Ponytail: no `buildscript`, no `c++` line, `close()` shared, no default export, `layout`
+internal, a `trap`: done; `node_modules/` kept ignored (npm installs peers); the XCFramework's
+headers for Swift: declined (untested; then made moot by the umbrella header).
+
+**Next.** Fix what CI's first React Native runs find; then the importers (the owner's order).
+
+---
+
 ## 2026-12-10 21:45:43 - Session 5 (continued): Flutter on iOS and macOS: the functions kept by the app's link
 
 **CI's first `flutter-apple` run** failed on macOS with static pods: `dlsym(zuri_file_load)` not

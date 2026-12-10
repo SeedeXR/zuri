@@ -56,3 +56,7 @@ integrations/flutter/example/*
 !integrations/flutter/example/assets/
 # The Flutter plugin's copy of the Swift package's XCFramework (see its README).
 integrations/flutter/darwin/ZuriC.xcframework/
+# The React Native package's copies (scripts/build-react-native.sh), its builds and the example app CI makes.
+integrations/react-native/vendor/
+integrations/react-native/node_modules/
+integrations/react-native/*.tgz

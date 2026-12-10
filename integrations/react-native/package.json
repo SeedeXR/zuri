@@ -1,0 +1,27 @@
+{
+  "name": "@seedexr/zuri-react-native",
+  "version": "0.1.0",
+  "description": "Play Zuri interactive vector animations (.zur files) in React Native (the New Architecture).",
+  "license": "MIT",
+  "private": true,
+  "main": "src/index.tsx",
+  "types": "src/index.tsx",
+  "files": ["src", "ios", "android", "vendor", "zuri-react-native.podspec"],
+  "peerDependencies": {
+    "react": "*",
+    "react-native": ">=0.76"
+  },
+  "codegenConfig": {
+    "name": "ZuriViewSpec",
+    "type": "components",
+    "jsSrcsDir": "src",
+    "android": {
+      "javaPackageName": "com.seedexr.zuri.rn"
+    },
+    "ios": {
+      "componentProvider": {
+        "ZuriView": "ZuriViewComponentView"
+      }
+    }
+  }
+}

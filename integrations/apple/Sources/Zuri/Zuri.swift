@@ -96,7 +96,7 @@ public final class ZuriInstance {
 
     /// An instance of the artboard at `artboard`, playing what the file says plays first.
     public init(file: ZuriFile, artboard: Int = 0) throws {
-        guard let handle = zuri_instance_new(file.handle, UInt32(artboard)) else {
+        guard artboard >= 0, let handle = zuri_instance_new(file.handle, UInt32(artboard)) else {
             throw ZuriError.last("cannot make artboard \(artboard)")
         }
         self.handle = handle

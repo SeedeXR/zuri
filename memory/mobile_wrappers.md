@@ -46,9 +46,10 @@ tests run here on macOS (`swift test`).
    base64, the artboard, fit, alignment; an event `onZuriEvent`; commands to set properties and
    fire triggers), over stage 1 (iOS: the Swift package's sources and XCFramework in the pod, an
    Objective-C++ component view hosting a Swift view) and stage 2 (Android: the Java library's
-   sources and JNI shim in the library's Gradle build, a ViewManager). Tests: a Jest test of
-   the JS; an example app built for Android and iOS in CI and run on the emulator and simulator,
-   where it loads the button, taps it by command and logs what it heard.
+   sources and JNI shim in the library's Gradle build, a ViewManager). Tests: an example app
+   (React Native's template, the package from `npm pack`) built in Release for Android and iOS in
+   CI and run on the emulator and simulator, where it taps the button by command and logs what it
+   heard (`scripts/verify-react-native.sh`). (No Jest test: that run covers the JS.)
 
 ## Status
 
@@ -96,3 +97,13 @@ tests run here on macOS (`swift test`).
   own is `libzuri.a`: linked statically one hid the other). `scripts/flutter-example.sh` makes and patches
   the example's platform folders (minSdk 24, iOS 16, macOS 13). CI: macOS with static pods, the
   iOS simulator with Flutter's frameworks.
+- Stage 4 (written 2026-12-10; CI's `react-native-android` and `react-native-ios` are its first
+  build): `integrations/react-native` (codegen spec, `<Zuri>`, iOS: `ZuriRNView.swift` hosting the
+  Swift package's view and `ZuriViewComponentView.mm`; Android: `ZuriViewManager`, `ZuriPackage`;
+  podspec; Gradle), `scripts/build-react-native.sh` (vendor/: a package from npm has nothing
+  outside itself; the Swift copies without `import ZuriC`, zuri.h a header of the pod's own),
+  `scripts/verify-react-native.sh` (the template's app, the package from `npm pack`, Release,
+  "ZURI_OK clicked" logged as an error: Release drops less). On review: values from plain JS
+  defaulted (Swift traps on a negative; the Swift package's artboard guarded too); a recycled
+  view lets its scene go; a failed Android load closes its file and is not retried; the safe
+  area ignored; the Swift header imported for framework pods too.
