@@ -613,6 +613,35 @@
       player.destroy();
     }
 
+    // A 3D Model in a WebGL2 player: drawn on the GPU (a request of its triangles, drawn into a
+    // texture of its own for the compositor), as the CPU draws it: how many pixels are apart by
+    // more than a little (its edges' coverage), and by how much at the most.
+    reach('a WebGL2 player of a 3D model');
+    {
+      const canvas = document.body.appendChild(document.createElement('canvas'));
+      Object.assign(canvas.style, { width: '200px', height: '200px' });
+      const player = await ZuriPlayer.create(canvas, { src: `${dist}model.zur`, renderer: 'webgl2', autoplay: false, maxPixelRatio: 1 });
+      player.resize();
+      player.tick(0);
+      const [inst, gl] = [player.instance, canvas.getContext('webgl2')];
+      const [w, h] = [canvas.width, canvas.height];
+      const read = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, read);
+      const cpu = inst.render(w, h, { premultiplied: true });
+      let [apart, most] = [0, 0];
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          let off = 0;
+          for (let c = 0; c < 4; c++) off = Math.max(off, Math.abs(read[((h - 1 - y) * w + x) * 4 + c] - cpu[(y * w + x) * 4 + c]));
+          apart += off > 24 ? 1 : 0;
+          most = Math.max(most, off);
+        }
+      }
+      out.gpuModel = [inst.modelRequests().length, apart, most, w * h];
+      player.destroy();
+      canvas.remove();
+    }
+
     // destroy() releases cleanly and stops the loop.
     element.player.pause();
     out.destroyed = !element.player.playing;

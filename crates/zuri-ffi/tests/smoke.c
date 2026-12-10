@@ -183,9 +183,9 @@ int main(int argc, char **argv) {
     CHECK(zuri_instance_set_shader_drawn(inst, 0, 4, 4) && !zuri_instance_set_shader_drawn(inst, 0, 0, 4) && !zuri_instance_set_shader_drawn(NULL, 0, 4, 4));
     /* Models on the GPU (this file has none): no request, no corners. */
     ZuriModelRequest model;
-    CHECK(zuri_instance_set_models_drawn(inst, true) && !zuri_instance_set_models_drawn(NULL, true));
+    CHECK(zuri_instance_set_models_drawn(inst, 4096) && !zuri_instance_set_models_drawn(NULL, 4096));
     CHECK(zuri_instance_model_request_count(inst) == 0 && !zuri_instance_model_request(inst, 0, &model) && zuri_instance_model_corners(inst, 0) == NULL);
-    CHECK(zuri_instance_set_models_drawn(inst, false));
+    CHECK(zuri_instance_set_models_drawn(inst, 0));
 
     float view[6] = {2, 0, 0, 2, 0, 0}, box[4];
     CHECK(zuri_instance_render_view(inst, px, W, H, view, 0, false));

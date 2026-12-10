@@ -15,8 +15,9 @@
 type Ptr = number;
 // The wasm module's C ABI (see crates/zuri-ffi/include/zuri.h).
 import { StreamCompositor } from './compositor.js';
+import { ModelHost } from './models.js';
 
-export { StreamCompositor };
+export { ModelHost, StreamCompositor };
 
 type Exports = { memory: WebAssembly.Memory } & Record<string, (...args: number[]) => number>;
 
@@ -548,6 +549,20 @@ export class ZuriFile {
   }
 
   /** Source of a shader asset in the given language. Empty if the file does not carry it. */
+  /**
+   * A decoded image's pixels (premultiplied RGBA8, a copy), as `setImage` gave them, or null for
+   * one not decoded. Every build but the lite.
+   */
+  imagePixels(id: number): { width: number; height: number; pixels: Uint8Array } | null {
+    const { x } = this.runtime;
+    if (!x.zuri_file_image_pixels) return null;
+    const size = x.zuri_alloc(8);
+    const ptr = x.zuri_file_image_pixels(this.handle, id, size, size + 4);
+    const [width, height] = new Uint32Array(x.memory.buffer, size, 2);
+    x.zuri_free(size, 8);
+    return ptr ? { width, height, pixels: this.runtime.bytes(ptr, width * height * 4).slice() } : null;
+  }
+
   shaderSource(asset: number, language: 'wgsl' | 'glsl' | 'hlsl'): string {
     const lang = ['wgsl', 'glsl', 'hlsl'].indexOf(language);
     return this.runtime.string((b, c) => this.runtime.x.zuri_file_shader_source(this.handle, asset, lang, b, c));
@@ -1018,6 +1033,28 @@ export class Instance {
     this.x.zuri_instance_set_shader_drawn?.(this.handle, paint, width, height);
   }
 
+  /**
+   * Say the page draws 3D Models on the GPU (`ModelHost`), in textures of at most `most` pixels a
+   * side (its GPU's: `StreamCompositor.largest`; 0: not): a recorded frame then has each as an
+   * image of no pixels, keyed as a request of its triangles (`modelRequests`); one past `most`
+   * the CPU draws. A render draws them on the CPU either way. Every build but the lite.
+   */
+  setModelsDrawn(most: number): void {
+    this.x.zuri_instance_set_models_drawn?.(this.handle, most);
+  }
+
+  /** The Models the last record has drawn on the GPU (see `setModelsDrawn`), each's corners a copy. */
+  modelRequests(): ModelRequest[] {
+    const x = this.x;
+    if (!x.zuri_instance_model_request_count) return [];
+    return Array.from({ length: x.zuri_instance_model_request_count(this.handle) }, (_, i) => {
+      x.zuri_instance_model_request(this.handle, i, this.scratch);
+      const [key, width, height, texture, corners] = new Uint32Array(x.memory.buffer, this.scratch, 5);
+      const at = x.zuri_instance_model_corners(this.handle, i);
+      return { key, width, height, texture: texture === NONE ? null : texture, corners: new Float32Array(x.memory.buffer, at, corners * 12).slice() };
+    });
+  }
+
   /** Id of the top-most object under a pixel of the last render, or null. For editors. */
   hitTest(x: number, y: number): number | null {
     const id = this.x.zuri_instance_hit_test(this.handle, x, y) >>> 0;
@@ -1193,6 +1230,20 @@ export class ShaderHost {
 }
 
 const URL_TARGETS = ['blank', 'self', 'parent', 'top'] as const;
+
+/**
+ * A 3D Model the page draws on the GPU (see `Instance.setModelsDrawn`, `ModelHost`): its texture's
+ * size (twice its box), the image asset it is painted with, and its triangles, three RGBA texels
+ * a corner (clip position; lit color; texture coordinates). The recorded frame's image keyed
+ * `key` is it.
+ */
+export interface ModelRequest {
+  key: number;
+  width: number;
+  height: number;
+  texture: number | null;
+  corners: Float32Array;
+}
 
 /** An event the scene reported, with what it asks of the host. */
 export interface Report {
@@ -1386,6 +1437,8 @@ export class ZuriPlayer {
   private observers: { disconnect(): void }[] = [];
   private abort = new AbortController();
   private shaders?: ShaderHost;
+  /** What draws the frame's 3D Models on the GPU, with the compositor. */
+  private models?: ModelHost;
   private ctx: CanvasRenderingContext2D | null = null;
   private gpu: StreamCompositor | null = null;
   /** The background, premultiplied, 0 to 1, for the GPU. */
@@ -1429,13 +1482,19 @@ export class ZuriPlayer {
       const gpu = new StreamCompositor(canvas);
       if (gpu.ready) this.gpu = gpu;
       else gpu.dispose();
+      // (Its 3D Models drawn on the GPU too, in the compositor's context, within its GPU's textures.)
+      if (this.gpu) {
+        instance.setModelsDrawn(this.gpu.largest);
+        this.models = new ModelHost(file, this.gpu.gl!);
+      }
       // (Its context given back: what was drawn is gone, so a frame is drawn whatever changed, at
       // once where the player is paused.)
       canvas.addEventListener(
         'webglcontextrestored',
         () => {
-          // (What a shader host made there is gone with it.)
+          // (What a shader host or the models' made there is gone with it.)
           this.shaders = undefined;
+          if (this.gpu) this.models = new ModelHost(file, this.gpu.gl!);
           this.stale = true;
           if (!this.playing) this.tick(0);
         },
@@ -1747,7 +1806,10 @@ export class ZuriPlayer {
         this.shaders ??= new ShaderHost(this.file, this.gpu.gl!);
         if (this.shaders.update(instance)) stream = instance.record(width, height, view);
       }
-      const drawn = this.gpu.draw(stream, this.behind, this.shaders?.textures) || this.gpu.draw(wholeFrame(instance.render(width, height, { ...view, background: options.background, premultiplied: true }), width, height));
+      // (Its 3D Models, as the last record has them, into textures of their own: the same map.)
+      this.models?.update(instance);
+      const textures = new Map([...(this.shaders?.textures ?? []), ...(this.models?.textures ?? [])]);
+      const drawn = this.gpu.draw(stream, this.behind, textures) || this.gpu.draw(wholeFrame(instance.render(width, height, { ...view, background: options.background, premultiplied: true }), width, height));
       if (!drawn && !this.unshown) {
         this.unshown = true;
         console.warn('Zuri: a frame could not be drawn with WebGL2 (its context lost, or the canvas past what the GPU holds)');
@@ -1853,6 +1915,7 @@ export class ZuriPlayer {
     this.abort.abort();
     for (const o of this.observers) o.disconnect();
     this.shaders?.dispose();
+    this.models?.dispose();
     this.gpu?.dispose();
     this.instance.free();
     this.file.free();

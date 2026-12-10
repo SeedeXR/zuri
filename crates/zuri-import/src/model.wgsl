@@ -13,10 +13,14 @@
 @group(0) @binding(1) var corners: texture_2d<f32>;   // RGBA32F, 1024 texels a row
 @group(0) @binding(2) var picture: texture_2d<f32>;   // premultiplied RGBA8, a pixel at a time
 
+// (Its color mixed across the screen, as the CPU mixes it, its texture's place for the depth, as
+// the CPU's: the color sent times w, and w, each mixed for the depth, then the one over the
+// other. GLSL ES has no `noperspective`.)
 struct Corner {
     @builtin(position) position: vec4f,
     @location(0) color: vec4f,
     @location(1) uv: vec2f,
+    @location(2) w: f32,
 }
 
 fn texel(i: u32) -> vec4f {
@@ -28,8 +32,9 @@ fn vs(@builtin(vertex_index) k: u32) -> Corner {
     var c: Corner;
     let p = texel(k * 3u);
     c.position = vec4f(p.x, p.y * model[0].w, p.z, p.w);
-    c.color = texel(k * 3u + 1u);
+    c.color = texel(k * 3u + 1u) * p.w;
     c.uv = texel(k * 3u + 2u).xy;
+    c.w = p.w;
     return c;
 }
 
@@ -58,7 +63,7 @@ fn sample(uv: vec2f) -> vec4f {
 
 @fragment
 fn fs(c: Corner) -> @location(0) vec4f {
-    var color = c.color * 255.0;
+    var color = c.color / c.w * 255.0;
     if model[0].z > 0.0 {
         color = color * sample(c.uv) / 255.0;
     }

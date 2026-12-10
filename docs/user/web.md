@@ -276,5 +276,12 @@ texture (a CPU frame paints its own color). `update` gives `true` when a paint's
 anew (its first, or at another size): the stream recorded before has it in its color or at its
 old size, so record again before `draw`.
 
+3D Models are drawn by the GPU there too: the runtime places and lights their triangles (as for
+the CPU), and `ModelHost` draws them with a depth buffer into textures the compositor lays down
+(within 2 levels of the CPU's picture: `test/browser.mjs`). A model whose texture would pass the GPU's
+largest (twice its box) the CPU draws. Yourself: `instance.setModelsDrawn(compositor.largest)`, `record`,
+`new ModelHost(file, compositor.gl).update(instance)`, then `draw(stream, background, textures)`
+with its `textures` among the shader host's.
+
 ## Limits today
 No WebGPU / WebGL vector backend yet; no worker / OffscreenCanvas mode.

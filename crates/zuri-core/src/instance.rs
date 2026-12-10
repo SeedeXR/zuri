@@ -412,8 +412,9 @@ pub struct Instance {
     image_gen: u32,
     pub(crate) textures: Ids<Arc<Image>>,
     pub(crate) requests: Vec<ShaderRequest>,
-    /// Models drawn on the GPU when a stream is recorded, and those the last record had.
-    pub(crate) models_drawn: bool,
+    /// Models drawn on the GPU when a stream is recorded, within textures of this many texels a
+    /// side (0: not), and those the last record had.
+    pub(crate) models_drawn: u32,
     pub(crate) model_requests: Vec<ModelRequest>,
     /// A ShaderPaint here or in what is nested, as of the last advance.
     has_shader: bool,
@@ -566,7 +567,7 @@ impl Instance {
             image_gen: 0,
             textures: Ids::new(),
             requests: Vec::new(),
-            models_drawn: false,
+            models_drawn: 0,
             model_requests: Vec::new(),
             has_shader: false,
             focused: None,
@@ -5265,12 +5266,14 @@ impl Instance {
         self.draw(r, view, 1.0);
     }
 
-    /// Say the host draws 3D Models on the GPU (its compositor of the frame's stream): a recorded
-    /// frame has each as an image of no pixels, and a request of its triangles
-    /// (`model_requests`). Off: in the stream as the CPU draws it. A render draws on the CPU
-    /// either way. (A build without `model3d`, the lite, draws them on the CPU always.)
-    pub fn set_models_drawn(&mut self, on: bool) {
-        self.models_drawn = on;
+    /// Say the host draws 3D Models on the GPU (its compositor of the frame's stream), in textures
+    /// of at most `most` texels a side (its GPU's): a recorded frame has each as an image of no
+    /// pixels, and a request of its triangles (`model_requests`); one whose texture, or its
+    /// corners' (1024 texels a row), would pass `most` is in the stream as the CPU draws it, as
+    /// all are with `most` 0. A render draws on the CPU either way. (A build without `model3d`,
+    /// the lite, draws them on the CPU always.)
+    pub fn set_models_drawn(&mut self, most: u32) {
+        self.models_drawn = most;
         self.dirty = true;
     }
 

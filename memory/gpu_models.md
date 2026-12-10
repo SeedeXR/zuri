@@ -30,7 +30,11 @@ draw the triangles itself.
   compositor samples that image at the middle of each 2 x 2 (its bilinear read there is the four's
   average): the CPU's box filter.
 - **Depth.** Each corner's clip w is its depth from the camera (so the GPU's interpolation is
-  perspective-correct, as the CPU's texture coordinates are), z its depth over the far bound.
+  perspective-correct, as the CPU's texture coordinates are), z its depth over the far bound (its
+  deepest corner's). Colors are mixed across the screen, as the CPU's: sent times w, with w, and
+  divided in the fragment.
+- **The host's limit.** `set_models_drawn(most)`: the largest texture side its GPU makes; a model
+  whose texture (twice its box) or corners' texture would pass it is drawn on the CPU.
 
 ## Stages
 
@@ -42,8 +46,19 @@ draw the triangles itself.
    translated (`model_shaders`). Each host's generated file of it comes with that host's stage.
    Tests: `import.rs: a_model_drawn_on_the_gpu_is_a_request_where_the_cpu_draws_it`,
    `compositor.rs: the_model_shader_translates_for_every_host`, `smoke.c`.
-2. **Web**: WebGL2 draws each request into a texture (RGBA8 + depth renderbuffer), into the
-   compositor's map; `browser.mjs`: a model drawn on the GPU within a few levels of the CPU's.
+2. **Web** (done 2026-12-10): `packages/web/src/models.ts: ModelHost` (each request into an RGBA8
+   texture with a DEPTH_COMPONENT24 renderbuffer; corners as RGBA32F, 1024 texels a row; the
+   picture from `ZuriFile.imagePixels`, uploaded once; clip y's sign -1, as WebGL's render target
+   has its first row at the bottom and the compositor reads the first as the top; its uniform
+   block on binding 1, apart from the compositor's 0); `model-shaders.ts` generated
+   (`compositor.rs: the_web_model_shader_is_the_wgsl_translated`); the player turns models on with
+   `renderer: 'webgl2'` and passes their textures in the shader paints' map.
+   `browser.mjs`: measured on the M4's Chrome: no pixel more than 24 apart of 40,000, 1 at the
+   most (2 before the colors were mixed across the screen, as the CPU's; the check allows 0.5 %
+   at edges, for other GPUs). Mutation: no draw failed it (9,707). On review: the host's largest
+   texture side passed to `set_models_drawn` (a model past it on the CPU, not the whole frame);
+   the far bound from the deepest corner; a picture past the GPU's textures left out (lit colors);
+   the color mixed screen-linear (sent times w, and w: GLSL ES has no `noperspective`).
 3. **Unity**: the same with a command buffer (RenderTexture with depth), the generated ShaderLab;
    PlayMode test.
 4. **Unreal**: the same on the render graph; `Zuri.Model` test.

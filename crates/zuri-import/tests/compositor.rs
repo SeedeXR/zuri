@@ -13,10 +13,9 @@ fn generated(path: &str, want: &str) {
     assert!(have == want, "{} is not what crates/zuri-import/src/compositor.wgsl translates to (ZURI_BLESS=1 writes it)", path.display());
 }
 
-#[test]
-fn the_web_compositor_is_the_wgsl_translated() {
-    let shaders = zuri_import::compositor_shaders().unwrap();
-    // (And the names naga gives what the page binds: its textures in their order, its blocks.)
+/// A module's GLSL as the web takes it (`packages/web/src/*-shaders.ts`): its two stages, and the
+/// names naga gives what the page binds: its textures in their order, its blocks.
+fn web(shaders: &zuri_import::Compositor, source: &str) -> String {
     let named = |glsl: &str, word: &str| -> Vec<String> {
         glsl.lines()
             .filter(|l| l.starts_with("uniform ") && l.contains(word))
@@ -28,12 +27,28 @@ fn the_web_compositor_is_the_wgsl_translated() {
         .iter()
         .flat_map(|g| g.lines().filter(|l| l.contains(") uniform ")).filter_map(|l| l.split(' ').nth(2).map(str::to_string)))
         .collect();
-    assert!(samplers.len() == 5 && blocks.len() == 2, "{samplers:?} {blocks:?}");
-    let want = format!(
-        "// Generated from crates/zuri-import/src/compositor.wgsl by naga: do not edit (`ZURI_BLESS=1 cargo test -p zuri-import --test compositor` writes it).\n\nexport const SAMPLERS = {samplers:?};\n\nexport const BLOCKS = {blocks:?};\n\nexport const VERTEX = `{}`;\n\nexport const FRAGMENT = `{}`;\n",
+    format!(
+        "// Generated from crates/zuri-import/src/{source} by naga: do not edit (`ZURI_BLESS=1 cargo test -p zuri-import --test compositor` writes it).\n\nexport const SAMPLERS = {samplers:?};\n\nexport const BLOCKS = {blocks:?};\n\nexport const VERTEX = `{}`;\n\nexport const FRAGMENT = `{}`;\n",
         shaders.glsl_vertex, shaders.glsl_fragment
-    );
+    )
+}
+
+#[test]
+fn the_web_compositor_is_the_wgsl_translated() {
+    let shaders = zuri_import::compositor_shaders().unwrap();
+    let want = web(&shaders, "compositor.wgsl");
+    // (Its five textures and two blocks, a stage's each, as the page binds them.)
+    let count = |name: &str, of: &str| want.lines().find(|l| l.starts_with(name)).map_or(0, |l| l.matches(of).count());
+    assert!(count("export const SAMPLERS", "binding") == 5 && count("export const BLOCKS", "_block_") == 2, "{want}");
     generated("packages/web/src/compositor-shaders.ts", &want);
+}
+
+/// The web's model shader (`packages/web/src/model-shaders.ts`) is `src/model.wgsl` translated:
+/// its corners read in the vertex stage, its picture in the fragment's.
+#[test]
+fn the_web_model_shader_is_the_wgsl_translated() {
+    let want = web(&zuri_import::model_shaders().unwrap(), "model.wgsl");
+    generated("packages/web/src/model-shaders.ts", &want);
 }
 
 #[test]

@@ -353,10 +353,6 @@ pub fn render(mesh: &Mesh, rot: [f32; 3], fov: f32, vw: f32, vh: f32, m: &Mat, s
     Some(Rendered { x: x0, y: y0, w: w as u32, h: h as u32, px })
 }
 
-/// The most texels a side a GPU is asked for, for a model's texture or its corners' (1024 texels
-/// a row): past it the CPU draws the model, as it does where models are not drawn on the GPU.
-pub const GPU_MOST: u32 = 4096;
-
 /// A model placed for the frame: its box in device pixels (whole pixels, within the scissor), the
 /// camera's distance from its middle, and each vertex as the rasterizers take it: device x, y and
 /// depth from the camera (none at or behind it), and its lit color (straight, 0 to 255).
@@ -426,7 +422,8 @@ impl Projected {
     /// lit color (straight, 0 to 1), its texture coordinates. Triangles with a corner at or
     /// behind the camera are left out, as the CPU leaves them out.
     pub fn corners(&self, mesh: &Mesh) -> Vec<f32> {
-        let far = self.dist + 2.0;
+        // (The far bound past its deepest corner: a mesh not framed to the unit sphere too.)
+        let far = self.verts.iter().map(|v| v.0[2]).filter(|d| d.is_finite()).fold(0.0, f32::max) * 1.001 + 1e-3;
         let (x0, y0, w, h) = (self.x as f32, self.y as f32, self.w as f32, self.h as f32);
         let mut out = Vec::with_capacity(mesh.idx.len() * 12);
         for tri in mesh.idx.as_chunks::<3>().0 {
@@ -648,6 +645,24 @@ mod tests {
         let s = (m.pos[1][0] - m.pos[0][0]) / 2.0;
         assert!(close(std::array::from_fn(|k| z.pos[2][k] - a.pos[2][k]), [0.0, s, 0.0]), "{s}");
         assert!(z.pos.iter().all(|v| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() <= 1.0 + 1e-4), "inside its sphere at full weight");
+    }
+
+    /// A mesh not framed to the unit sphere (a hand-made file's), a corner 3 behind its middle:
+    /// every corner within the GPU's depth (z over w below 1), as the CPU, which has no far
+    /// bound, draws it all.
+    #[test]
+    fn a_meshs_corners_are_all_within_the_gpus_depth() {
+        let m = Mesh {
+            pos: vec![[-0.5, -0.5, 0.0], [0.5, -0.5, 0.0], [0.0, 0.5, -3.0]],
+            nrm: vec![[0.0, 0.0, 1.0]; 3],
+            col: vec![[255; 4]; 3],
+            idx: vec![0, 1, 2],
+            ..Mesh::default()
+        };
+        let at = project(&m, [0.0; 3], 35.0, 100.0, 100.0, &Mat::trs(50.0, 50.0, 0.0, 1.0, 1.0), [0, 0, 100, 100]).unwrap();
+        let corners = at.corners(&m);
+        assert_eq!(corners.len(), 36);
+        assert!(corners.chunks(12).all(|c| (0.0..1.0).contains(&(c[2] / c[3]))), "{corners:?}");
     }
 
     #[test]

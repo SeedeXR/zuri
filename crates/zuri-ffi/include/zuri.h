@@ -328,11 +328,12 @@ bool zuri_instance_set_shader_drawn(ZuriInstance *inst, uint32_t paint, uint32_t
  * triangles, three RGBA texels a corner (clip position, x and y across its box, 1 at the top, w
  * its depth; lit color, straight; texture coordinates), drawn into a texture of the request's
  * size with a depth buffer, premultiplied, painted with its texture's pixels (decoded, mixed from
- * the four nearest, repeating) times the color. One whose texture, or its corners' texture (1024
- * texels a row), would pass 4096 texels a side is drawn on the CPU, in the stream as pixels. A
- * render draws them on the CPU either way, and leaves the record's requests and corners as they
- * were. Not in a build without the stream (the lite wasm). */
-bool zuri_instance_set_models_drawn(ZuriInstance *inst, bool on);
+ * the four nearest, repeating) times the color. `most`: the largest texture side the host's GPU
+ * makes (0: models drawn on the CPU); one whose texture, or its corners' texture (1024 texels a
+ * row), would pass it is drawn on the CPU, in the stream as pixels. A render draws them on the
+ * CPU either way, and leaves the record's requests and corners as they were. Not in a build
+ * without the stream (the lite wasm). */
+bool zuri_instance_set_models_drawn(ZuriInstance *inst, uint32_t most);
 uint32_t zuri_instance_model_request_count(const ZuriInstance *inst);
 bool zuri_instance_model_request(const ZuriInstance *inst, uint32_t index, ZuriModelRequest *out);
 const float *zuri_instance_model_corners(const ZuriInstance *inst, uint32_t index);

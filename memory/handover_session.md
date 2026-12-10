@@ -5,6 +5,32 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-10 16:37:54 - Session 5 (continued): GPU model rendering, stage 2 of 4 (the web)
+
+**Done.** (Details in `memory/gpu_models.md`, stage 2.)
+- `packages/web/src/models.ts: ModelHost`: each model request into an RGBA8 texture with a
+  depth renderbuffer, the corners an RGBA32F texture, the picture from `ZuriFile.imagePixels`;
+  `model-shaders.ts` generated (`compositor.rs: web()` shared with the compositor's); the WebGL2
+  player turns models on (`setModelsDrawn(gpu.largest)`) and passes their textures with the shader
+  paints'. `link()` shared from `compositor.ts`.
+- Core and ABI on review: `set_models_drawn(most)` (the host's largest texture side; was a bool,
+  and a fixed 4096: a model past it alone on the CPU, not the whole frame); the far bound from the
+  deepest corner (a mesh not framed); `model.wgsl` mixes colors across the screen as the CPU
+  (color times w, and w).
+
+**Verified.** `verify.sh`; `browser.mjs`: the rings model on the GPU, no pixel of 40,000 more than
+24 from the CPU's, 1 at the most. `model.rs: a_meshs_corners_are_all_within_the_gpus_depth`.
+Mutations, each failed: no draw (9,707 apart); the fixed far bound. `verify-engines.sh` for the ABI.
+
+**Reviews.** Ponytail: depth in the texture's entry; the host made with the GPU (no second copy of
+the corners a frame); `link` shared: done; the texture parameters' helper: left (later, with the
+shader host's). Code review (4 important): a picture past the GPU's textures (black); the far bound;
+perspective-mixed colors; the fixed limit: all fixed.
+
+**Next.** Stage 3: Unity.
+
+---
+
 ## 2026-12-10 16:14:40 - Session 5 (continued): GPU model rendering, stage 1 of 4 (core and shader)
 
 **Asked.** The owner said "proceed" after being asked which of Milestone 3's large items next:

@@ -76,6 +76,9 @@ check(
   ['badge', 'card', 'hello', 'blends'].every((name) => r.gpu[name][0] && r.gpu[name][1] > 0 && r.gpu[name][2] <= 2) && r.gpu.pictures?.[0] && r.gpu.pictures[2] === 0,
   `a frame drawn by WebGL2 from its stream is as the CPU draws it, every blend mode and a dithered gradient, within 2 levels; an image stretched and seen through, exactly (${JSON.stringify(r.gpu)})`,
 );
+// (Measured 2026-12-10, Chrome on the M4: no pixel more than 24 apart, 2 at the most; an edge's
+// pixels may round otherwise on another GPU: 0.5 % of them allowed.)
+check(r.gpuModel?.[0] === 1 && r.gpuModel[1] <= r.gpuModel[3] / 200, `a WebGL2 player draws a 3D model on the GPU (a request of its triangles) as the CPU draws it (${JSON.stringify(r.gpuModel)}: requests, pixels more than 24 apart, the most apart, of how many)`);
 check(r.gpuShader?.[0] === 0 && r.gpuShader[1] === 0 && r.gpuShader[2] === 1 && r.gpuShader[3] <= 2 && !same(r.gpuShader[4], [0x5b, 0x3d, 0xf5, 255]), `a WebGL2 player draws a shader paint in place, from its first frame, no frame of the CPU's and no pixels read back, as the CPU draws it read back (${JSON.stringify(r.gpuShader)})`);
 check(same(r.gpuWide, [true, 20, [0x20, 0x20, 0x20, 255]]), `a WebGL2 player wider than its GPU draws is held to it, both sides alike, and draws (${JSON.stringify(r.gpuWide)})`);
 check(

@@ -334,7 +334,7 @@ fn a_model_drawn_on_the_gpu_is_a_request_where_the_cpu_draws_it() {
     let across = drawn.iter().map(|p| p.0).max().unwrap() - drawn.iter().map(|p| p.0).min().unwrap() + 1;
     let down = drawn.iter().map(|p| p.1).max().unwrap() - drawn.iter().map(|p| p.1).min().unwrap() + 1;
 
-    inst.set_models_drawn(true);
+    inst.set_models_drawn(4096);
     let (mut raster, mut stream) = (Raster::default(), raster::Stream::default());
     inst.render_with(&mut raster::Recorder::new(&mut raster, &mut stream, w, h), view);
     let requests = inst.model_requests();
@@ -354,7 +354,7 @@ fn a_model_drawn_on_the_gpu_is_a_request_where_the_cpu_draws_it() {
     // A render (a thumbnail, say) leaves the record's requests, the corners a host holds, as they were.
     inst.render(&mut Raster::default(), &mut px, w, h, view);
     assert_eq!(inst.model_requests().len(), 1);
-    // Past what a GPU is asked to hold (`model::GPU_MOST` a side, twice the box), the CPU draws it.
+    // Past what the host's GPU holds (4096 a side here, twice the box), the CPU draws it.
     let big = 2500u32;
     let view = inst.fit(Fit::Contain, 0.5, 0.5, big as f32, big as f32);
     let mut stream = raster::Stream::default();

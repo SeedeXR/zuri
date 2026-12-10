@@ -954,12 +954,12 @@ pub struct ZuriModelRequest {
     pub corners: u32,
 }
 
-/// Draw 3D Models on the GPU, the host's compositor of the stream (`Instance::set_models_drawn`).
-/// False for a NULL instance.
+/// Draw 3D Models on the GPU, the host's compositor of the stream, in textures of at most `most`
+/// texels a side (0: not; `Instance::set_models_drawn`). False for a NULL instance.
 #[cfg(feature = "stream")]
 #[no_mangle]
-pub unsafe extern "C" fn zuri_instance_set_models_drawn(inst: *mut ZuriInstance, on: bool) -> bool {
-    guard(false, || inst.as_mut().map(|i| i.inst.set_models_drawn(on)).is_some())
+pub unsafe extern "C" fn zuri_instance_set_models_drawn(inst: *mut ZuriInstance, most: u32) -> bool {
+    guard(false, || inst.as_mut().map(|i| i.inst.set_models_drawn(most)).is_some())
 }
 
 #[cfg(feature = "stream")]

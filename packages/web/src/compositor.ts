@@ -7,6 +7,24 @@ import type { FrameStream } from './index.js';
 // what is under a blended fill, the runs; and its `Paint` block, a stage's each.)
 import { BLOCKS, FRAGMENT, SAMPLERS, VERTEX } from './compositor-shaders.js';
 
+/** A program of `vertex` and `fragment` (GLSL ES 3.00), linked, or null: a stage's errors said, as `what`'s. */
+export function link(gl: WebGL2RenderingContext, vertex: string, fragment: string, what: string): WebGLProgram | null {
+  const compile = (type: number, source: string) => {
+    const shader = gl.createShader(type);
+    if (!shader) return null;
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) console.warn(`Zuri: ${what} did not compile:`, gl.getShaderInfoLog(shader));
+    return shader;
+  };
+  const [program, v, f] = [gl.createProgram(), compile(gl.VERTEX_SHADER, vertex), compile(gl.FRAGMENT_SHADER, fragment)];
+  if (!program || !v || !f) return null;
+  gl.attachShader(program, v);
+  gl.attachShader(program, f);
+  gl.linkProgram(program);
+  return gl.getProgramParameter(program, gl.LINK_STATUS) ? program : null;
+}
+
 /**
  * Draws frames recorded as streams (`Instance.record`) on a canvas with WebGL2: a fill's
  * coverage is the runtime's, its paint (a color, a gradient's colors, an image) shaded on the
@@ -85,20 +103,8 @@ export class StreamCompositor {
     this.program = null;
     // (A context lost already makes nothing: it is made when it is given back.)
     if (!gl || gl.isContextLost()) return;
-    const compile = (type: number, source: string) => {
-      const shader = gl.createShader(type);
-      if (!shader) return null;
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) console.warn('Zuri: the compositor did not compile:', gl.getShaderInfoLog(shader));
-      return shader;
-    };
-    const [program, vertex, fragment] = [gl.createProgram(), compile(gl.VERTEX_SHADER, VERTEX), compile(gl.FRAGMENT_SHADER, FRAGMENT)];
-    if (!program || !vertex || !fragment) return;
-    gl.attachShader(program, vertex);
-    gl.attachShader(program, fragment);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+    const program = link(gl, VERTEX, FRAGMENT, 'the compositor');
+    if (!program) return;
     this.program = program;
     gl.useProgram(program);
     SAMPLERS.forEach((name, unit) => gl.uniform1i(gl.getUniformLocation(program, name), unit));
