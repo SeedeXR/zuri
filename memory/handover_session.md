@@ -5,6 +5,18 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 00:17:00 - Session 5 (continued): React Native's first CI run; the Apple jobs made one
+
+**CI on 7512086:** `react-native-android` failed to compile `ZuriPackage` alone (ReactPackage's
+`createViewManagers` returns a raw `List<ViewManager>`): fixed; the view manager and codegen's
+parts compiled. `apple` and `react-native-ios` were cancelled after 15 minutes without a step,
+as the macOS gate was two runs before: the account gets about two Macs at once, and a job that
+waits for a third is cancelled. So `apple`, `flutter-apple` and `react-native-ios` are one job
+(`apple`: the XCFramework built once; 120 minutes). Both changes pushed without the review pass:
+mechanical fixes of what CI found.
+
+---
+
 ## 2026-12-10 23:00:52 - Session 5 (continued): mobile wrappers, stage 4 (React Native), written
 
 **Stage 3 done:** CI green on eec45a9 (Flutter on Android, iOS, macOS; a release build keeping

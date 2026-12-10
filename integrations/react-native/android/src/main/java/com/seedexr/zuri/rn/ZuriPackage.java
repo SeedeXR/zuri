@@ -14,8 +14,10 @@ public final class ZuriPackage implements ReactPackage {
         return Collections.emptyList();
     }
 
+    // (Raw, as ReactPackage declares it.)
     @Override
-    public List<ViewManager<?, ?>> createViewManagers(ReactApplicationContext context) {
+    @SuppressWarnings("rawtypes")
+    public List<ViewManager> createViewManagers(ReactApplicationContext context) {
         return Collections.singletonList(new ZuriViewManager());
     }
 }
