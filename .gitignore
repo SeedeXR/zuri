@@ -39,3 +39,8 @@ research/
 integrations/apple/ZuriC.xcframework/
 integrations/apple/.build/
 integrations/apple/.swiftpm/
+# The Android library's runtime archives (scripts/build-android.sh) and Gradle's builds.
+integrations/android/zuri/libs/
+integrations/android/**/build/
+integrations/android/.gradle/
+integrations/android/**/.cxx/

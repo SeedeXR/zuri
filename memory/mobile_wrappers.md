@@ -31,9 +31,10 @@ tests run here on macOS (`swift test`).
    `ZuriInstance`, `ZuriView` (SwiftUI, both systems: a timeline that advances and draws the
    render's CGImage; pointer by a drag gesture). Tests: `swift test` on macOS (here and in CI's
    macOS job), `xcodebuild test` on an iOS simulator (CI's macOS job alone).
-2. **Android (Kotlin)**: `integrations/android`: a Gradle library (AAR): a C JNI shim over the C
-   ABI (CMake, the NDK), `ZuriFile`, `ZuriInstance`, `ZuriView` (a View drawing a Bitmap). Tests:
-   instrumented on an emulator in CI (Linux, KVM).
+2. **Android (Java)**: `integrations/android`: a Gradle library (AAR): a C JNI shim over the C
+   ABI (CMake, the NDK), `ZuriFile`, `ZuriInstance`, `ZuriView` (a View drawing a Bitmap). Java,
+   not Kotlin: Kotlin uses it as it is, and the Java layer and shim are then tested on any host's
+   JVM (`scripts/verify-android.sh`, no SDK), the rest instrumented on an emulator in CI.
 3. **Flutter**: `integrations/flutter`: a plugin over `dart:ffi` (the C ABI straight), the
    libraries of stages 1 and 2; a `ZuriWidget`. Tests: `flutter test` on Linux in CI against the
    host's `libzuri.so` (dart:ffi runs on the host).
@@ -50,3 +51,12 @@ tests run here on macOS (`swift test`).
   resets when the system takes the touch away (no onEnded): a press still open leaves; on iOS
   an up is followed by an exit (no hover). Sizes: iOS 11.9 MB static archive (arm64), simulator
   and macOS 23.6 / 23.9 MB (two architectures each), before an app's linker strips them.
+- Stage 2 (written 2026-12-10; its Android half not yet seen to build: CI's first run):
+  `integrations/android` (`Native`, `ZuriFile`, `ZuriInstance`, `ZuriImages`, `ZuriView`,
+  `zuri_jni.c`, CMake, Gradle: AGP 8.7.3, Gradle 8.11.1, compileSdk 35, minSdk 24, NDK
+  27.0.12077973 pinned in `zuri/build.gradle` and read by `scripts/build-android.sh`; arm64-v8a
+  and x86_64; `c++_static`; 16 KB pages). `host-test/HostTest.java` on this Mac's JDK 25 (and
+  CI's 17). CI job `android`: host test, NDK installed, archives, emulator API 34 x86_64,
+  `connectedDebugAndroidTest`. On review: `setImage` sizes checked in 64 bits (the old 32-bit
+  check let 65536 x 16384 wrap to 0: a SIGSEGV, the host test has it); events polled with no
+  listener; frames only while seen (`onVisibilityAggregated`); the press follows its finger.

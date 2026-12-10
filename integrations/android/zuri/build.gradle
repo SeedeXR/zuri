@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.library'
+}
+
+android {
+    namespace 'com.seedexr.zuri'
+    compileSdk 35
+    // (The NDK the runtime's archives are built with too: scripts/build-android.sh reads it here,
+    // so Luau's C++ and the libc++ linked into the library are one NDK's.)
+    ndkVersion '27.0.12077973'
+
+    defaultConfig {
+        minSdk 24
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        // (64-bit devices and emulators: what Play requires and what the runtime is built for.)
+        // ponytail: no armeabi-v7a (32-bit ARM); add it to build-android.sh and here if asked.
+        ndk {
+            abiFilters 'arm64-v8a', 'x86_64'
+        }
+        externalNativeBuild {
+            cmake {
+                // (Luau's C++ inside the library: no libc++_shared.so for an app to ship.)
+                arguments '-DANDROID_STL=c++_static'
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}
+
+dependencies {
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+}

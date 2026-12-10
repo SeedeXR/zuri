@@ -1,0 +1,16 @@
+// Zuri for Android: the library (zuri) over the runtime's C ABI. Its runtime archives are built
+// by scripts/build-android.sh (not committed); its tests run on an emulator in CI.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = 'zuri-android'
+include ':zuri'

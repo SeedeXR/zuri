@@ -5,6 +5,31 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-10 18:42:18 - Session 5 (continued): mobile wrappers, stage 2 of 4 (Android), written
+
+**Done.** `integrations/android`: a Gradle library over the C ABI: a C JNI shim (`zuri_jni.c`:
+handles as longs, strings as UTF-8 byte arrays), Java `ZuriFile`, `ZuriInstance`, `ZuriImages`
+(BitmapFactory, straight), `ZuriView` (Choreographer while seen, a Bitmap of the CPU's render,
+touch and hover). `scripts/build-android.sh` (the NDK the library pins), `scripts/verify-android.sh`
+(the shim and Java layer on the host's JVM), `host-test/HostTest.java`, `src/androidTest`
+(images, the view), CI job `android` (emulator API 34). README on the docs site (`android.html`).
+Java rather than Kotlin: testable here, no Kotlin toolchain; Kotlin uses it as it is.
+
+**Verified.** `verify-android.sh` here (macOS, JDK 25): 25 checks. Mutations, each failed: the
+fit ignored by the shim; the old 32-bit size check (SIGSEGV). `verify.sh`. **Not verified: the
+Gradle build, CMake, `ZuriImages`, `ZuriView` and the instrumented tests: no SDK here (the owner's
+choice); CI's first run is their first build.**
+
+**Reviews.** Code review (7 important): `setImage` sizes wrapping (a read past the array); events
+not polled without a listener; the test's instance on two threads; two NDKs; frames in the
+background; a press jumping fingers; `android.useAndroidX`: all fixed. Ponytail: the bitmap's
+bytes copied as they are, one names helper, `Consumer`, no `performClick` override, no plugin
+portal: done; fixtures shared with the Swift package: declined (each package its own copy).
+
+**Next.** Push after stage 1's CI; fix what CI's Android run finds; then stage 3, Flutter.
+
+---
+
 ## 2026-12-10 18:27:17 - Session 5 (continued): mobile wrappers, stage 1 of 4 (Swift: iOS and macOS)
 
 **The owner's order (2026-12-10):** mobile wrappers, then the importers. Android, Flutter and React
