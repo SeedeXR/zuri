@@ -174,6 +174,10 @@ What is imported:
   that brightness as its opacity (Rec. 709 weights, as lottie-web's SVG filter), where
   the layer draws one thing with one paint (or the matte is white or black). By how dark
   it is (inverted luma): of white, all but the outline; of black, no matte.
+- A matte's own opacity, where still, times its Fill's: what it cuts shows at it inside
+  the matte (times its brightness, by brightness), where the layer draws one thing with
+  one paint; outside a matte that is nothing, there is no matte. Over a layer that draws
+  more, or outside the matte, it cuts as if whole, which is said.
 - A precomposition's time: where it starts, how fast it goes (time stretch), and a time
   remap, forwards, backwards and standing still (an eased remap goes in twelve straight
   pieces from key to key); the keys in it are moved to where they
@@ -191,7 +195,8 @@ What is not imported: the command says which of these a file has ("not imported:
   layers, auto-orient, 3D layers (the turn about z is kept).
 - Track mattes by brightness of a gradient or a keyed color, a gray one over a layer that
   draws more than one thing (Zuri's opacity is each thing's, not the layer's as one), and
-  inverted ones of a gray between white and black; what is outside a matte that has masks; and mattes that are
+  inverted ones of a gray between white and black; a matte's keyed opacity (it cuts as
+  if whole); what is outside a matte that has masks; and mattes that are
   neither a solid nor one filled shape (a stroke, several shapes, a precomposition): what
   they cut is drawn whole. A matte's stroke about its fill (it cuts by the fill). A mask's opacity, feather and expansion; masks that lighten or darken.
 - Skew; a motion path's curve (the way from key to key is straight).

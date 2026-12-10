@@ -4820,6 +4820,32 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
         ]),
     );
     assert_eq!((pixel(&render(&source, 200, 200, 0.0), 200, 100, 60)[3], notes.len()), (255, 1));
+    // A matte's own opacity (written either way), or its Fill's: half of it, half of its
+    // layer shows inside it (by brightness, half of green's); outside a matte at half, no
+    // one Clip is: it cuts as if whole, which is said; at none, there is no matte; keyed, it
+    // cuts as if whole, which is said.
+    let faded = |opacity: Value| {
+        let mut matte = square([100.0, 60.0], GREEN);
+        matte["ks"]["o"] = opacity;
+        matte
+    };
+    assert_eq!(alpha(faded(v(50)), 1), (128, 0, 0));
+    assert_eq!(alpha(faded(v(50)), 3), ((0.7152f64 * 0.5 * 255.0).round() as u8, 0, 0));
+    assert_eq!(alpha(faded(json!({ "a": 0, "k": [50] })), 1), (128, 0, 0));
+    assert_eq!(alpha(layer([100.0, 60.0], json!([rect([0.0, 0.0], 20.0), { "ty": "fl", "c": v(GREEN), "o": v(50) }])), 1), (128, 0, 0));
+    assert_eq!(alpha(faded(v(50)), 2), (0, 255, 1));
+    assert_eq!(alpha(faded(v(0)), 2), (255, 255, 0));
+    // (A matte at half over a layer that draws two things cuts as if whole, said: red in the
+    // square, nothing outside it.)
+    let two = with(
+        with(layer([100.0, 60.0], json!([rect([0.0, 0.0], 200.0), fill([1.0, 0.0, 0.0]), rect([0.0, 0.0], 10.0), fill([0.0, 0.0, 1.0])])), "tt", json!(1)),
+        "tp",
+        json!(7),
+    );
+    let (source, notes) = imported("luma.json", json!([]), json!([two, with(with(faded(v(50)), "td", json!(1)), "ind", json!(7))]));
+    let px = render(&source, 200, 200, 0.0);
+    assert_eq!((pixel(&px, 200, 95, 60)[3], pixel(&px, 200, 30, 60)[3], notes.len()), (255, 0, 1));
+    assert_eq!(alpha(faded(keyed((0.0, json!([0])), (30.0, json!([100])), None)), 1), (255, 0, 1));
     // (A white solid is a matte by brightness too, whole.)
     assert_eq!(matted(json!([with(solid("#ffffff", json!([mask("a", small.clone())])), "td", json!(1)), whole(3)])).1, 0);
     // (Outside two bars that cross, filled the usual way, is outside both: not the middle

@@ -383,9 +383,10 @@ type Time = [Pace];
 
 /// What a layer is cut to: Shapes by name, each with whether its rule is even-odd.
 type Cuts = Vec<(String, bool)>;
-/// A matte's outline, and how bright it is all over where it is one still, opaque color (what
-/// a matte by brightness shows its layer by).
-type Matte = (Cuts, Option<f64>);
+/// A matte's outline; how bright it is all over where it is one still color (what a matte by
+/// brightness shows its layer by); and how opaque it is, its layer's opacity times its Fill's
+/// (0 to 1).
+type Matte = (Cuts, Option<f64>, f64);
 
 /// A Clip to a cut; `invert`: to all but it.
 fn clip((source, evenodd): &(String, bool), invert: bool) -> J {
@@ -1036,8 +1037,8 @@ impl Lottie<'_> {
     // (a rig of one keyed null and thirty layers has its keys thirty times), because the
     // children keep their own places in the order of the layers. Children that are next
     // to each other in that order could share one. A matte cuts as its outline, at any
-    // time: its own opacity, and when it comes in and goes, are not looked at. Its
-    // paints, and their Tracks, are written though they are never seen.
+    // time: when it comes in and goes is not looked at, nor its opacity where keyed (said;
+    // a still one is). Its paints, and their Tracks, are written though they are never seen.
     fn layer(
         &mut self,
         layers: &[J],
@@ -1192,14 +1193,14 @@ impl Lottie<'_> {
         if matte {
             let mut shapes = Vec::new();
             painted(&mut content, &mut shapes);
-            // (Its Fill's rule; and how bright it is where its color is still and opaque: a Fill
-            // is named where its color or opacity is keyed, and a gradient's has no color.
+            // (Its Fill's rule; and, where its color is still, how bright it is and how opaque: a
+            // Fill is named where its color or opacity is keyed, and a gradient's has no color.
             // Rec. 709's weights on the color as written: SVG's luminanceToAlpha, by which
             // lottie-web draws a matte by brightness.)
             let bright = |fill: &J| {
                 let argb = fill["color"].as_str().filter(|_| fill.get("name").is_none()).and_then(zuri_core::json::parse_color)?;
                 let channel = |shift: u32| f64::from(argb >> shift & 255) / 255.0;
-                (argb >> 24 == 255).then(|| 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0))
+                Some((0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0), channel(24)))
             };
             let fill = |shape: &Obj| {
                 shape["children"].as_array().and_then(|c| c.iter().find(|c| c["type"] == "Fill")).map(|fill| (fill["fillRule"] == "evenodd", bright(fill)))
@@ -1214,7 +1215,15 @@ impl Lottie<'_> {
             }
             shape.insert("opacity".into(), json!(0));
             cuts.insert(0, (self.name(shape, "matte"), evenodd));
-            outline = Some((cuts, lit));
+            // (Its layer's opacity, still, times its Fill's; a keyed one taken as whole, said.)
+            let fade = &layer["ks"]["o"];
+            let opacity = if frames(fade).is_empty() {
+                nums(&fade["k"]).first().map_or(1.0, |o| o.clamp(0.0, 100.0) / 100.0)
+            } else {
+                self.notes.insert("a matte's keyed opacity (it cuts as if whole)");
+                1.0
+            };
+            outline = Some((cuts, lit.map(|l| l.0), opacity * lit.map_or(1.0, |l| l.1)));
         }
         let mut nodes = self.transform(&layer["ks"], hint, true, time, content);
         // A parent hands on its transform and not its opacity. (Not more of them than there are layers: a ring of parents ends.)
@@ -1236,16 +1245,27 @@ impl Lottie<'_> {
         let tt = layer["tt"].as_i64().unwrap_or(0);
         let by = layer["tp"].as_i64().and_then(|ind| layers.iter().position(|l| l["ind"].as_i64() == Some(ind))).or(i.checked_sub(1));
         let matted = by.and_then(|by| made[by].1.as_ref());
-        let black = matted.and_then(|m| m.1).is_some_and(|lit| lit <= 0.001);
-        if tt != 0 && !matte && !(tt == 4 && black) {
-            // (Inside it or outside it, and how much of the layer shows there; None: not taken.)
-            let how = match (tt, matted.and_then(|m| m.1)) {
-                (1, _) => Some((false, 1.0)),
-                (2, _) => Some((true, 1.0)),
-                (3, Some(lit)) if lit >= 0.999 || lit <= 0.001 || draws(&nodes) == 1 => Some((false, lit)),
-                (4, Some(lit)) if lit >= 0.999 => Some((true, 1.0)),
+        // (How strong the matte is inside: its opacity, and its brightness where it goes by that.)
+        let strength = matted.and_then(|m| if tt >= 3 { m.1.map(|lit| lit * m.2) } else { Some(m.2) });
+        let none = strength.is_some_and(|s| s <= 0.001);
+        if tt != 0 && !matte && !((tt == 2 || tt == 4) && none) {
+            // (Inside it or outside it, and how much of the layer shows there; None: not taken.
+            // Outside one is a Clip where it is whole, as there it shows nothing, and none at all
+            // where it is nothing, above. A strength between that cannot be the layer's
+            // opacity (over several things; or outside a matte, which is no one Clip) cuts as
+            // if whole, which is said; by brightness outside, only a white one is taken.)
+            let between = strength.is_some_and(|s| s < 0.999);
+            let lit = matted.and_then(|m| m.1);
+            let how = match (tt, strength) {
+                (1 | 3, Some(s)) if !between || s <= 0.001 || draws(&nodes) == 1 => Some((false, s)),
+                (1 | 3, Some(_)) => Some((false, 1.0)),
+                (2, Some(_)) => Some((true, 1.0)),
+                (4, Some(_)) if lit.is_some_and(|l| l >= 0.999) => Some((true, 1.0)),
                 _ => None,
             };
+            if how.is_some_and(|(_, shows)| shows >= 0.999) && between && !(tt == 4 && strength.is_some_and(|s| s <= 0.001)) {
+                self.notes.insert("a matte's opacity, or its brightness, over a layer that draws more than one thing or outside it (it cuts as if whole)");
+            }
             match how.zip(matted.map(|m| &m.0)).filter(|((invert, _), cuts)| !invert || cuts.len() == 1) {
                 Some(((invert, shows), cuts)) => {
                     let mut cut = json!({ "type": "Node", "children": cuts.iter().map(|cut| clip(cut, invert)).chain(nodes).collect::<Vec<J>>() });

@@ -5,6 +5,27 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 02:05:02 - Session 5 (continued): Lottie: a matte's own opacity
+
+**Done.** `lottie.rs`: a matte's strength is its layer's still opacity (read by `nums`, either
+form) times its Fill's alpha, times its brightness by brightness (`Matte`'s third field). Inside:
+the layer shows at it where it draws one thing (`draws`); over more, or outside a matte, it cuts
+as if whole, said (the clip as before, not the layer drawn whole); outside a matte of nothing, no
+matte. A keyed matte opacity: as if whole, said. Docs and todo.
+
+**Verified.** The matte test: half opacity 128 inside; by brightness half of green's; `k: [50]`;
+a Fill at half; outside one at half (0, 255, said); at none, no matte; keyed (said); a matte at
+half over two things clipped whole, said. Mutations, each failed: the opacity ignored; the
+fallback dropped. `verify.sh`.
+
+**Reviews.** Code review (3 important): partial strength over several things drew the layer
+whole (a regression: now the clip at full, said); `k: [50]` read as whole; a Fill's alpha refused
+by brightness and a layer's multiplied (now both multiply). Ponytail: one branch, `nums`: done.
+The order of lottie-web's luminance filter and a layer's opacity was not checked against
+lottie-web: the importer's comparison by hand is the way, as for the rest.
+
+---
+
 ## 2026-12-11 01:32:54 - Session 5 (continued): importers begun: Lottie luma mattes of one still color
 
 **The owner's order:** mobile wrappers (done), then the importers. First, Lottie's luma track
