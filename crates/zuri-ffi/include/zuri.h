@@ -62,6 +62,15 @@ typedef struct ZuriShaderRequest {
     float time;         /* seconds since the instance started */
 } ZuriShaderRequest;
 
+/* A 3D Model the host draws on the GPU (see zuri_instance_set_models_drawn). */
+typedef struct ZuriModelRequest {
+    uint32_t key;       /* the recorded frame's image of no pixels has key + 1 as its third word */
+    uint32_t width;     /* its texture: twice the model's box, supersampled as the CPU draws it */
+    uint32_t height;
+    uint32_t texture;   /* the image asset it is painted with (zuri_file_image_pixels), or UINT32_MAX */
+    uint32_t corners;   /* how many corners zuri_instance_model_corners gives, 12 floats each */
+} ZuriModelRequest;
+
 /* ---- memory, version, errors ---- */
 uint32_t zuri_abi_version(void);
 uint8_t *zuri_alloc(size_t len);              /* zeroed, 8-byte aligned */
@@ -314,6 +323,22 @@ bool zuri_instance_set_shader_texture(ZuriInstance *inst, uint32_t paint, uint32
  * that paint (zuri_instance_record); a render paints the paint's own color. False for a NULL instance or a
  * size of 0. Not in a build without the stream (the lite wasm). */
 bool zuri_instance_set_shader_drawn(ZuriInstance *inst, uint32_t paint, uint32_t width, uint32_t height);
+/* 3D Models drawn on the GPU by the host's compositor: a recorded frame has each as an image of
+ * no pixels (its third word a request's key + 1, as a shader paint's) and a request of its
+ * triangles, three RGBA texels a corner (clip position, x and y across its box, 1 at the top, w
+ * its depth; lit color, straight; texture coordinates), drawn into a texture of the request's
+ * size with a depth buffer, premultiplied, painted with its texture's pixels (decoded, mixed from
+ * the four nearest, repeating) times the color. One whose texture, or its corners' texture (1024
+ * texels a row), would pass 4096 texels a side is drawn on the CPU, in the stream as pixels. A
+ * render draws them on the CPU either way, and leaves the record's requests and corners as they
+ * were. Not in a build without the stream (the lite wasm). */
+bool zuri_instance_set_models_drawn(ZuriInstance *inst, bool on);
+uint32_t zuri_instance_model_request_count(const ZuriInstance *inst);
+bool zuri_instance_model_request(const ZuriInstance *inst, uint32_t index, ZuriModelRequest *out);
+const float *zuri_instance_model_corners(const ZuriInstance *inst, uint32_t index);
+/* A decoded image's pixels (premultiplied RGBA8), as zuri_file_set_image gave them: the file's
+ * until that image is set again; NULL for one not decoded. */
+const uint8_t *zuri_file_image_pixels(const ZuriFile *file, uint32_t id, uint32_t *out_width, uint32_t *out_height);
 
 /* ---- editor helpers ---- */
 uint32_t zuri_instance_hit_test(const ZuriInstance *inst, float x, float y);

@@ -943,6 +943,68 @@ pub unsafe extern "C" fn zuri_instance_set_shader_drawn(inst: *mut ZuriInstance,
     guard(false, || inst.as_mut().is_some_and(|i| i.inst.set_shader_drawn(paint, width, height)))
 }
 
+/// `ZuriModelRequest` in zuri.h: a 3D Model the host draws on the GPU.
+#[cfg(feature = "stream")]
+#[repr(C)]
+pub struct ZuriModelRequest {
+    pub key: u32,
+    pub width: u32,
+    pub height: u32,
+    pub texture: u32,
+    pub corners: u32,
+}
+
+/// Draw 3D Models on the GPU, the host's compositor of the stream (`Instance::set_models_drawn`).
+/// False for a NULL instance.
+#[cfg(feature = "stream")]
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_set_models_drawn(inst: *mut ZuriInstance, on: bool) -> bool {
+    guard(false, || inst.as_mut().map(|i| i.inst.set_models_drawn(on)).is_some())
+}
+
+#[cfg(feature = "stream")]
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_model_request_count(inst: *const ZuriInstance) -> u32 {
+    inst.as_ref().map_or(0, |i| i.inst.model_requests().len() as u32)
+}
+
+#[cfg(feature = "stream")]
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_model_request(inst: *const ZuriInstance, index: u32, out: *mut ZuriModelRequest) -> bool {
+    let request = inst.as_ref().and_then(|i| i.inst.model_requests().get(index as usize));
+    put(request.map(|r| ZuriModelRequest { key: r.key, width: r.width, height: r.height, texture: r.texture, corners: (r.corners.len() / 12) as u32 }), out)
+}
+
+/// The request's corners: `corners * 12` floats, owned by the instance until it records again.
+/// NULL for none.
+#[cfg(feature = "stream")]
+#[no_mangle]
+pub unsafe extern "C" fn zuri_instance_model_corners(inst: *const ZuriInstance, index: u32) -> *const f32 {
+    inst.as_ref().and_then(|i| i.inst.model_requests().get(index as usize)).map_or(std::ptr::null(), |r| r.corners.as_ptr())
+}
+
+/// A decoded image's pixels (premultiplied RGBA8, `*out_width` x `*out_height`), as the host gave
+/// them (`zuri_file_set_image`): owned by the file until that image is set again. NULL for an
+/// image not decoded yet. (For a model's texture drawn on the GPU.)
+#[cfg(feature = "stream")]
+#[no_mangle]
+pub unsafe extern "C" fn zuri_file_image_pixels(file: *const ZuriFile, id: u32, out_width: *mut u32, out_height: *mut u32) -> *const u8 {
+    let Some(f) = file.as_ref() else { return std::ptr::null() };
+    let image = f.0.images.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned();
+    match image {
+        Some(image) => {
+            for (out, v) in [(out_width, image.w), (out_height, image.h)] {
+                if !out.is_null() {
+                    out.write(v);
+                }
+            }
+            // (The pixels live in the file's map, behind its Arc: this clone goes, they stay.)
+            image.px.as_ptr()
+        }
+        None => std::ptr::null(),
+    }
+}
+
 // ---- editor helpers ----------------------------------------------------------------
 
 /// The value `object` currently draws with for schema property `key` (number, bool, enum).

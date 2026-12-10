@@ -160,6 +160,20 @@ enum Player {
     Machine { idx: usize, layers: Vec<LayerRt> },
 }
 
+/// A 3D Model a host draws on the GPU (see `Instance::set_models_drawn`): its texture of
+/// `width` x `height` (twice its box, supersampled as the CPU's), its triangles as `corners`
+/// (`model::Projected::corners`), painted with the decoded image of asset `texture` (none:
+/// `u32::MAX`). The frame's stream has it as an image of no pixels whose third word is `key + 1`,
+/// as a shader paint's: the host's texture of that key fills it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelRequest {
+    pub key: u32,
+    pub width: u32,
+    pub height: u32,
+    pub texture: u32,
+    pub corners: Vec<f32>,
+}
+
 /// What a host must render for a `ShaderPaint` (see `Instance::shader_requests`).
 /// This layout is the C ABI's `ZuriShaderRequest` (zuri-ffi/include/zuri.h): keep the
 /// field order and types identical to the header.
@@ -398,6 +412,9 @@ pub struct Instance {
     image_gen: u32,
     pub(crate) textures: Ids<Arc<Image>>,
     pub(crate) requests: Vec<ShaderRequest>,
+    /// Models drawn on the GPU when a stream is recorded, and those the last record had.
+    pub(crate) models_drawn: bool,
+    pub(crate) model_requests: Vec<ModelRequest>,
     /// A ShaderPaint here or in what is nested, as of the last advance.
     has_shader: bool,
     /// The node that has the keyboard's focus.
@@ -549,6 +566,8 @@ impl Instance {
             image_gen: 0,
             textures: Ids::new(),
             requests: Vec::new(),
+            models_drawn: false,
+            model_requests: Vec::new(),
             has_shader: false,
             focused: None,
             pads: Vec::new(),
@@ -5239,7 +5258,25 @@ impl Instance {
     /// the frame; `view` as `render`'s.
     pub fn render_with(&mut self, r: &mut impl crate::raster::Renderer, view: Mat) {
         self.requests.clear();
+        // (A record's requests, only: the corners a host holds go with its next record, not a render.)
+        if r.records() {
+            self.model_requests.clear();
+        }
         self.draw(r, view, 1.0);
+    }
+
+    /// Say the host draws 3D Models on the GPU (its compositor of the frame's stream): a recorded
+    /// frame has each as an image of no pixels, and a request of its triangles
+    /// (`model_requests`). Off: in the stream as the CPU draws it. A render draws on the CPU
+    /// either way. (A build without `model3d`, the lite, draws them on the CPU always.)
+    pub fn set_models_drawn(&mut self, on: bool) {
+        self.models_drawn = on;
+        self.dirty = true;
+    }
+
+    /// The Models the last record has drawn on the GPU (see `set_models_drawn`).
+    pub fn model_requests(&self) -> &[ModelRequest] {
+        &self.model_requests
     }
 
     /// Shader paints seen by the last `render`, with the pixel size each needs. The host

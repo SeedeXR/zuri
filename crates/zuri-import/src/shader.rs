@@ -67,14 +67,24 @@ pub struct Compositor {
 }
 
 pub fn compositor_shaders() -> Result<Compositor> {
-    let source = include_str!("compositor.wgsl");
+    shaders(include_str!("compositor.wgsl"), "the compositor")
+}
+
+/// The 3D model's shader (`model.wgsl`: draws a Model's triangles on the GPU, `model.rs`'s
+/// corners), as each host takes it, as the compositor's.
+pub fn model_shaders() -> Result<Compositor> {
+    shaders(include_str!("model.wgsl"), "the model shader")
+}
+
+/// A module of a vertex stage `vs` and a fragment stage `fs`, for each host.
+fn shaders(source: &str, what: &str) -> Result<Compositor> {
     let module = naga::front::wgsl::parse_str(source).map_err(|e| Error(e.emit_to_string(source)))?;
     let info = Validator::new(ValidationFlags::all(), Capabilities::empty()).validate(&module).map_err(|e| Error(e.emit_to_string(source)))?;
-    let glsl = |stage, entry| to_glsl(&module, &info, stage, entry).map_err(|e| Error(format!("the compositor {e}")));
+    let glsl = |stage, entry| to_glsl(&module, &info, stage, entry).map_err(|e| Error(format!("{what} {e}")));
     let mut hlsl = String::new();
     hlsl::Writer::new(&mut hlsl, &hlsl::Options::default(), &hlsl::PipelineOptions { entry_point: None })
         .write(&module, &info, None)
-        .map_err(|e| Error(format!("the compositor cannot be translated to HLSL: {e}")))?;
+        .map_err(|e| Error(format!("{what} cannot be translated to HLSL: {e}")))?;
     Ok(Compositor { glsl_vertex: glsl(naga::ShaderStage::Vertex, "vs")?, glsl_fragment: glsl(naga::ShaderStage::Fragment, "fs")?, hlsl })
 }
 

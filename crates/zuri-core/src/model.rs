@@ -259,51 +259,8 @@ pub struct Rendered {
 #[allow(clippy::too_many_arguments)]
 pub fn render(mesh: &Mesh, rot: [f32; 3], fov: f32, vw: f32, vh: f32, m: &Mat, scissor: [i32; 4], texture: Option<&crate::file::Image>) -> Option<Rendered> {
     const SS: i32 = 2;
-    let half_fov = (fov.clamp(1.0, 170.0) * 0.5).to_radians();
-    let (sin, cos) = crate::geom::sin_cos(half_fov);
-    let (focal, dist) = (cos / sin, 1.0 / sin);
-    let half = vw.min(vh) * 0.5;
-    if half <= 0.0 || !half.is_finite() || mesh.idx.is_empty() {
-        return None;
-    }
-    let [(sx, cx), (sy, cy), (sz, cz)] = rot.map(|d| crate::geom::sin_cos(d.to_radians()));
-    // Roll, then pitch, then yaw.
-    let rotate = |v: [f32; 3]| {
-        let (x, y) = (v[0] * cz - v[1] * sz, v[0] * sz + v[1] * cz);
-        let (y, z) = (y * cx - v[2] * sx, y * sx + v[2] * cx);
-        [x * cy + z * sy, y, -x * sy + z * cy]
-    };
-    const LIGHT: [f32; 3] = [-0.37, 0.56, 0.74];
-    // Per vertex: device x, y, depth, lit premultiplied-ready color.
-    let verts: Vec<([f32; 3], [f32; 4])> = mesh
-        .pos
-        .iter()
-        .zip(&mesh.nrm)
-        .zip(&mesh.col)
-        .map(|((pos, nrm), col)| {
-            let (v, n) = (rotate(*pos), rotate(*nrm));
-            // (A vertex at or behind the camera: none, and its triangles are left out below.)
-            let depth = if dist - v[2] > 1e-3 { dist - v[2] } else { f32::NAN };
-            let dev = m.apply(P { x: focal * v[0] / depth * half, y: -focal * v[1] / depth * half });
-            let light = 0.32 + 0.78 * (n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]).max(0.0);
-            let ch = |c: u8| (c as f32 * light).min(255.0);
-            ([dev.x, dev.y, depth], [ch(col[0]), ch(col[1]), ch(col[2]), col[3] as f32])
-        })
-        .collect();
-
-    let (mut bx0, mut by0, mut bx1, mut by1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for (v, _) in &verts {
-        (bx0, by0, bx1, by1) = (bx0.min(v[0]), by0.min(v[1]), bx1.max(v[0]), by1.max(v[1]));
-    }
-    if !(bx0.is_finite() && by0.is_finite() && bx1.is_finite() && by1.is_finite()) {
-        return None;
-    }
-    let (x0, y0) = ((bx0.floor() as i32).max(scissor[0]), (by0.floor() as i32).max(scissor[1]));
-    let (x1, y1) = ((bx1.ceil() as i32).min(scissor[2]), (by1.ceil() as i32).min(scissor[3]));
-    if x0 >= x1 || y0 >= y1 {
-        return None;
-    }
-    let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
+    let Projected { x: x0, y: y0, w, h, verts, .. } = project(mesh, rot, fov, vw, vh, m, scissor)?;
+    let (w, h) = (w as usize, h as usize);
     let (sw, sh) = (w * SS as usize, h * SS as usize);
     let mut color = vec![[0u8; 4]; sw * sh];
     let mut zbuf = vec![f32::MAX; sw * sh];
@@ -379,7 +336,6 @@ pub fn render(mesh: &Mesh, rot: [f32; 3], fov: f32, vw: f32, vh: f32, m: &Mat, s
             }
         }
     }
-
     // Box-filter down to device resolution, premultiplying as we go.
     let mut px = vec![0u8; w * h * 4];
     for y in 0..h {
@@ -395,6 +351,97 @@ pub fn render(mesh: &Mesh, rot: [f32; 3], fov: f32, vw: f32, vh: f32, m: &Mat, s
         }
     }
     Some(Rendered { x: x0, y: y0, w: w as u32, h: h as u32, px })
+}
+
+/// The most texels a side a GPU is asked for, for a model's texture or its corners' (1024 texels
+/// a row): past it the CPU draws the model, as it does where models are not drawn on the GPU.
+pub const GPU_MOST: u32 = 4096;
+
+/// A model placed for the frame: its box in device pixels (whole pixels, within the scissor), the
+/// camera's distance from its middle, and each vertex as the rasterizers take it: device x, y and
+/// depth from the camera (none at or behind it), and its lit color (straight, 0 to 255).
+pub struct Projected {
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+    pub dist: f32,
+    pub verts: Vec<([f32; 3], [f32; 4])>,
+}
+
+/// `render`'s placing: `rot` pitch / yaw / roll in degrees, `m` node space to device pixels, within
+/// `scissor`. None where nothing of it is in sight.
+pub fn project(mesh: &Mesh, rot: [f32; 3], fov: f32, vw: f32, vh: f32, m: &Mat, scissor: [i32; 4]) -> Option<Projected> {
+    let half_fov = (fov.clamp(1.0, 170.0) * 0.5).to_radians();
+    let (sin, cos) = crate::geom::sin_cos(half_fov);
+    let (focal, dist) = (cos / sin, 1.0 / sin);
+    let half = vw.min(vh) * 0.5;
+    if half <= 0.0 || !half.is_finite() || mesh.idx.is_empty() {
+        return None;
+    }
+    let [(sx, cx), (sy, cy), (sz, cz)] = rot.map(|d| crate::geom::sin_cos(d.to_radians()));
+    // Roll, then pitch, then yaw.
+    let rotate = |v: [f32; 3]| {
+        let (x, y) = (v[0] * cz - v[1] * sz, v[0] * sz + v[1] * cz);
+        let (y, z) = (y * cx - v[2] * sx, y * sx + v[2] * cx);
+        [x * cy + z * sy, y, -x * sy + z * cy]
+    };
+    const LIGHT: [f32; 3] = [-0.37, 0.56, 0.74];
+    // Per vertex: device x, y, depth, lit premultiplied-ready color.
+    let verts: Vec<([f32; 3], [f32; 4])> = mesh
+        .pos
+        .iter()
+        .zip(&mesh.nrm)
+        .zip(&mesh.col)
+        .map(|((pos, nrm), col)| {
+            let (v, n) = (rotate(*pos), rotate(*nrm));
+            // (A vertex at or behind the camera: none, and its triangles are left out below.)
+            let depth = if dist - v[2] > 1e-3 { dist - v[2] } else { f32::NAN };
+            let dev = m.apply(P { x: focal * v[0] / depth * half, y: -focal * v[1] / depth * half });
+            let light = 0.32 + 0.78 * (n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]).max(0.0);
+            let ch = |c: u8| (c as f32 * light).min(255.0);
+            ([dev.x, dev.y, depth], [ch(col[0]), ch(col[1]), ch(col[2]), col[3] as f32])
+        })
+        .collect();
+
+    let (mut bx0, mut by0, mut bx1, mut by1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for (v, _) in &verts {
+        (bx0, by0, bx1, by1) = (bx0.min(v[0]), by0.min(v[1]), bx1.max(v[0]), by1.max(v[1]));
+    }
+    if !(bx0.is_finite() && by0.is_finite() && bx1.is_finite() && by1.is_finite()) {
+        return None;
+    }
+    let (x0, y0) = ((bx0.floor() as i32).max(scissor[0]), (by0.floor() as i32).max(scissor[1]));
+    let (x1, y1) = ((bx1.ceil() as i32).min(scissor[2]), (by1.ceil() as i32).min(scissor[3]));
+    if x0 >= x1 || y0 >= y1 {
+        return None;
+    }
+    Some(Projected { x: x0, y: y0, w: (x1 - x0) as u32, h: (y1 - y0) as u32, dist, verts })
+}
+
+impl Projected {
+    /// Its triangles for a GPU, each corner on its own, three RGBA texels a corner: its clip
+    /// position (x and y across its box, 1 at the top; z its depth over the far bound; w its
+    /// depth, so that what is between corners is mixed as the CPU mixes a texture's place), its
+    /// lit color (straight, 0 to 1), its texture coordinates. Triangles with a corner at or
+    /// behind the camera are left out, as the CPU leaves them out.
+    pub fn corners(&self, mesh: &Mesh) -> Vec<f32> {
+        let far = self.dist + 2.0;
+        let (x0, y0, w, h) = (self.x as f32, self.y as f32, self.w as f32, self.h as f32);
+        let mut out = Vec::with_capacity(mesh.idx.len() * 12);
+        for tri in mesh.idx.as_chunks::<3>().0 {
+            if tri.iter().any(|i| self.verts[*i as usize].0[2].is_nan()) {
+                continue;
+            }
+            for i in tri {
+                let ([x, y, d], c) = self.verts[*i as usize];
+                let uv = mesh.uv.get(*i as usize).copied().unwrap_or([0.0; 2]);
+                let (nx, ny) = ((x - x0) / w * 2.0 - 1.0, 1.0 - (y - y0) / h * 2.0);
+                out.extend_from_slice(&[nx * d, ny * d, d / far * d, d, c[0] / 255.0, c[1] / 255.0, c[2] / 255.0, c[3] / 255.0, uv[0], uv[1], 0.0, 0.0]);
+            }
+        }
+        out
+    }
 }
 
 #[cfg(test)]

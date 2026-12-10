@@ -34,6 +34,12 @@ Pipeline for one paint of one shape:
 
 3D `Model` nodes are rasterized by `model.rs` (perspective projection, z-buffer,
 per-vertex lighting, 2x2 supersampling) into a temporary image that is composited at step 7.
+For a host whose compositor draws the frame's stream, a Model can be drawn on the GPU instead
+(`Instance::set_models_drawn`, `zuri_instance_set_models_drawn`): the CPU still places and lights
+its vertices (`model::project`, the same for both), and the stream has an image of no pixels,
+twice the model's box, keyed as a request of its triangles (`Projected::corners`), which the host
+draws with `model.wgsl` into a texture with a depth buffer. The plan, and which hosts do so yet:
+`memory/gpu_models.md`.
 
 ## Measured cost
 

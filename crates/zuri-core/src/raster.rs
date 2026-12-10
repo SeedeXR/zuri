@@ -42,6 +42,11 @@ pub trait Renderer {
     /// Paint the interior of `cs` (see `Raster::fill`).
     #[allow(clippy::too_many_arguments)]
     fn fill(&mut self, cs: &[Contour], rule: u32, paint: &Paint, opacity: f32, blend: u32, feather: f32, inner: Option<P>);
+    /// Whether it records a stream for a host's compositor (which can draw a 3D model on the GPU),
+    /// rather than drawing pixels.
+    fn records(&self) -> bool {
+        false
+    }
 }
 
 /// A `Raster` drawing into `px`, which it was begun for (`Cpu::new`).
@@ -292,6 +297,9 @@ impl<'a> Recorder<'a> {
 }
 
 impl Renderer for Recorder<'_> {
+    fn records(&self) -> bool {
+        true
+    }
     fn scissor(&self) -> [i32; 4] {
         self.raster.scissor()
     }

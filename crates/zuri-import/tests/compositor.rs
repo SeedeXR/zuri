@@ -75,3 +75,13 @@ fn unreals_compositor_is_the_wgsl_translated() {
         &format!("// Generated from crates/zuri-import/src/compositor.wgsl by naga: do not edit (`ZURI_BLESS=1 cargo test -p zuri-import --test compositor` writes it).\n#include \"/Engine/Public/Platform.ush\"\n\n{usf}"),
     );
 }
+
+/// The 3D model's shader (`src/model.wgsl`) is valid and translates for every host: a vertex and
+/// a fragment stage of GLSL ES 3.00, and HLSL with both. (Each host's file of it is generated
+/// and checked where that host draws models on the GPU.)
+#[test]
+fn the_model_shader_translates_for_every_host() {
+    let model = zuri_import::model_shaders().unwrap();
+    assert!(model.glsl_vertex.contains("gl_VertexID") && model.glsl_fragment.contains("texelFetch"), "{}", model.glsl_vertex);
+    assert!(model.hlsl.contains(" vs(") && model.hlsl.contains(" fs("), "{}", model.hlsl);
+}

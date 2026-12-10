@@ -5,7 +5,7 @@
 
 use crate::file::{Artboard, Image};
 use crate::geom::{self, bounds, pt, Cap, Contour, Join, Mat};
-use crate::instance::{Instance, ShaderRequest};
+use crate::instance::{Instance, ModelRequest, ShaderRequest};
 use crate::model;
 use crate::raster::{Paint, Renderer};
 use crate::schema::{self, p, t};
@@ -364,7 +364,33 @@ impl Instance {
                     let mesh = posed.as_ref().unwrap_or(mesh);
                     #[cfg(not(feature = "model3d"))]
                     let texture: Option<std::sync::Arc<crate::file::Image>> = None;
-                    if let Some(out) = model::render(mesh, rot, self.f(n, p::FOV), w, h, &m, r.scissor(), texture.as_deref()) {
+                    // (On the GPU, where the host's compositor draws it: its box, an image of no
+                    // pixels of twice its size that the host's texture fills, and its triangles;
+                    // within what a GPU is asked to hold, `model::GPU_MOST`, or on the CPU.)
+                    let gpu = cfg!(feature = "model3d") && self.models_drawn && r.records();
+                    let fits = |at: &model::Projected, corners: &Vec<f32>| {
+                        at.w * 2 <= model::GPU_MOST && at.h * 2 <= model::GPU_MOST && corners.len() / 4 <= 1024 * model::GPU_MOST as usize
+                    };
+                    let on_gpu = gpu.then(|| model::project(mesh, rot, self.f(n, p::FOV), w, h, &m, r.scissor())).flatten().map(|at| {
+                        let corners = at.corners(mesh);
+                        (at, corners)
+                    });
+                    if let Some((at, corners)) = on_gpu.filter(|(at, corners)| fits(at, corners)) {
+                        let key = 0x8000_0000 | self.model_requests.len() as u32;
+                        let (x0, y0, x1, y1) = (at.x as f32, at.y as f32, (at.x + at.w as i32) as f32, (at.y + at.h as i32) as f32);
+                        let cs = [Contour { pts: vec![pt(x0, y0), pt(x1, y0), pt(x1, y1), pt(x0, y1)], closed: true }];
+                        let inv = Mat { a: 2.0, d: 2.0, tx: -2.0 * x0, ty: -2.0 * y0, ..Mat::IDENTITY };
+                        let painted = texture.is_some() && mesh.uv.len() == mesh.pos.len();
+                        let (tw, th) = (at.w * 2, at.h * 2);
+                        self.model_requests.push(ModelRequest {
+                            key,
+                            width: tw,
+                            height: th,
+                            texture: if painted { self.u(n, p::TEXTURE) } else { crate::file::NONE },
+                            corners,
+                        });
+                        r.fill(&cs, 0, &Paint::Image { px: &[], w: tw, h: th, inv, slice: None, shader: Some((key, 0)) }, opacity, 0, 0.0, None);
+                    } else if let Some(out) = model::render(mesh, rot, self.f(n, p::FOV), w, h, &m, r.scissor(), texture.as_deref()) {
                         let (x0, y0, x1, y1) = (out.x as f32, out.y as f32, (out.x + out.w as i32) as f32, (out.y + out.h as i32) as f32);
                         let cs = [Contour { pts: vec![pt(x0, y0), pt(x1, y0), pt(x1, y1), pt(x0, y1)], closed: true }];
                         let inv = Mat { tx: -x0, ty: -y0, ..Mat::IDENTITY };
@@ -384,9 +410,14 @@ impl Instance {
                         // talks to): lend the textures down, collect the requests up.
                         // ponytail: instances of one component share a texture per ShaderPaint (the
                         // first one's size); key by instance path if they must differ.
+                        // (Models on the GPU too: the root's requests lent down, so that each key is
+                        // the frame's own.)
                         std::mem::swap(&mut child.textures, &mut self.textures);
+                        std::mem::swap(&mut child.model_requests, &mut self.model_requests);
+                        child.models_drawn = self.models_drawn;
                         child.draw(r, m.mul(&at), opacity);
                         std::mem::swap(&mut child.textures, &mut self.textures);
+                        std::mem::swap(&mut child.model_requests, &mut self.model_requests);
                         for req in child.requests.drain(..) {
                             if !self.requests.iter().any(|q| q.paint == req.paint) {
                                 self.requests.push(req);

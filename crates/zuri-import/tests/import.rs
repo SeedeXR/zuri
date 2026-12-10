@@ -316,6 +316,52 @@ fn an_fbx_blend_shape_moves_as_its_glb() {
     }
 }
 
+/// A Model drawn on the GPU (`set_models_drawn`): recorded, the frame has it as an image of no
+/// pixels of twice its box, keyed as its request; the request's corners (three texels each) are
+/// its 1,646 triangles, each corner's clip x and y within the box and z within depth's range,
+/// w its depth; and the box is where the CPU draws the model.
+#[test]
+fn a_model_drawn_on_the_gpu_is_a_request_where_the_cpu_draws_it() {
+    let source = zuri_import::import_file(&assets().join("rings.glb")).unwrap();
+    let file = File::load(&zuri_import::build(&source, &assets()).unwrap()).unwrap();
+    let mut inst = Instance::new(&file, 0).unwrap();
+    inst.advance(0.0);
+    let (w, h) = (256u32, 256u32);
+    let view = inst.fit(Fit::Contain, 0.5, 0.5, w as f32, h as f32);
+    let mut px = vec![0u8; (w * h * 4) as usize];
+    inst.render(&mut Raster::default(), &mut px, w, h, view);
+    let drawn: Vec<(u32, u32)> = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|(x, y)| px[((y * w + x) * 4 + 3) as usize] > 0).collect();
+    let across = drawn.iter().map(|p| p.0).max().unwrap() - drawn.iter().map(|p| p.0).min().unwrap() + 1;
+    let down = drawn.iter().map(|p| p.1).max().unwrap() - drawn.iter().map(|p| p.1).min().unwrap() + 1;
+
+    inst.set_models_drawn(true);
+    let (mut raster, mut stream) = (Raster::default(), raster::Stream::default());
+    inst.render_with(&mut raster::Recorder::new(&mut raster, &mut stream, w, h), view);
+    let requests = inst.model_requests();
+    assert_eq!(requests.len(), 1);
+    let request = &requests[0];
+    let image = stream.images.iter().find(|i| i.3.map(|s| s.0) == Some(request.key)).expect("an image keyed as the request");
+    assert!(image.0.is_empty() && (image.1, image.2) == (request.width, request.height));
+    assert_eq!(request.corners.len(), 1646 * 3 * 12);
+    for c in request.corners.chunks(12) {
+        let (x, y, z, d) = (c[0] / c[3], c[1] / c[3], c[2] / c[3], c[3]);
+        assert!(x.abs() <= 1.0 + 1e-4 && y.abs() <= 1.0 + 1e-4 && (0.0..1.0).contains(&z) && d > 0.0, "{c:?}");
+    }
+    // (The box holds what the CPU draws, a pixel to spare at most a side.)
+    let (bw, bh) = (request.width / 2, request.height / 2);
+    assert!(bw >= across && bw <= across + 2 && bh >= down && bh <= down + 2, "box {bw} x {bh}, drawn {across} x {down}");
+
+    // A render (a thumbnail, say) leaves the record's requests, the corners a host holds, as they were.
+    inst.render(&mut Raster::default(), &mut px, w, h, view);
+    assert_eq!(inst.model_requests().len(), 1);
+    // Past what a GPU is asked to hold (`model::GPU_MOST` a side, twice the box), the CPU draws it.
+    let big = 2500u32;
+    let view = inst.fit(Fit::Contain, 0.5, 0.5, big as f32, big as f32);
+    let mut stream = raster::Stream::default();
+    inst.render_with(&mut raster::Recorder::new(&mut raster, &mut stream, big, big), view);
+    assert!(inst.model_requests().is_empty() && stream.images.iter().any(|i| !i.0.is_empty() && i.3.is_none()), "on the CPU, its pixels in the stream");
+}
+
 #[test]
 fn imported_models_render_the_same_picture() {
     let frames: Vec<Vec<u8>> =

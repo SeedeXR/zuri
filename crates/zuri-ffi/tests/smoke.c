@@ -34,6 +34,8 @@ int main(int argc, char **argv) {
     free(bytes);
     /* Its shader assets (none): the first id past the last. */
     CHECK(zuri_file_shader_count(file) == 0 && zuri_file_shader_id(file, 0) == UINT32_MAX && zuri_file_shader_count(NULL) == 0);
+    /* An image not decoded (none here): no pixels. */
+    CHECK(zuri_file_image_pixels(file, 12345, NULL, NULL) == NULL && zuri_file_image_pixels(NULL, 0, NULL, NULL) == NULL);
     /* Which scripts run (this file has none): the three choices, and no other; a key, and no NULL. */
     static const uint8_t key[32] = {7};
     CHECK(zuri_file_set_scripts(file, ZURI_SCRIPTS_SIGNED) && zuri_file_set_scripts(file, ZURI_SCRIPTS_OFF) && !zuri_file_set_scripts(file, 3));
@@ -179,6 +181,11 @@ int main(int argc, char **argv) {
     CHECK(zuri_instance_record(inst, 0, H, 0, &stream_len) == NULL && zuri_instance_record(inst, W, H, 0, NULL) == NULL);
     /* A shader paint the host draws on the GPU: said so for a size, not for none. */
     CHECK(zuri_instance_set_shader_drawn(inst, 0, 4, 4) && !zuri_instance_set_shader_drawn(inst, 0, 0, 4) && !zuri_instance_set_shader_drawn(NULL, 0, 4, 4));
+    /* Models on the GPU (this file has none): no request, no corners. */
+    ZuriModelRequest model;
+    CHECK(zuri_instance_set_models_drawn(inst, true) && !zuri_instance_set_models_drawn(NULL, true));
+    CHECK(zuri_instance_model_request_count(inst) == 0 && !zuri_instance_model_request(inst, 0, &model) && zuri_instance_model_corners(inst, 0) == NULL);
+    CHECK(zuri_instance_set_models_drawn(inst, false));
 
     float view[6] = {2, 0, 0, 2, 0, 0}, box[4];
     CHECK(zuri_instance_render_view(inst, px, W, H, view, 0, false));

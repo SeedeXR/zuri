@@ -127,7 +127,10 @@ mkdirSync(dist, { recursive: true });
 // and only steps over their bytes, a mesh's layouts 2 to 4; a triangle past the camera left out,
 // in every build): 99,198 on macOS, from 98,779;
 // about 134 more on Linux, as above.
-const LITE_LIMIT = 99_500; // bytes, brotli: a tripwire, not the budget (100 KB)
+// Raised to 99,700 for models drawn on the GPU (2026-12-10: the lite draws them on the CPU, but the
+// projection is shared: 99,240), and brotli's moves with code that moves (the raw wasm 70 bytes
+// smaller, brotli 109 more: 99,349 on macOS, about 99,483 on Linux, too near 99,500).
+const LITE_LIMIT = 99_700; // bytes, brotli: a tripwire, not the budget (100 KB)
 // Every build but the lite runs scripts in the page's sandbox (`scripting-hosted`:
 // luau-guest.wasm, copied beside them, fetched when a file first has a script).
 const variants = [

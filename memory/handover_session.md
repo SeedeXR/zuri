@@ -5,6 +5,48 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-10 16:14:40 - Session 5 (continued): GPU model rendering, stage 1 of 4 (core and shader)
+
+**Asked.** The owner said "proceed" after being asked which of Milestone 3's large items next:
+taken as the 3D line's own remaining item, GPU model rendering (said in the report; the owner can
+redirect). The plan, its decisions and stages: `memory/gpu_models.md`.
+
+**Done.**
+- `model.rs`: `project` (the CPU's vertex work, shared by both paths: placed, lit, its box),
+  `Projected::corners` (a triangle list, three RGBA texels a corner: clip position with w its
+  depth, lit color, texture coordinates), `GPU_MOST` 4096; `render` = `project` + its raster.
+- `Instance::set_models_drawn` / `model_requests` (`ModelRequest`: key `0x8000_0000 |` the frame's
+  number, a texture of twice the box, the image asset painted with, the corners); `draw.rs` draws a
+  Model so when recording (`Renderer::records`, only a Recorder's is true), within `GPU_MOST` (past
+  it, or in a build without `model3d`, on the CPU); the image of no pixels keyed as a shader paint,
+  so compositors need no change. Nested artboards are lent the root's list (keys the frame's own).
+  Only a record clears the requests (a render, a thumbnail, leaves the corners a host holds).
+- C ABI (feature `stream`): `zuri_instance_set_models_drawn`, `_model_request_count`,
+  `_model_request` (`ZuriModelRequest`), `_model_corners`, `zuri_file_image_pixels`.
+- `model.wgsl` (corners from an RGBA32F texture by vertex index, no vertex buffer; the picture by
+  `textureLoad`, its size by `textureDimensions`, repeating with no negative `%`, as GLSL ES needs;
+  bytes then premultiplied), translated by `model_shaders` (`shader.rs: shaders`, shared with the
+  compositor's). Hosts' generated files come with their stages.
+- Lite 99,349 on macOS (99,240 before the reviews' changes: brotli moved 109 while the raw wasm
+  shrank 70); `LITE_LIMIT` 99,700 (Linux about 134 more), per the owner's rule (under 100 KB).
+
+**Verified.** `verify.sh`; `verify-engines.sh` (Unity 29 / 12 / 12, Unreal's and both cooks): the
+ABI's additions. `import.rs: a_model_drawn_on_the_gpu_is_a_request_where_the_cpu_draws_it` (an
+image of no pixels keyed as the request, 1,646 triangles' corners in the box and depth's range,
+the box where the CPU draws; a render leaves the request; at 2500 px the CPU draws it);
+`compositor.rs: the_model_shader_translates_for_every_host`; `smoke.c`. Mutation: a render clearing
+the requests failed it.
+
+**Reviews.** Ponytail: `raster_into` back inline; one `cfg!` line; the picture's size by
+`textureDimensions`: done. Declined: dropping the clip-y sign until Unity's stage (the compositor's
+shared shader has it; adding it later changes the web's generated file twice). Code review (4
+important): corners freed by a render; no cap on the model's texture; none on the corners'
+texture; GLSL ES's negative `%`: all fixed.
+
+**Next.** Stage 2: the web (WebGL2), `memory/gpu_models.md`.
+
+---
+
 ## 2026-12-10 02:40:25 - Session 5 (continued): morph targets, unit 2 of 2 (FBX blend shapes)
 
 **Done.**
