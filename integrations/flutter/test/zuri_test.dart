@@ -101,9 +101,11 @@ void main() {
     tester.view.physicalSize = const ui.Size(320, 160);
     addTearDown(tester.view.reset);
     await tester.pumpWidget(Directionality(textDirection: TextDirection.ltr, child: ZuriWidget(button, onEvent: heard.add)));
-    // (The picture is decoded off the frame: let it finish, then draw.)
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    // (The first frame ticks before the layout gives a size: the next one draws, and the picture
+    // is decoded off the frame, in real time; then the frame after shows it.)
     await tester.pump(const Duration(milliseconds: 16));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pump();
     expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
     await tester.tapAt(const Offset(160, 80));
     await tester.pump(const Duration(milliseconds: 16));
