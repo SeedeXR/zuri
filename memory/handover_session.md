@@ -5,6 +5,24 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-10 21:45:43 - Session 5 (continued): Flutter on iOS and macOS: the functions kept by the app's link
+
+**CI's first `flutter-apple` run** failed on macOS with static pods: `dlsym(zuri_file_load)` not
+found; libtool said `zuri_keep.o` has no symbols: in a static pod's archive nothing refers to
+the keep file, so it was left out, and the runtime with it. (Flutter on Android passed, the
+widget test with it. The macOS gate was cancelled before a step ran: a runner, it seems; watch.)
+
+**Done.** `darwin/zuri.podspec` reads the names from the Dart lookups and gives the app's link
+`-Wl,-u,_name` for each, and `STRIP_STYLE` non-global; `zuri_keep.c` and its list check are gone.
+Checked here: an executable linked with `-dead_strip`, then `strip -x`: 3 of 3 found by `dlsym`
+with the flags, 0 without. CI: a macOS release build, `nm` finds `_zuri_file_load`.
+
+**Reviews.** Code review (1 important): the functions now in the app executable, a default
+release strip would remove them (the podspec sets the strip style; CI checks a release build).
+Ponytail: the podspec's comment cut; the memory notes of the keep file corrected: done.
+
+---
+
 ## 2026-12-10 21:08:13 - Session 5 (continued): mobile wrappers, stage 3b (Flutter on iOS and macOS), written
 
 **Stage 3 on CI:** the first run failed on `flutter analyze` alone (`material.dart` deprecated in
@@ -12,11 +30,9 @@ current Flutter: the example uses widgets alone; a two-line fix pushed without t
 as it changes the example's imports only); the second ran the tests: 7 of 8 passed, the
 widget test read its picture before the decode finished (its frames reordered: e1204a6).
 
-**Done (3b).** `integrations/flutter/darwin`: the podspec vendoring ZuriC.xcframework and
-`Classes/zuri_keep.c` (each looked-up function referred to, so the static archive's members are
-linked: checked here with `-dead_strip`, 94 exports with it, 0 without); the Apple branch of the
-library lookup (`DynamicLibrary.process()`); `verify-flutter.sh` checks the keep list against the
-lookups (a mutation dropping one failed it); `scripts/flutter-example.sh` (the example's platform
+**Done (3b).** `integrations/flutter/darwin`: the podspec vendoring ZuriC.xcframework (then a
+`Classes/zuri_keep.c`: replaced, see the next entry); the Apple branch of the library lookup
+(`DynamicLibrary.process()`); `scripts/flutter-example.sh` (the example's platform
 folders, patched); CI job `flutter-apple` (macOS with static pods, the iOS simulator).
 `build-apple.sh` names the archive `libzuri_runtime.a` (`verify-apple.sh` passes with it).
 

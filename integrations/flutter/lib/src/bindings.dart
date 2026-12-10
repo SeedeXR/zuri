@@ -7,7 +7,7 @@ import 'dart:io';
 typedef Handle = Pointer<Void>;
 
 /// Where the runtime is: ZURI_LIBRARY if set (tests on a desktop); on iOS and macOS linked into
-/// the app (darwin/Classes/zuri_keep.c keeps what is looked up); else the plugin's libzuri.so.
+/// the app (darwin/zuri.podspec keeps what is looked up); else the plugin's libzuri.so.
 final _path = Platform.environment['ZURI_LIBRARY'];
 final DynamicLibrary library = _path != null
     ? DynamicLibrary.open(_path!)

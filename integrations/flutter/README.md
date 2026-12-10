@@ -29,9 +29,8 @@ dependencies:
 
 Your app's `minSdk` must be 24 or more (`android/app/build.gradle`), and its iOS and macOS
 deployment targets 16.0 and 13.0 (its `Podfile`s and Xcode projects). On iOS and macOS the
-package finds the runtime's functions by name in the app: if your `Podfile` links pods
-statically (`use_frameworks! :linkage => :static`, or no `use_frameworks!`), set the Runner
-target's Strip Style to Non-Global Symbols, or a release build strips the names away.
+plugin sets your app's Strip Style to Non-Global Symbols: the package finds the runtime's
+functions by name in the app.
 
 ## Quick start
 

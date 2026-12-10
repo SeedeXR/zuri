@@ -178,6 +178,12 @@ jobs:
           perl -pi -e 's/^(\s*)use_frameworks!.*$/$1use_frameworks! :linkage => :static/' macos/Podfile
           grep -q 'linkage => :static' macos/Podfile
           flutter test integration_test -d macos
+      # (A release build strips what it may: the names dart:ffi looks up must stay.)
+      - name: a macOS release build keeps the runtime's names
+        working-directory: integrations/flutter/example
+        run: |
+          flutter build macos --release
+          nm -gU build/macos/Build/Products/Release/zuri_example.app/Contents/MacOS/zuri_example | grep -q ' _zuri_file_load$'
       - name: on an iOS simulator
         working-directory: integrations/flutter/example
         run: |

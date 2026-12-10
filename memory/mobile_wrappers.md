@@ -79,11 +79,12 @@ tests run here on macOS (`swift test`).
   `decodeImageFromPixels` takes premultiplied pixels.
 - Stage 3b (written 2026-12-10, CI's job `flutter-apple` its first run): `darwin/` (one folder
   for iOS and macOS): `zuri.podspec` vendors ZuriC.xcframework (copied from integrations/apple);
-  `Classes/zuri_keep.c` refers to every function the package looks up (`KEEP`), so the static
-  archive's members are linked and found by `DynamicLibrary.process()`: checked here (a dylib
-  with `-dead_strip` exports 94 `zuri_` symbols with it, 0 without), and `verify-flutter.sh`
-  fails when the list and the lookups differ. The runtime archive is `libzuri_runtime.a` (the
-  pod's own is `libzuri.a`: linked statically one hid the other). Release builds with static pods
-  need Strip Style Non-Global Symbols (README). `scripts/flutter-example.sh` makes and patches
+  the app's link keeps every function the package looks up (`-Wl,-u,_name`, read by the podspec
+  from the Dart lookups), and the app's Strip Style is non-global, so `DynamicLibrary.process()`
+  finds them in a release build too: checked here (an executable with `-dead_strip`, then
+  `strip -x`: 3 of 3 found with the flags, 0 without). (A C file referring to them, the first
+  try, worked in a framework pod alone: in a static pod's archive nothing refers to it, and CI's
+  macOS run with static pods failed so.) The runtime archive is `libzuri_runtime.a` (the pod's
+  own is `libzuri.a`: linked statically one hid the other). `scripts/flutter-example.sh` makes and patches
   the example's platform folders (minSdk 24, iOS 16, macOS 13). CI: macOS with static pods, the
   iOS simulator with Flutter's frameworks.
