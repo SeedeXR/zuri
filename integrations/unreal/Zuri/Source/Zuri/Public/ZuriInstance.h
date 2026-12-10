@@ -535,6 +535,14 @@ private:
 	/** Whether DrawShaderPaints last drew them for the GPU. */
 	bool bShaderPaintsOnGpu = false;
 
+	/** Each 3D Model the last record drew on the GPU, its texture by key; and each picture they are painted with, by image asset. */
+	UPROPERTY(Transient)
+	TMap<uint32, TObjectPtr<UTextureRenderTarget2D>> ModelTextures;
+	UPROPERTY(Transient)
+	TMap<uint32, TObjectPtr<UTexture2D>> ModelPictures;
+	/** Draws the 3D Models the last record asked for (a texture not asked for let go). */
+	void DrawModels();
+
 	/** What the GPU draws into, with bDrawOnGpu; bDrawnOnGpu, whether the last frame is there. */
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> Target;

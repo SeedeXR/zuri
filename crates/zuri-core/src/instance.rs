@@ -5273,8 +5273,9 @@ impl Instance {
     /// all are with `most` 0. A render draws on the CPU either way. (A build without `model3d`,
     /// the lite, draws them on the CPU always.)
     pub fn set_models_drawn(&mut self, most: u32) {
+        // (Not a change of the frame: the GPU draws it as the CPU would. A host may turn it on
+        // around its own records alone.)
         self.models_drawn = most;
-        self.dirty = true;
     }
 
     /// The Models the last record has drawn on the GPU (see `set_models_drawn`).

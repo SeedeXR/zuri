@@ -69,7 +69,15 @@ draw the triangles itself.
    drawn, as the CPU and the web. PlayMode `Player_DrawsModelsOnTheGpuAsTheCpuRenders`: 0 of
    160,000 more than 24 apart, 14 at the most, Gamma and Linear. On review: the core sends a model
    whose picture passes `most` to the CPU (the hosts' own checks dropped).
-4. **Unreal**: the same on the render graph; `Zuri.Model` test.
+4. **Unreal** (done 2026-12-10): `Zuri::DrawModel` (an RDG pass: corners uploaded RGBA32F, the
+   picture a transient UTexture2D cached by asset, `GWhiteTexture` where none; its own depth
+   target cleared to 1, `CF_Less`: Unreal turns nothing of the plugin's own state, so no z turn);
+   `UZuriInstance::DrawModels`; `Shaders/Private/ZuriModel.usf` generated (`compositor.rs:
+   unreal()` shared with the compositor's); `y_clip` 1. Models are on only around the instance's
+   own records (`set_models_drawn(GMaxTextureDimensions)`, then 0), so a caller's `Record` has
+   their pixels. `Zuri.Model`: 0 of 160,000 more than 24 apart, 14 at the most. On review:
+   `set_models_drawn` no longer marks the instance changed (the frame is the same either way; set
+   each frame it kept an idle scene awake, `Zuri.Button` and `Zuri.Keys` caught it).
 
 ## Open
 

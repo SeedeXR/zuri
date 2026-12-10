@@ -70,6 +70,46 @@ public:
 	}
 };
 
+/**
+ * What the model shader takes (Shaders/Private/ZuriModel.usf, naga's HLSL of the runtime's
+ * model.wgsl): its texture's size, whether it is painted, and which way y runs; its corners, three
+ * RGBA32F texels each, 1024 a row; its picture. Both stages take the same.
+ */
+BEGIN_SHADER_PARAMETER_STRUCT(FZuriModelParameters, ZURISHADERS_API)
+	SHADER_PARAMETER_ARRAY(FVector4f, model, [1])
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, corners)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, picture)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
+/** A corner a vertex, read from `corners`: no vertex buffer. */
+class FZuriModelVS : public FGlobalShader
+{
+public:
+	DECLARE_EXPORTED_GLOBAL_SHADER(FZuriModelVS, ZURISHADERS_API);
+	using FParameters = FZuriModelParameters;
+	SHADER_USE_PARAMETER_STRUCT(FZuriModelVS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+};
+
+/** A model's lit color times its picture, premultiplied. */
+class FZuriModelPS : public FGlobalShader
+{
+public:
+	DECLARE_EXPORTED_GLOBAL_SHADER(FZuriModelPS, ZURISHADERS_API);
+	using FParameters = FZuriModelParameters;
+	SHADER_USE_PARAMETER_STRUCT(FZuriModelPS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+};
+
 /** What the present shader takes (Shaders/Private/ZuriPresent.usf): the frame drawn, and how to put it on the target. */
 BEGIN_SHADER_PARAMETER_STRUCT(FZuriPresentParameters, ZURISHADERS_API)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, Frame)

@@ -4,6 +4,7 @@
 #include "UObject/ObjectPtr.h"
 
 class UMaterialInstanceDynamic;
+class UTexture2D;
 class UTextureRenderTarget2D;
 
 namespace Zuri
@@ -28,4 +29,11 @@ namespace Zuri
 	 * into Alpha (each of that size), put together straight or premultiplied (for DrawStream).
 	 */
 	ZURI_API void DrawShaderPaint(UMaterialInstanceDynamic* Material, UTextureRenderTarget2D* Color, UTextureRenderTarget2D* Alpha, UTextureRenderTarget2D* Out, bool bPremultiply);
+
+	/**
+	 * Draws a 3D Model the runtime asked to be drawn on the GPU (zuri_instance_model_request): its
+	 * corners (12 floats each) into Out, premultiplied, with a depth buffer of its own, painted with
+	 * Picture (its pixels as the runtime has them), or its lit colors where none.
+	 */
+	ZURI_API void DrawModel(TArray<float> Corners, UTexture2D* Picture, UTextureRenderTarget2D* Out);
 }

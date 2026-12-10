@@ -37,6 +37,7 @@ scenes=(
   "$unity/Tests~/Fixtures/sounds.json $unreal/Zuri/Resources/sounds.zur"
   "$unreal/fixtures/image.json $unreal/Zuri/Resources/image.zur"
   "$unity/Tests~/Fixtures/composite.json $unreal/Zuri/Resources/composite.zur"
+  "examples/model.json $unreal/Zuri/Resources/model.zur"
   "$unity/Tests~/Fixtures/shader.json $unreal/Zuri/Resources/shader.zur"
   "$unreal/fixtures/enum.json $unreal/Zuri/Resources/enum.zur"
   "$unreal/fixtures/keys.json $unreal/Zuri/Resources/keys.zur"

@@ -286,6 +286,54 @@ bool UZuriInstance::DrawShaderPaints(bool bOnGpu)
 	return bMade;
 }
 
+void UZuriInstance::DrawModels()
+{
+	ZuriInstance* Instance = Handle.Get();
+	// (A texture not asked for lets go: those asked for kept.)
+	TMap<uint32, TObjectPtr<UTextureRenderTarget2D>> Kept;
+	for (uint32 Index = 0, Count = Instance ? zuri_instance_model_request_count(Instance) : 0; Index < Count; ++Index)
+	{
+		ZuriModelRequest Request;
+		const float* Corners = zuri_instance_model_request(Instance, Index, &Request) ? zuri_instance_model_corners(Instance, Index) : nullptr;
+		if (!Corners)
+		{
+			continue;
+		}
+		const int32 Width = int32(Request.width), Height = int32(Request.height);
+		TObjectPtr<UTextureRenderTarget2D>& Made = Kept.Add(Request.key, ModelTextures.FindRef(Request.key));
+		if (!Made || Made->SizeX != Width || Made->SizeY != Height)
+		{
+			// (Linear, 8 bits a channel: the bytes as written, as the CPU's.)
+			Made = NewObject<UTextureRenderTarget2D>(this);
+			Made->ClearColor = FLinearColor::Transparent;
+			Made->InitCustomFormat(Width, Height, PF_R8G8B8A8, true);
+			Made->UpdateResourceImmediate(true);
+		}
+		// (Its picture uploaded once, or none: not decoded yet, its lit colors.)
+		// ponytail: an image set again after is not seen: upload by what changed if a scene swaps a model's picture.
+		UTexture2D* Picture = nullptr;
+		if (Request.texture != ZURI_NONE)
+		{
+			TObjectPtr<UTexture2D>& Had = ModelPictures.FindOrAdd(Request.texture);
+			uint32 PictureWidth = 0, PictureHeight = 0;
+			const uint8* Decoded = Had ? nullptr : zuri_file_image_pixels(File->GetHandle(), Request.texture, &PictureWidth, &PictureHeight);
+			if (Decoded)
+			{
+				Had = UTexture2D::CreateTransient(int32(PictureWidth), int32(PictureHeight), PF_R8G8B8A8);
+				Had->SRGB = false;
+				Had->NeverStream = true;
+				FByteBulkData& Mip = Had->GetPlatformData()->Mips[0].BulkData;
+				FMemory::Memcpy(Mip.Lock(LOCK_READ_WRITE), Decoded, PictureWidth * PictureHeight * 4);
+				Mip.Unlock();
+				Had->UpdateResource();
+			}
+			Picture = Had;
+		}
+		Zuri::DrawModel(TArray<float>(Corners, int32(Request.corners * 12)), Picture, Made);
+	}
+	ModelTextures = MoveTemp(Kept);
+}
+
 bool UZuriInstance::Advance(float DeltaSeconds)
 {
 	const bool bChanged = zuri_instance_advance(Handle.Get(), DeltaSeconds);
@@ -423,12 +471,19 @@ bool UZuriInstance::Render(int32 Width, int32 Height)
 		}
 		// (Its shader paints drawn on the GPU, as the frame saw them; one whose texture is made anew
 		// the frame has in its own color: recorded again.)
+		// (Its 3D Models too, within the GPU's textures, each into a texture of its own: on for
+		// these records alone, a caller's Record has their pixels.)
+		zuri_instance_set_models_drawn(Handle.Get(), uint32(GMaxTextureDimensions));
 		TArray<uint8> Stream = Record(Size.X, Size.Y);
 		if (DrawShaderPaints(true))
 		{
 			Stream = Record(Size.X, Size.Y);
 		}
-		bDrawnOnGpu = Zuri::DrawStream(MoveTemp(Stream), Target, FLinearColor::Transparent, true, ShaderPaints);
+		DrawModels();
+		zuri_instance_set_models_drawn(Handle.Get(), 0);
+		TMap<uint32, TObjectPtr<UTextureRenderTarget2D>> Drawn = ShaderPaints;
+		Drawn.Append(ModelTextures);
+		bDrawnOnGpu = Zuri::DrawStream(MoveTemp(Stream), Target, FLinearColor::Transparent, true, Drawn);
 		if (bDrawnOnGpu)
 		{
 			Pixels.Reset();

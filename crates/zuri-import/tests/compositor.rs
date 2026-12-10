@@ -70,25 +70,35 @@ fn unitys_compositor_is_the_wgsl_translated() {
     generated("integrations/unity/Runtime/Resources/ZuriCompositor.shader", &want);
 }
 
-#[test]
-fn unreals_compositor_is_the_wgsl_translated() {
-    let hlsl = zuri_import::compositor_shaders().unwrap().hlsl;
-    // (Unreal binds what a shader declares by name and gives the registers itself: naga's taken
-    // off; its constant buffer a loose array, as Unreal's parameters are.)
+/// Unreal's file of a shader: naga's HLSL with its registers taken off (Unreal binds what a shader
+/// declares by name and gives the registers itself), its constant buffer `name` a loose array of
+/// `size`, as Unreal's parameters are.
+fn unreal(hlsl: &str, source: &str, name: &str, size: usize) -> String {
     let mut usf = String::new();
     for line in hlsl.lines() {
         let line = match line.find(" : register(") {
             Some(at) => format!("{}{}", &line[..at], &line[line[at..].find(')').unwrap() + at + 1..]),
             None => line.to_string(),
         };
-        usf.push_str(&line.replace("cbuffer paint { float4 paint[9]; }", "float4 paint[9];"));
+        usf.push_str(&line.replace(&format!("cbuffer {name} {{ float4 {name}[{size}]; }}"), &format!("float4 {name}[{size}];")));
         usf.push('\n');
     }
-    assert!(!usf.contains("register(") && usf.contains("\nfloat4 paint[9];\n"), "{usf}");
-    generated(
-        "integrations/unreal/Zuri/Shaders/Private/ZuriCompositor.usf",
-        &format!("// Generated from crates/zuri-import/src/compositor.wgsl by naga: do not edit (`ZURI_BLESS=1 cargo test -p zuri-import --test compositor` writes it).\n#include \"/Engine/Public/Platform.ush\"\n\n{usf}"),
-    );
+    assert!(!usf.contains("register(") && usf.contains(&format!("\nfloat4 {name}[{size}];\n")), "{usf}");
+    format!("// Generated from crates/zuri-import/src/{source} by naga: do not edit (`ZURI_BLESS=1 cargo test -p zuri-import --test compositor` writes it).\n#include \"/Engine/Public/Platform.ush\"\n\n{usf}")
+}
+
+#[test]
+fn unreals_compositor_is_the_wgsl_translated() {
+    let usf = unreal(&zuri_import::compositor_shaders().unwrap().hlsl, "compositor.wgsl", "paint", 9);
+    generated("integrations/unreal/Zuri/Shaders/Private/ZuriCompositor.usf", &usf);
+}
+
+/// Unreal's model shader (`Shaders/Private/ZuriModel.usf`) is `src/model.wgsl` translated. (Its
+/// depth is the plugin's own target and state: not turned, as Unity's.)
+#[test]
+fn unreals_model_shader_is_the_wgsl_translated() {
+    let usf = unreal(&zuri_import::model_shaders().unwrap().hlsl, "model.wgsl", "model", 1);
+    generated("integrations/unreal/Zuri/Shaders/Private/ZuriModel.usf", &usf);
 }
 
 /// The 3D model's shader (`src/model.wgsl`) is valid and translates for every host: a vertex and

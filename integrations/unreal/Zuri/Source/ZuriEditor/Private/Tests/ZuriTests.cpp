@@ -1030,6 +1030,54 @@ bool FZuriCompositorTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZuriModelTest, "Zuri.Model", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+/**
+ * model.zur (examples/model.json): the rings model (1,646 triangles) over a gradient, drawn on the
+ * GPU (a request of its triangles, into a texture of its own with a depth buffer) as the CPU
+ * renders it: an edge's pixels may round otherwise, 0.5 % of them allowed (the web's and Unity's
+ * rule), both premultiplied.
+ */
+bool FZuriModelTest::RunTest(const FString& Parameters)
+{
+	UZuriFile* File = ImportScene(*this, TEXT("model.zur"));
+	UZuriInstance* Instance = File ? UZuriInstance::Create(GetTransientPackage(), File) : nullptr;
+	UZuriInstance* OnGpu = File ? UZuriInstance::Create(GetTransientPackage(), File) : nullptr;
+	if (!TestNotNull(TEXT("instances"), OnGpu) || !Instance)
+	{
+		return false;
+	}
+	constexpr int32 Size = 400;
+	Instance->Advance(0.0f);
+	TestTrue(TEXT("the CPU draws"), Instance->Render(Size, Size));
+	OnGpu->SetDrawOnGpu(true);
+	OnGpu->Advance(0.0f);
+	TestTrue(TEXT("the GPU instance draws"), OnGpu->Render(Size, Size));
+	UTextureRenderTarget2D* Drawn = Cast<UTextureRenderTarget2D>(OnGpu->GetShownTexture());
+	if (!TestTrue(TEXT("on the GPU, the model with it"), Drawn && OnGpu->GetPixels().IsEmpty()))
+	{
+		return false;
+	}
+	const TArray<FColor> Cpu = RenderedPixels(*Instance), Gpu = ReadGpuPixels(Drawn);
+	if (!TestEqual(TEXT("as many pixels"), Gpu.Num(), Cpu.Num()))
+	{
+		return false;
+	}
+	const auto Pre = [](uint8 V, uint8 A) { return int32((V * A + 127) / 255); };
+	int32 Apart = 0, Most = 0;
+	for (int32 Index = 0; Index < Cpu.Num(); Index++)
+	{
+		const FColor C = Cpu[Index], G = Gpu[Index];
+		const auto Off = [&](uint8 V, uint8 W) { return FMath::Abs(Pre(V, C.A) - Pre(W, G.A)); };
+		const int32 Far = FMath::Max(FMath::Max(Off(C.R, G.R), Off(C.G, G.G)), FMath::Max(Off(C.B, G.B), FMath::Abs(int32(C.A) - G.A)));
+		Apart += Far > 24 ? 1 : 0;
+		Most = FMath::Max(Most, Far);
+	}
+	AddInfo(FString::Printf(TEXT("Zuri models on the GPU: %d pixels more than 24 apart of %d, %d at the most"), Apart, Cpu.Num(), Most));
+	TestTrue(FString::Printf(TEXT("the model drawn on the GPU as the CPU renders it (%d pixels apart, %d at the most)"), Apart, Most), Apart <= Cpu.Num() / 200);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FZuriShaderPaintTest, "Zuri.ShaderPaint", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
 
 /**

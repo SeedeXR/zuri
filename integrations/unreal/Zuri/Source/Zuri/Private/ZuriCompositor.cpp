@@ -4,7 +4,9 @@
 #include "CanvasTypes.h"
 #include "CommonRenderResources.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "GlobalRenderResources.h"
 #include "GlobalShader.h"
 #include "PipelineStateCache.h"
 #include "PixelShaderUtils.h"
@@ -323,6 +325,53 @@ namespace Zuri
 			}
 		});
 		return true;
+	}
+
+	void DrawModel(TArray<float> Corners, UTexture2D* Picture, UTextureRenderTarget2D* Out)
+	{
+		FTextureRenderTargetResource* OutResource = Out->GameThread_GetRenderTargetResource();
+		FTextureResource* PictureResource = Picture ? Picture->GetResource() : nullptr;
+		const FIntPoint Size(Out->SizeX, Out->SizeY);
+		ENQUEUE_RENDER_COMMAND(ZuriModel)([Corners = MoveTemp(Corners), PictureResource, OutResource, Size](FRHICommandListImmediate& RHICmdList)
+		{
+			FRDGBuilder GraphBuilder(RHICmdList);
+			FZuriModelParameters* Parameters = GraphBuilder.AllocParameters<FZuriModelParameters>();
+			// (Its corners, three RGBA32F texels each, 1024 a row; its picture, or white where none.)
+			const int32 Texels = Corners.Num() / 4;
+			Parameters->corners = Upload(GraphBuilder, RHICmdList, TEXT("ZuriCorners"), 1024, FMath::Max(1, (Texels + 1023) / 1024), PF_A32B32G32R32F, 16, reinterpret_cast<const uint8*>(Corners.GetData()), Corners.Num() * 4);
+			const FTextureRHIRef Painted = PictureResource ? PictureResource->TextureRHI : nullptr;
+			Parameters->picture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Painted ? Painted : GWhiteTexture->TextureRHI, TEXT("ZuriPicture")));
+			// (Its size, painted or not, and y up in clip space toward the first row: every Unreal RHI's.)
+			Parameters->model[0] = FVector4f(float(Size.X), float(Size.Y), Painted ? 1.f : 0.f, 1.f);
+			// (A depth buffer of its own, cleared to the far 1: the nearer kept, the first of a tie, as the CPU.)
+			FRDGTextureRef Depth = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Size, PF_DepthStencil, FClearValueBinding(1.f), TexCreate_DepthStencilTargetable), TEXT("ZuriModelDepth"));
+			FRDGTextureRef Target = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutResource->GetRenderTargetTexture(), TEXT("ZuriModel")));
+			AddClearRenderTargetPass(GraphBuilder, Target, FLinearColor::Transparent);
+			Parameters->RenderTargets[0] = FRenderTargetBinding(Target, ERenderTargetLoadAction::ELoad);
+			Parameters->RenderTargets.DepthStencil = FDepthStencilBinding(Depth, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthWrite_StencilNop);
+			TShaderMapRef<FZuriModelVS> VertexShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+			TShaderMapRef<FZuriModelPS> PixelShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+			const uint32 Triangles = uint32(Corners.Num() / 36);
+			GraphBuilder.AddPass(RDG_EVENT_NAME("ZuriModel"), Parameters, ERDGPassFlags::Raster,
+				[Parameters, VertexShader, PixelShader, Size, Triangles](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				{
+					FGraphicsPipelineStateInitializer Init;
+					RHICmdList.ApplyCachedRenderTargets(Init);
+					RHICmdList.SetViewport(0.f, 0.f, 0.f, float(Size.X), float(Size.Y), 1.f);
+					Init.BlendState = TStaticBlendState<>::GetRHI();
+					Init.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+					Init.DepthStencilState = TStaticDepthStencilState<true, CF_Less>::GetRHI();
+					Init.PrimitiveType = PT_TriangleList;
+					Init.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
+					Init.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+					Init.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+					SetGraphicsPipelineState(RHICmdList, Init, 0);
+					SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), *Parameters);
+					SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *Parameters);
+					RHICmdList.DrawPrimitive(0, Triangles, 1);
+				});
+			GraphBuilder.Execute();
+		});
 	}
 
 	void DrawShaderPaint(UMaterialInstanceDynamic* Material, UTextureRenderTarget2D* Color, UTextureRenderTarget2D* Alpha, UTextureRenderTarget2D* Out, bool bPremultiply)
