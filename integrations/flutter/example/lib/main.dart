@@ -1,9 +1,9 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:zuri/zuri.dart';
 
-/// The button example, playing: tap it.
-void main() => runApp(const MaterialApp(home: Scaffold(body: Center(child: ButtonExample()))));
+/// The button example, playing: tap it. (Widgets alone: no design system needed.)
+void main() => runApp(const Directionality(textDirection: TextDirection.ltr, child: Center(child: ButtonExample())));
 
 class ButtonExample extends StatefulWidget {
   const ButtonExample({super.key});
