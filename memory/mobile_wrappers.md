@@ -41,8 +41,14 @@ tests run here on macOS (`swift test`).
    integration test on the emulator (the packaging). **3b**: iOS and macOS packaging (the
    XCFramework is static: the plugin must keep the symbols `DynamicLibrary.process()` looks up,
    which the linker drops unreferenced); an integration test on the simulator.
-4. **React Native**: a native module over stages 1 and 2 (Swift and Kotlin), a `<Zuri>` component.
-   Tests: to settle at the stage (the platform's own run in CI).
+4. **React Native** (the owner's choice, 2026-12-10: bare, the New Architecture, no Expo):
+   `integrations/react-native`: a Fabric view `ZuriView` by codegen (props: the file's bytes in
+   base64, the artboard, fit, alignment; an event `onZuriEvent`; commands to set properties and
+   fire triggers), over stage 1 (iOS: the Swift package's sources and XCFramework in the pod, an
+   Objective-C++ component view hosting a Swift view) and stage 2 (Android: the Java library's
+   sources and JNI shim in the library's Gradle build, a ViewManager). Tests: a Jest test of
+   the JS; an example app built for Android and iOS in CI and run on the emulator and simulator,
+   where it loads the button, taps it by command and logs what it heard.
 
 ## Status
 
