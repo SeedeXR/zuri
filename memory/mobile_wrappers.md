@@ -97,8 +97,10 @@ tests run here on macOS (`swift test`).
   own is `libzuri.a`: linked statically one hid the other). `scripts/flutter-example.sh` makes and patches
   the example's platform folders (minSdk 24, iOS 16, macOS 13). CI: macOS with static pods, the
   iOS simulator with Flutter's frameworks.
-- Stage 4 (written 2026-12-10; CI's `react-native-android` and `react-native-ios` are its first
-  build): `integrations/react-native` (codegen spec, `<Zuri>`, iOS: `ZuriRNView.swift` hosting the
+- Stage 4 (done 2026-12-10, main d6fa590: "the button clicked" on an Android emulator and an iOS
+  simulator, Release builds of React Native's template app; three CI runs: ReactPackage's raw
+  list, fbjni asking compileSdk 36 (the app's taken now), and Macs cancelled while waiting: the
+  Apple jobs made one, `apple`): `integrations/react-native` (codegen spec, `<Zuri>`, iOS: `ZuriRNView.swift` hosting the
   Swift package's view and `ZuriViewComponentView.mm`; Android: `ZuriViewManager`, `ZuriPackage`;
   podspec; Gradle), `scripts/build-react-native.sh` (vendor/: a package from npm has nothing
   outside itself; the Swift copies without `import ZuriC`, zuri.h a header of the pod's own),

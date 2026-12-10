@@ -5,6 +5,20 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 01:22:17 - Session 5 (continued): mobile wrappers done
+
+**CI on d6fa590, all green, main moved:** React Native's example app in Release, "the button
+clicked" on an Android emulator and an iOS simulator; the Swift package on macOS and an iOS
+simulator; Flutter on Android, macOS (static pods, a release build) and an iOS simulator; the
+Android library on an emulator. The Macs that were cancelled twice ran this time (both jobs, 5
+minutes' wait): not billing, it seems; the one `apple` job stays (fewer Macs a run).
+
+**The owner was told** the Macs might be out of minutes; they were not, as it turned out: say so.
+
+**Next.** The importers (the owner's order): Lottie's and `.riv`'s rest (todo.md, Milestone 3).
+
+---
+
 ## 2026-12-11 00:17:00 - Session 5 (continued): React Native's first CI run; the Apple jobs made one
 
 **CI on 7512086:** `react-native-android` failed to compile `ZuriPackage` alone (ReactPackage's
