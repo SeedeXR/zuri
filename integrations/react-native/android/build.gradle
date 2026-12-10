@@ -6,7 +6,8 @@ apply plugin: "com.facebook.react"
 
 android {
     namespace "com.seedexr.zuri.rn"
-    compileSdk 35
+    // (The app's, as React Native's libraries take it: its own fbjni asks 36 or more.)
+    compileSdk rootProject.ext.has("compileSdkVersion") ? rootProject.ext.compileSdkVersion : 36
     // (The Android library's NDK: its archives are linked here with this NDK's libc++.)
     ndkVersion "27.0.12077973"
 
