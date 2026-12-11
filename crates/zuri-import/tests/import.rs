@@ -4814,8 +4814,14 @@ fn a_lottie_text_layer_draws_the_shapes_of_its_letters() {
     // outside it all.)
     let (px, notes) = text_over([20.0, 100.0], json!({ "t": " " }), std::slice::from_ref(&blue));
     assert!(none(&px, 27, 80) && none(&px, 150, 150) && notes.is_empty(), "{notes:?}");
-    let (px, notes) = text_over([20.0, 100.0], json!({ "t": " " }), &[with(blue, "tt", json!(2))]);
+    let (px, notes) = text_over([20.0, 100.0], json!({ "t": " " }), &[with(blue.clone(), "tt", json!(2))]);
     assert!(is_blue(&px, 27, 80) && is_blue(&px, 150, 150) && notes.is_empty(), "{notes:?}");
+    // (One whose letters were all left out, here a keyed shape of the I, is no matte: what it
+    // would cut is drawn whole, said.)
+    let mut keyed = chars.clone();
+    keyed[0]["data"]["shapes"][0]["it"][0]["ks"]["a"] = json!(1);
+    let (px, notes) = run(&[with(layer_of([20.0, 100.0], json!({ "t": "I" })), "td", json!(1)), blue.clone()], &keyed);
+    assert!(is_blue(&px, 27, 80) && is_blue(&px, 150, 150) && notes.iter().any(|n| n.starts_with("track mattes other than")), "{notes:?}");
     // Said: a text of an expression; a letter drawn as a composition; more than 10000 letters.
     let mut expressed = layer_of([20.0, 100.0], json!({}));
     expressed["t"]["d"]["x"] = json!("time");

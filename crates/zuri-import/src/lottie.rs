@@ -1128,8 +1128,11 @@ impl Lottie<'_> {
         // by letter as lottie-web's measureText is: no kerning).
         let ours = |g: &&J| g["style"] == font["fStyle"] && g["fFamily"] == font["fFamily"];
         let chars = root["chars"].as_array().map_or(&[][..], Vec::as_slice);
-        let made =
-            if chars.iter().any(|g| ours(&g)) { Some(Vec::new()) } else { self.font_file(font).and_then(|bytes| letters_of(&bytes, weight(font), &text)) };
+        let made = if chars.iter().any(|g| ours(&g)) {
+            Some(Vec::new())
+        } else {
+            self.font_file(font).and_then(|bytes| letters_of(&bytes, weight(font), if self.again.0 == 0 { &[] } else { &text }))
+        };
         let Some(made) = made else {
             self.notes.insert("text layers set in a font by name alone (no shapes of its letters in the file, nor its font file beside it)");
             return None;
@@ -1219,7 +1222,7 @@ impl Lottie<'_> {
         let (dx, dy) = if ps.is_empty() { (0.0, 0.0) } else { (ps[0], ps.get(1).copied().unwrap_or(0.0) + ascent) };
         let height = doc["lh"].as_f64().filter(|lh| *lh != 0.0).unwrap_or(size * 1.2);
         let (mut x, mut y, mut line) = (0.0, -doc["ls"].as_f64().unwrap_or(0.0), 0);
-        let mut items = Vec::new();
+        let (mut items, mut dropped) = (Vec::new(), false);
         for c in &text {
             if newline(c) {
                 (x, y, line) = (0.0, y + height + if line == 0 { 1.0 } else { 0.0 }, line + 1);
@@ -1233,6 +1236,7 @@ impl Lottie<'_> {
             let weight = serde_json::to_vec(&shapes).map_or(1, |bytes| bytes.len().max(1));
             if self.again.0 == 0 || self.again.1 < weight {
                 self.notes.insert("letters of texts beyond 20000, or 16 MB of their shapes, in all, with repeaters' copies (cut short)");
+                dropped = true;
                 break;
             }
             self.again = (self.again.0 - 1, self.again.1 - weight);
@@ -1242,6 +1246,7 @@ impl Lottie<'_> {
                 }
                 let Some(k) = sh["ks"]["k"].as_object().filter(|_| sh["ks"]["a"] != 1) else {
                     self.notes.insert("a letter's shape that is keyed (left out)");
+                    dropped = true;
                     continue;
                 };
                 let moved = |key: &str, by: (f64, f64)| -> J {
@@ -1267,7 +1272,9 @@ impl Lottie<'_> {
         if let Some(c) = color(&doc["fc"]) {
             items.push(json!({ "ty": "fl", "c": c }));
         }
-        Some(self.scope(&items, &[], Mods::default(), time))
+        // (One that drew nothing because its letters were left out is no text: as a matte, not taken
+        // for a mask of nothing.)
+        Some(self.scope(&items, &[], Mods::default(), time)).filter(|drawn| !(dropped && drawn.is_empty()))
     }
 
     /// A font file for a font a text names: where its `fPath` names one, or by its name or its

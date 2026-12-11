@@ -5,6 +5,31 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 06:28:39 - Session 5 (continued): the iOS simulator's Flutter test waits for the boot; text's left-out letters
+
+**CI.** 6a80fc6's `apple` job sat 48 minutes in "Flutter on an iOS simulator" (its whole job took 37
+the run before; 54d1048's run had an `apple` job cancelled and re-run too). Cancelled
+(`gh run cancel`); the waiter re-ran it. Its log was not yet to be had (HTTP 404 right after the
+cancel), so the cause is inferred, not seen: `flutter test` begun right after `simctl boot`, on a
+simulator still booting. The step now waits on `xcrun simctl bootstatus -b` (which boots it) and
+has `timeout-minutes: 20`. If it hangs again, on a simulator booted all the way, a retry is the
+next thing (the ponytail review's word: not before).
+
+**Done.** `lottie.rs: text`: past the letters' budget a font file's letters are not outlined
+(`letters_of` of nothing), so many texts cannot outline more than the budget and one text's worth;
+a text whose letters were left out (a keyed glyph shape, the budget) and that draws nothing is no
+layer: as a matte, MATTES and its layer whole, not a mask of nothing.
+
+**Verified.** The text test: an I whose only shape is keyed, as a matte over blue: blue whole, MATTES
+said. Mutation (no guard): failed. All zuri-import tests. `verify.sh`. The CI change: `simctl help
+bootstatus` (-b boots it); YAML parses.
+
+**Reviews.** Code review (3 important): outlines before the budget (above); a matte of left-out
+letters taken as a mask of nothing (above); the retry's orphaned xcodebuild (the retry is gone).
+Ponytail: no retry or perl alarm, the step's own timeout, no separate boot: done.
+
+---
+
 ## 2026-12-11 05:35:23 - Session 5 (continued): Lottie text in a font file beside it
 
 **Done.** `lottie.rs`: a text whose font has no shapes in `chars` is drawn from a font file
