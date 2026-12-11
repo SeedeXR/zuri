@@ -292,7 +292,7 @@ What is not imported: the command says which of these a file has ("not imported:
   and turns them (each is turned after it is sized); copies beyond 1,000 a repeater,
   or 20,000 copies or 16 MB of shapes written again a file, and repeaters more than 16
   deep; keys made by time remaps beyond 100,000 numbers a file (what is keyed past them
-  stands still), and layers that come and go through remaps more than 50,000 times; rounded corners on stars and polygons that are keyed, have roundness of their own or a place split into x and y (one that stands still is a Path of its points, rounded, also by a keyed rounding, since 2026-12-03); keys on the rounding of a path that is keyed itself (it is as
+  stands still), and layers that come and go through remaps more than 50,000 times; rounded corners on stars and polygons whose count of points is keyed, that have roundness of their own or a place split into x and y (one that stands still is a Path of its points, rounded, also by a keyed rounding, since 2026-12-03; one whose radii, turn or place are keyed a keyed Path, since 2026-12-11: at its keys where its place alone is keyed, eased as one in x and y, else at each frame the keys span that the timeline shows, as finely as it shows them, within five million numbers of outlines in a file, said past them; none of it a slot's, which a theme would change); keys on the rounding of a path that is keyed itself (it is as
   round as at the first), a keyed rounding's keys beyond those for the 32 shortest
   sides of a path, and a point of such a path that is a corner at some keys
   only (it is not rounded); a trim on some only of the shapes a stroke paints (all are

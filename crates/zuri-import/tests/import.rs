@@ -871,6 +871,49 @@ fn a_lottie_path_has_its_corners_rounded() {
     assert!(source.matches(" C").count() <= 2000, "{} curves", source.matches(" C").count());
     let keyed_star = star(keyed((0.0, json!([5])), (30.0, json!([6])), None));
     assert!(imported("round.json", json!([]), json!([layer([100.0, 100.0], keyed_star)])).1.contains(&"rounded corners on stars and polygons".to_string()));
+    // Its radius keyed (15 to 30 in frames 0 to 30): a keyed Path, rounded, its tip at 30 up
+    // reached by the end; turned as it grows (0 to 36 degrees), each frame, its top point gone
+    // to the right by then. Unsaid.
+    let growing = json!([{ "ty": "sr", "sy": 1, "p": v([0, 0]), "pt": v(5), "or": keyed((0.0, json!([15])), (30.0, json!([30])), None), "ir": v(6), "r": v(0) },
+        { "ty": "rd", "r": v(3) }, fill(RED)]);
+    let (source, notes) = imported("round.json", json!([]), json!([layer([100.0, 100.0], growing)]));
+    assert!(notes.is_empty() && !source.contains(r#""Star""#) && source.contains(r#""property": "d""#), "{notes:?}");
+    assert!(!red(&source, 0.0, 100, 80) && red(&source, 1.0, 100, 80), "it grows");
+    let turning = json!([{ "ty": "sr", "sy": 1, "p": v([0, 0]), "pt": v(5), "or": v(30), "ir": v(12), "r": keyed((0.0, json!([0])), (30.0, json!([36])), None) },
+        { "ty": "rd", "r": v(2) }, fill(RED)]);
+    let (source, notes) = imported("round.json", json!([]), json!([layer([100.0, 100.0], turning)]));
+    assert!(notes.is_empty() && red(&source, 0.0, 100, 75) && !red(&source, 1.0, 100, 75), "{notes:?}");
+    // (Turned, not moved straight from key to key: half way, 18 degrees, its tip 54 out on its
+    // way round, which a straight way between the keys would fall short of, by 3.)
+    let wide = json!([{ "ty": "sr", "sy": 1, "p": v([0, 0]), "pt": v(5), "or": v(60), "ir": v(24), "r": keyed((0.0, json!([0])), (30.0, json!([36])), None) },
+        { "ty": "rd", "r": v(2) }, fill(RED)]);
+    let (source, _) = imported("round.json", json!([]), json!([layer([100.0, 100.0], wide)]));
+    assert!(red(&source, 0.5, 117, 49), "on its way round");
+    // (Its last key's frame a key of its own, between frames too; a curved way of its place said;
+    // a place eased apart in x and y taken frame by frame; one placed by x and y apart a Star,
+    // said; stretched ten times in a precomposition, ten keys a frame of its own.)
+    let late = json!([{ "ty": "sr", "sy": 1, "p": v([0, 0]), "pt": v(5), "or": v(30), "ir": v(12),
+        "r": { "a": 1, "k": [{ "t": 0.5, "s": [0], "i": { "x": [1], "y": [1] }, "o": { "x": [0], "y": [0] } }, { "t": 30.2, "s": [36] }] } }, { "ty": "rd", "r": v(2) }, fill(RED)]);
+    let (source, _) = imported("round.json", json!([]), json!([layer([100.0, 100.0], late)]));
+    assert!(source.contains(r#""frame": 30.2"#), "its last key");
+    let curved = json!([{ "ty": "sr", "sy": 1, "pt": v(5), "or": v(30), "ir": v(12), "r": v(0),
+        "p": { "a": 1, "k": [{ "t": 0, "s": [0, 0], "to": [10, 0, 0], "ti": [0, 10, 0], "i": { "x": [1], "y": [1] }, "o": { "x": [0], "y": [0] } }, { "t": 30, "s": [20, 20] }] } },
+        { "ty": "rd", "r": v(2) }, fill(RED)]);
+    assert!(imported("round.json", json!([]), json!([layer([100.0, 100.0], curved)]))
+        .1
+        .contains(&"curved motion paths (the way from key to key is straight)".to_string()));
+    let apart = json!([{ "ty": "sr", "sy": 1, "pt": v(5), "or": v(30), "ir": v(12), "r": v(0),
+        "p": { "a": 1, "k": [{ "t": 0, "s": [0, 0], "i": { "x": [1, 0.2], "y": [1, 0.2] }, "o": { "x": [0, 0.8], "y": [0, 0.8] } }, { "t": 30, "s": [20, 20] }] } },
+        { "ty": "rd", "r": v(2) }, fill(RED)]);
+    assert!(imported("round.json", json!([]), json!([layer([100.0, 100.0], apart)])).0.matches(r#""textValue""#).count() > 2, "frame by frame");
+    let split = json!([{ "ty": "sr", "sy": 1, "p": { "s": 1, "x": v(0), "y": v(0) }, "pt": v(5), "or": v(30), "ir": v(12), "r": v(0) }, { "ty": "rd", "r": v(2) }, fill(RED)]);
+    let (source, notes) = imported("round.json", json!([]), json!([layer([100.0, 100.0], split)]));
+    assert!(source.contains(r#""Star""#) && notes.contains(&"rounded corners on stars and polygons".to_string()), "{notes:?}");
+    let wide_inside = json!([{ "id": "inner", "layers": [layer([100.0, 100.0], json!([{ "ty": "sr", "sy": 1, "p": v([0, 0]), "pt": v(5), "or": v(30), "ir": v(12),
+        "r": keyed((0.0, json!([0])), (6.0, json!([36])), None) }, { "ty": "rd", "r": v(2) }, fill(RED)]))] }]);
+    let stretched = json!({ "ty": 0, "refId": "inner", "w": 200, "h": 200, "ip": 0, "op": 60, "st": 0, "sr": 10, "ks": ks([0.0, 0.0]) });
+    let (source, _) = imported("round.json", wide_inside, json!([stretched]));
+    assert!(source.matches(r#""textValue""#).count() >= 55, "{} keys", source.matches(r#""textValue""#).count());
 }
 
 #[test]
@@ -5117,9 +5160,9 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
     assert!(compact.contains(r#""radius":10.0"#) && !compact.contains(r#""property":"radius""#), "{compact}");
     assert!(compact.contains(r#""radius":30.0"#), "the gradient's reach the slot's");
     // (A precomposition placed by a slot keeps its box: a theme can move it. A star whose
-    // radius is a slot that is keyed stays a Star, keyed.)
+    // radius is a slot that is keyed stays a Star (a theme could change it), its size keyed.)
     assert!(compact.contains(r#""type":"Clip""#), "its box");
-    assert!(compact.contains(r#""type":"Star""#), "a Star, keyed");
+    assert!(compact.contains(r#""type":"Star""#) && compact.contains(r#""property":"width""#), "keyed");
 
     // Themes and no state machine: the machine made for them plays the timeline too (a square
     // that moves from x 50 to 150).

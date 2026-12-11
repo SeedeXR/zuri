@@ -770,6 +770,8 @@ struct Lottie<'a> {
     found: BTreeSet<String>,
     /// Whether the layer being made is a matte.
     in_matte: bool,
+    /// How many more numbers of outlines rounded stars that are keyed may be sampled at, in the file.
+    outlined: usize,
     /// How many more letters' frames text animators may be sampled at, in the file.
     sampled: usize,
     /// The slot each of those Properties is of, by its name.
@@ -928,24 +930,61 @@ impl Lottie<'_> {
     /// A Rectangle, Ellipse, Star, Polygon or Path for a Lottie shape.
     fn geometry(&mut self, item: &J, round: Option<&J>, time: &Time) -> J {
         let (ty, hint) = (item["ty"].as_str().unwrap_or(""), item["nm"].as_str().unwrap_or("path"));
-        // A star or a polygon whose corners are rounded, standing still (its points, radii,
-        // turn and place, without roundness of its own; its place not split into x and y): a
-        // Path of its points, rounded as a path's corners are, also by a rounding that is
-        // keyed. (Keyed, a star is a Star still, and it is said below.)
-        // (Each read as its slot's, where it has one.)
-        let root = self.root;
-        let still = |prop: &J| frames(slotted(root, prop)).is_empty();
-        let flat = [&item["os"], &item["is"]].iter().all(|prop| still(prop) && keys(slotted(root, prop))[0].s.first().is_none_or(|v| *v == 0.0));
-        let held = ["pt", "or", "ir", "r", "p"].iter().all(|key| still(&item[*key])) && item["p"]["s"] != true;
-        if ty == "sr" && round.is_some() && flat && held {
-            // (Read as every property is, so that an expression on one is said.)
-            let mut first = |prop: &J| self.keys(prop)[0].s.first().copied().unwrap_or(0.0);
-            let (points, outer, inner, turn) = (first(&item["pt"]), first(&item["or"]), first(&item["ir"]), first(&item["r"]));
-            let at = self.keys(&item["p"])[0].s.clone();
-            let at = [at.first().copied().unwrap_or(0.0), at.get(1).copied().unwrap_or(0.0)];
-            let shape = polystar(points, outer, (item["sy"] != 2).then_some(inner), turn, at, item["d"] == 3);
+        // A star or a polygon whose corners are rounded (without roundness of its own, its count
+        // of points still, its place not split into x and y, none of it a slot's, which a theme
+        // would change): a Path of its points, rounded as a path's corners are, also by a
+        // rounding that is keyed. Its radii, turn or place keyed, a keyed Path: of its place
+        // alone (which only moves it, its eases one for both axes), at those keys; else at each
+        // frame of the timeline the keys span (as finely as the timeline shows them), within a
+        // file's budget. (Else, a Star, and it is said below.)
+        let still = |prop: &J| frames(prop).is_empty();
+        let flat = [&item["os"], &item["is"]].iter().all(|prop| still(prop) && keys(prop)[0].s.first().is_none_or(|v| *v == 0.0));
+        let split = item["p"]["s"] == true || item["p"]["s"] == 1;
+        let slotted_any = ["pt", "or", "ir", "r", "p"].iter().any(|key| item[*key]["sid"].is_string());
+        if ty == "sr" && round.is_some() && flat && still(&item["pt"]) && !split && !slotted_any {
+            let points = self.keys(&item["pt"])[0].s.first().copied().unwrap_or(0.0);
+            let moving: Vec<&str> = ["or", "ir", "r", "p"].into_iter().filter(|key| !still(&item[*key])).collect();
+            if frames(&item["p"]).iter().any(|k| nums(&k["to"]).iter().chain(&nums(&k["ti"])).any(|v| *v != 0.0)) {
+                self.notes.insert("curved motion paths (the way from key to key is straight)");
+            }
+            let shape = |l: &mut Self, t: f64| {
+                let mut now = |key: &str, dim: usize| at(&l.keys(&item[key]), t, t).s.get(dim).copied().unwrap_or(0.0);
+                let (outer, inner, turn, x, y) = (now("or", 0), now("ir", 0), now("r", 0), now("p", 0), now("p", 1));
+                polystar(points, outer, (item["sy"] != 2).then_some(inner), turn, [x, y], item["d"] == 3)
+            };
+            let prop = if moving.is_empty() {
+                json!({ "k": shape(self, 0.0) })
+            } else if moving == ["p"]
+                && frames(&item["p"]).iter().all(|f| ["i", "o"].iter().all(|e| nums(&f[*e]["x"]).len() <= 1 && nums(&f[*e]["y"]).len() <= 1))
+            {
+                let keyframes: Vec<J> = frames(&item["p"])
+                    .iter()
+                    .map(|f| json!({ "t": f["t"], "s": [shape(self, f["t"].as_f64().unwrap_or(0.0))], "i": f["i"], "o": f["o"], "h": f["h"] }))
+                    .collect();
+                json!({ "a": 1, "k": keyframes })
+            } else {
+                // (The frames the keys span and the timeline shows, a frame of the artboard's
+                // apart; within 5000000 numbers of outlines in a file, said where fewer.)
+                let span: Vec<f64> = moving.iter().flat_map(|key| frames(&item[*key]).iter().filter_map(|f| f["t"].as_f64())).collect();
+                let (seen_from, seen_to) = seen(time, self.end);
+                let from = span.iter().copied().fold(f64::INFINITY, f64::min).max(seen_from.floor());
+                let to = span.iter().copied().fold(f64::NEG_INFINITY, f64::max).min(seen_to.ceil() + 1.0).max(from);
+                let pace: f64 = time.iter().map(|p| if let Pace::Line { pace, .. } = p { pace.abs() } else { 1.0 }).product();
+                let fine = 1.0 / pace.max(1e-3);
+                let each = 12.0 * points.clamp(3.0, 1e3);
+                let room = (self.outlined as f64 / each).max(2.0);
+                let step = fine.max((to - from) / room);
+                if step > fine * 1.001 {
+                    self.notes.insert("rounded stars keyed over more frames than a file may hold the outlines of (taken every so many frames)");
+                }
+                let mut at_frames: Vec<f64> = (0..).map(|n| from + n as f64 * step).take_while(|t| *t < to).collect();
+                at_frames.push(to);
+                self.outlined = self.outlined.saturating_sub((at_frames.len() as f64 * each) as usize);
+                let keyframes: Vec<J> = at_frames.iter().map(|t| json!({ "t": t, "s": [shape(self, *t)] })).collect();
+                json!({ "a": 1, "k": keyframes })
+            };
             let mut o = obj("Path");
-            self.bezier(&mut o, hint, &json!({ "k": shape }), true, false, round, time);
+            self.bezier(&mut o, hint, &prop, true, false, round, time);
             return J::Object(o);
         }
         let mut o = obj(match ty {
@@ -2254,6 +2293,7 @@ pub fn lottie(data: &[u8], name: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>, w
         slots: Default::default(),
         slot_from: Default::default(),
         sampled: 1_000_000,
+        outlined: 5_000_000,
         in_matte: false,
         font_files: Default::default(),
         images: Vec::new(),

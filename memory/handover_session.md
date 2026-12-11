@@ -5,6 +5,36 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 15:32:11 - Session 5 (continued): Lottie rounded stars that are keyed
+
+**The owner (2026-12-11):** "I do manually clean ups when the computer somehow gets full": the
+wipes of target/ are the owner's; expected (auto-memory `target-gets-wiped`).
+
+**Done.** `lottie.rs: geometry`: a star or polygon with rounded corners whose radii, turn or place
+are keyed (its count of points still, its place not split, `s` true or 1, none of it a slot's)
+is a keyed Path through `bezier` (which rounds and morphs keyed paths): its place alone keyed, with
+one ease for x and y, at its own keys (it only moves); else sampled at each frame the keys span
+and the timeline shows (`seen`), as finely as the timeline shows them (`1 / pace`), within a file's
+5,000,000 numbers of outlines (`outlined`; past it, every so many frames, said), the last key's
+frame always taken. A curved motion path said. A still one is the same with one sample (one way
+for both). A slotted one stays a Star (a theme would change it), the rounding said.
+
+**Verified.** The path test: a growing star (not at 0, at 1 s); a turning one (its tip gone by the
+end; half way 54 out on its way round, which a straight way falls 3 short of); a last key at
+30.2; a curved place said; a place eased apart taken frame by frame; one placed by `s` 1 a Star,
+said; stretched ten times, ten keys a frame. The theme test: a keyed slotted star stays a Star,
+its width keyed. Mutations, each failed: the branch off; the turn not sampled; the end not taken;
+`s` 1 not split; the stretch ignored; the axes' eases shared. All zuri-import tests. `verify.sh`.
+
+**Reviews.** Ponytail: the still and the keyed branch one (a still star one sample), the ease
+fields copied as they are, the keys walked once: done. Code review (8 important): no budget; the
+end short of the last key; a curved place unsaid; x and y eased apart under one ease; a slot's
+star's theme lost; `s` 1 not split; the radii's rounding not straight between keys (only the
+place alone is morphed key to key now); a stretched timeline sampled too thinly: all fixed (the
+budget's note not testable at 60 frames).
+
+---
+
 ## 2026-12-11 13:45:14 - Session 5 (continued): numbers' themes, review fixes; the React Native iOS check waits for its log
 
 **CI.** fdaa7c6's run failed in "React Native on an iOS simulator" alone ("no 'ZURI_OK clicked'
