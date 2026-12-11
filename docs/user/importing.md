@@ -132,14 +132,19 @@ animation (`small-pic`). An archive is read up to 64 MB of unpacked files.
 Its **themes** (`t/`, those its manifest lists; since 2026-12-11) change the colors of the
 animation's slots: a Lottie's solid colors that name a slot (`sid`) are its slot's value, as
 lottie-web takes it, bound to the view model's color Property of the slot's name (in a
-ViewModel `slots`; a slot keyed, or under a keyed opacity, is not, which is said). An enum
+ViewModel `slots`; a slot keyed, or under a keyed opacity, is not, which is said); a
+gradient's stops of a slot are the slot's (its `p` the stops' property, or that property in
+`k` with their count in `p`), each stop's color and place bound to Properties `<slot> <n>`
+and `<slot> <n> at` (where its stops have no opacities of their own and are not keyed:
+said); a property of a slot the file does not have is its own, said. An enum
 Property `theme` chooses: its first Option the slots as they are (`default`, or another name
 where a theme has that one), then each theme by its id. Each theme is an Animation that keys
 every slot's Property (what it does not change, as the slot has it), and each state machine gets a
 Layer `theme` that plays it when `theme` says so (an archive without a state machine gets one
-of its own, `themes`), so a host sets `theme` (`setNumber("theme", 1)`, or by name) and a
-state machine's `SetTheme` action sets it too. A theme's gradients, and its rules other than
-colors (or keyed, or written as expressions), are said and left.
+of its own, `themes`, which plays the timeline as well), so a host sets `theme` (`setNumber("theme", 1)`, or by name) and a
+state machine's `SetTheme` action sets it too. A theme's gradient of another number of stops
+than its slot's, and its rules other than colors and gradients (or keyed, or written as
+expressions), are said and left.
 
 Its **state machines** (`s/`, as 2.0 has them) are state machines of the first artboard
 (since 2026-12-11), as the dotLottie 2.0 specification says they play:

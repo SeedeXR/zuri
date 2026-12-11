@@ -4881,9 +4881,22 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
     // rule for another animation is said.)
     let paint = json!({ "ty": "fl", "c": { "a": 0, "k": GREEN, "sid": "paint" }, "o": v(50) });
     let edge = json!({ "ty": "fl", "c": { "a": 0, "k": GREEN, "sid": "edge" }, "o": v(100) });
+    // (And a gradient at (170, 170) of the slot `shade`: red to red in its slot (green in its own
+    // stops), blue to blue in `blue`; `green` gives it three stops, which is said, and it stays.)
+    let shade = json!({ "ty": "gf", "o": v(100), "s": v([-10, 0]), "e": v([10, 0]), "t": 1,
+        "g": { "p": 2, "k": { "a": 0, "k": [0, 0, 1, 0, 1, 0, 1, 0], "sid": "shade" } } });
+    // (And one at (170, 30) whose slot `glow` is its stops' property alone, written from its
+    // end: blue at 1 first, red at 0; its count its own. A fill of a slot the file does not have,
+    // `ghost`, is its own green, said.)
+    let glow = json!({ "ty": "gf", "o": v(100), "s": v([-10, 0]), "e": v([10, 0]), "t": 1,
+        "g": { "p": 2, "k": { "a": 0, "k": [0, 0, 1, 0, 1, 0, 1, 0], "sid": "glow" } } });
     let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200,
-        "slots": { "paint": { "p": { "a": 0, "k": [1, 0, 0] } }, "edge": { "p": { "a": 0, "k": [1, 0, 0] } } },
-        "layers": [layer([100.0, 100.0], json!([rect([0.0, 0.0], 40.0), paint])), layer([30.0, 30.0], json!([rect([0.0, 0.0], 20.0), edge]))] });
+        "slots": { "paint": { "p": { "a": 0, "k": [1, 0, 0] } }, "edge": { "p": { "a": 0, "k": [1, 0, 0] } },
+            "shade": { "p": { "k": { "a": 0, "k": [0, 1, 0, 0, 1, 1, 0, 0] }, "p": 2 } },
+            "glow": { "p": { "a": 0, "k": [1, 0, 0, 1, 0, 1, 0, 0] } } },
+        "layers": [layer([100.0, 100.0], json!([rect([0.0, 0.0], 40.0), paint])), layer([30.0, 30.0], json!([rect([0.0, 0.0], 20.0), edge])),
+            layer([170.0, 170.0], json!([rect([0.0, 0.0], 20.0), shade])), layer([170.0, 30.0], json!([rect([0.0, 0.0], 20.0), glow])),
+            layer([30.0, 170.0], json!([rect([0.0, 0.0], 20.0), { "ty": "fl", "c": { "a": 0, "k": GREEN, "sid": "ghost" }, "o": v(100) }]))] });
     let theme = |c: [f64; 3], edged: bool| {
         let mut rules = vec![
             json!({ "id": "paint", "type": "Color", "value": c }),
@@ -4891,13 +4904,21 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
             json!({ "id": "paint", "type": "Color", "value": [1, 1, 1], "animations": ["elsewhere"] }),
         ];
         rules.extend(edged.then(|| json!({ "id": "edge", "type": "Color", "value": c })));
+        let stop = |offset: f64| json!({ "offset": offset, "color": [c[0], c[1], c[2], 1] });
+        rules.push(
+            json!({ "id": "shade", "type": "Gradient", "value": if edged { vec![stop(0.0), stop(1.0)] } else { vec![stop(0.0), stop(0.5), stop(1.0)] } }),
+        );
+        rules.extend(edged.then(|| json!({ "id": "glow", "type": "Gradient", "value": [stop(0.0), stop(1.0)] })));
         json!({ "rules": rules })
     };
     let machine = json!({ "initial": "s", "inputs": [{ "type": "Boolean", "name": "paint", "value": true }],
         "states": [{ "name": "s", "type": "PlaybackState", "animation": "main", "loop": true, "transitions": [] }],
         "interactions": [{ "type": "Click", "actions": [{ "type": "SetTheme", "value": "blue" }, { "type": "SetTheme", "value": "none" }] }] });
-    let manifest =
-        br#"{ "version": "2", "animations": [{ "id": "main" }], "themes": [{ "id": "blue" }, { "id": "green" }], "stateMachines": [{ "id": "m" }] }"#;
+    // (A second machine with an input `paint` too: the same `paint-2`.)
+    let second = json!({ "initial": "t", "inputs": [{ "type": "Boolean", "name": "paint" }],
+        "states": [{ "name": "t", "type": "PlaybackState", "animation": "main", "transitions": [] }] });
+    let manifest = br#"{ "version": "2", "animations": [{ "id": "main" }], "themes": [{ "id": "blue" }, { "id": "green" }],
+        "stateMachines": [{ "id": "m" }, { "id": "n" }] }"#;
     let archive = zip(&[
         ("manifest.json", manifest, false),
         ("a/main.json", lottie.to_string().as_bytes(), false),
@@ -4905,19 +4926,21 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
         ("t/green.json", theme([0.0, 1.0, 0.0], false).to_string().as_bytes(), false),
         ("t/unlisted.json", b"{}", false),
         ("s/m.json", machine.to_string().as_bytes(), false),
+        ("s/n.json", second.to_string().as_bytes(), false),
     ]);
     let (source, notes) = import_bytes("themed.lottie", &archive).unwrap();
     assert_eq!(
         notes,
         [
+            "a property of a slot the file does not have (it is its own)",
             "a state machine's actions that set a theme the archive does not have",
             "a state machine's inputs of a name the animation's view model has (made their own: `-2`)",
-            "a theme's gradients",
+            "a theme's gradients of another number of stops than their slot's, keyed, or written as expressions",
             "a theme's rules for another animation of the archive",
             "themes of the archive that its manifest does not list",
         ]
     );
-    assert!(source.contains(r#""name": "paint-2""#), "the input made its own");
+    assert!(source.contains(r#""name": "paint-2""#) && !source.contains(r#""name": "paint-3""#), "the input made its own, once");
     let file = File::load(&zuri_import::build(&source, &assets()).unwrap()).unwrap();
     let mut inst = Instance::new(&file, 0).unwrap();
     inst.autoplay();
@@ -4926,21 +4949,58 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
         let mut px = vec![0u8; 200 * 200 * 4];
         inst.render(&mut Raster::default(), &mut px, 200, 200, zuri_core::geom::Mat::IDENTITY);
         raster::unpremultiply(&mut px);
-        (pixel(&px, 200, 100, 100), pixel(&px, 200, 30, 30))
+        (pixel(&px, 200, 100, 100), pixel(&px, 200, 30, 30), pixel(&px, 200, 170, 170))
     };
     let (red, half) = ([255, 0, 0, 255], |c: [u8; 4]| [c[0], c[1], c[2], 128]);
     let (blue, green) = ([0, 0, 255, 255], [0, 255, 0, 255]);
-    assert_eq!(seen(&mut inst), (half(red), red), "the slots' red, the paint at half");
+    let ends = |inst: &mut Instance| {
+        let mut px = vec![0u8; 200 * 200 * 4];
+        inst.render(&mut Raster::default(), &mut px, 200, 200, zuri_core::geom::Mat::IDENTITY);
+        raster::unpremultiply(&mut px);
+        (pixel(&px, 200, 162, 30), pixel(&px, 200, 178, 30), pixel(&px, 200, 30, 170))
+    };
+    assert_eq!(seen(&mut inst), (half(red), red, red), "the slots' red, the paint at half");
+    let (left, right, ghost) = ends(&mut inst);
+    assert!(
+        left[0] > 200 && left[2] < 55 && right[2] > 200 && right[0] < 55 && ghost == green,
+        "`glow` red to blue, `ghost` its own: {left:?} {right:?} {ghost:?}"
+    );
     assert!(inst.set_number("theme", 1.0));
-    assert_eq!(seen(&mut inst), (half(blue), blue), "the theme `blue`");
+    assert_eq!(seen(&mut inst), (half(blue), blue, blue), "the theme `blue`");
+    assert_eq!(ends(&mut inst).0, blue, "`glow` blue in `blue`");
     assert!(inst.set_number("theme", 2.0));
-    assert_eq!(seen(&mut inst), (half(green), red), "the theme `green`: `edge` as it was");
+    assert_eq!(seen(&mut inst), (half(green), red, red), "the theme `green`: `edge` and `shade` as they were");
     inst.pointer(Pointer::Down, 100.0, 100.0);
     inst.pointer(Pointer::Up, 100.0, 100.0);
     seen(&mut inst);
-    assert_eq!(seen(&mut inst), (half(blue), blue), "a click's `blue`");
+    assert_eq!(seen(&mut inst), (half(blue), blue, blue), "a click's `blue`");
     assert!(inst.set_number("theme", 0.0));
-    assert_eq!(seen(&mut inst), (half(red), red), "back to the slots as they are");
+    assert_eq!(seen(&mut inst), (half(red), red, red), "back to the slots as they are");
+
+    // Themes and no state machine: the machine made for them plays the timeline too (a square
+    // that moves from x 50 to 150).
+    let mut moving = layer([50.0, 100.0], json!([rect([0.0, 0.0], 20.0), paint]));
+    moving["ks"]["p"] = keyed((0.0, json!([50, 100])), (60.0, json!([150, 100])), None);
+    let lottie =
+        json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "slots": { "paint": { "p": { "a": 0, "k": [1, 0, 0] } } }, "layers": [moving] });
+    let manifest = br#"{ "version": "2", "animations": [{ "id": "main" }], "themes": [{ "id": "blue" }] }"#;
+    let archive = zip(&[
+        ("manifest.json", manifest, false),
+        ("a/main.json", lottie.to_string().as_bytes(), false),
+        ("t/blue.json", json!({ "rules": [{ "id": "paint", "type": "Color", "value": [0, 0, 1] }] }).to_string().as_bytes(), false),
+    ]);
+    let file = File::load(&zuri_import::build(&import_bytes("themed.lottie", &archive).unwrap().0, &assets()).unwrap()).unwrap();
+    let mut inst = Instance::new(&file, 0).unwrap();
+    inst.autoplay();
+    let x = |inst: &mut Instance| {
+        let mut px = vec![0u8; 200 * 200 * 4];
+        inst.render(&mut Raster::default(), &mut px, 200, 200, zuri_core::geom::Mat::IDENTITY);
+        (0..200).find(|x| pixel(&px, 200, *x, 100)[3] > 0).unwrap()
+    };
+    inst.advance(0.0);
+    let before = x(&mut inst);
+    inst.advance(1.0);
+    assert!(inst.states().len() == 2 && x(&mut inst) > before + 30, "the timeline plays");
 }
 
 #[test]

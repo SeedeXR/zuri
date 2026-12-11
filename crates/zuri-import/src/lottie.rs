@@ -781,7 +781,7 @@ impl Lottie<'_> {
     fn color(&mut self, o: &mut Obj, hint: &str, style: &J, time: &Time) {
         // A color of a slot (its `sid`) is the slot's, as lottie-web's SlotManager has it.
         let root = self.root;
-        let slot = style["c"]["sid"].as_str().filter(|sid| root["slots"][*sid]["p"].is_object());
+        let slot = self.slot(&style["c"]);
         let (colors, fades) = (self.keys(slot.map_or(&style["c"], |sid| &root["slots"][sid]["p"])), self.keys(&style["o"]));
         let alpha = |k: &Kf| k.s.first().copied().unwrap_or(100.0) / 100.0;
         o.insert("color".into(), hex(&colors[0].s, alpha(&fades[0])));
@@ -791,14 +791,7 @@ impl Lottie<'_> {
             if colors.len() > 1 || fades.len() > 1 {
                 self.notes.insert("a slot's color that is keyed, or whose paint's opacity is (it is not a Property)");
             } else {
-                let name = sid.replace('/', "-");
-                self.slots
-                    .entry(name.clone())
-                    .or_insert_with(|| json!({ "type": "Property", "name": name, "valueType": "color", "value": hex(&colors[0].s, 1.0) }));
-                let mut bind = json!({ "type": "Bind", "source": name, "property": "color" });
-                if alpha(&fades[0]) < 1.0 {
-                    bind["mul"] = num(alpha(&fades[0]));
-                }
+                let bind = self.slot_color(sid.replace('/', "-"), &colors[0].s, alpha(&fades[0]));
                 if let Some(c) = o.entry("children").or_insert_with(|| json!([])).as_array_mut() {
                     c.push(bind);
                 }
@@ -816,16 +809,51 @@ impl Lottie<'_> {
         }
     }
 
+    /// The slot a property names (its `sid`), where the file has it: one it does not have is
+    /// said, and the property is its own.
+    fn slot<'p>(&mut self, prop: &'p J) -> Option<&'p str> {
+        let sid = prop["sid"].as_str()?;
+        if self.root["slots"][sid]["p"].is_object() {
+            return Some(sid);
+        }
+        self.notes.insert("a property of a slot the file does not have (it is its own)");
+        None
+    }
+
+    /// A color Property of a slot, `name`, starting at `c` (taken once), and a Bind of a color
+    /// to it, at `opacity`.
+    fn slot_color(&mut self, name: String, c: &[f64], opacity: f64) -> J {
+        self.slots.entry(name.clone()).or_insert_with(|| json!({ "type": "Property", "name": name, "valueType": "color", "value": hex(c, 1.0) }));
+        let mut bind = json!({ "type": "Bind", "source": name, "property": "color" });
+        if opacity < 1.0 {
+            bind["mul"] = num(opacity);
+        }
+        bind
+    }
+
     /// The gradient of a Fill or Stroke: a stop wherever Lottie has one for a color or
     /// for an opacity, each with both.
     fn gradient(&mut self, o: &mut Obj, hint: &str, style: &J, time: &Time) {
-        let (stops, fades) = (self.keys(&style["g"]["k"]), self.keys(&style["o"]));
-        if stops.len() > 1 || fades.len() > 1 {
+        // A gradient of a slot (its stops' `sid`) is the slot's: its stops (`k`) and their count (`p`).
+        // (A slot's `p` is the stops' property, or that property in `k` with its count in `p`.)
+        let root = self.root;
+        let slot = self.slot(&style["g"]["k"]);
+        let p = slot.map(|sid| &root["slots"][sid]["p"]);
+        let (prop, count) = match p {
+            Some(p) if p["k"].is_object() => (&p["k"], p["p"].as_u64().or(style["g"]["p"].as_u64())),
+            Some(p) => (p, style["g"]["p"].as_u64()),
+            None => (&style["g"]["k"], style["g"]["p"].as_u64()),
+        };
+        let (stops, fades) = (self.keys(prop), self.keys(&style["o"]));
+        let keyed = stops.len() > 1 || fades.len() > 1;
+        if keyed {
             self.notes.insert("keys on a gradient's colors or opacity (the first are kept)");
         }
         let flat = &stops[0].s;
-        let count = (style["g"]["p"].as_u64().unwrap_or(0) as usize).min(flat.len() / 4);
-        let colors: Vec<(f64, Vec<f64>)> = flat[..count * 4].as_chunks::<4>().0.iter().map(|c| (c[0], c[1..].to_vec())).collect();
+        let count = (count.unwrap_or(0) as usize).min(flat.len() / 4);
+        // (Its color stops by their places, as they are drawn: written in another order too.)
+        let mut colors: Vec<(f64, Vec<f64>)> = flat[..count * 4].as_chunks::<4>().0.iter().map(|c| (c[0], c[1..].to_vec())).collect();
+        colors.sort_by(|a, b| a.0.total_cmp(&b.0));
         let alphas: Vec<(f64, Vec<f64>)> = flat[count * 4..].as_chunks::<2>().0.iter().map(|a| (a[0], vec![a[1]])).collect();
         // What a list of stops is at a place: the nearest one's beyond the ends, between two in proportion.
         let at = |stops: &[(f64, Vec<f64>)], t: f64, rest: f64| -> Vec<f64> {
@@ -842,7 +870,23 @@ impl Lottie<'_> {
         let mut all: Vec<(f64, J)> = colors.iter().map(|(t, c)| (*t, hex(c, at(&alphas, *t, 1.0)[0] * opacity))).collect();
         all.extend(alphas.iter().filter(|a| colors.iter().all(|c| c.0 != a.0)).map(|a| (a.0, hex(&at(&colors, a.0, 0.0), a.1[0] * opacity))));
         all.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let stops: Vec<J> = all.into_iter().map(|(t, color)| json!({ "type": "GradientStop", "position": num(t), "color": color })).collect();
+        let mut stops: Vec<J> = all.into_iter().map(|(t, color)| json!({ "type": "GradientStop", "position": num(t), "color": color })).collect();
+        // And bound, each stop's color and place, to the view model's Properties of the slot's
+        // name (`<slot> <n>`, `<slot> <n> at`), so that a theme can change them: where its stops
+        // are its colors' alone (no opacity of their own) and none is keyed.
+        if let Some(sid) = slot {
+            let opaque = alphas.iter().all(|a| (a.1[0] - 1.0).abs() < 1e-6);
+            if stops.len() != colors.len() || !opaque || keyed {
+                self.notes.insert("a slot's gradient with opacities of its own, or keyed (it is not a Property)");
+            } else {
+                let name = sid.replace('/', "-");
+                for (n, (stop, (at, c))) in stops.iter_mut().zip(&colors).enumerate() {
+                    let place = format!("{name} {n} at");
+                    self.slots.entry(place.clone()).or_insert_with(|| json!({ "type": "Property", "name": place, "valueType": "number", "value": num(*at) }));
+                    stop["children"] = json!([self.slot_color(format!("{name} {n}"), c, opacity), { "type": "Bind", "source": place, "property": "position" }]);
+                }
+            }
+        }
         let radial = style["t"] == 2;
         let mut g = obj(if radial { "RadialGradient" } else { "LinearGradient" });
         // (lottie-web mixes the colors and the opacities each on its own, as they are: so do

@@ -62,4 +62,5 @@ Mapping:
   `a_dot_lottie_state_machine_plays_its_states`).
 - Stage 2a: done 2026-12-11 (themes of solid colors: `dotlottie.rs: themes`, `theme_layer`;
   `lottie.rs: color` binds a slotted color; `a_dot_lottie_theme_changes_the_colors_of_its_slots`).
-  Next: 2b, gradients (the sample's 12 gradient slots).
+- Stage 2b: done 2026-12-11 (gradient slots: each stop's color and place a Property; the
+  sample's Vogue and Funk themes render in full, looked at). Left: 2c.

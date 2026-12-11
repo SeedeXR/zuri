@@ -192,8 +192,16 @@ fn dot_lottie(bytes: &[u8], name: &str) -> Result<(serde_json::Value, Vec<String
     // (Themes and no state machine: one of their own.)
     if let (Some(theming), Some(children)) = (&theming, first_artboard(&mut doc).and_then(|a| a["children"].as_array_mut())) {
         if !children.iter().any(|c| c["type"] == "StateMachine") {
-            let layer = dotlottie::theme_layer(theming, &mut Default::default());
-            children.push(serde_json::json!({ "type": "StateMachine", "name": "themes", "children": [layer] }));
+            // (With a Layer that plays the timeline, as a player of the archive does: the machine
+            // is what a host plays first.)
+            let mut named = std::collections::BTreeSet::from(["timeline".to_string(), "timeline entry".to_string()]);
+            let theme = dotlottie::theme_layer(theming, &mut named);
+            let timeline = children.iter().find(|c| c["type"] == "Animation" && c["name"] == name).map(|a| a["name"].clone());
+            let play = serde_json::json!({ "type": "Layer", "name": "timeline", "children": [
+                { "type": "State", "name": "timeline entry", "kind": "entry", "children": [{ "type": "Transition", "to": "timeline" }] },
+                { "type": "State", "name": "timeline", "animation": timeline } ] });
+            let layers = if timeline.is_some() { vec![play, theme] } else { vec![theme] };
+            children.push(serde_json::json!({ "type": "StateMachine", "name": "themes", "children": layers }));
         }
     }
     notes.extend(said.into_iter().map(String::from));

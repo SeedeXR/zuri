@@ -5,6 +5,36 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 08:47:02 - Session 5 (continued): dotLottie themes of gradients (stage 2b)
+
+**Done.** `lottie.rs: gradient`: a gradient whose stops name a slot (`g.k.sid`) is the slot's (its
+`p` the stops' property, or that property in `k` with the count in `p`; the count falls back to
+the gradient's own); its color stops sorted by place; each stop's color and place bound (Binds,
+the paint's opacity as `mul`) to Properties `<slot> <n>` and `<slot> <n> at`, where its stops have
+no opacities of their own and none is keyed (else said). `slot` (a `sid` the file has: one it does
+not is said) and `slot_color` (a color Property and its Bind) are shared with `color`.
+`dotlottie.rs: themes`: a theme's values a BTreeMap by Property; a Gradient rule sets each stop
+where it has as many as the slot (else said). The archive's own StateMachine `themes` (none of its
+own) plays the timeline too. Inputs renamed for a clash are shared between machines (`paint-2`
+once). The sample: Vogue and Funk render in full (looked at: theme-1.png / theme-2.png in
+target/scratch); no theme note left.
+
+**Verified.** The theme test: `shade` (the slot's red over its own green) and `glow` (a bare
+slot written from its end) red to blue; `ghost` its own green, said; `blue` both blue; `green`'s
+three stops said, `shade` as it was; two machines' `paint` one `paint-2`; themes and no machine:
+the timeline moves. Mutations, each failed: own stops over the slot's; the stops not bound; the
+stop count unchecked; a stop's color not set; a bare slot ignored; inputs not shared; no timeline
+Layer; the ghost note. One stays: the color stops unsorted (a stop's color and place Binds come
+from one Lottie stop either way, so the pairs agree and it draws the same; the sort is kept for
+`at`, which reads the stops in order). All zuri-import tests. `verify.sh`.
+
+**Reviews.** Code review (4 important): a themes-only machine stopping the timeline (a timeline
+Layer now); renamed inputs not shared; stops bound out of order (benign, above: sorted anyway); a
+bare-property slot ignored and the count lost: fixed. Ponytail: a BTreeMap for a theme's values,
+the stops counted before they are read, `keyed` once, `slot_color` shared: done.
+
+---
+
 ## 2026-12-11 08:31:37 - Session 5 (continued): dotLottie themes of solid colors (stage 2a)
 
 **CI.** 6a011a7 green (main); the iOS simulator step passed on its first try that run.

@@ -67,7 +67,8 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
         let clash = |n: &str| others.contains(n) || shared.iter().any(|(s, k)| s == n && k != kind) || has.values().any(|h| h.0 == n);
         if clash(&zuri_name) {
             notes.insert("a state machine's inputs of a name the animation's view model has (made their own: `-2`)");
-            zuri_name = free(zuri_name, |n| clash(n) || shared.iter().any(|(s, _)| s == n));
+            // (Another machine's input made its own the same way, of the same kind, is this one.)
+            zuri_name = free(zuri_name, clash);
         }
         let mut p = json!({ "type": "Property", "name": zuri_name, "valueType": kind });
         if !value.is_null() {
@@ -430,9 +431,9 @@ pub fn themes(artboard: &mut J, id: &str, themes: &[(String, J)], notes: &mut BT
     };
     // Each theme's values, by the slot's Property: the slots' own first, under a name no theme
     // of the archive has; each theme over them, so that every theme sets every slot.
-    let start: Vec<(String, J)> = slots.iter().filter_map(|p| Some((p["name"].as_str()?.to_string(), p["value"].clone()))).collect();
+    let start: std::collections::BTreeMap<String, J> = slots.iter().filter_map(|p| Some((p["name"].as_str()?.to_string(), p["value"].clone()))).collect();
     let own = free("default".into(), |n| themes.iter().any(|(t, _)| t == n));
-    let mut sets: Vec<(String, Vec<(String, J)>)> = vec![(own, start.clone())];
+    let mut sets = vec![(own, start.clone())];
     for (theme, file) in themes {
         let mut values = start.clone();
         for rule in file["rules"].as_array().into_iter().flatten() {
@@ -441,15 +442,33 @@ pub fn themes(artboard: &mut J, id: &str, themes: &[(String, J)], notes: &mut BT
                 notes.insert("a theme's rules for another animation of the archive");
                 continue;
             }
-            // (A color of a slot that no color is bound to, as one keyed, changes nothing.)
-            let slot = values.iter_mut().find(|(n, _)| *n == name);
-            match (rule["type"].as_str(), slot, rule["value"].as_array()) {
-                (Some("Color"), None, _) => {}
-                (Some("Color"), Some((_, value)), Some(c)) if c.len() >= 3 && rule["expression"].is_null() => {
-                    *value = crate::lottie::hex(&crate::lottie::nums(&rule["value"]), c.get(3).and_then(J::as_f64).unwrap_or(1.0));
+            let plain = rule["expression"].is_null();
+            match rule["type"].as_str() {
+                // (A color of a slot that no color is bound to, as one keyed, changes nothing.)
+                Some("Color") => match (values.get_mut(&name), rule["value"].as_array()) {
+                    (None, _) => {}
+                    (Some(value), Some(c)) if c.len() >= 3 && plain => {
+                        *value = crate::lottie::hex(&crate::lottie::nums(&rule["value"]), c.get(3).and_then(J::as_f64).unwrap_or(1.0));
+                    }
+                    _ => drop(notes.insert("a theme's colors that are keyed or written as expressions")),
+                },
+                // (A gradient's stops, each its color and place, where it has as many as its slot.)
+                Some("Gradient") => {
+                    let had = (0..).take_while(|n| values.contains_key(&format!("{name} {n}"))).count();
+                    if had == 0 {
+                        continue;
+                    }
+                    let stops = rule["value"].as_array().map_or(&[][..], Vec::as_slice);
+                    if stops.len() != had || !plain {
+                        notes.insert("a theme's gradients of another number of stops than their slot's, keyed, or written as expressions");
+                        continue;
+                    }
+                    for (n, stop) in stops.iter().enumerate() {
+                        let color = crate::lottie::nums(&stop["color"]);
+                        values.insert(format!("{name} {n}"), crate::lottie::hex(&color, color.get(3).copied().unwrap_or(1.0)));
+                        values.insert(format!("{name} {n} at"), crate::lottie::num(stop["offset"].as_f64().unwrap_or(0.0)));
+                    }
                 }
-                (Some("Color"), ..) => drop(notes.insert("a theme's colors that are keyed or written as expressions")),
-                (Some("Gradient"), ..) => drop(notes.insert("a theme's gradients")),
                 _ => drop(notes.insert("a theme's rules other than colors")),
             }
         }
