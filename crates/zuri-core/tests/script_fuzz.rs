@@ -88,12 +88,14 @@ fn random_scripts_stay_inside_their_bounds() {
         let mut inst = Instance::new(&file, 0).unwrap();
         inst.autoplay();
         // Each frame calls the converter at most once (the time limit is 200 ms; a frame of
-        // the test is allowed a second, for a slow machine), and a change calls it again.
+        // the test is allowed five seconds: on a busy CI runner the limit's watcher wakes late,
+        // and one took 1.16 s on 2026-12-11; one with no limit would run on for ever), and a
+        // change calls it again.
         for frame in 0..3 {
             let at = Instant::now();
             inst.set_number("n", frame as f32);
             inst.advance(1.0 / 60.0);
-            assert!(at.elapsed() < Duration::from_secs(1), "script {i}, frame {frame}: {:?}\n{code}", at.elapsed());
+            assert!(at.elapsed() < Duration::from_secs(5), "script {i}, frame {frame}: {:?}\n{code}", at.elapsed());
         }
         assert!(inst.string("out").is_some(), "script {i}: the text has a value");
     }

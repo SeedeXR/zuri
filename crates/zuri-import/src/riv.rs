@@ -3527,9 +3527,12 @@ impl<'a> Riv<'a> {
             [0, 1].map(|axis| (one[axis] - zero[axis], zero[axis]))
         };
         let mine = line(property);
+        // (A width and a size along x, or a height and one along y, move it as their product:
+        // both keyed, never in a line, whatever they are at rest.)
+        let pair = |a: &str, b: &str| [a, b].iter().all(|of| ["width", "scaleX"].contains(of)) || [a, b].iter().all(|of| ["height", "scaleY"].contains(of));
         let shared = sizes.iter().filter(|(name, key)| *name != property && self.moving.contains(&(i, *key))).any(|(name, _)| {
             let theirs = line(name);
-            (0..2).any(|axis| mine[axis].0.abs() > 1e-9 && theirs[axis].0.abs() > 1e-9)
+            pair(name, property) || (0..2).any(|axis| mine[axis].0.abs() > 1e-9 && theirs[axis].0.abs() > 1e-9)
         });
         (!shared).then(|| mine.map(|(times, plus)| Turn::Scaled(times, plus)))
     }
@@ -6047,7 +6050,9 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                 }
                 // (A key of the size of a path placed by another point of its box is a key of its
                 // middle too.)
-                if let Some((at, of, [x, y])) = object.zip(of).and_then(|(at, of)| Some((at, of, r.middle_keys(at, of)?))) {
+                // (Of numbers only, as the names are given: else it is said below.)
+                let numbers = r.kinds(frames, &Turn::Same);
+                if let Some((at, of, [x, y])) = object.zip(of).filter(|_| numbers).and_then(|(at, of)| Some((at, of, r.middle_keys(at, of)?))) {
                     if let Some(target) = r.target(at).cloned().filter(|_| r.made.contains(&at)) {
                         for (property, turn) in [(of, Turn::Same), ("x", x), ("y", y)] {
                             // (Not an axis it does not move: another size keyed may move it, and

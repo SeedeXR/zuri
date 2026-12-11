@@ -1781,15 +1781,15 @@ fn a_rive_file_comes_in_with_its_animations() {
     // (A key of a kind that is not imported gives its object no name: the red box's paint has none.)
     assert!(source.matches(r#""type": "Track""#).count() == 2 && !source.contains(r#""name": "Fill"#), "{source}");
 
-    // A box placed by its left edge (123: `originX` 0; 124, `originY`, as given), 40 wide
+    // A box placed by its left edge (123: `originX` 0; and what `own` gives it), 40 wide
     // at x 100, sized along x (16) from 1 to 2: its left edge stays, its right goes from 140
     // to 180 (Zuri's box is placed by its middle, which is keyed with it). Its width keyed
     // too: that is said.
-    let edge = |top: f32, more: Vec<(u64, Vec<(u64, Rv)>)>| {
+    let edge = |own: Vec<(u64, Rv)>, more: Vec<(u64, Vec<(u64, Rv)>)>| {
         let mut objects = vec![
             (1, vec![(7, F(200.0)), (8, F(100.0))]),
             (3, vec![(parent, U(0)), (x, F(100.0)), (y, F(50.0))]),
-            (7, vec![(parent, U(1)), (20, F(40.0)), (21, F(20.0)), (123, F(0.0)), (124, F(top))]),
+            (7, [vec![(parent, U(1)), (20, F(40.0)), (21, F(20.0)), (123, F(0.0))], own].concat()),
             (20, vec![(parent, U(1))]),
             (18, vec![(parent, U(3)), (37, C(0xffff_0000))]),
             animation(vec![]),
@@ -1799,7 +1799,7 @@ fn a_rive_file_comes_in_with_its_animations() {
         objects.extend(more);
         import_bytes("edge.riv", &riv_bytes(7, &[], &objects)).unwrap()
     };
-    let (source, notes) = edge(0.5, vec![]);
+    let (source, notes) = edge(vec![], vec![]);
     assert!(notes.is_empty(), "{notes:?}");
     assert_eq!(
         [0.0, 1.0].map(|seconds| [at(&source, seconds, 102, 50), at(&source, seconds, 150, 50), at(&source, seconds, 170, 50)]),
@@ -1807,18 +1807,27 @@ fn a_rive_file_comes_in_with_its_animations() {
     );
     let mut wide = keyed(2, 20).to_vec();
     wide.push(key(0, 40.0, vec![]));
-    assert!(edge(0.5, wide).1.iter().any(|note| note.starts_with("keys of Rectangle")), "both size it along x");
+    assert!(edge(vec![], wide).1.iter().any(|note| note.starts_with("keys of Rectangle")), "both size it along x");
     // (Placed by its top left corner, its height keyed as well, 20 to 40: each keys its own
     // axis of the middle, one Track each, none holding the other's still; by the end it is
     // from 50 down to 90. Its origin keyed: its middle would go otherwise, said.)
     let mut tall = keyed(2, 21).to_vec();
     tall.extend([key(0, 20.0, vec![(68, U(1))]), key(10, 40.0, vec![])]);
-    let (source, notes) = edge(0.0, tall);
+    let (source, notes) = edge(vec![(124, F(0.0))], tall);
     assert!(notes.is_empty() && source.matches(r#""property": "y""#).count() == 1 && source.matches(r#""property": "x""#).count() == 1, "{notes:?}");
     assert_eq!([at(&source, 1.0, 170, 85), at(&source, 0.0, 170, 85), at(&source, 0.0, 102, 52)], [red, none, red]);
     let mut moved_origin = keyed(2, 123).to_vec();
     moved_origin.extend([key(0, 0.0, vec![]), key(10, 1.0, vec![])]);
-    assert!(edge(0.5, moved_origin).1.iter().any(|note| note == "keys of Rectangle scaleX"), "its origin keyed");
+    assert!(edge(vec![], moved_origin).1.iter().any(|note| note == "keys of Rectangle scaleX"), "its origin keyed");
+    // (Its width keyed where its size along x is 0 at rest: the two move it as their
+    // product, never in a line, said.)
+    let mut wide = keyed(2, 20).to_vec();
+    wide.extend([key(0, 0.0, vec![]), key(10, 40.0, vec![])]);
+    assert!(edge(vec![(16, F(0.0))], wide).1.iter().any(|note| note.starts_with("keys of Rectangle")), "a product");
+    // (A height keyed with no keys, by its top, where its size along x moves the middle the
+    // other way: said, no Tracks.)
+    let (source, notes) = edge(vec![(124, F(0.0))], keyed(2, 21).to_vec());
+    assert!(notes.contains(&"keys of Rectangle height".to_string()) && !source.contains(r#""property": "height""#), "{notes:?}");
 
     // The gradient of an artboard that is placed from its middle: its start keyed from
     // 100 left of the middle to the middle is from the left edge to 100, where all to

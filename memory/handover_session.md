@@ -5,6 +5,25 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 19:07:14 - Session 5 (continued): the script fuzz's slack; two more of the Rive middle keys
+
+**CI of 111434e failed, none of it the change's:** the macOS gate's `script_fuzz` (zuri-core,
+untouched) took 1.16 s for a frame where it allows 1 s (here the slowest is 0.21 s: the 200 ms
+limit and a little; on a busy runner the limit's watcher wakes late); Flutter's Android build
+could not reach Gradle's plugin repository; the iOS Flutter step's debug connection failed on
+both tries (as before). The fuzz now allows 5 s a frame (one with no limit would run on for
+ever), said in the test. `build-luau-guest.sh --check` passes.
+
+**Code review of the fuzz change reviewed the Rive commit too (not yet on main), 2 important:**
+the middle's branch did not check the keys were numbers (a width keyed with no keys, or not of
+numbers, where the path was named for another key, wrote empty Tracks or said nothing): it falls
+through to the note now; a width and a size along the same axis move the middle as their
+product, which a rest value of 0 hid from the line test: both keyed, never in a line, said. Both
+tested (a size along x of 0 at rest; a height keyed with no keys, by its top), mutations failed.
+Ponytail: lean already. `verify.sh`.
+
+---
+
 ## 2026-12-11 18:04:43 - Session 5 (continued): Rive keys of the size of a box placed by another point
 
 **Done.** `riv.rs`: a Rectangle, Ellipse, Polygon or Star placed by another point of its box than
