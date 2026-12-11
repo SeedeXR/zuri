@@ -4746,13 +4746,25 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
         ([red, red, red], 1),
         "what is outside a matte with a mask is not taken: all of what it cuts is drawn, and that is said"
     );
-    // A matte that is hidden, or not there at the time, is a matte all the same; and a `tt` of 0 is no matte.
+    // A matte that is hidden is a matte all the same; one that is not there at the time is
+    // as lottie-web's mask of nothing: what shows in it shows nothing, what shows outside it
+    // all. And a `tt` of 0 is no matte.
     assert_eq!(matted(json!([matte(json!({ "hd": true })), whole(1)])), ([none, red, none], 0));
-    assert_eq!(matted(json!([matte(json!({ "ip": 70, "op": 90 })), whole(1)])), ([none, red, none], 0));
+    assert_eq!(matted(json!([matte(json!({ "ip": 70, "op": 90 })), whole(1)])), ([none, none, none], 0));
+    assert_eq!(matted(json!([matte(json!({ "ip": 70, "op": 90 })), whole(2)])), ([red, red, red], 0));
     assert_eq!(matted(json!([whole(0)])), ([red, red, red], 0));
     // A matte that is one filled shape, under what it cuts, which names it: a green square of 20 at (100, 60).
     let under = || with(with(square([100.0, 60.0], GREEN), "td", json!(1)), "ind", json!(7));
     assert_eq!(matted(json!([with(whole(1), "tp", json!(7)), under()])), ([none, red, none], 0));
+    // (One that comes in at frame 30, in and outside it: until then nothing, then all.)
+    for (tt, before, after) in [(1, [none, none, none], [none, red, none]), (2, [red, red, red], [red, none, red])] {
+        let (source, notes) = imported("matte.json", json!([]), json!([with(whole(tt), "tp", json!(7)), with(under(), "ip", json!(30))]));
+        let at = |seconds: f32| {
+            let px = render(&source, 200, 200, seconds);
+            [is(&px, 30, 60), is(&px, 100, 60), is(&px, 100, 150)]
+        };
+        assert_eq!((at(0.5), at(1.5), notes.len()), (before, after, 0), "tt {tt}");
+    }
     // One whose fill goes by the even-odd rule has its hole: a square of 120 with one of 40 in it, about (100, 100).
     let ring = layer([100.0, 100.0], json!([rect([0.0, 0.0], 120.0), rect([0.0, 0.0], 40.0), { "ty": "fl", "c": v(GREEN), "o": v(100), "r": 2 }]));
     let px = render(&imported("ring.json", json!([]), json!([with(ring.clone(), "td", json!(1)), whole(1)])).0, 200, 200, 0.0);
@@ -4846,6 +4858,22 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     let px = render(&source, 200, 200, 0.0);
     assert_eq!((pixel(&px, 200, 95, 60)[3], pixel(&px, 200, 30, 60)[3], notes.len()), (255, 0, 1));
     assert_eq!(alpha(faded(keyed((0.0, json!([0])), (30.0, json!([100])), None)), 1), (255, 0, 1));
+    // (A group's opacity about it counts as well, and a Fill's at half with its color keyed;
+    // a Fill's opacity keyed, or a group's, cuts as if whole, said.)
+    let grouped = |o: Value, paint: Value| {
+        let tr = {
+            let mut tr = ks([0.0, 0.0]);
+            tr["ty"] = json!("tr");
+            tr["o"] = o;
+            tr
+        };
+        layer([100.0, 60.0], json!([{ "ty": "gr", "it": [rect([0.0, 0.0], 20.0), paint, tr] }]))
+    };
+    let blink = || keyed((0.0, json!([100])), (30.0, json!([0])), None);
+    assert_eq!(alpha(grouped(v(50), fill(GREEN)), 1), (128, 0, 0));
+    assert_eq!(alpha(grouped(v(100), json!({ "ty": "fl", "c": keyed((0.0, json!(GREEN)), (30.0, json!([0, 0, 1])), None), "o": v(50) })), 1), (128, 0, 0));
+    assert_eq!(alpha(grouped(v(100), json!({ "ty": "fl", "c": v(GREEN), "o": blink() })), 1), (255, 0, 1));
+    assert_eq!(alpha(grouped(blink(), fill(GREEN)), 1), (255, 0, 1));
     // (A white solid is a matte by brightness too, whole.)
     assert_eq!(matted(json!([with(solid("#ffffff", json!([mask("a", small.clone())])), "td", json!(1)), whole(3)])).1, 0);
     // (Outside two bars that cross, filled the usual way, is outside both: not the middle

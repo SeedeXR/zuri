@@ -385,8 +385,8 @@ type Time = [Pace];
 type Cuts = Vec<(String, bool)>;
 /// A matte's outline; how bright it is all over where it is one still color (what a matte by
 /// brightness shows its layer by); and how opaque it is, its layer's opacity times its Fill's
-/// (0 to 1).
-type Matte = (Cuts, Option<f64>, f64);
+/// (0 to 1); and when it is there: from frame 0 on, whether it is, each time that changes.
+type Matte = (Cuts, Option<f64>, f64, Vec<(f64, bool)>);
 
 /// A Clip to a cut; `invert`: to all but it.
 fn clip((source, evenodd): &(String, bool), invert: bool) -> J {
@@ -411,6 +411,19 @@ fn painted<'a>(nodes: &'a mut [J], out: &mut Vec<&'a mut Obj>) {
             painted(children, out);
         }
     }
+}
+
+/// Of the one Shape among `nodes` that has a paint: the opacity of the Nodes about it, as
+/// written; their names go to `names`.
+fn around(nodes: &[J], names: &mut Vec<String>) -> Option<f64> {
+    nodes.iter().find_map(|node| {
+        if node["type"] == "Shape" && draws(std::slice::from_ref(node)) > 0 {
+            return Some(1.0);
+        }
+        let inside = around(node["children"].as_array()?, names)?;
+        names.extend(node["name"].as_str().map(String::from));
+        Some(inside * node["opacity"].as_f64().unwrap_or(1.0))
+    })
 }
 
 /// How many things nodes draw: each paint of each Shape, and each Image.
@@ -474,6 +487,14 @@ impl Lottie<'_> {
         let name = format!("{hint} {}", self.named);
         o.insert("name".into(), json!(name));
         name
+    }
+
+    /// Names `o` and keys its `property` to each value from its frame on, held; it starts at the first.
+    fn held(&mut self, o: &mut Obj, hint: &str, property: &str, values: Vec<(f64, J)>) {
+        let target = self.name(o, hint);
+        o.insert(property.into(), values[0].1.clone());
+        let keys: Vec<J> = values.into_iter().map(|(frame, value)| json!({ "type": "Key", "frame": num(frame), "value": value, "interp": "hold" })).collect();
+        self.tracks.push(json!({ "type": "Track", "target": target, "property": property, "children": keys }));
     }
 
     fn keys(&mut self, prop: &J) -> Vec<Kf> {
@@ -1036,9 +1057,9 @@ impl Lottie<'_> {
     // ponytail: a parent's Nodes and Tracks are written again for each of its children
     // (a rig of one keyed null and thirty layers has its keys thirty times), because the
     // children keep their own places in the order of the layers. Children that are next
-    // to each other in that order could share one. A matte cuts as its outline, at any
-    // time: when it comes in and goes is not looked at, nor its opacity where keyed (said;
-    // a still one is). Its paints, and their Tracks, are written though they are never seen.
+    // to each other in that order could share one. A matte cuts as its outline while it is
+    // there, whatever its opacity is where keyed (said; a still one is taken). Its paints,
+    // and their Tracks, are written though they are never seen.
     fn layer(
         &mut self,
         layers: &[J],
@@ -1065,7 +1086,7 @@ impl Lottie<'_> {
         let mut turns: Vec<(f64, bool)> =
             [(0.0, first)].into_iter().chain(shows.iter().filter(|k| 0.0 < k.t && k.t < self.end).map(|k| (k.t, shown(k)))).collect();
         turns.dedup_by(|next, before| next.1 == before.1);
-        // (A matte is its outline, hidden or not, whenever: see the note above.)
+        // (A matte is its outline, hidden or not, whenever it is there: see the note above.)
         let (ty, matte, mark) = (layer["ty"].as_i64(), layer["td"] == 1, self.tracks.len());
         if !matte && (layer["hd"] == true || turns == [(0.0, false)]) {
             return None;
@@ -1191,21 +1212,12 @@ impl Lottie<'_> {
         // has to be one Shape with a Fill (by that Fill's rule).
         let mut outline = None;
         if matte {
+            let mut names = Vec::new();
+            let groups = around(&content, &mut names).unwrap_or(1.0);
             let mut shapes = Vec::new();
             painted(&mut content, &mut shapes);
-            // (Its Fill's rule; and, where its color is still, how bright it is and how opaque: a
-            // Fill is named where its color or opacity is keyed, and a gradient's has no color.
-            // Rec. 709's weights on the color as written: SVG's luminanceToAlpha, by which
-            // lottie-web draws a matte by brightness.)
-            let bright = |fill: &J| {
-                let argb = fill["color"].as_str().filter(|_| fill.get("name").is_none()).and_then(zuri_core::json::parse_color)?;
-                let channel = |shift: u32| f64::from(argb >> shift & 255) / 255.0;
-                Some((0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0), channel(24)))
-            };
-            let fill = |shape: &Obj| {
-                shape["children"].as_array().and_then(|c| c.iter().find(|c| c["type"] == "Fill")).map(|fill| (fill["fillRule"] == "evenodd", bright(fill)))
-            };
-            let Some((shape, (evenodd, lit))) = shapes.pop().filter(|_| shapes.is_empty()).and_then(|shape| fill(shape).map(|rule| (shape, rule))) else {
+            let fill = |shape: &Obj| shape["children"].as_array().and_then(|c| c.iter().find(|c| c["type"] == "Fill")).cloned();
+            let Some((shape, fill)) = shapes.pop().filter(|_| shapes.is_empty()).and_then(|shape| fill(shape).map(|fill| (shape, fill))) else {
                 self.tracks.truncate(mark);
                 self.notes.insert(MATTES);
                 return None;
@@ -1214,16 +1226,30 @@ impl Lottie<'_> {
                 self.notes.insert("a matte's stroke (it cuts by its fill alone)");
             }
             shape.insert("opacity".into(), json!(0));
-            cuts.insert(0, (self.name(shape, "matte"), evenodd));
-            // (Its layer's opacity, still, times its Fill's; a keyed one taken as whole, said.)
+            cuts.insert(0, (self.name(shape, "matte"), fill["fillRule"] == "evenodd"));
+            // (How bright it is, where its color is still: a Fill is named where its color or
+            // opacity is keyed, and a gradient's has no color. Rec. 709's weights on the color as
+            // written: SVG's luminanceToAlpha, by which lottie-web draws a matte by brightness.)
+            let argb = fill["color"].as_str().and_then(zuri_core::json::parse_color);
+            let channel = |argb: u32, shift: u32| f64::from(argb >> shift & 255) / 255.0;
+            let lit = argb.filter(|_| fill.get("name").is_none()).map(|c| 0.2126 * channel(c, 16) + 0.7152 * channel(c, 8) + 0.0722 * channel(c, 0));
+            // (How opaque: its layer's opacity times its groups' and its Fill's; where any of them
+            // is keyed, or the Fill's alpha with its color, it is taken as whole, which is said.)
+            names.extend(fill["name"].as_str().map(String::from));
+            let alpha = |c: &J| c.as_str().and_then(zuri_core::json::parse_color).map(|c| c >> 24);
+            let fades = |track: &J| match (track["property"].as_str(), track["children"].as_array()) {
+                (Some("opacity"), _) => true,
+                (Some("color"), Some(keys)) => keys.iter().any(|k| alpha(&k["colorValue"]) != alpha(&keys[0]["colorValue"])),
+                _ => false,
+            };
             let fade = &layer["ks"]["o"];
-            let opacity = if frames(fade).is_empty() {
-                nums(&fade["k"]).first().map_or(1.0, |o| o.clamp(0.0, 100.0) / 100.0)
-            } else {
+            let opacity = if !frames(fade).is_empty() || self.tracks[mark..].iter().any(|t| names.iter().any(|n| t["target"] == *n) && fades(t)) {
                 self.notes.insert("a matte's keyed opacity (it cuts as if whole)");
                 1.0
+            } else {
+                nums(&fade["k"]).first().map_or(1.0, |o| o.clamp(0.0, 100.0) / 100.0) * groups * argb.map_or(1.0, |c| channel(c, 24))
             };
-            outline = Some((cuts, lit.map(|l| l.0), opacity * lit.map_or(1.0, |l| l.1)));
+            outline = Some((cuts, lit, opacity, turns.clone()));
         }
         let mut nodes = self.transform(&layer["ks"], hint, true, time, content);
         // A parent hands on its transform and not its opacity. (Not more of them than there are layers: a ring of parents ends.)
@@ -1245,8 +1271,14 @@ impl Lottie<'_> {
         let tt = layer["tt"].as_i64().unwrap_or(0);
         let by = layer["tp"].as_i64().and_then(|ind| layers.iter().position(|l| l["ind"].as_i64() == Some(ind))).or(i.checked_sub(1));
         let matted = by.and_then(|by| made[by].1.as_ref());
-        // (How strong the matte is inside: its opacity, and its brightness where it goes by that.)
-        let strength = matted.and_then(|m| if tt >= 3 { m.1.map(|lit| lit * m.2) } else { Some(m.2) });
+        // (How strong the matte is inside: its opacity, and its brightness where it goes by that.
+        // One that is never there is as one of no strength: lottie-web's mask of nothing.)
+        let there = matted.map_or(&[][..], |m| &m.3[..]);
+        let strength = matted.and_then(|m| match tt {
+            _ if there == [(0.0, false)] => Some(0.0),
+            3.. => m.1.map(|lit| lit * m.2),
+            _ => Some(m.2),
+        });
         let none = strength.is_some_and(|s| s <= 0.001);
         if tt != 0 && !matte && !((tt == 2 || tt == 4) && none) {
             // (Inside it or outside it, and how much of the layer shows there; None: not taken.
@@ -1272,6 +1304,13 @@ impl Lottie<'_> {
                     if shows < 1.0 {
                         cut["opacity"] = num(shows);
                     }
+                    // While the matte is not there its layer shows nothing (inside it), or all
+                    // of it (outside it: its one Clip off).
+                    if there.len() > 1 {
+                        let values = there.iter().map(|&(frame, is)| (frame, if invert { json!(is) } else { num(if is { shows } else { 0.0 }) })).collect();
+                        let (o, name, property) = if invert { (&mut cut["children"][0], "matte", "clip") } else { (&mut cut, hint, "opacity") };
+                        self.held(o.as_object_mut()?, name, property, values);
+                    }
                     nodes = vec![cut];
                 }
                 None => drop(self.notes.insert(MATTES)),
@@ -1280,11 +1319,7 @@ impl Lottie<'_> {
         // One that comes in late or goes early is there for that long only.
         if turns.len() > 1 {
             let mut span = obj("Node");
-            let target = self.name(&mut span, hint);
-            let keys: Vec<J> =
-                turns.into_iter().map(|(frame, shown)| json!({ "type": "Key", "frame": num(frame), "value": shown as u8, "interp": "hold" })).collect();
-            self.tracks.push(json!({ "type": "Track", "target": target, "property": "opacity", "children": keys }));
-            span.insert("opacity".into(), json!(first as u8));
+            self.held(&mut span, hint, "opacity", turns.into_iter().map(|(frame, shown)| (frame, json!(shown as u8))).collect());
             span.insert("children".into(), J::Array(nodes));
             nodes = vec![J::Object(span)];
         }

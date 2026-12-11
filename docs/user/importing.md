@@ -174,10 +174,13 @@ What is imported:
   that brightness as its opacity (Rec. 709 weights, as lottie-web's SVG filter), where
   the layer draws one thing with one paint (or the matte is white or black). By how dark
   it is (inverted luma): of white, all but the outline; of black, no matte.
-- A matte's own opacity, where still, times its Fill's: what it cuts shows at it inside
-  the matte (times its brightness, by brightness), where the layer draws one thing with
-  one paint; outside a matte that is nothing, there is no matte. Over a layer that draws
-  more, or outside the matte, it cuts as if whole, which is said.
+- A matte's own opacity, where still, times its groups' and its Fill's: what it cuts
+  shows at it inside the matte (times its brightness, by brightness), where the layer
+  draws one thing with one paint; outside a matte that is nothing, there is no matte.
+  Over a layer that draws more, or outside the matte, or where one of those opacities is
+  keyed, it cuts as if whole, which is said.
+- A matte's in and out points: while it is not there, what shows in it shows nothing
+  and what shows outside it shows whole (as lottie-web, whose mask is then empty).
 - A precomposition's time: where it starts, how fast it goes (time stretch), and a time
   remap, forwards, backwards and standing still (an eased remap goes in twelve straight
   pieces from key to key); the keys in it are moved to where they
@@ -224,7 +227,7 @@ What is not imported: the command says which of these a file has ("not imported:
 And without a word from the command: masks are taken in the order they most often
 come in (those that add together, then each that subtracts or intersects: one that adds
 after one that subtracts adds back in Lottie, and not here); a matte cuts as its
-outline at any time, whatever its own opacity and its in and out points (and its
+outline whenever it is there, whatever its own opacity where keyed (and its
 paints are written, at an opacity of 0, though they are never seen); a style in a
 group around another group paints that group's shapes from inside it, under what the
 group draws itself. The desktop editor opens a Lottie `.json` or `.lottie` with File >

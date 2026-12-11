@@ -5,6 +5,35 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 03:51:10 - Session 5 (continued): Lottie: a matte's in and out points; its groups' and Fill's opacity
+
+**Done.** `lottie.rs`: a matte carries when it is there (`Matte`'s fourth field, its layer's
+`turns`). While it is not, what shows in it shows nothing (the cut Node's opacity keyed, held)
+and what shows outside it whole (its one Clip's `clip` keyed off); one never there is a matte
+of no strength. As lottie-web 5.13.0 (read from `npm pack` in the scratchpad): a `td` layer's
+element is `display:none` out of range, inside the `<g>` its mask `<use>`s, so the mask is
+empty; the old test's "a matte all the same" was wrong and is turned. `held` (named object,
+held keys) now also writes a layer's span. A matte's strength now also takes its groups'
+opacity (`around`: the Nodes about its one painted Shape) and its Fill's alpha even where the
+Fill is named (a keyed color); a keyed group opacity, Fill opacity (a color Track whose alphas
+differ), or layer opacity cuts as if whole, said. Docs, todo.
+
+**Not done, said here.** `hd: true` on a matte: lottie-web never shows it either (its mask
+empty), but After Effects exports mattes hidden as a matter of course; left a matte, as before.
+
+**Verified.** The matte test: a matte never there (in: nothing; outside: whole); one coming in at
+30 (before and after, both kinds); a group at half 128; a keyed color at half 128, no note; a
+keyed Fill opacity and a keyed group opacity (255, 0, said). Mutations, each failed: the
+never-there arm; opacity keys; clip keys; no keys; the groups' factor; the opacity Track; the
+color alpha compare (both ways); the Fill's name. All zuri-import tests. `verify.sh`.
+
+**Reviews.** Ponytail: the inverted case has one Clip, so `if invert` over a match, the
+`json!` cut kept: done. Code review (2 important, of the earlier matte-opacity unit): a group's
+opacity about the matte ignored; a named Fill's alpha dropped and its keyed opacity unsaid:
+both fixed (above).
+
+---
+
 ## 2026-12-11 02:05:02 - Session 5 (continued): Lottie: a matte's own opacity
 
 **Done.** `lottie.rs`: a matte's strength is its layer's still opacity (read by `nums`, either
