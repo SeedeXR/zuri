@@ -1493,16 +1493,24 @@ impl Lottie<'_> {
     // Shape (with those that take the difference, by the even-odd rule: right while the
     // added ones do not overlap each other); then each that subtracts or intersects
     // cuts that, wherever it is in the list: one that adds after one that subtracts adds
-    // back in Lottie, and not here. A mask that is inverted and adds is taken as one
-    // that subtracts, which it is when it is the only one that adds.
+    // back in Lottie, and not here (said). A mask that is inverted and adds is taken as one
+    // that subtracts, which it is when none adds as it stands (said otherwise). Zuri's
+    // Clips cut by outlines, each whole or inverted, one after another: a union after a cut
+    // would want paths added and taken away within one outline.
     fn masks(&mut self, layer: &J, time: &Time, content: Vec<J>) -> (Vec<J>, Cuts) {
         let (mut adds, mut rest): (Vec<&J>, Vec<(&J, bool)>) = (Vec::new(), Vec::new());
+        let (mut cut, mut inverted_add, mut late) = (false, false, false);
         for mask in layer["masksProperties"].as_array().into_iter().flatten() {
             // (One with no path is no mask.)
             if keys_as(&mask["pt"], &flat)[0].s.is_empty() {
                 continue;
             }
-            match (mask["mode"].as_str().unwrap_or("a"), mask["inv"] == true) {
+            let mode = (mask["mode"].as_str().unwrap_or("a"), mask["inv"] == true);
+            inverted_add |= mode == ("a", true);
+            // (Any that adds, inverted or not, after a cut is a union in Lottie.)
+            late |= matches!(mode, ("a", _) | ("f", false)) && cut;
+            cut |= matches!(mode, ("s" | "i", _) | ("a", true));
+            match mode {
                 ("n", _) => continue,
                 ("a" | "f", false) => adds.push(mask),
                 // (Cut out of what there is: a hole.)
@@ -1517,6 +1525,11 @@ impl Lottie<'_> {
             if off(&mask["o"], 100.0) || off(&mask["x"], 0.0) || off(&mask["f"], 0.0) {
                 self.notes.insert("a mask's opacity, feather and expansion");
             }
+        }
+        if late || inverted_add && !adds.is_empty() {
+            self.notes.insert(
+                "masks that add after one that subtracts or intersects, or that add inverted beside one that adds (taken as if those that add came first)",
+            );
         }
         let (mut cuts, mut shapes) = (Cuts::new(), Vec::new());
         let odd = adds.iter().any(|mask| mask["mode"] == "f");

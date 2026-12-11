@@ -281,7 +281,10 @@ What is not imported: the command says which of these a file has ("not imported:
   matte that has masks; and mattes that are neither a solid, filled shapes, text nor a
   precomposition of those (a shape with a stroke alone, an image): what they cut is drawn whole. A
   matte's stroke about its fill (it cuts by the fill); several shapes of which one is
-  filled by the even-odd rule (it cuts by the usual one). A mask's opacity, feather and expansion; masks that lighten or darken.
+  filled by the even-odd rule (it cuts by the usual one). A mask's opacity, feather and expansion; masks that lighten or darken; masks that add
+  (inverted or not) after one that subtracts, intersects or adds inverted, or that add
+  inverted beside one that adds (taken as if those that add came first: in Lottie the later
+  ones add back).
 - Skew; a motion path's curve (the way from key to key is straight).
 - A group's opacity, and a repeater's fade, on shapes that a fill or stroke after the
   group paints, and the group's scale on such a stroke's width: lottie-web gives those
@@ -303,9 +306,7 @@ What is not imported: the command says which of these a file has ("not imported:
   whose size the file does not say (it is put by its middle); layers beyond 20,000 (a
   file that nests precompositions without end is cut short there).
 
-And without a word from the command: masks are taken in the order they most often
-come in (those that add together, then each that subtracts or intersects: one that adds
-after one that subtracts adds back in Lottie, and not here); a matte cuts as its
+And without a word from the command: a matte cuts as its
 outline whenever it is there, whatever its own opacity where keyed (and its
 paints are written, at an opacity of 0, though they are never seen); a style in a
 group around another group paints that group's shapes from inside it, under what the

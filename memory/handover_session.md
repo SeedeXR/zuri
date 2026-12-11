@@ -5,6 +5,27 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 17:08:13 - Session 5 (continued): Lottie masks whose order matters, said
+
+**Done.** `lottie.rs: masks` takes the masks that add as one outline, then cuts by each that
+subtracts or intersects. Where Lottie's order gives otherwise it is now said (it was silent): a
+mask that adds, inverted or not, after one that subtracts, intersects or adds inverted; or one
+inverted that adds beside one that adds. Not made exact: Zuri's Clips cut by outlines, each whole
+or inverted, one after another; a union after a cut would want paths added and taken away within
+one outline (the `ponytail:` note says so). The docs move it from "without a word" to the said.
+
+**Verified.** The masks test: said for an add after a subtract, after an intersect, an inverted
+add beside an add, after a subtract, after an inverted add; unsaid for adds first and an
+inverted add alone. Mutations, each failed: an intersect not a cut; the inverted add beside one
+unsaid; every add said; an inverted add after a cut unsaid. All zuri-import tests, clippy.
+`verify.sh`.
+
+**Reviews.** Ponytail: the note inserted once (done); the test's opening comment cut (declined:
+each case in these tests opens with its rule). Code review (1 important): an inverted add after a
+cut unsaid: fixed.
+
+---
+
 ## 2026-12-11 16:22:01 - Session 5 (continued): Lottie repeaters whose offset, anchor, opacities or scale are keyed
 
 **Done.** `lottie.rs: sampled_at` (out of the rounded stars' code): the frames to take keyed

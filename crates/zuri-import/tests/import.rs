@@ -5481,6 +5481,19 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     let grows = json!([{ "mode": "a", "pt": keyed((0.0, json!([boxed(20.0, 40.0, false)])), (40.0, json!([boxed(20.0, 180.0, false)])), None), "o": v(100) }]);
     assert_eq!([cut(grows.clone(), 0.0).0, cut(grows, 40.0).0], [[red, none, none], [red, red, red]]);
     assert_eq!(cut(json!([with(mask("a", small.clone()), "o", v(50))]), 0.0).1, ["a mask's opacity, feather and expansion"]);
+    // Masks taken as if those that add came first are said: one that adds after one that
+    // subtracts, or one inverted that adds beside one that adds; not those that add first,
+    // nor one inverted alone.
+    let ordered = "masks that add after one that subtracts or intersects, or that add inverted beside one that adds (taken as if those that add came first)";
+    let said = |masks: Value| cut(masks, 0.0).1.contains(&ordered.to_string());
+    assert!(said(json!([mask("a", large.clone()), mask("s", middle.clone()), mask("a", small.clone())])), "an add after a subtract");
+    assert!(said(json!([mask("i", large.clone()), mask("a", small.clone())])), "an add after an intersect");
+    assert!(said(json!([mask("a", small.clone()), with(mask("a", middle.clone()), "inv", json!(true))])), "an inverted add beside an add");
+    let inverted = |path: &Value| with(mask("a", path.clone()), "inv", json!(true));
+    assert!(said(json!([mask("s", small.clone()), inverted(&middle)])), "an inverted add after a subtract");
+    assert!(said(json!([inverted(&small), inverted(&middle)])), "an inverted add after an inverted add");
+    assert!(!said(json!([mask("a", small.clone()), mask("a", large.clone()), mask("s", middle.clone()), mask("i", large.clone())])), "adds first");
+    assert!(!said(json!([with(mask("a", middle.clone()), "inv", json!(true)), mask("s", small.clone())])), "an inverted add alone");
 
     // A matte: a white solid with a mask, 50 along, is not drawn, and the red solid under it shows where it would be.
     let matted = |layers: Value| {
