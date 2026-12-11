@@ -231,7 +231,8 @@ What is imported:
 - Masks, as `Clip`s to Shapes that hold the masks' paths (keyed ones morph): those that
   add, subtract, intersect and take the difference, and inverted ones.
 - Track mattes by alpha, where the matte is a solid, filled shapes or text (with its
-  masks): what it cuts is clipped to their outlines as one, and the matte is not drawn. A layer
+  masks), or a precomposition of those (by what its layers draw: its own masks, mattes and box
+  are not taken, nor when its layers come and go or fade, nor its pictures, which is said): what it cuts is clipped to their outlines as one, and the matte is not drawn. A layer
   that shows where its matte is not (an inverted matte) is clipped to all but the
   outline (a Clip with `invert`).
 - Track mattes by brightness (luma), where the matte is a solid or shapes of still,
@@ -273,8 +274,8 @@ What is not imported: the command says which of these a file has ("not imported:
   draws more than one thing (Zuri's opacity is each thing's, not the layer's as one), and
   inverted ones of a gray between white and black; a matte's keyed opacity
   where it cannot key what it cuts (it cuts as if whole), and of several shapes not all opaque (as if they were); what is outside a
-  matte that has masks; and mattes that are neither a solid, filled shapes nor text (a
-  shape with a stroke alone, a precomposition, an image): what they cut is drawn whole. A
+  matte that has masks; and mattes that are neither a solid, filled shapes, text nor a
+  precomposition of those (a shape with a stroke alone, an image): what they cut is drawn whole. A
   matte's stroke about its fill (it cuts by the fill); several shapes of which one is
   filled by the even-odd rule (it cuts by the usual one). A mask's opacity, feather and expansion; masks that lighten or darken.
 - Skew; a motion path's curve (the way from key to key is straight).

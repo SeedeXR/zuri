@@ -662,6 +662,39 @@ fn paths<'a>(items: &'a J, out: &mut Vec<&'a J>) {
     }
 }
 
+/// The frames of a composition its timeline `time` shows of the artboard's first `end`: each of
+/// its paces undone, from the outermost in (a time remap shows the frames its knots go between).
+fn seen(time: &Time, end: f64) -> (f64, f64) {
+    time.iter().rev().fold((0.0, end), |(lo, hi), pace| match pace {
+        Pace::Line { at, pace } if *pace != 0.0 => {
+            let (a, b) = ((lo - at) / pace, (hi - at) / pace);
+            (a.min(b), a.max(b))
+        }
+        Pace::Line { .. } => (lo, hi),
+        Pace::Knots(knots) if !knots.is_empty() => knots.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), k| (lo.min(k.1), hi.max(k.1))),
+        Pace::Knots(_) => (lo, hi),
+    })
+}
+
+/// What of `nodes` a matte cuts by: what is drawn, without Clips, the Shapes no paint draws
+/// (what Clips clip by) and what stays at no opacity (a matte in it: not one `keyed` has keys of
+/// its opacity, which comes in later).
+fn outlines_only(nodes: &mut Vec<J>, keyed: &BTreeSet<String>) {
+    let hidden = |n: &J| n["opacity"].as_f64() == Some(0.0) && !n["name"].as_str().is_some_and(|name| keyed.contains(name));
+    nodes.retain(|n| n["type"] != "Clip" && !hidden(n) && !(n["type"] == "Shape" && draws(std::slice::from_ref(n)) == 0));
+    for children in nodes.iter_mut().filter_map(|n| n.get_mut("children").and_then(J::as_array_mut)) {
+        outlines_only(children, keyed);
+    }
+}
+
+/// The names of `nodes` and of all in them.
+fn names_in(nodes: &[J], out: &mut BTreeSet<String>) {
+    for n in nodes {
+        out.extend(n["name"].as_str().map(String::from));
+        names_in(n["children"].as_array().map_or(&[][..], Vec::as_slice), out);
+    }
+}
+
 /// How many things nodes draw: each paint of each Shape, and each Image.
 fn draws(nodes: &[J]) -> usize {
     nodes
@@ -682,7 +715,7 @@ fn still(ks: &J) -> bool {
     unmoved && fixed(&ks["s"], 100.0) && fixed(if ks["r"].is_null() { &ks["rz"] } else { &ks["r"] }, 0.0)
 }
 
-const MATTES: &str = "track mattes other than the alpha of a solid, of filled shapes or of text (or their brightness, of still colors as bright), and what is outside one with masks (what they cut is drawn whole)";
+const MATTES: &str = "track mattes other than the alpha of a solid, of filled shapes, of text or of a precomposition of those (or their brightness, of still colors as bright), and what is outside one with masks (what they cut is drawn whole)";
 
 struct Lottie<'a> {
     /// The file: its fonts and the shapes of their letters, for text layers.
@@ -1648,13 +1681,20 @@ impl Lottie<'_> {
             read.iter().map(|(_, props)| if props[4].iter().flat_map(|k| k.s.iter().take(3)).any(|v| *v > 1.0) { 255.0 } else { 1.0 }).collect();
         // (Each frame of the layer where anything is keyed; at most 1000000 letters' frames in a
         // file, past that every so many, said.)
-        let (from, to) = (layer["ip"].as_f64().unwrap_or(0.0), layer["op"].as_f64().unwrap_or(0.0));
+        // (Of the layer's frames, those the artboard's timeline shows.)
+        let (seen_from, seen_to) = seen(time, self.end);
+        let from = layer["ip"].as_f64().unwrap_or(0.0).max(seen_from.floor());
+        let to = layer["op"].as_f64().unwrap_or(0.0).min(seen_to.ceil() + 1.0).max(from);
         let span = (to - from).max(1.0).ceil();
         let want = if keyed { span * letters.len() as f64 } else { letters.len() as f64 };
         // (And at most 100000 frames a letter, as the samples of each are kept at once.)
-        let step = if keyed { (want / self.sampled.max(1) as f64).ceil().max((span / 100_000.0).ceil()).max(1.0) } else { span };
-        if step > 1.0 && keyed {
+        let (budget, alone) = ((want / self.sampled.max(1) as f64).ceil(), (span / 100_000.0).ceil());
+        let step = if keyed { budget.max(alone).max(1.0) } else { span };
+        if keyed && budget > 1.0 {
             self.notes.insert("text animators over more than 1000000 letters' frames in a file (taken every so many frames)");
+        }
+        if keyed && alone > 1.0 {
+            self.notes.insert("text animators over more than 100000 frames of a layer (taken every so many frames)");
         }
         let frames_at: Vec<f64> = (0..).map(|n| from + n as f64 * step).take_while(|f| *f < to || *f == from).collect();
         self.sampled = self.sampled.saturating_sub(frames_at.len() * letters.len());
@@ -1805,14 +1845,15 @@ impl Lottie<'_> {
             return None;
         }
         self.room -= 1;
-        if matte && !matches!(ty, Some(1 | 4 | 5)) {
+        if matte && !matches!(ty, Some(0 | 1 | 4 | 5)) {
             self.notes.insert(MATTES);
             return None;
         }
         let root = self.root;
         let asset = root["assets"].as_array().into_iter().flatten().find(|a| a["id"] == layer["refId"] && a["id"].is_string());
         // (A matte's groups are not what a state machine listens on: its layer is drawn.)
-        self.in_matte = matte;
+        let outer = self.in_matte;
+        self.in_matte = outer || matte;
         let content = match ty {
             Some(4) => self.scope(layer["shapes"].as_array().map_or(&[], Vec::as_slice), &[], Mods::default(), time),
             Some(1) => {
@@ -1911,7 +1952,7 @@ impl Lottie<'_> {
                 return None;
             }
         };
-        self.in_matte = false;
+        self.in_matte = outer;
         if layer["ef"].as_array().is_some_and(|a| !a.is_empty()) {
             self.notes.insert("effects");
         }
@@ -1924,6 +1965,25 @@ impl Lottie<'_> {
         // has to be Shapes each with a Fill: a Node about them (inside its masks), at no opacity.
         let mut whole = None;
         let content = if matte {
+            // (A precomposition's: its painted Shapes alone, as a Clip of a group takes all the
+            // Shapes in it: not its box's, its masks', its mattes'; the keys of what is left out
+            // go too. Its layers that come and go cut always; its pictures cut nothing: said.)
+            let mut content = content;
+            if ty == Some(0) {
+                let keyed: BTreeSet<String> =
+                    self.tracks[mark..].iter().filter(|t| t["property"] == "opacity").filter_map(|t| t["target"].as_str().map(String::from)).collect();
+                if format!("{content:?}").contains("\"Clip\"") {
+                    self.notes.insert("a precomposition matte's masks, mattes and box (it cuts by what its layers draw, whole)");
+                }
+                outlines_only(&mut content, &keyed);
+                let mut kept = BTreeSet::new();
+                names_in(&content, &mut kept);
+                let tracks = self.tracks.split_off(mark);
+                self.tracks.extend(tracks.into_iter().filter(|t| t["target"].as_str().is_some_and(|n| kept.contains(n))));
+                if format!("{content:?}").contains("\"Image\"") {
+                    self.notes.insert("a precomposition matte's pictures (they cut nothing)");
+                }
+            }
             let (mut shapes, mut names) = (Vec::new(), Vec::new());
             painted(&content, 1.0, &mut names, &mut shapes);
             // (One that draws nothing, as a text of spaces, is lottie-web's mask of nothing: as
@@ -1972,8 +2032,14 @@ impl Lottie<'_> {
             let own = nums(&fade["k"]).first().map_or(1.0, |o| o.clamp(0.0, 100.0) / 100.0);
             // (Its layer's opacity keyed, and nothing else of it, is keys of what it cuts: where it
             // can be. Its groups' or its Fill's keyed, it is taken as whole, said.)
-            let (opacity, keyed) = if self.tracks[mark..].iter().any(|t| names.iter().any(|n| t["target"] == *n) && fades(t)) {
-                self.notes.insert("a matte's keyed opacity (it cuts as if whole)");
+            // (In a precomposition, any of its layers' that comes and goes or fades.)
+            let fading = |t: &J| fades(t) || t["property"] == "solo";
+            let (opacity, keyed) = if self.tracks[mark..].iter().any(|t| (ty == Some(0) || names.iter().any(|n| t["target"] == *n)) && fading(t)) {
+                self.notes.insert(if ty == Some(0) {
+                    "a precomposition matte's layers that come and go or fade (they cut always, whole)"
+                } else {
+                    "a matte's keyed opacity (it cuts as if whole)"
+                });
                 (1.0, None)
             } else {
                 let rest = if each.len() > 1 && each.iter().any(|o| *o < 0.999) {
@@ -2073,7 +2139,7 @@ impl Lottie<'_> {
         }
         // A layer a state machine listens on, by its name (the first drawn of the name, not a
         // matte), is a Node of that name, as a Listener finds its target by it.
-        let listened = layer["nm"].as_str().filter(|nm| !matte && self.wanted.contains(*nm));
+        let listened = layer["nm"].as_str().filter(|nm| !matte && !self.in_matte && self.wanted.contains(*nm));
         let claimed = listened.filter(|nm| self.found.insert(nm.to_string()));
         if listened.is_some() && claimed.is_none() {
             self.notes.insert("layers of one name that a state machine listens on (the first is listened on)");

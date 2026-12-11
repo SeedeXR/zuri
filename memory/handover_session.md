@@ -5,6 +5,36 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 11:28:59 - Session 5 (continued): Lottie precomposition mattes; text animators' frames shown
+
+**Done.** `lottie.rs`: a precomposition can be a track matte (`ty` 0 with 1, 4, 5): its content is
+cut down to what is drawn (`outlines_only`: no Clips, no Shapes without a paint, no Node that
+stays at opacity 0 (a matte in it), as Zuri's Clip of a group takes every Shape in it), the keys
+of what went are dropped (`names_in`), and it is a matte as several shapes are. Said: its masks,
+mattes and box (where a Clip was in it); its layers that come and go or fade (any opacity, solo or
+color-alpha key in it: it cuts whole); its pictures. The in-matte flag is carried into a
+precomposition matte's layers (`outer`), so a group in it takes no listened name. Text animators
+sample only the frames of the layer the artboard's timeline shows (`seen`: each Pace undone, a
+remap by its knots' frames), with a note of their own past 100000 frames of a layer.
+
+**Verified.** The matte test: a precomposition of a green square cuts the solid to it; in a box of
+its own, said; a layer in it coming at frame 30, said, cuts whole; a fill fading in it, said. The
+text test: a typewriter on a layer to frame 1e7 types within the 60 frames. The state machine
+test: a precomposition `btn` as matte and drawn, its group `Button` listened on in the drawn one.
+Mutations, each failed: a precomposition refused; unpainted Shapes kept; the box unsaid; the flag
+not carried (after the test was made a group: a layer was already kept from it by its own
+check); a fading color missed; frames not shown sampled. (Once a mutation run had a filter of
+`a|b`: cargo's filter is a substring, so it ran nothing; run again whole.) All zuri-import tests.
+`verify.sh`.
+
+**Reviews.** Ponytail: the Clip check before the pruning, `outlines_only` returning nothing, one
+keyed test: done (the third, `comes_and_goes`, went with the fix below). Code review (4
+important): the flag not carried into a precomposition matte; a fading Fill in one unsaid; a
+listened layer's `solo` in one unsaid (now any fading cuts whole, said); text animators on a
+layer far past the timeline sampled too thinly: all fixed.
+
+---
+
 ## 2026-12-11 10:52:50 - Session 5 (continued): a Lottie matte's keyed opacity; text animators' review fixes
 
 **Done.** `lottie.rs`: a matte whose layer's opacity is keyed (and nothing else of its opacity)

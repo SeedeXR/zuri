@@ -644,7 +644,7 @@ fn a_lottie_animation_comes_in_with_its_layers_and_keys() {
             "a precomposition that the file does not have, or one more than 16 deep",
             "a solid's color that is not written #rrggbb (it is black)",
             "an image that the file does not have",
-            "track mattes other than the alpha of a solid, of filled shapes or of text (or their brightness, of still colors as bright), and what is outside one with masks (what they cut is drawn whole)"
+            "track mattes other than the alpha of a solid, of filled shapes, of text or of a precomposition of those (or their brightness, of still colors as bright), and what is outside one with masks (what they cut is drawn whole)"
         ]
     );
     let dir = std::env::temp_dir().join("zuri-import-test");
@@ -4784,7 +4784,8 @@ fn a_dot_lottie_state_machine_plays_its_states() {
             { "type": "PointerEnter", "layerName": "deep", "actions": [] },
             { "type": "PointerEnter", "layerName": "square 2", "actions": [] },
             { "type": "PointerDown", "layerName": "late", "actions": [] },
-            { "type": "Click", "layerName": "knob", "actions": [] }] });
+            { "type": "Click", "layerName": "knob", "actions": [] },
+            { "type": "PointerUp", "layerName": "Button", "actions": [] }] });
     // (Listened on as well: a layer `late` that comes at frame 30, which the pointer finds only
     // while it is there (`solo` keyed, not its opacity); a group `knob`; `square 2`, the name the
     // importer would give the square's Node of its own, is no layer's (it gives another).)
@@ -4799,6 +4800,18 @@ fn a_dot_lottie_state_machine_plays_its_states() {
     );
     let knob_cut = with(layer([150.0, 30.0], json!([rect([0.0, 0.0], 4.0), fill(GREEN)])), "tt", json!(1));
     lottie["layers"].as_array_mut().unwrap().extend([late, knob_matte, knob_cut, knob]);
+    // (A precomposition `btn` that is a matte and is drawn too: its group `Button` listened on is
+    // the drawn one's, not the matte's.)
+    let btn = |more: Value| {
+        let mut b = json!({ "ty": 0, "refId": "btn", "w": 200, "h": 200, "ip": 0, "op": 60, "st": 0, "ks": ks([0.0, 0.0]) });
+        b.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        b
+    };
+    let button =
+        layer([20.0, 180.0], json!([{ "ty": "gr", "nm": "Button", "it": [rect([0.0, 0.0], 6.0), fill(RED), with(ks([0.0, 0.0]), "ty", json!("tr"))] }]));
+    lottie["assets"].as_array_mut().unwrap().push(json!({ "id": "btn", "layers": [button] }));
+    let btn_cut = with(layer([20.0, 180.0], json!([rect([0.0, 0.0], 4.0), fill(GREEN)])), "tt", json!(1));
+    lottie["layers"].as_array_mut().unwrap().extend([btn(json!({ "td": 1 })), btn_cut, btn(json!({}))]);
     let archive = zip(&[
         ("manifest.json", manifest, false),
         ("a/main.json", lottie.to_string().as_bytes(), true),
@@ -4837,6 +4850,24 @@ fn a_dot_lottie_state_machine_plays_its_states() {
     assert_eq!(targets, [&Value::Null, &json!("late"), &json!("knob")], "no `square 2`; `late`; `knob`");
     let compact = doc.to_string();
     assert!(compact.contains(r#""property":"solo","target":"late""#), "`late` comes and goes by its `solo`");
+    assert_eq!(machine["children"][8]["target"], "Button");
+    let mattes: Vec<String> = artboard
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|c| {
+            let mut all = vec![];
+            let mut stack = vec![c];
+            while let Some(n) = stack.pop() {
+                if n["opacity"] == json!(0) {
+                    all.push(n.to_string());
+                }
+                stack.extend(n["children"].as_array().into_iter().flatten());
+            }
+            all
+        })
+        .collect();
+    assert!(!mattes.is_empty() && mattes.iter().all(|m| !m.contains(r#""name":"Button""#)), "the matte's `Button` is not named");
     let knob = compact.find(r#""name":"knob""#).map(|at| &compact[at.saturating_sub(400)..at]).unwrap_or("");
     assert!(knob.contains("#ff0000") && !knob.contains("#0000ff"), "the red knob drawn, not its blue matte: {knob}");
     zuri_import::build(&source, &assets()).unwrap();
@@ -5147,11 +5178,21 @@ fn a_lottie_text_layer_draws_the_shapes_of_its_letters() {
     };
     let typewriter = typewriter_keys();
     let (source, notes) = animate(typewriter);
-    let seen = |seconds: f32| {
-        let px = render(&source, 200, 200, seconds);
+    let seen = |source: &str, seconds: f32| {
+        let px = render(source, 200, 200, seconds);
         [red(&px, 27, 80), red(&px, 45, 80), red(&px, 100, 80)]
     };
-    assert_eq!((seen(0.0), seen(0.5), seen(1.0), notes.len()), ([false; 3], [true, true, false], [true; 3], 0), "{notes:?}");
+    assert_eq!((seen(&source, 0.0), seen(&source, 0.5), seen(&source, 1.0), notes.len()), ([false; 3], [true, true, false], [true; 3], 0), "{notes:?}");
+    // (The same with the layer there for ten million frames: those the timeline shows are taken.)
+    let mut long = layer_of([20.0, 100.0], json!({}));
+    long["op"] = json!(1e7);
+    long["t"]["a"] = typewriter_keys();
+    let (source, notes) = {
+        let fonts = json!({ "list": [{ "fName": "F", "fFamily": "Fam", "fStyle": "Regular", "ascent": 70 }] });
+        let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "fonts": fonts, "chars": chars, "layers": [long] });
+        import_bytes("text.json", lottie.to_string().as_bytes()).unwrap()
+    };
+    assert_eq!((seen(&source, 0.5), notes.len()), ([true, true, false], 0), "{notes:?}");
     let moved = json!([{ "s": { "t": 0, "s": v(0), "e": v(100), "o": v(0), "r": 1, "b": 1, "sh": 1, "a": v(100) },
         "a": { "p": v([0, -20]), "fc": v([0, 0, 1]) } }]);
     let (source, _) = animate(moved);
@@ -5491,6 +5532,30 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     let overlap = with(with(layer([0.0, 0.0], json!([odd([95.0, 60.0]), odd([105.0, 60.0])])), "td", json!(1)), "ind", json!(7));
     let (source, notes) = imported("matte.json", json!([]), json!([with(whole(1), "tp", json!(7)), overlap]));
     assert_eq!((pixel(&render(&source, 200, 200, 0.0), 200, 100, 60)[3], notes.len()), (255, 1));
+    // A precomposition is a matte by what its layers draw: a green square at (100, 60) in it;
+    // in a box of its own (not as wide), the same, its box said; a layer in it that comes later
+    // cuts always, said.
+    let precomposed = |w: f64, inner: Value| {
+        let matte = json!({ "ty": 0, "refId": "inner", "w": w, "h": 200, "ip": 0, "op": 60, "st": 0, "ks": ks([0.0, 0.0]), "td": 1, "ind": 7 });
+        let (source, notes) = imported("precomposed.json", json!([{ "id": "inner", "layers": [inner] }]), json!([with(whole(1), "tp", json!(7)), matte]));
+        let px = render(&source, 200, 200, 0.0);
+        (pixel(&px, 200, 100, 60)[3], pixel(&px, 200, 30, 60)[3], notes)
+    };
+    assert_eq!(precomposed(200.0, square([100.0, 60.0], GREEN)), (255, 0, Vec::<String>::new()));
+    assert_eq!(
+        precomposed(199.0, square([100.0, 60.0], GREEN)),
+        (255, 0, vec!["a precomposition matte's masks, mattes and box (it cuts by what its layers draw, whole)".to_string()])
+    );
+    let fading_fill =
+        layer([100.0, 60.0], json!([rect([0.0, 0.0], 20.0), { "ty": "fl", "c": v(GREEN), "o": keyed((0.0, json!([0])), (30.0, json!([100])), None) }]));
+    assert_eq!(
+        precomposed(200.0, fading_fill),
+        (255, 0, vec!["a precomposition matte's layers that come and go or fade (they cut always, whole)".to_string()])
+    );
+    assert_eq!(
+        precomposed(200.0, with(square([100.0, 60.0], GREEN), "ip", json!(30))),
+        (255, 0, vec!["a precomposition matte's layers that come and go or fade (they cut always, whole)".to_string()])
+    );
     // (A white solid is a matte by brightness too, whole.)
     assert_eq!(matted(json!([with(solid("#ffffff", json!([mask("a", small.clone())])), "td", json!(1)), whole(3)])).1, 0);
     // (Outside two bars that cross, filled the usual way, is outside both: not the middle
