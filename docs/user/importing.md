@@ -163,6 +163,12 @@ What is imported:
   paints the shapes before it in its group, and the first style is on top. A trim path
   cuts the shapes before it (those of the groups before it too): the strokes that
   paint them are trimmed.
+- Text layers whose letters the file has the shapes of (`chars`, as an exporter writes
+  them with glyphs): the first text, as one Shape of its letters' paths in its fill and
+  stroke (the stroke on top), placed as lottie-web places them: each letter on by its
+  width and the tracking, lines by their height, left, right or centred, and in a box
+  (`sz`, `ps`) broken at spaces, the first line its ascent down. A letter the file has no
+  shape of takes no room.
 - Masks, as `Clip`s to Shapes that hold the masks' paths (keyed ones morph): those that
   add, subtract, intersect and take the difference, and inverted ones.
 - Track mattes by alpha, where the matte is a solid or filled shapes (with its masks):
@@ -194,7 +200,9 @@ What is imported:
 What is not imported: the command says which of these a file has ("not imported: ...";
 `notes` with `--json` and from the MCP tool).
 
-- Text layers, effects, expressions (the keys under them are kept), blend modes of
+- Text set in a font by name alone (no shapes of its letters in the file; the layer is
+  left out), keyed text (the first is kept), text animators, text on a path, capitals
+  set by the layer (as written). Effects, expressions (the keys under them are kept), blend modes of
   layers, auto-orient, 3D layers (the turn about z is kept).
 - Track mattes by brightness of a gradient or a keyed color, a gray one over a layer that
   draws more than one thing (Zuri's opacity is each thing's, not the layer's as one), and

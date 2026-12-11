@@ -417,6 +417,17 @@ fn painted<'a>(nodes: &'a [J], opacity: f64, names: &mut Vec<String>, out: &mut 
     }
 }
 
+/// The paths (`sh`) among Lottie shape items, in their groups too.
+fn paths<'a>(items: &'a J, out: &mut Vec<&'a J>) {
+    for item in items.as_array().into_iter().flatten() {
+        match item["ty"].as_str() {
+            Some("sh") => out.push(item),
+            Some("gr") => paths(&item["it"], out),
+            _ => {}
+        }
+    }
+}
+
 /// How many things nodes draw: each paint of each Shape, and each Image.
 fn draws(nodes: &[J]) -> usize {
     nodes
@@ -440,7 +451,8 @@ fn still(ks: &J) -> bool {
 const MATTES: &str = "track mattes other than the alpha of a solid or of filled shapes (or their brightness, of still colors as bright), and what is outside one with masks (what they cut is drawn whole)";
 
 struct Lottie<'a> {
-    assets: &'a [J],
+    /// The file: its fonts and the shapes of their letters, for text layers.
+    root: &'a J,
     /// Reads a picture file that the Lottie names (by the path it names it by): one
     /// beside it, or in the archive it is in.
     read: &'a dyn Fn(&str) -> Option<Vec<u8>>,
@@ -1031,6 +1043,143 @@ impl Lottie<'_> {
         (vec![json!({ "type": "Node", "children": children })], cuts)
     }
 
+    /// What a text layer draws: its first text, of the shapes of its letters that the file
+    /// has (`chars`), placed as lottie-web places them (`TextProperty.completeTextData`,
+    /// `TextAnimatorProperty.getMeasures`), in its fill and stroke as one Shape. None, said,
+    /// where the file has no such shapes (a font by name alone).
+    // ponytail: a glyph's own groups are taken as they stand (the exporter writes them
+    // still and in place); a letter lottie-web would write as several (a sequence that
+    // joins) is a letter for each `char`.
+    fn text(&mut self, layer: &J, time: &Time) -> Option<Vec<J>> {
+        let t = &layer["t"];
+        let docs = frames(&t["d"]);
+        let Some(doc) = docs.first().map(|d| &d["s"]).filter(|d| d["t"].is_string()) else {
+            self.notes.insert("a text layer with no text");
+            return None;
+        };
+        let root = self.root;
+        // (A font it does not name is the first: as lottie-web's getFontByName.)
+        let fonts = root["fonts"]["list"].as_array().map_or(&[][..], Vec::as_slice);
+        let (Some(font), Some(chars)) = (fonts.iter().find(|f| f["fName"] == doc["f"]).or(fonts.first()), root["chars"].as_array()) else {
+            self.notes.insert("text layers set in a font by name alone (the file has no shapes of its letters)");
+            return None;
+        };
+        for (gone, note) in [
+            (docs.len() > 1, "a text layer's text keyed (the first is kept)"),
+            (t["a"].as_array().is_some_and(|a| !a.is_empty()), "text animators"),
+            (!t["p"]["m"].is_null(), "text on a path"),
+            (doc["ca"].as_i64().is_some_and(|ca| ca != 0), "text set in capitals or small capitals (it is as written)"),
+        ] {
+            if gone {
+                self.notes.insert(note);
+            }
+        }
+        let size = doc["s"].as_f64().unwrap_or(0.0);
+        let scale = size / 100.0;
+        let glyph = |c: &str| chars.iter().find(|g| g["ch"] == c && g["style"] == font["fStyle"] && g["fFamily"] == font["fFamily"]);
+        let newline = |c: &str| c == "\r" || c == "\u{3}";
+        // (A letter it has no shape of takes no room and draws nothing, as lottie-web's.)
+        let width = |c: &str| if newline(c) { 0.0 } else { glyph(c).and_then(|g| g["w"].as_f64()).unwrap_or(0.0) * scale };
+        let tracking = doc["tr"].as_f64().unwrap_or(0.0) / 1000.0 * size;
+        let mut text: Vec<String> = doc["t"].as_str()?.chars().map(String::from).collect();
+        if text.iter().any(|c| !newline(c) && glyph(c).is_none()) {
+            self.notes.insert("letters of a text that the file has no shapes of (left out, as lottie-web does)");
+        }
+        // In a box: lines broken at the last space before the letter that would cross its
+        // edge, or before that letter where there is none. (Not before the first letter of a
+        // line: lottie-web's would break there without end.)
+        let ps = nums(&doc["ps"]);
+        let boxed = nums(&doc["sz"]).first().copied().filter(|_| !ps.is_empty());
+        if let Some(across) = boxed {
+            let (mut i, mut line, mut space) = (0, 0.0, None);
+            while i < text.len() {
+                if text[i] == " " {
+                    space = Some(i);
+                } else if newline(&text[i]) {
+                    line = 0.0;
+                }
+                let w = width(&text[i]);
+                if line > 0.0 && line + w > across && text[i] != " " {
+                    match space.take() {
+                        Some(at) => (text[at], i) = ("\r".into(), at),
+                        None => text.insert(i, "\r".into()),
+                    }
+                    line = 0.0;
+                } else {
+                    line += w + tracking;
+                }
+                i += 1;
+            }
+        }
+        // How wide each line is: its letters and the tracking between, not its spaces at the end.
+        let mut lines = vec![-tracking];
+        let mut spaces = 0.0;
+        for c in &text {
+            let line = lines.last_mut()?;
+            if newline(c) {
+                lines.push(-tracking);
+                spaces = 0.0;
+            } else if c == " " {
+                spaces += width(c) + tracking;
+            } else {
+                *line += width(c) + tracking + spaces;
+                spaces = 0.0;
+            }
+        }
+        // Each letter from the baseline of its line, as lottie-web: a line further on is its
+        // height lower (and the second 1 more); its justification by its width, within the box
+        // or about the start; a box's top its ascent above the first baseline.
+        let across = boxed.unwrap_or(0.0);
+        let start = |line: f64| match doc["j"].as_i64() {
+            Some(1) => across - line,
+            Some(2) => (across - line) / 2.0,
+            _ => 0.0,
+        };
+        let ascent = font["ascent"].as_f64().unwrap_or(0.0) * scale;
+        let (dx, dy) = if boxed.is_some() { (ps[0], ps.get(1).copied().unwrap_or(0.0) + ascent) } else { (0.0, 0.0) };
+        let height = doc["lh"].as_f64().filter(|lh| *lh != 0.0).unwrap_or(size * 1.2);
+        let (mut x, mut y, mut line) = (0.0, -doc["ls"].as_f64().unwrap_or(0.0), 0);
+        let mut items = Vec::new();
+        for c in &text {
+            if newline(c) {
+                (x, y, line) = (0.0, y + height + if line == 0 { 1.0 } else { 0.0 }, line + 1);
+                continue;
+            }
+            let at = (dx + x + start(lines[line]), dy + y);
+            x += width(c) + tracking;
+            let mut shapes = Vec::new();
+            paths(glyph(c).map_or(&J::Null, |g| &g["data"]["shapes"]), &mut shapes);
+            for sh in shapes {
+                let Some(k) = sh["ks"]["k"].as_object().filter(|_| sh["ks"]["a"] != 1) else {
+                    self.notes.insert("a letter's shape that is keyed (left out)");
+                    continue;
+                };
+                let moved = |key: &str, by: (f64, f64)| -> J {
+                    let points = k.get(key).and_then(J::as_array).map_or(&[][..], Vec::as_slice);
+                    points
+                        .iter()
+                        .map(|p| {
+                            let p = nums(p);
+                            json!([num(by.0 + p.first().unwrap_or(&0.0) * scale), num(by.1 + p.get(1).unwrap_or(&0.0) * scale)])
+                        })
+                        .collect()
+                };
+                let ks =
+                    json!({ "i": moved("i", (0.0, 0.0)), "o": moved("o", (0.0, 0.0)), "v": moved("v", at), "c": k.get("c").cloned().unwrap_or(json!(true)) });
+                items.push(json!({ "ty": "sh", "ks": { "a": 0, "k": ks } }));
+            }
+        }
+        // Its stroke over its fill (as lottie-web's SVG), round at the joins.
+        let color = |c: &J| c.is_array().then(|| json!({ "a": 0, "k": c }));
+        if let Some(c) = color(&doc["sc"]).filter(|_| doc["sw"].as_f64().is_some_and(|w| w > 0.0)) {
+            items.push(json!({ "ty": "st", "c": c, "w": { "a": 0, "k": doc["sw"] }, "lj": 2 }));
+        }
+        if let Some(c) = color(&doc["fc"]) {
+            items.push(json!({ "ty": "fl", "c": c }));
+        }
+        Some(self.scope(&items, &[], Mods::default(), time))
+    }
+
     /// The layers of a composition `size` large, in Zuri's order (the last on top).
     fn layers(&mut self, layers: &[J], time: &Time, size: (f64, f64), depth: u32) -> Vec<J> {
         // The mattes first: what they cut asks for their outlines.
@@ -1091,7 +1240,8 @@ impl Lottie<'_> {
             self.notes.insert(MATTES);
             return None;
         }
-        let asset = self.assets.iter().find(|a| a["id"] == layer["refId"] && a["id"].is_string());
+        let root = self.root;
+        let asset = root["assets"].as_array().into_iter().flatten().find(|a| a["id"] == layer["refId"] && a["id"].is_string());
         let content = match ty {
             Some(4) => self.scope(layer["shapes"].as_array().map_or(&[], Vec::as_slice), &[], Mods::default(), time),
             Some(1) => {
@@ -1180,11 +1330,11 @@ impl Lottie<'_> {
                 }
                 vec![json!({ "type": "Image", "asset": id, "width": w, "height": h, "x": w / 2.0, "y": h / 2.0 })]
             }
+            Some(5) => self.text(layer, time)?,
             // (A null layer draws nothing: it is there to be a parent.)
             ty => {
                 self.notes.extend(match ty {
                     Some(3) => None,
-                    Some(5) => Some("text layers"),
                     _ => Some("layers that are neither shapes, solids, images, nulls nor precompositions"),
                 });
                 return None;
@@ -1347,10 +1497,9 @@ pub fn lottie(data: &[u8], name: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>) -
     };
     let start = root["ip"].as_f64().unwrap_or(0.0);
     let end = (root["op"].as_f64().unwrap_or(start) - start).max(1.0);
-    let assets = root["assets"].as_array().map_or(&[][..], Vec::as_slice);
     let fps = root["fr"].as_f64().filter(|fps| *fps > 0.0).unwrap_or(60.0);
     let mut l = Lottie {
-        assets,
+        root: &root,
         read,
         end,
         fps,

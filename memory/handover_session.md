@@ -5,6 +5,41 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 04:26:36 - Session 5 (continued): Lottie text layers, of the shapes of their letters
+
+**Done.** `lottie.rs: text`: a text layer (`ty` 5) whose letters the file has the shapes of
+(`chars`, by the font's family and style; a font not named is the first, as lottie-web's
+getFontByName) is one Shape of its letters' paths (`paths`, each moved and scaled by size/100)
+in its fill and stroke (stroke on top, round joins), through `scope`. Placed as lottie-web 5.13.0
+(read from `npm pack`): `completeTextData`'s box wrap (at the last space, or before the letter;
+not before a line's first letter, where lottie-web's would loop), line widths without trailing
+spaces, `getMeasures`' placement (advance and tracking; lines by `lh` or 1.2 × size, the second
+1 more; right / centre by the line's width within the box or about the start; a box at `ps`,
+its ascent down; `ls`). A letter with no shape: no room, said. No `chars`: left out, said ("set
+in a font by name alone"). Keyed text (first kept), animators, text on a path, caps: said. The
+Lottie struct keeps `root` (fonts, chars, assets: the `assets` field went). The zuri-cli import
+test's note is now "a text layer with no text"; sample_animation.notes re-recorded (its text is a
+font by name).
+
+**Verified.** The text test: an I, an O with its hole, a space and an I from (20, 100); centred
+and right; a second line; a box 50 wide wrapped into three lines at its ascent; a box with
+`ps: []` as no box; stroke over fill; a missing letter said; no `chars` said and nothing drawn.
+Mutations, each failed: no wrap; right as centre; centre as right; no ascent (twice); the glyph
+unscaled; the advance halved; the stroke under. All zuri-import tests, zuri-cli's render test.
+`verify.sh`.
+
+**Reviews.** Code review (2 important): `ps: []` panicked on `ps[0]` (now `nums`, and no box
+without a place); the zuri-cli test's "text layers" note: fixed. Ponytail: `frames` for the
+documents, one `scale`, points read once, paints without defaults the importer assumes, the
+`assets` field gone, `import_bytes` in the test: done.
+
+**Open.** Not compared with lottie-web in pixels (no file with `chars` in the samples). A layer
+that says `singleShape` is placed as one that does not (lottie-web's would start a line after the
+first at minus the tracking); lottie-web never sets it itself (`DataManager.js:488`, commented
+out), so only a file that writes it differs.
+
+---
+
 ## 2026-12-11 04:05:50 - Session 5 (continued): Lottie: mattes of several filled shapes
 
 **Done.** `lottie.rs`: a matte's content is wrapped, before its masks, in a named Node at

@@ -29,7 +29,7 @@ fn a_lottie_file_is_imported_beside_itself_and_what_is_left_out_is_said() {
     std::fs::write(format!("{dir}/words.json"), lottie).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_zuri")).args(["import", &format!("{dir}/words.json"), "--json"]).output().unwrap();
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!((report["ok"].as_bool(), report["notes"][0].as_str()), (Some(true), Some("text layers")), "{report}");
+    assert_eq!((report["ok"].as_bool(), report["notes"][0].as_str()), (Some(true), Some("a text layer with no text")), "{report}");
     assert!(report["output"].as_str().unwrap().ends_with("words.zuri.json"), "{report}");
     assert_eq!(std::fs::read_to_string(format!("{dir}/words.json")).unwrap(), lottie);
     let built = Command::new(env!("CARGO_BIN_EXE_zuri")).args(["build", report["output"].as_str().unwrap()]).output().unwrap();
@@ -50,7 +50,7 @@ fn a_lottie_file_is_imported_beside_itself_and_what_is_left_out_is_said() {
     std::fs::remove_file(format!("{dir}/words.zuri.json")).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_zuri")).args(["import", &format!("{dir}/words.lottie"), "--json"]).output().unwrap();
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!((report["ok"].as_bool(), report["notes"][0].as_str()), (Some(true), Some("text layers")), "{report}");
+    assert_eq!((report["ok"].as_bool(), report["notes"][0].as_str()), (Some(true), Some("a text layer with no text")), "{report}");
     assert!(report["output"].as_str().unwrap().ends_with("words.zuri.json") && std::path::Path::new(report["output"].as_str().unwrap()).exists(), "{report}");
     assert_eq!(std::fs::read_to_string(format!("{dir}/words.json")).unwrap(), lottie);
     // `--rive-blend` takes no value: before the file, it leaves the file the file. (It

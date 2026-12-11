@@ -4692,6 +4692,65 @@ fn a_dot_lottie_archive_is_its_animations() {
 }
 
 #[test]
+fn a_lottie_text_layer_draws_the_shapes_of_its_letters() {
+    use lot::*;
+    // A font whose letters the file has, at a size of 100: an I, a bar 20 wide and 70 tall
+    // over its baseline, 40 on; an O, a square 70 with a hole 30 (wound the other way), 80 on;
+    // a space, 30 on. The text at 50: half of that.
+    let glyph = |ch: &str, w: f64, paths: Vec<Value>| {
+        let it: Vec<Value> = paths.into_iter().map(|p| json!({ "ty": "sh", "ks": { "a": 0, "k": p } })).collect();
+        json!({ "ch": ch, "style": "Regular", "fFamily": "Fam", "w": w, "data": { "shapes": [{ "ty": "gr", "it": it }] } })
+    };
+    let chars = json!([
+        glyph("I", 40.0, vec![corners(&[[5.0, -70.0], [25.0, -70.0], [25.0, 0.0], [5.0, 0.0]])]),
+        glyph(
+            "O",
+            80.0,
+            vec![corners(&[[5.0, -70.0], [75.0, -70.0], [75.0, 0.0], [5.0, 0.0]]), corners(&[[25.0, -50.0], [25.0, -20.0], [55.0, -20.0], [55.0, -50.0]])]
+        ),
+        glyph(" ", 30.0, vec![]),
+    ]);
+    let text = |at: [f64; 2], doc: Value, chars: &Value| {
+        let mut d = json!({ "t": "IO I", "s": 50, "f": "F", "fc": [1, 0, 0], "j": 0, "tr": 0, "lh": 60 });
+        d.as_object_mut().unwrap().extend(doc.as_object().unwrap().clone());
+        let layer = json!({ "ty": 5, "ip": 0, "op": 60, "st": 0, "ks": ks(at), "t": { "d": { "k": [{ "s": d, "t": 0 }] } } });
+        let fonts = json!({ "list": [{ "fName": "F", "fFamily": "Fam", "fStyle": "Regular", "ascent": 70 }] });
+        let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "fonts": fonts, "chars": chars, "layers": [layer] });
+        let (source, notes) = import_bytes("text.json", lottie.to_string().as_bytes()).unwrap();
+        (render(&source, 200, 200, 0.0), notes)
+    };
+    let red = |px: &[u8], x: u32, y: u32| pixel(px, 200, x, y) == [255, 0, 0, 255];
+    let none = |px: &[u8], x: u32, y: u32| pixel(px, 200, x, y)[3] == 0;
+    // From its baseline at (20, 100): the I, the O and its hole, the space, the second I.
+    let (px, notes) = text([20.0, 100.0], json!({}), &chars);
+    assert!(red(&px, 27, 80) && red(&px, 45, 80) && none(&px, 60, 82) && none(&px, 88, 80) && red(&px, 100, 80) && none(&px, 27, 104), "{notes:?}");
+    assert!(notes.is_empty(), "{notes:?}");
+    // Centred, and to the right, about where it starts: the line is 95 wide.
+    let (px, _) = text([100.0, 100.0], json!({ "j": 2 }), &chars);
+    assert!(red(&px, 60, 80) && none(&px, 110, 80) && red(&px, 135, 80));
+    let (px, _) = text([100.0, 100.0], json!({ "j": 1 }), &chars);
+    assert!(red(&px, 12, 80) && none(&px, 70, 80) && none(&px, 110, 80));
+    // A second line, its height (and 1) lower.
+    let (px, _) = text([20.0, 60.0], json!({ "t": "I\rI" }), &chars);
+    assert!(red(&px, 27, 40) && red(&px, 27, 100) && none(&px, 45, 100));
+    // In a box 50 wide at (20, 20): broken at its spaces, the first baseline its ascent (35) down.
+    let (px, _) = text([20.0, 20.0], json!({ "t": "I I I", "sz": [50, 200], "ps": [0, 0] }), &chars);
+    assert!(red(&px, 27, 40) && none(&px, 45, 40) && red(&px, 27, 100) && red(&px, 27, 160));
+    // (A box with no place is no box: set from its start.)
+    let (px, _) = text([20.0, 100.0], json!({ "sz": [50, 200], "ps": [] }), &chars);
+    assert!(red(&px, 27, 80) && red(&px, 100, 80));
+    // Its stroke over its fill.
+    let (px, _) = text([20.0, 100.0], json!({ "sc": [0, 0, 1], "sw": 4 }), &chars);
+    assert!(pixel(&px, 200, 22, 80) == [0, 0, 255, 255] && red(&px, 27, 80));
+    // A letter it has no shape of takes no room, said; and with no shapes of letters at all,
+    // a font by name alone, the layer is left out, said.
+    let (px, notes) = text([20.0, 100.0], json!({ "t": "XI" }), &chars);
+    assert!(red(&px, 27, 80) && notes.len() == 1, "{notes:?}");
+    let (px, notes) = text([20.0, 100.0], json!({}), &Value::Null);
+    assert!(none(&px, 27, 80) && notes == ["text layers set in a font by name alone (the file has no shapes of its letters)"], "{notes:?}");
+}
+
+#[test]
 fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     use lot::*;
     let is = |px: &[u8], x: u32, y: u32| pixel(px, 200, x, y).map(|c| (c > 127) as u8);
