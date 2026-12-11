@@ -163,14 +163,37 @@ fn dot_lottie(bytes: &[u8], name: &str) -> Result<(serde_json::Value, Vec<String
     {
         said.insert("state machines of the archive that its manifest does not list");
     }
+    let json = |path: String| {
+        zip.read(&path).and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes)).ok())
+    };
+    // Its themes (`t/`, those its manifest lists), as values of its slots a state machine sets.
+    let listed_themes: Vec<&str> = manifest["themes"].as_array().into_iter().flatten().filter_map(|t| t["id"].as_str()).collect();
+    if zip
+        .names()
+        .any(|file| file.starts_with("themes/") || file.strip_prefix("t/").and_then(|f| f.strip_suffix(".json")).is_some_and(|t| !listed_themes.contains(&t)))
+    {
+        said.insert("themes of the archive that its manifest does not list");
+    }
+    let mut themes = Vec::new();
+    for t in listed_themes {
+        match json(format!("t/{t}.json")) {
+            Some(theme) => themes.push((t.to_string(), theme)),
+            None => drop(said.insert("a theme the archive lists and does not have (or that is not JSON)")),
+        }
+    }
+    let has_themes = !themes.is_empty();
+    let theming = if themes.is_empty() { None } else { first_artboard(&mut doc).and_then(|a| dotlottie::themes(a, id, &themes, &mut said)) };
     for m in machines.iter().copied() {
-        let machine = zip
-            .read(&format!("s/{m}.json"))
-            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes)).ok());
-        let artboard = doc["children"].as_array_mut().and_then(|c| c.iter_mut().find(|c| c["type"] == "Artboard"));
-        match (machine, artboard) {
-            (Some(machine), Some(artboard)) => dotlottie::state_machine(artboard, &lottie, id, m, &machine, &mut said),
+        match (json(format!("s/{m}.json")), first_artboard(&mut doc)) {
+            (Some(machine), Some(artboard)) => dotlottie::state_machine(artboard, &lottie, id, m, &machine, theming.as_ref(), &mut said),
             _ => drop(said.insert("a state machine the archive lists and does not have (or that is not JSON)")),
+        }
+    }
+    // (Themes and no state machine: one of their own.)
+    if let (Some(theming), Some(children)) = (&theming, first_artboard(&mut doc).and_then(|a| a["children"].as_array_mut())) {
+        if !children.iter().any(|c| c["type"] == "StateMachine") {
+            let layer = dotlottie::theme_layer(theming, &mut Default::default());
+            children.push(serde_json::json!({ "type": "StateMachine", "name": "themes", "children": [layer] }));
         }
     }
     notes.extend(said.into_iter().map(String::from));
@@ -211,12 +234,17 @@ fn dot_lottie(bytes: &[u8], name: &str) -> Result<(serde_json::Value, Vec<String
         }
         notes.extend(said.into_iter().filter(|note| !notes.contains(note)).collect::<Vec<_>>());
     }
-    // (`themes/` too, where writers before 2.0 are said to put them: the 1.0 specification has
-    // none, and this was not checked against such a file.)
-    if zip.names().any(|file| ["t/", "themes/"].iter().any(|folder| file.starts_with(folder))) {
-        notes.push("the themes of the archive".into());
+    // (Its themes change the first artboard's slots: another animation's keep their own.)
+    let slotted = |a: &serde_json::Value| a["children"].as_array().is_some_and(|c| c.iter().any(|c| c["type"] == "ViewModel" && c["name"] == "slots"));
+    if has_themes && doc["children"].as_array().is_some_and(|c| c.iter().filter(|c| c["type"] == "Artboard").skip(1).any(slotted)) {
+        notes.push("themes of the archive's other animations (their slots keep their colors)".into());
     }
     Ok((doc, notes))
+}
+
+/// The first Artboard of a document: that of the animation an archive starts with.
+fn first_artboard(doc: &mut serde_json::Value) -> Option<&mut serde_json::Value> {
+    doc["children"].as_array_mut()?.iter_mut().find(|c| c["type"] == "Artboard")
 }
 
 /// `name`, or where `taken` says it is, the first of `name-2`, `name-3` ... that is not.

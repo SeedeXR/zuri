@@ -4620,9 +4620,10 @@ fn a_dot_lottie_archive_is_its_animations() {
         ("images/b.png", png, false),
         ("themes/dark.lss", b"", false),
     ]);
-    assert_eq!(import(&themed).unwrap().1, ["the themes of the archive"]);
+    assert_eq!(import(&themed).unwrap().1, ["themes of the archive that its manifest does not list"]);
     // As 2.0 has it: `a/` and `i/` (a picture by its file name alone), `initial.animation`,
-    // and themes, which are said to be left (its state machines: the next test).
+    // and a theme its manifest does not list, which is said to be left (state machines and
+    // themes: the next tests).
     let only = animation(40.0, "", "b.png");
     let v2 = zip(&[
         ("manifest.json", br#"{ "version": "2", "animations": [{ "id": "zero" }, { "id": "one" }], "initial": { "animation": "one" } }"#, false),
@@ -4633,7 +4634,7 @@ fn a_dot_lottie_archive_is_its_animations() {
     ]);
     let (source, notes) = import(&v2).unwrap();
     assert!(has(&source, 40.0), "{source}");
-    assert_eq!(notes, ["the themes of the archive"]);
+    assert_eq!(notes, ["themes of the archive that its manifest does not list"]);
     assert_eq!(artboards(&source), ["packed", "zero"]);
 
     // (A byte order mark at the start of the manifest or of the animation is passed over;
@@ -4776,7 +4777,7 @@ fn a_dot_lottie_state_machine_plays_its_states() {
     assert_eq!(
         notes,
         [
-            "a state machine's actions that set the frame, the progress or the theme",
+            "a state machine's actions that set the frame or the progress",
             "a state's exit actions where a global state's way leaves it",
             "pointer interactions on one layer (they are on the whole animation)"
         ]
@@ -4865,6 +4866,81 @@ fn a_dot_lottie_state_machine_plays_its_states() {
         assert_eq!(compact.contains(said), kept, "{said}");
     }
     zuri_import::build(&source, &assets()).unwrap();
+}
+
+#[test]
+fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
+    use lot::*;
+    use zuri_core::Pointer;
+    // A square whose fill is the slot `paint` (red; its own value, green, is not what shows, as
+    // lottie-web's SlotManager has it), at half opacity: a theme `blue` makes it blue, `green`
+    // green; a click sets the theme to `blue`. And what is said: a gradient's rule, a theme the
+    // machine names and the archive does not have, a theme not listed.
+    // (A second square at (30, 30), of the slot `edge`, red too, which only `blue` changes: the
+    // theme after it sets it back. An input of the machine named as a slot is its own, said; a
+    // rule for another animation is said.)
+    let paint = json!({ "ty": "fl", "c": { "a": 0, "k": GREEN, "sid": "paint" }, "o": v(50) });
+    let edge = json!({ "ty": "fl", "c": { "a": 0, "k": GREEN, "sid": "edge" }, "o": v(100) });
+    let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200,
+        "slots": { "paint": { "p": { "a": 0, "k": [1, 0, 0] } }, "edge": { "p": { "a": 0, "k": [1, 0, 0] } } },
+        "layers": [layer([100.0, 100.0], json!([rect([0.0, 0.0], 40.0), paint])), layer([30.0, 30.0], json!([rect([0.0, 0.0], 20.0), edge]))] });
+    let theme = |c: [f64; 3], edged: bool| {
+        let mut rules = vec![
+            json!({ "id": "paint", "type": "Color", "value": c }),
+            json!({ "id": "other", "type": "Gradient", "value": [] }),
+            json!({ "id": "paint", "type": "Color", "value": [1, 1, 1], "animations": ["elsewhere"] }),
+        ];
+        rules.extend(edged.then(|| json!({ "id": "edge", "type": "Color", "value": c })));
+        json!({ "rules": rules })
+    };
+    let machine = json!({ "initial": "s", "inputs": [{ "type": "Boolean", "name": "paint", "value": true }],
+        "states": [{ "name": "s", "type": "PlaybackState", "animation": "main", "loop": true, "transitions": [] }],
+        "interactions": [{ "type": "Click", "actions": [{ "type": "SetTheme", "value": "blue" }, { "type": "SetTheme", "value": "none" }] }] });
+    let manifest =
+        br#"{ "version": "2", "animations": [{ "id": "main" }], "themes": [{ "id": "blue" }, { "id": "green" }], "stateMachines": [{ "id": "m" }] }"#;
+    let archive = zip(&[
+        ("manifest.json", manifest, false),
+        ("a/main.json", lottie.to_string().as_bytes(), false),
+        ("t/blue.json", theme([0.0, 0.0, 1.0], true).to_string().as_bytes(), false),
+        ("t/green.json", theme([0.0, 1.0, 0.0], false).to_string().as_bytes(), false),
+        ("t/unlisted.json", b"{}", false),
+        ("s/m.json", machine.to_string().as_bytes(), false),
+    ]);
+    let (source, notes) = import_bytes("themed.lottie", &archive).unwrap();
+    assert_eq!(
+        notes,
+        [
+            "a state machine's actions that set a theme the archive does not have",
+            "a state machine's inputs of a name the animation's view model has (made their own: `-2`)",
+            "a theme's gradients",
+            "a theme's rules for another animation of the archive",
+            "themes of the archive that its manifest does not list",
+        ]
+    );
+    assert!(source.contains(r#""name": "paint-2""#), "the input made its own");
+    let file = File::load(&zuri_import::build(&source, &assets()).unwrap()).unwrap();
+    let mut inst = Instance::new(&file, 0).unwrap();
+    inst.autoplay();
+    let seen = |inst: &mut Instance| {
+        inst.advance(1.0 / 30.0);
+        let mut px = vec![0u8; 200 * 200 * 4];
+        inst.render(&mut Raster::default(), &mut px, 200, 200, zuri_core::geom::Mat::IDENTITY);
+        raster::unpremultiply(&mut px);
+        (pixel(&px, 200, 100, 100), pixel(&px, 200, 30, 30))
+    };
+    let (red, half) = ([255, 0, 0, 255], |c: [u8; 4]| [c[0], c[1], c[2], 128]);
+    let (blue, green) = ([0, 0, 255, 255], [0, 255, 0, 255]);
+    assert_eq!(seen(&mut inst), (half(red), red), "the slots' red, the paint at half");
+    assert!(inst.set_number("theme", 1.0));
+    assert_eq!(seen(&mut inst), (half(blue), blue), "the theme `blue`");
+    assert!(inst.set_number("theme", 2.0));
+    assert_eq!(seen(&mut inst), (half(green), red), "the theme `green`: `edge` as it was");
+    inst.pointer(Pointer::Down, 100.0, 100.0);
+    inst.pointer(Pointer::Up, 100.0, 100.0);
+    seen(&mut inst);
+    assert_eq!(seen(&mut inst), (half(blue), blue), "a click's `blue`");
+    assert!(inst.set_number("theme", 0.0));
+    assert_eq!(seen(&mut inst), (half(red), red), "back to the slots as they are");
 }
 
 #[test]

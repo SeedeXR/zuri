@@ -127,8 +127,19 @@ first it lists), named after the file, which is the one a player plays; each oth
 id, or with `-2` and on where that is taken (since 2026-12-03; one listed twice is one).
 Their pictures are taken from the archive, each unpacked once: one that animations show
 alike, under whatever name, is one, and another under a name taken is named after its
-animation (`small-pic`). An archive is read up to 64 MB of unpacked files. Its themes are
-not imported, and the command says so.
+animation (`small-pic`). An archive is read up to 64 MB of unpacked files.
+
+Its **themes** (`t/`, those its manifest lists; since 2026-12-11) change the colors of the
+animation's slots: a Lottie's solid colors that name a slot (`sid`) are its slot's value, as
+lottie-web takes it, bound to the view model's color Property of the slot's name (in a
+ViewModel `slots`; a slot keyed, or under a keyed opacity, is not, which is said). An enum
+Property `theme` chooses: its first Option the slots as they are (`default`, or another name
+where a theme has that one), then each theme by its id. Each theme is an Animation that keys
+every slot's Property (what it does not change, as the slot has it), and each state machine gets a
+Layer `theme` that plays it when `theme` says so (an archive without a state machine gets one
+of its own, `themes`), so a host sets `theme` (`setNumber("theme", 1)`, or by name) and a
+state machine's `SetTheme` action sets it too. A theme's gradients, and its rules other than
+colors (or keyed, or written as expressions), are said and left.
 
 Its **state machines** (`s/`, as 2.0 has them) are state machines of the first artboard
 (since 2026-12-11), as the dotLottie 2.0 specification says they play:
@@ -137,7 +148,9 @@ Its **state machines** (`s/`, as 2.0 has them) are state machines of the first a
   names (a marker; the whole without one), looped, once, or back and forth (`Bounce`,
   `loop`), backwards for `Reverse`, at its `speed`; one that does not `autoplay` stands at its
   start. A global state is an `any` State. A `final` state has no way out.
-- Inputs are the view model's Properties (events as triggers, booleans, numbers, strings).
+- Inputs are Properties of a view model `inputs` (events as triggers, booleans, numbers,
+  strings): two machines' inputs of one name and kind are one; one of a name a slot or
+  `theme` has is made its own (`-2`), which is said.
 - Transitions, guarded ones first, then those with no guard; a `Tweened` one cross-fades for
   its `duration` by its easing. Guards are Conditions (an event's trigger, or an input
   compared with a value or with another input, `$name`).
@@ -145,10 +158,11 @@ Its **state machines** (`s/`, as 2.0 has them) are state machines of the first a
   whole artboard; a state's end (`OnComplete`, of one that plays once) and each of its laps
   (`OnLoopComplete`) an Event its Animation's last frame reports, that a Listener hears.
 - Actions: fire, set, toggle, add (`Increment`, `Decrement`), `Reset`; `OpenUrl` an Event with
-  its `url`, `FireCustomEvent` an Event of its name. A state's entry and exit actions are on
+  its `url`, `FireCustomEvent` an Event of its name, `SetTheme` the `theme` Property. A state's entry and exit actions are on
   each Transition into it and out of it.
 - Said, and left: a pointer interaction on one layer (it is on the whole artboard), actions
-  that set the frame, the progress or the theme, an action's value of another input, the
+  that set the frame or the progress (or a theme the archive does not have), an action's
+  value of another input, the
   count of a state's loops, a bounce once, the end or the laps of a state that bounces or
   plays backwards, a state's exit actions where a global state's way leaves it, a state
   that plays another animation of the archive (it plays this one's); states of other

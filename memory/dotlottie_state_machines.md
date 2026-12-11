@@ -28,6 +28,27 @@ and that is the most visible thing its import still lacks.
 - Actions: Fire, SetBoolean / SetNumeric / SetString, Toggle, Increment / Decrement. The
   rest said.
 
+## Stage 2: themes (planned 2026-12-11)
+
+What the sample has: root `slots` (`{ "<id>": { "p": <property> } }`, 20 of them) and 54
+properties marked `"sid": "<id>"` (Fill colors; gradients' `g.k`); themes `t/Vogue.json` and
+`t/Funk.json` with `rules` of type Color and Gradient by slot id. lottie-web's SlotManager:
+a property with a `sid` takes the slot's `p` over its own (`Object.assign(data, slot.p)`);
+the sample's own values and its slots' differ only slightly (20 of 54, stop offsets).
+The importer reads neither today.
+
+Mapping:
+- 2a (colors): each slot of a solid color a view-model color Property (its start the slot's
+  value), and a Bind on each Fill / Stroke whose color names it; themes an enum Property
+  `theme` (an Option for the slots as they are, then each theme by id); a theme an Animation
+  keying the Properties it changes; a Layer in each StateMachine (or a StateMachine of its
+  own where there is none) going to that theme's state when `theme` says it; `SetTheme` sets
+  `theme`.
+- 2b (gradients): a gradient slot's stops each a color (and position) Property, bound to
+  its GradientStops.
+- 2c: Scalar / Position / Vector / Text / Image rules; keyframed rules; `animations`
+  scoping; expressions. Said until then.
+
 ## Open / later
 
 - Themes (`t/*.json`: rules by slot `id`, Color / Gradient / ...): stage 2.
@@ -38,4 +59,7 @@ and that is the most visible thing its import still lacks.
 ## Status
 
 - Stage 1: done 2026-12-11 (`crates/zuri-import/src/dotlottie.rs`; the sample's machine plays:
-  `a_dot_lottie_state_machine_plays_its_states`). Stage 2, themes: next.
+  `a_dot_lottie_state_machine_plays_its_states`).
+- Stage 2a: done 2026-12-11 (themes of solid colors: `dotlottie.rs: themes`, `theme_layer`;
+  `lottie.rs: color` binds a slotted color; `a_dot_lottie_theme_changes_the_colors_of_its_slots`).
+  Next: 2b, gradients (the sample's 12 gradient slots).

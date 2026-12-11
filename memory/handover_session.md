@@ -5,6 +5,43 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 08:31:37 - Session 5 (continued): dotLottie themes of solid colors (stage 2a)
+
+**CI.** 6a011a7 green (main); the iOS simulator step passed on its first try that run.
+
+**Found.** The importer read neither a Lottie's root `slots` nor a property's `sid` (lottie-web's
+SlotManager takes the slot's `p` over the property's own). The sample has 20 slots (8 colors, 12
+gradients) on 54 properties; its own values and its slots' differ only slightly.
+
+**Done.** `lottie.rs: color`: a slotted solid color is the slot's, and is bound (a Bind, its paint's
+opacity as `mul`) to a color Property of the slot's name in a ViewModel `slots` (keyed: said, not
+bound). `dotlottie.rs: themes`: an enum Property `theme` (Options: the slots as they are, then
+each theme in the manifest's order), an Animation for each theme keying every slot (its own value
+where the theme does not change it), returned as `Theming`; `theme_layer`: a Layer going between
+the themes' States on `theme`, put in each state machine (or a StateMachine `themes` of its own,
+`lib.rs`); `SetTheme` sets `theme`. Inputs now in a ViewModel `inputs` (shared by name and kind,
+made their own where a slot or `theme` has the name). Notes: a theme's gradients, rules other than
+colors, keyed or expression colors, rules for another animation, themes not listed, other
+artboards' slots. The sample: themes Vogue and Funk of its 8 color slots; "a theme's gradients"
+said (stage 2b next, `memory/dotlottie_state_machines.md`).
+
+**Verified.** `a_dot_lottie_theme_changes_the_colors_of_its_slots`: red (the slot's, not the own
+green) at half; `blue` both squares; `green` the paint, `edge` back to red; a click's SetTheme
+`blue`; back to the slots; the input `paint` made `paint-2`; the notes. Mutations, each failed: no
+`mul`; the own value over the slot's; SetTheme off by one; the ways off by one; the slots' own
+set empty; a theme setting only its rules; the input not renamed; the scope note. All
+zuri-import tests. `verify.sh`.
+
+**Reviews.** Code review (5 important): a theme leaving a slot as the theme before set it (every
+theme sets every slot now); `let mut` for clippy; inputs into the slots' view model, a clash with
+a slot or `theme` (their own view model, renamed); an archive theme named `default` (the slots'
+Option named apart, SetTheme among the archive's); themes left unsaid (rules for another
+animation, other artboards' slots): all fixed. Ponytail: `lottie::hex` and `nums` reused for a
+theme's color (0-255 colors too), no fps on the themes' Animations, `taken` and `claim` as
+functions, the Bind pushed: done.
+
+---
+
 ## 2026-12-11 07:39:04 - Session 5 (continued): state machines' review fixes; the iOS simulator step tried twice
 
 **CI.** 1539222 failed: "Flutter on an iOS simulator" ran out its 20 minutes; its log shows the

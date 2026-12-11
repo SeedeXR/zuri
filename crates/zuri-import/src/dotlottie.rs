@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 /// `machine`, called `called`, into `artboard`: the one `lottie::lottie` made of `lottie`,
 /// the animation of the archive whose id is `id`. What of it is not taken goes to `notes`.
-pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machine: &J, notes: &mut BTreeSet<&'static str>) {
+pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machine: &J, theming: Option<&Theming>, notes: &mut BTreeSet<&'static str>) {
     // (The timeline the importer made is the Animation named as the artboard is.)
     let timeline_name = artboard["name"].clone();
     let Some(children) = artboard["children"].as_array_mut() else { return };
@@ -32,15 +32,20 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
     let mut named: BTreeSet<String> = children.iter().filter(|c| c["type"] == "StateMachine").flat_map(state_names).collect();
     let mut zuri: std::collections::HashMap<&str, String> = std::collections::HashMap::new();
     for name in std::iter::once("entry").chain(kept.iter().copied()) {
-        let free_name = free(name.to_string(), |n| named.contains(n));
-        named.insert(free_name.clone());
-        zuri.insert(name, free_name);
+        zuri.insert(name, claim(&mut named, name.to_string()));
     }
     let entry = zuri["entry"].clone();
     let to_zuri = |name: &str| zuri.get(name).cloned().unwrap_or_default();
 
     // Its inputs: the view model's Properties (one view model for all the machines; a `/`,
     // which parts a host's path, is a `-`).
+    // (Into a view model `inputs`, an input of another machine of its name and kind is shared; a
+    // name another view model has, the slots' or `theme`, is made the input's own, said.)
+    let props = |vm: &J| {
+        vm["children"].as_array().into_iter().flatten().filter_map(|p| Some((p["name"].as_str()?.to_string(), p["valueType"].clone()))).collect::<Vec<_>>()
+    };
+    let shared: Vec<(String, J)> = children.iter().filter(|c| c["type"] == "ViewModel" && c["name"] == "inputs").flat_map(props).collect();
+    let others: BTreeSet<String> = children.iter().filter(|c| c["type"] == "ViewModel" && c["name"] != "inputs").flat_map(props).map(|p| p.0).collect();
     let mut has: Inputs = std::collections::HashMap::new();
     let mut properties = Vec::new();
     for input in inputs {
@@ -58,7 +63,12 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
         if name.contains('/') {
             notes.insert("a state machine's inputs whose names have a `/` (it is a `-`)");
         }
-        let zuri_name = name.replace('/', "-");
+        let mut zuri_name = name.replace('/', "-");
+        let clash = |n: &str| others.contains(n) || shared.iter().any(|(s, k)| s == n && k != kind) || has.values().any(|h| h.0 == n);
+        if clash(&zuri_name) {
+            notes.insert("a state machine's inputs of a name the animation's view model has (made their own: `-2`)");
+            zuri_name = free(zuri_name, |n| clash(n) || shared.iter().any(|(s, _)| s == n));
+        }
         let mut p = json!({ "type": "Property", "name": zuri_name, "valueType": kind });
         if !value.is_null() {
             p[text_key(&value)] = value.clone();
@@ -84,11 +94,10 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
         let m = lottie["markers"].as_array()?.iter().find(|m| m["cm"] == name)?;
         Some((m["tm"].as_f64()? - start, m["dr"].as_f64()?))
     };
-    let taken = |children: &[J], kind: &str, name: &str| children.iter().any(|c| c["type"] == kind && c["name"] == name);
     let (fps, whole) = (timeline["fps"].clone(), timeline["duration"].as_f64().unwrap_or(0.0));
     let tracks = timeline["children"].as_array().map_or(&[][..], Vec::as_slice).iter().filter(|t| t["type"] == "Track");
     let entry_of = |name: &str| states.iter().find(|s| s["name"] == name).map_or(J::Null, |s| s["entryActions"].clone());
-    let into = json!({ "type": "Transition", "to": to_zuri(initial), "children": act(&entry_of(initial), &has, &mut events, notes) });
+    let into = json!({ "type": "Transition", "to": to_zuri(initial), "children": act(&entry_of(initial), &has, theming, &mut events, notes) });
     let mut layer = vec![json!({ "type": "State", "name": entry, "kind": "entry", "children": [into] })];
     let (mut made, mut lengths) = (Vec::<J>::new(), std::collections::HashMap::new());
     for state in states.iter().filter(|s| s["name"].as_str().is_some_and(|n| kept.contains(n))) {
@@ -157,8 +166,8 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
                     way["interp"] = json!("cubic");
                 }
             }
-            inside.extend(act(&state["exitActions"], &has, &mut events, notes));
-            inside.extend(act(&entry_of(to), &has, &mut events, notes));
+            inside.extend(act(&state["exitActions"], &has, theming, &mut events, notes));
+            inside.extend(act(&entry_of(to), &has, theming, &mut events, notes));
             way["children"] = json!(inside);
             out.push(way);
         }
@@ -196,7 +205,8 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
                         cues.push(json!({ "type": "Cue", "frame": length, "emit": heard }));
                     }
                 }
-                listeners.push(json!({ "type": "Listener", "event": "event", "hears": heard, "children": act(&i["actions"], &has, &mut events, notes) }));
+                listeners
+                    .push(json!({ "type": "Listener", "event": "event", "hears": heard, "children": act(&i["actions"], &has, theming, &mut events, notes) }));
                 continue;
             }
             _ => {
@@ -207,23 +217,17 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
         if i["layerName"].is_string() {
             notes.insert("pointer interactions on one layer (they are on the whole animation)");
         }
-        listeners.push(json!({ "type": "Listener", "event": event, "children": act(&i["actions"], &has, &mut events, notes) }));
+        listeners.push(json!({ "type": "Listener", "event": event, "children": act(&i["actions"], &has, theming, &mut events, notes) }));
     }
 
     let name = free(machine["name"].as_str().unwrap_or(called).to_string(), |n| taken(children, "StateMachine", n));
     let mut inside = vec![json!({ "type": "Layer", "name": "states", "children": layer })];
+    inside.extend(theming.map(|t| theme_layer(t, &mut named)));
     inside.extend(listeners);
-    // (The view model the artboard has, or one of its own.)
-    match children.iter_mut().find(|c| c["type"] == "ViewModel") {
+    match children.iter_mut().find(|c| c["type"] == "ViewModel" && c["name"] == "inputs") {
         Some(vm) => {
             let have = vm["children"].as_array_mut().expect("a ViewModel has children");
-            for p in properties {
-                match have.iter().find(|h| h["name"] == p["name"]) {
-                    Some(h) if h["valueType"] != p["valueType"] => drop(notes.insert("inputs of state machines of one name and two kinds (the first is kept)")),
-                    Some(_) => {}
-                    None => have.push(p),
-                }
-            }
+            have.extend(properties.into_iter().filter(|p| !shared.iter().any(|(s, _)| p["name"] == s.as_str())).collect::<Vec<_>>());
         }
         None => children.insert(0, json!({ "type": "ViewModel", "name": "inputs", "children": properties })),
     }
@@ -239,6 +243,18 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
 /// A machine's inputs by their dotLottie names: the Property's name, its kind, its value at
 /// the start.
 type Inputs = std::collections::HashMap<String, (String, &'static str, J)>;
+
+/// Whether `children` has a `kind` of that `name`.
+fn taken(children: &[J], kind: &str, name: &str) -> bool {
+    children.iter().any(|c| c["type"] == kind && c["name"] == name)
+}
+
+/// `name`, or the first free one after it, taken into `named`.
+fn claim(named: &mut BTreeSet<String>, name: String) -> String {
+    let name = free(name, |n| named.contains(n));
+    named.insert(name.clone());
+    name
+}
 
 /// The names of the States of a StateMachine already written.
 fn state_names(machine: &J) -> Vec<String> {
@@ -317,7 +333,7 @@ fn stretch(track: &J, from: f64, length: f64) -> J {
 
 /// Actions as Action children of a Transition or Listener, and Emits of the Events they
 /// report (in `events`).
-fn act(actions: &J, has: &Inputs, events: &mut Vec<J>, notes: &mut BTreeSet<&'static str>) -> Vec<J> {
+fn act(actions: &J, has: &Inputs, theming: Option<&Theming>, events: &mut Vec<J>, notes: &mut BTreeSet<&'static str>) -> Vec<J> {
     let mut out = Vec::new();
     for a in actions.as_array().into_iter().flatten() {
         let named = a["inputName"].as_str();
@@ -378,11 +394,100 @@ fn act(actions: &J, has: &Inputs, events: &mut Vec<J>, notes: &mut BTreeSet<&'st
                 emit(json!({ "type": "Event", "name": format!("open {url}"), "url": url, "urlTarget": target }))
             }
             Some("FireCustomEvent") => emit(json!({ "type": "Event", "name": a["value"].as_str().unwrap_or("custom") })),
+            // (A theme by its place among the theme input's Options.)
+            Some("SetTheme") => match theming.and_then(|t| Some((t, 1 + t.themes.iter().skip(1).position(|(theme, _)| a["value"] == theme.as_str())?))) {
+                Some((t, n)) => json!({ "type": "Action", "input": t.input, "action": "set", "value": n }),
+                None => {
+                    notes.insert("a state machine's actions that set a theme the archive does not have");
+                    continue;
+                }
+            },
             _ => {
-                notes.insert("a state machine's actions that set the frame, the progress or the theme");
+                notes.insert("a state machine's actions that set the frame or the progress");
                 continue;
             }
         });
     }
     out
+}
+
+/// The archive's themes for an artboard: the enum Property that chooses one, and each
+/// theme's name and the Animation that sets its values.
+pub struct Theming {
+    input: String,
+    themes: Vec<(String, String)>,
+}
+
+/// The archive's themes (`(id, the theme file)`, in the manifest's order) for the animation
+/// whose id is `id`: an enum Property (its first Option the slots as they are, then each
+/// theme) and an Animation for each that keys the slots' Properties it changes. None where the
+/// artboard has no slots, said.
+pub fn themes(artboard: &mut J, id: &str, themes: &[(String, J)], notes: &mut BTreeSet<&'static str>) -> Option<Theming> {
+    let children = artboard["children"].as_array_mut()?;
+    let Some(slots) = children.iter().find(|c| c["type"] == "ViewModel" && c["name"] == "slots").and_then(|vm| vm["children"].as_array()).cloned() else {
+        notes.insert("themes of an animation with no slots to change");
+        return None;
+    };
+    // Each theme's values, by the slot's Property: the slots' own first, under a name no theme
+    // of the archive has; each theme over them, so that every theme sets every slot.
+    let start: Vec<(String, J)> = slots.iter().filter_map(|p| Some((p["name"].as_str()?.to_string(), p["value"].clone()))).collect();
+    let own = free("default".into(), |n| themes.iter().any(|(t, _)| t == n));
+    let mut sets: Vec<(String, Vec<(String, J)>)> = vec![(own, start.clone())];
+    for (theme, file) in themes {
+        let mut values = start.clone();
+        for rule in file["rules"].as_array().into_iter().flatten() {
+            let name = rule["id"].as_str().unwrap_or("").replace('/', "-");
+            if rule["animations"].as_array().is_some_and(|a| !a.iter().any(|a| a == id)) {
+                notes.insert("a theme's rules for another animation of the archive");
+                continue;
+            }
+            // (A color of a slot that no color is bound to, as one keyed, changes nothing.)
+            let slot = values.iter_mut().find(|(n, _)| *n == name);
+            match (rule["type"].as_str(), slot, rule["value"].as_array()) {
+                (Some("Color"), None, _) => {}
+                (Some("Color"), Some((_, value)), Some(c)) if c.len() >= 3 && rule["expression"].is_null() => {
+                    *value = crate::lottie::hex(&crate::lottie::nums(&rule["value"]), c.get(3).and_then(J::as_f64).unwrap_or(1.0));
+                }
+                (Some("Color"), ..) => drop(notes.insert("a theme's colors that are keyed or written as expressions")),
+                (Some("Gradient"), ..) => drop(notes.insert("a theme's gradients")),
+                _ => drop(notes.insert("a theme's rules other than colors")),
+            }
+        }
+        sets.push((theme.clone(), values));
+    }
+    let options: Vec<J> = sets.iter().map(|(name, _)| json!({ "type": "Option", "name": name })).collect();
+    let vm = children.iter_mut().find(|c| c["type"] == "ViewModel" && c["name"] == "slots")?;
+    let input = free("theme".into(), |n| vm["children"].as_array().is_some_and(|c| c.iter().any(|p| p["name"] == n)));
+    vm["children"].as_array_mut()?.push(json!({ "type": "Property", "name": input, "valueType": "enum", "value": 0, "children": options }));
+    // Each theme an Animation that sets its values and holds them.
+    let mut made = Vec::new();
+    for (name, values) in sets {
+        let animation = free(format!("theme {name}"), |a| taken(children, "Animation", a));
+        let tracks: Vec<J> = values
+            .iter()
+            .map(|(target, value)| json!({ "type": "Track", "target": target, "property": "value", "children": [{ "type": "Key", "frame": 0, "value": value, "interp": "hold" }] }))
+            .collect();
+        children.push(json!({ "type": "Animation", "name": animation, "duration": 1, "loop": "oneshot", "children": tracks }));
+        made.push((name, animation));
+    }
+    Some(Theming { input, themes: made })
+}
+
+/// A Layer that plays the theme `theming`'s input says, its States named apart from `named`
+/// (which takes their names).
+pub fn theme_layer(theming: &Theming, named: &mut BTreeSet<String>) -> J {
+    let mut name = |n: String| claim(named, n);
+    let entry = name("theme entry".into());
+    let states: Vec<String> = theming.themes.iter().map(|(theme, _)| name(format!("theme {theme}"))).collect();
+    let mut layer = vec![json!({ "type": "State", "name": entry, "kind": "entry", "children": [{ "type": "Transition", "to": states[0] }] })];
+    for (state, (_, animation)) in states.iter().zip(&theming.themes) {
+        let ways: Vec<J> = states
+            .iter()
+            .enumerate()
+            .filter(|(_, other)| *other != state)
+            .map(|(n, to)| json!({ "type": "Transition", "to": to, "children": [{ "type": "Condition", "input": theming.input, "op": "eq", "value": n }] }))
+            .collect();
+        layer.push(json!({ "type": "State", "name": state, "animation": animation, "children": ways }));
+    }
+    json!({ "type": "Layer", "name": "theme", "children": layer })
 }

@@ -23,7 +23,7 @@ struct Kf {
     ease: Option<[Vec<f64>; 4]>,
 }
 
-fn nums(v: &J) -> Vec<f64> {
+pub(crate) fn nums(v: &J) -> Vec<f64> {
     match v {
         J::Array(a) => a.iter().filter_map(J::as_f64).collect(),
         _ => v.as_f64().into_iter().collect(),
@@ -225,7 +225,7 @@ fn retime(mut keys: Vec<Kf>, time: &Time, room: (&mut usize, usize)) -> Vec<Kf> 
 }
 
 /// A Lottie color (0 to 1 a channel) with an opacity of 0 to 1 as its alpha.
-fn hex(c: &[f64], opacity: f64) -> J {
+pub(crate) fn hex(c: &[f64], opacity: f64) -> J {
     // (Files from before 2017 give 0 to 255.)
     let unit = if c.iter().take(3).any(|v| *v > 1.0) { 1.0 } else { 255.0 };
     let ch = |i: usize| ((c.get(i).copied().unwrap_or(0.0) * unit).clamp(0.0, 255.0) + 0.5) as u32;
@@ -526,6 +526,8 @@ struct Lottie<'a> {
     /// times they may make a layer come or go.
     remapped: (usize, usize),
     tracks: Vec<J>,
+    /// The view model's Properties of the slots that colors are bound to, by name.
+    slots: std::collections::BTreeMap<String, J>,
     /// The font files of the file's fonts, by the font: read once.
     font_files: std::collections::HashMap<String, Option<std::rc::Rc<[u8]>>>,
     /// The ImageAssets that image layers show.
@@ -777,9 +779,31 @@ impl Lottie<'_> {
 
     /// The color of a Fill or Stroke: the Lottie color, its opacity as the alpha.
     fn color(&mut self, o: &mut Obj, hint: &str, style: &J, time: &Time) {
-        let (colors, fades) = (self.keys(&style["c"]), self.keys(&style["o"]));
+        // A color of a slot (its `sid`) is the slot's, as lottie-web's SlotManager has it.
+        let root = self.root;
+        let slot = style["c"]["sid"].as_str().filter(|sid| root["slots"][*sid]["p"].is_object());
+        let (colors, fades) = (self.keys(slot.map_or(&style["c"], |sid| &root["slots"][sid]["p"])), self.keys(&style["o"]));
         let alpha = |k: &Kf| k.s.first().copied().unwrap_or(100.0) / 100.0;
         o.insert("color".into(), hex(&colors[0].s, alpha(&fades[0])));
+        // And bound to the view model's Property of the slot's name, so that a theme can change
+        // it (its paint's opacity kept by the Bind's `mul`).
+        if let Some(sid) = slot {
+            if colors.len() > 1 || fades.len() > 1 {
+                self.notes.insert("a slot's color that is keyed, or whose paint's opacity is (it is not a Property)");
+            } else {
+                let name = sid.replace('/', "-");
+                self.slots
+                    .entry(name.clone())
+                    .or_insert_with(|| json!({ "type": "Property", "name": name, "valueType": "color", "value": hex(&colors[0].s, 1.0) }));
+                let mut bind = json!({ "type": "Bind", "source": name, "property": "color" });
+                if alpha(&fades[0]) < 1.0 {
+                    bind["mul"] = num(alpha(&fades[0]));
+                }
+                if let Some(c) = o.entry("children").or_insert_with(|| json!([])).as_array_mut() {
+                    c.push(bind);
+                }
+            }
+        }
         if colors.len() > 1 {
             if fades.len() > 1 {
                 self.notes.insert("a paint's opacity keyed along with its color (the first opacity is kept)");
@@ -1628,12 +1652,16 @@ pub fn lottie(data: &[u8], name: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>) -
         deep: 0,
         remapped: (100_000, 50_000),
         tracks: Vec::new(),
+        slots: Default::default(),
         font_files: Default::default(),
         images: Vec::new(),
         notes: BTreeSet::new(),
         named: 0,
     };
     let mut children = l.layers(layers, &[Pace::Line { at: -start, pace: 1.0 }], (w, h), 0);
+    if !l.slots.is_empty() {
+        children.insert(0, json!({ "type": "ViewModel", "name": "slots", "children": l.slots.values().collect::<Vec<_>>() }));
+    }
     if !l.tracks.is_empty() {
         children.push(json!({ "type": "Animation", "name": name, "fps": fps, "duration": num(end), "loop": "loop", "children": l.tracks }));
     }
