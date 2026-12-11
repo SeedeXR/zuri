@@ -36,6 +36,14 @@ pub(crate) fn num(v: f64) -> J {
     json!((v * 1000.0).round() / 1000.0 + 0.0)
 }
 
+/// `more` among what `o` holds, after it (a slot's Binds that `set` gave it).
+fn hold(o: &mut Obj, more: Vec<J>) {
+    match o.get_mut("children").and_then(J::as_array_mut) {
+        Some(children) => children.extend(more),
+        None => drop(o.insert("children".into(), J::Array(more))),
+    }
+}
+
 fn obj(ty: &str) -> Obj {
     Obj::from_iter([("type".to_string(), json!(ty))])
 }
@@ -708,11 +716,23 @@ fn draws(nodes: &[J]) -> usize {
 }
 
 /// Whether a Lottie transform leaves what it holds where it is, at its size, for good.
-fn still(ks: &J) -> bool {
+fn still(root: &J, ks: &J) -> bool {
+    let get = |key: &str| slotted(root, &ks[key]);
     let fixed = |prop: &J, rest: f64| frames(prop).is_empty() && nums(&prop["k"]).iter().take(2).all(|v| *v == rest);
     let place = |prop: &J| nums(&prop["k"]).into_iter().take(2).collect::<Vec<_>>();
-    let unmoved = frames(&ks["p"]).is_empty() && frames(&ks["a"]).is_empty() && ks["p"]["s"] != true && place(&ks["p"]) == place(&ks["a"]);
-    unmoved && fixed(&ks["s"], 100.0) && fixed(if ks["r"].is_null() { &ks["rz"] } else { &ks["r"] }, 0.0)
+    let unmoved = frames(get("p")).is_empty() && frames(get("a")).is_empty() && ks["p"]["s"] != true && place(get("p")) == place(get("a"));
+    unmoved && fixed(get("s"), 100.0) && fixed(if ks["r"].is_null() { get("rz") } else { get("r") }, 0.0)
+}
+
+/// A property of a slot, the slot's (a gradient's, its stops'), where the file has it; else
+/// itself.
+fn slotted<'x>(root: &'x J, prop: &'x J) -> &'x J {
+    let Some(p) = prop["sid"].as_str().map(|sid| &root["slots"][sid]["p"]).filter(|p| p.is_object()) else { return prop };
+    if p["k"].is_object() && !p["k"]["k"].is_null() {
+        &p["k"]
+    } else {
+        p
+    }
 }
 
 const MATTES: &str = "track mattes other than the alpha of a solid, of filled shapes, of text or of a precomposition of those (or their brightness, of still colors as bright), and what is outside one with masks (what they cut is drawn whole)";
@@ -787,6 +807,8 @@ impl Lottie<'_> {
     }
 
     fn keys(&mut self, prop: &J) -> Vec<Kf> {
+        // (A property of a slot is the slot's, wherever it is read.)
+        let prop = slotted(self.root, prop);
         if prop["x"].is_string() {
             self.notes.insert("expressions (the keys under them are kept)");
         }
@@ -831,6 +853,10 @@ impl Lottie<'_> {
         if prop.is_null() {
             return;
         }
+        // (A property of a slot is the slot's, as lottie-web's SlotManager has it.)
+        let root = self.root;
+        let slot = self.slot(prop);
+        let prop = slot.map_or(prop, |sid| &root["slots"][sid]["p"]);
         let keys = self.keys(prop);
         let value = |k: &Kf| num(scale * k.s.get(dim).copied().unwrap_or(0.0));
         if keys.len() > 1 {
@@ -839,6 +865,20 @@ impl Lottie<'_> {
             o.insert(property.into(), value(&keys[0]));
         } else if keys[0].s.len() > dim && value(&keys[0]) != json!(rest) {
             o.insert(property.into(), value(&keys[0]));
+        }
+        // And bound to the view model's number of the slot's name (`<slot> <n>`, a dimension of
+        // several), as the file writes it, so that a theme can change it.
+        let (Some(sid), Some(v)) = (slot, keys[0].s.get(dim)) else { return };
+        let base = sid.replace('/', "-");
+        let name = if keys[0].s.len() > 1 { format!("{base} {dim}") } else { base.clone() };
+        if keys.len() > 1 {
+            self.notes.insert("a slot's value that is keyed (it is not a Property)");
+        } else if self.slot_from.get(&name).is_some_and(|from| *from != base) {
+            self.notes.insert("slots whose Properties' names meet (one of them is not a Property)");
+        } else {
+            self.slot_from.insert(name.clone(), base);
+            self.slots.entry(name.clone()).or_insert_with(|| json!({ "type": "Property", "name": name, "valueType": "number", "value": num(*v) }));
+            hold(o, vec![json!({ "type": "Bind", "source": name, "property": property, "mul": scale })]);
         }
     }
 
@@ -874,7 +914,7 @@ impl Lottie<'_> {
         self.place(&mut anchor, hint, &ks["a"], time, -1.0);
         for mut wrap in [anchor, node] {
             if wrap.len() > 1 {
-                wrap.insert("children".into(), J::Array(inside));
+                hold(&mut wrap, inside);
                 inside = vec![J::Object(wrap)];
             }
         }
@@ -918,6 +958,10 @@ impl Lottie<'_> {
                 self.set(&mut o, hint, "radius", &item["r"], 0, 0.0, time, 1.0);
                 // (Corners rounded from outside, where the rectangle rounds none itself.)
                 if let Some(round) = round.filter(|_| ty == "rc" && !o.contains_key("radius")) {
+                    // (Its own of a slot, at nothing, is not bound over the corners from outside.)
+                    if let Some(children) = o.get_mut("children").and_then(J::as_array_mut) {
+                        children.retain(|c| c["property"] != "radius");
+                    }
                     self.set(&mut o, hint, "radius", &round["r"], 0, 0.0, time, 1.0);
                 }
             }
@@ -1025,9 +1069,7 @@ impl Lottie<'_> {
                 self.notes.insert("a slot's color that is keyed, or whose paint's opacity is (it is not a Property)");
             } else {
                 let bind = self.slot_color(name, &colors[0].s, alpha(&fades[0]));
-                if let Some(c) = o.entry("children").or_insert_with(|| json!([])).as_array_mut() {
-                    c.push(bind);
-                }
+                hold(o, vec![bind]);
             }
         }
         if colors.len() > 1 {
@@ -1145,8 +1187,8 @@ impl Lottie<'_> {
             self.set(&mut g, hint, "x1", &style["e"], 0, 0.0, time, 1.0);
             self.set(&mut g, hint, "y1", &style["e"], 1, 0.0, time, 1.0);
         }
-        g.insert("children".into(), J::Array(stops));
-        o.insert("children".into(), json!([g]));
+        hold(&mut g, stops);
+        hold(o, vec![J::Object(g)]);
     }
 
     /// A Fill or a Stroke for a Lottie style. `trim`: the trim that cuts what it paints.
@@ -1795,9 +1837,13 @@ impl Lottie<'_> {
         let mut order: Vec<usize> = (0..layers.len()).collect();
         order.sort_by_key(|i| layers[*i]["td"] != 1);
         let mut made: Vec<(Vec<J>, Option<Matte>)> = vec![Default::default(); layers.len()];
+        // (Whether they are in a matte is as it is here for each: one left early leaves it set.)
+        let outer = self.in_matte;
         for i in order {
+            self.in_matte = outer;
             made[i] = self.layer(layers, i, &made, time, size, depth).unwrap_or_default();
         }
+        self.in_matte = outer;
         made.into_iter().rev().flat_map(|layer| layer.0).collect()
     }
 
@@ -1905,7 +1951,7 @@ impl Lottie<'_> {
                 let inner = self.layers(inner, &inside, (w, h), depth + 1);
                 // It shows what is in its own box. (One that fills the composition it is
                 // in and stays there is cut by that one's box already.)
-                if (w, h) == size && layer["parent"].is_null() && still(&layer["ks"]) {
+                if (w, h) == size && layer["parent"].is_null() && still(self.root, &layer["ks"]) {
                     inner
                 } else {
                     let mut frame = json!({ "type": "Shape", "x": w / 2.0, "y": h / 2.0, "children": [{ "type": "Rectangle", "width": w, "height": h }] });
@@ -2028,7 +2074,7 @@ impl Lottie<'_> {
                 _ => false,
             };
             let each: Vec<f64> = fills.iter().map(|(fill, groups)| groups * argb(fill).map_or(1.0, |c| channel(c, 24))).collect();
-            let fade = &layer["ks"]["o"];
+            let fade = slotted(self.root, &layer["ks"]["o"]);
             let own = nums(&fade["k"]).first().map_or(1.0, |o| o.clamp(0.0, 100.0) / 100.0);
             // (Its layer's opacity keyed, and nothing else of it, is keys of what it cuts: where it
             // can be. Its groups' or its Fill's keyed, it is taken as whole, said.)

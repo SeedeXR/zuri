@@ -464,6 +464,8 @@ pub fn themes(artboard: &mut J, id: &str, themes: &[(String, J)], owners: &crate
     // of the archive has; each theme over them, so that every theme sets every slot.
     let start: std::collections::BTreeMap<String, J> = slots.iter().filter_map(|p| Some((p["name"].as_str()?.to_string(), p["value"].clone()))).collect();
     let own = free("default".into(), |n| themes.iter().any(|(t, _)| t == n));
+    let kinds: std::collections::HashMap<String, String> =
+        slots.iter().filter_map(|p| Some((p["name"].as_str()?.to_string(), p["valueType"].as_str()?.to_string()))).collect();
     let mut sets = vec![(own, start.clone())];
     for (theme, file) in themes {
         let mut values = start.clone();
@@ -473,19 +475,22 @@ pub fn themes(artboard: &mut J, id: &str, themes: &[(String, J)], owners: &crate
                 notes.insert("a theme's rules for another animation of the archive");
                 continue;
             }
+            // (A keyed rule has no `value`: it is said where its kind is.)
             let plain = rule["expression"].is_null();
+            // (A Property of its own slot, of the kind the rule sets.)
+            let ours = |key: &str, kind: &str| owners.get(key) == Some(&name) && kinds.get(key).is_some_and(|k| *k == kind);
             match rule["type"].as_str() {
                 // (A color of a slot that no color is bound to, as one keyed, changes nothing.)
-                Some("Color") => match (values.get_mut(&name).filter(|_| owners.get(&name) == Some(&name)), rule["value"].as_array()) {
-                    (None, _) => {}
-                    (Some(value), Some(c)) if c.len() >= 3 && plain => {
-                        *value = crate::lottie::hex(&crate::lottie::nums(&rule["value"]), c.get(3).and_then(J::as_f64).unwrap_or(1.0));
+                Some("Color") => match (ours(&name, "color"), rule["value"].as_array()) {
+                    (false, _) => {}
+                    (true, Some(c)) if c.len() >= 3 && plain => {
+                        values.insert(name.clone(), crate::lottie::hex(&crate::lottie::nums(&rule["value"]), c.get(3).and_then(J::as_f64).unwrap_or(1.0)));
                     }
                     _ => drop(notes.insert("a theme's colors that are keyed or written as expressions")),
                 },
                 // (A gradient's stops, each its color and place, where it has as many as its slot.)
                 Some("Gradient") => {
-                    let had = (0..).take_while(|n| owners.get(&format!("{name} {n}")) == Some(&name)).count();
+                    let had = (0..).take_while(|n| ours(&format!("{name} {n}"), "color")).count();
                     if had == 0 {
                         continue;
                     }
@@ -500,7 +505,21 @@ pub fn themes(artboard: &mut J, id: &str, themes: &[(String, J)], owners: &crate
                         values.insert(format!("{name} {n} at"), crate::lottie::num(stop["offset"].as_f64().unwrap_or(0.0)));
                     }
                 }
-                _ => drop(notes.insert("a theme's rules other than colors")),
+                // (A number, or each of its numbers, `<slot> <n>`, as `set` names them.)
+                Some("Scalar" | "Position" | "Vector") => {
+                    let numbers = crate::lottie::nums(&rule["value"]);
+                    if !plain || numbers.is_empty() {
+                        notes.insert("a theme's rules other than colors, gradients, numbers and places, or keyed or written as expressions");
+                        continue;
+                    }
+                    for (n, v) in numbers.iter().enumerate() {
+                        let key = if numbers.len() > 1 { format!("{name} {n}") } else { name.clone() };
+                        if ours(&key, "number") {
+                            values.insert(key, crate::lottie::num(*v));
+                        }
+                    }
+                }
+                _ => drop(notes.insert("a theme's rules other than colors, gradients, numbers and places, or keyed or written as expressions")),
             }
         }
         sets.push((theme.clone(), values));

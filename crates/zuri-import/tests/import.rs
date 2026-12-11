@@ -4716,7 +4716,10 @@ fn a_dot_lottie_state_machine_plays_its_states() {
     // square drawn is the one listened on.)
     let copy = with(with(layer([180.0, 180.0], json!([rect([0.0, 0.0], 10.0), fill(RED)])), "nm", json!("square")), "td", json!(1));
     let cut = with(layer([180.0, 180.0], json!([rect([0.0, 0.0], 10.0), fill(BLUE)])), "tt", json!(1));
-    let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "layers": [copy, cut, square, inner],
+    // (And a text matte first that cannot be made, no font: what comes after it is listened on all
+    // the same.)
+    let wordless = json!({ "ty": 5, "td": 1, "ip": 0, "op": 60, "ks": ks([0.0, 0.0]), "t": { "d": { "k": [{ "s": { "t": "x" }, "t": 0 }] } } });
+    let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "layers": [wordless, copy, cut, square, inner],
         "assets": [{ "id": "inner", "layers": [deep] }], "markers": [{ "cm": "idle", "tm": 0, "dr": 20 }, { "cm": "Go", "tm": 20, "dr": 40 }] });
     let machine = json!({ "initial": "idle", "inputs": [{ "type": "Event", "name": "tap" }, { "type": "Event", "name": "done" }],
         "states": [
@@ -4733,7 +4736,7 @@ fn a_dot_lottie_state_machine_plays_its_states() {
         ("s/machine.json", machine.to_string().as_bytes(), false),
     ]);
     let (source, notes) = import_bytes("machine.lottie", &archive).unwrap();
-    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(notes, ["text layers set in a font by name alone (no shapes of its letters in the file, nor its font file beside it)"]);
     let file = File::load(&zuri_import::build(&source, &assets()).unwrap()).unwrap();
     let state = |name: &str| file.objects.iter().position(|o| o.str(zuri_core::schema::p::NAME) == Some(name)).unwrap() as u32;
     let x = |inst: &mut Instance| {
@@ -4821,6 +4824,7 @@ fn a_dot_lottie_state_machine_plays_its_states() {
     assert_eq!(
         notes,
         [
+            "text layers set in a font by name alone (no shapes of its letters in the file, nor its font file beside it)",
             "a state machine's actions that set the frame or the progress",
             "a state's exit actions where a global state's way leaves it",
             "pointer interactions on a layer the animation does not have (they are on the whole animation)"
@@ -4953,6 +4957,11 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
     // theme after it sets it back. An input of the machine named as a slot is its own, said; a
     // rule for another animation is said.)
     let paint = json!({ "ty": "fl", "c": { "a": 0, "k": GREEN, "sid": "paint" }, "o": v(50) });
+    // (And a red square 10 wide placed by the slot `spot` and faded by `fade`: at (100, 150), half,
+    // as the slots have it (its own place and opacity are not); `blue` puts it at (60, 150), whole.)
+    let mut spotlight = layer([0.0, 0.0], json!([rect([0.0, 0.0], 10.0), fill(RED)]));
+    spotlight["ks"]["p"] = json!({ "a": 0, "k": [0, 0], "sid": "spot" });
+    spotlight["ks"]["o"] = json!({ "a": 0, "k": 100, "sid": "fade" });
     let edge = json!({ "ty": "fl", "c": { "a": 0, "k": GREEN, "sid": "edge" }, "o": v(100) });
     // (And a gradient at (170, 170) of the slot `shade`: red to red in its slot (green in its own
     // stops), blue to blue in `blue`; `green` gives it three stops, which is said, and it stays.)
@@ -4967,14 +4976,16 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
         "slots": { "paint": { "p": { "a": 0, "k": [1, 0, 0] } }, "edge": { "p": { "a": 0, "k": [1, 0, 0] } },
             "shade": { "p": { "k": { "a": 0, "k": [0, 1, 0, 0, 1, 1, 0, 0] }, "p": 2 } },
             "glow": { "p": { "a": 0, "k": [1, 0, 0, 1, 0, 1, 0, 0] } }, "shade 0": { "p": { "a": 0, "k": [0, 1, 0] } },
-            "rim": { "p": { "k": { "a": 0, "k": [0, 1, 0, 0, 1, 1, 0, 0] }, "p": 2 } }, "rim 0": { "p": { "a": 0, "k": [0, 0, 1] } } },
+            "rim": { "p": { "k": { "a": 0, "k": [0, 1, 0, 0, 1, 1, 0, 0] }, "p": 2 } }, "rim 0": { "p": { "a": 0, "k": [0, 0, 1] } },
+            "spot": { "p": { "a": 0, "k": [100, 150] } }, "fade": { "p": { "a": 0, "k": 50 } } },
         "layers": [layer([10.0, 190.0], json!([rect([0.0, 0.0], 2.0), { "ty": "fl", "c": { "a": 0, "k": GREEN, "sid": "rim 0" }, "o": v(100) }])),
             layer([100.0, 100.0], json!([rect([0.0, 0.0], 40.0), paint])), layer([30.0, 30.0], json!([rect([0.0, 0.0], 20.0), edge])),
             layer([170.0, 170.0], json!([rect([0.0, 0.0], 20.0), shade])), layer([170.0, 30.0], json!([rect([0.0, 0.0], 20.0), glow])),
             layer([30.0, 170.0], json!([rect([0.0, 0.0], 20.0), { "ty": "fl", "c": { "a": 0, "k": GREEN, "sid": "ghost" }, "o": v(100) }])),
             layer([100.0, 190.0], json!([rect([0.0, 0.0], 4.0), { "ty": "fl", "c": { "a": 0, "k": GREEN, "sid": "shade 0" }, "o": v(100) }])),
             layer([190.0, 190.0], json!([rect([0.0, 0.0], 2.0), { "ty": "gf", "o": v(100), "s": v([-1, 0]), "e": v([1, 0]), "t": 1,
-                "g": { "p": 2, "k": { "a": 0, "k": [0, 0, 1, 0, 1, 0, 1, 0], "sid": "rim" } } }]))] });
+                "g": { "p": 2, "k": { "a": 0, "k": [0, 0, 1, 0, 1, 0, 1, 0], "sid": "rim" } } }])),
+            spotlight] });
     let theme = |c: [f64; 3], edged: bool| {
         let mut rules = vec![
             json!({ "id": "paint", "type": "Color", "value": c }),
@@ -4982,6 +4993,14 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
             json!({ "id": "paint", "type": "Color", "value": [1, 1, 1], "animations": ["elsewhere"] }),
         ];
         rules.extend(edged.then(|| json!({ "id": "edge", "type": "Color", "value": c })));
+        if edged {
+            rules.push(json!({ "id": "spot", "type": "Position", "value": [60, 150] }));
+            rules.push(json!({ "id": "fade", "type": "Scalar", "value": 100 }));
+        } else {
+            // (A color for the number `fade` is no rule of it; a keyed number is said.)
+            rules.push(json!({ "id": "fade", "type": "Color", "value": [1, 0, 0] }));
+            rules.push(json!({ "id": "spot", "type": "Position", "keyframes": [{ "frame": 0, "value": [0, 0] }] }));
+        }
         let stop = |offset: f64| json!({ "offset": offset, "color": [c[0], c[1], c[2], 1] });
         rules.push(
             json!({ "id": "shade", "type": "Gradient", "value": if edged { vec![stop(0.0), stop(1.0)] } else { vec![stop(0.0), stop(0.5), stop(1.0)] } }),
@@ -5023,6 +5042,7 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
             "a state machine's inputs of a name the animation's view model has (made their own: `-2`)",
             "a theme's gradients of another number of stops than their slot's, keyed, or written as expressions",
             "a theme's rules for another animation of the archive",
+            "a theme's rules other than colors, gradients, numbers and places, or keyed or written as expressions",
             "themes of the archive that its manifest does not list",
         ]
     );
@@ -5050,6 +5070,12 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
         (pixel(&px, 200, 162, 30), pixel(&px, 200, 178, 30), pixel(&px, 200, 30, 170))
     };
     assert_eq!(seen(&mut inst), (half(red), red, red), "the slots' red, the paint at half");
+    let spot = |inst: &mut Instance| {
+        let mut px = vec![0u8; 200 * 200 * 4];
+        inst.render(&mut Raster::default(), &mut px, 200, 200, zuri_core::geom::Mat::IDENTITY);
+        (pixel(&px, 200, 100, 150)[3], pixel(&px, 200, 60, 150)[3])
+    };
+    assert_eq!(spot(&mut inst), (128, 0), "the slots' place and opacity");
     let (left, right, ghost) = ends(&mut inst);
     assert!(
         left[0] > 200 && left[2] < 55 && right[2] > 200 && right[0] < 55 && ghost == green,
@@ -5058,6 +5084,7 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
     assert!(inst.set_number("theme", 1.0));
     assert_eq!(seen(&mut inst), (half(blue), blue, blue), "the theme `blue`");
     assert_eq!(ends(&mut inst).0, blue, "`glow` blue in `blue`");
+    assert_eq!(spot(&mut inst), (0, 255), "`spot` and `fade` in `blue`");
     assert!(inst.set_number("theme", 2.0));
     assert_eq!(seen(&mut inst), (half(green), red, red), "the theme `green`: `edge` and `shade` as they were");
     inst.pointer(Pointer::Down, 100.0, 100.0);
@@ -5066,6 +5093,21 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
     assert_eq!(seen(&mut inst), (half(blue), blue, blue), "a click's `blue`");
     assert!(inst.set_number("theme", 0.0));
     assert_eq!(seen(&mut inst), (half(red), red, red), "back to the slots as they are");
+
+    // (A rectangle whose own roundness is a slot's 0 under corners rounded from outside: the
+    // corners', not bound back to nothing.)
+    // (And a round gradient whose end is the slot `reach`, 30 from its start: its radius the
+    // slot's, as every reading of a property of a slot is.)
+    let rounded = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200,
+        "slots": { "round": { "p": { "a": 0, "k": 0 } }, "reach": { "p": { "a": 0, "k": [30, 0] } } },
+        "layers": [layer([100.0, 100.0], json!([{ "ty": "rc", "p": v([0, 0]), "s": v([40, 40]), "r": { "a": 0, "k": 0, "sid": "round" } },
+            { "ty": "rd", "r": v(10) }, fill(RED)])),
+            layer([50.0, 50.0], json!([rect([0.0, 0.0], 20.0), { "ty": "gf", "o": v(100), "t": 2, "s": v([0, 0]), "e": { "a": 0, "k": [10, 0], "sid": "reach" },
+                "g": { "p": 2, "k": v([0, 1, 0, 0, 1, 0, 0, 1]) } }]))] });
+    let (source, _) = import_bytes("rounded.json", rounded.to_string().as_bytes()).unwrap();
+    let compact = serde_json::from_str::<Value>(&source).unwrap().to_string();
+    assert!(compact.contains(r#""radius":10.0"#) && !compact.contains(r#""property":"radius""#), "{compact}");
+    assert!(compact.contains(r#""radius":30.0"#), "the gradient's reach the slot's");
 
     // Themes and no state machine: the machine made for them plays the timeline too (a square
     // that moves from x 50 to 150).

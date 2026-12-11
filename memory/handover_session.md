@@ -5,6 +5,35 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 13:07:33 - Session 5 (continued): dotLottie themes of numbers and places (stage 2c); slots wherever read
+
+**Done.** `lottie.rs: set`: a number of a slot (an opacity, a turn, a width, a place's or size's
+numbers) is the slot's and is bound (a Bind, `mul` the importer's scale, exactly) to a number
+Property of the slot's name (`<slot> <n>` for each of several numbers); `hold` keeps those Binds
+where children are set later (`transform`, `gradient`). Every reading of a property of a slot is
+the slot's (`slotted`, in `keys`, `still`, a matte's own opacity: a round gradient's reach, a
+star's radii, a precomposition's stillness). A rectangle's slotted roundness at nothing gives way
+to corners rounded from outside (its Bind dropped). `dotlottie.rs: themes`: Scalar, Position and
+Vector rules (named as `set` names them); each rule only of its own slot's Properties of its kind
+(`kinds`); a keyed one said. `layers` sets whether a layer is in a matte for each (one left early
+left it set for those after it).
+
+**Verified.** The theme test: `spot` and `fade` place and fade a square as the slots have them,
+`blue` moves it and makes it whole; a Color rule for the number `fade` changes nothing (it builds);
+a keyed Position rule said; a slotted roundness of nothing gives way to the corners' 10; a round
+gradient's reach the slot's 30. The state machine test: a text matte that cannot be made does not
+stop what comes after it being listened on. Mutations, each failed: the own value over the slot's;
+Binds dropped; numbers not themed; the flag leaking; the radius Bind kept; the kind unchecked;
+`keys` not slotted. (A check of `keyframes` was the same as an empty value: taken out.) All
+zuri-import tests. `verify.sh`.
+
+**Reviews.** Ponytail: `hold` for the Binds in `set` and `color`, one rule of names, the test's
+`spot` once: done. Code review (6 important): the matte flag left set; `mul` rounded to three
+places (a trim's 1/360); keyed number rules unsaid; a rule of another kind than its slot; the slot
+read in `set` alone; a slotted roundness of nothing over the corners: all fixed.
+
+---
+
 ## 2026-12-11 11:28:59 - Session 5 (continued): Lottie precomposition mattes; text animators' frames shown
 
 **Done.** `lottie.rs`: a precomposition can be a track matte (`ty` 0 with 1, 4, 5): its content is
