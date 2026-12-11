@@ -320,6 +320,9 @@ pub struct Instance {
     pub(crate) tints: Vec<(u32, f32, Arc<Path>)>,
     vm: Vec<VmVal>,
     player: Player,
+    /// What the NestedArtboard's Plays play over `player` (file::Nest::also): (the Animation,
+    /// its time in seconds, its speed, which the host gives it each frame).
+    also: Vec<(usize, f64, f32)>,
     /// (NestedArtboard node, its instances: as many copies as its `count` says), parallel
     /// to `Artboard::nests`.
     pub(crate) nested: Vec<(u32, Vec<Instance>)>,
@@ -522,6 +525,7 @@ impl Instance {
             tints: Vec::new(),
             vm: ab.vm.iter().map(|v| VmVal { num: v.num, color: v.color, text: v.text.clone(), fired: false, pending: false, touched: false }).collect(),
             player: Player::None,
+            also: Vec::new(),
             nested: ab.nests.iter().map(|nest| (nest.node, Vec::new())).collect(),
             depth,
             by: None,
@@ -597,7 +601,7 @@ impl Instance {
                 let slot = &mut inst.vm[start.to];
                 (slot.num, slot.color, slot.text) = (start.num, start.color, start.text.clone());
             }
-            inst.start(nest.play);
+            inst.start(nest);
             // (Not a trigger: one fired before the copy was there is not for it.)
             feed(vm, nest, position, &mut inst, false);
         }
@@ -813,12 +817,21 @@ impl Instance {
         }
     }
 
-    fn start(&mut self, play: Play) {
-        match play {
+    fn start(&mut self, nest: &crate::file::Nest) {
+        self.also = nest.also.iter().map(|&(_, anim)| (anim, 0.0, 1.0)).collect();
+        match nest.play {
             Play::Auto => self.autoplay(),
             Play::Nothing => {}
             Play::Machine(idx) => drop(self.play_state_machine(idx)),
             Play::Anim(idx) => drop(self.play_animation(idx)),
+        }
+    }
+
+    /// Give the copies of the nest `i` the `speed` each of its Plays has here now.
+    fn pace_plays(&mut self, i: usize, nest: &crate::file::Nest) {
+        for (k, &(node, _)) in nest.also.iter().enumerate() {
+            let speed = self.f(node, p::SPEED);
+            self.nested[i].1.iter_mut().for_each(|child| child.also[k].2 = speed);
         }
     }
 
@@ -855,8 +868,9 @@ impl Instance {
         let mut room = self.room;
         for (i, nest) in file.artboards[self.ab].nests.iter().enumerate() {
             let pace = self.f(nest.node, p::SPEED);
+            self.nested[i].1.iter_mut().for_each(|child| child.start(nest));
+            self.pace_plays(i, nest);
             for child in &mut self.nested[i].1 {
-                child.start(nest.play);
                 child.step(played * pace, &mut room);
                 child.take_events(); // a seek is a jump: nothing on the way is reported
             }
@@ -995,6 +1009,24 @@ impl Instance {
               // it set is `dirty`.)
         } && dt != 0.0
             || early;
+        // What the NestedArtboard's Plays play, each moved on and laid over what is there.
+        for k in 0..self.also.len() {
+            let (idx, before, speed) = self.also[k];
+            let a = &file.artboards[self.ab].anims[idx];
+            let fps = f64::from(a.fps);
+            let mut time = before + f64::from(dt * speed * a.speed);
+            // (A one-shot stays at its end, or at its start going back: turned round, it goes
+            // on from there. One that its own speed plays back counts below 0, from its end,
+            // as a played one does.)
+            let (back, end) = (a.speed < 0.0, f64::from(a.duration) / fps.max(1e-9));
+            if a.looping == 0 {
+                time = if back { time.clamp(-end, 0.0) } else { time.clamp(0.0, end) };
+            }
+            self.apply(a, map_frame(a, time * fps, back).0, 1.0);
+            cues(a, before * fps, time * fps, &mut self.events, &mut self.cued);
+            self.also[k].1 = time;
+            active |= time != before;
+        }
         // Data goes down into nested artboards before they advance; a trigger fired here
         // fires there in the same frame.
         for (nest, (_, copies)) in file.artboards[self.ab].nests.iter().zip(&mut self.nested) {
@@ -1072,9 +1104,10 @@ impl Instance {
         self.resize(room);
         // A ShaderPaint at any level keeps the root redrawing (see below), while it is there.
         self.has_shader = self.shades;
-        // (Each nested artboard at its own `speed`.)
+        // (Each nested artboard at its own `speed`, and what its Plays play at theirs.)
         for i in 0..self.nested.len() {
             let pace = self.f(self.nested[i].0, p::SPEED);
+            self.pace_plays(i, &file.artboards[self.ab].nests[i]);
             for child in &mut self.nested[i].1 {
                 active |= child.step(dt * pace, room);
                 self.has_shader |= child.has_shader;

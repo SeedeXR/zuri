@@ -1,10 +1,7 @@
 blend states (Rive mixes each animation into what the frame before left, so a blend settles elsewhere than Zuri's even mix: `zuri import --rive-blend` has Rive's, and the editor asks)
 fonts that no text that is drawn is in
 joysticks in what moves (their box stands where it is in the design)
-keys of NestedSimpleAnimation isPlaying (2)
-keys of NestedSimpleAnimation speed (6)
 keys of Node x
 keys of Node y
-nested artboards that play more than one thing (the first is played)
 pictures that nothing drawn shows (4)
 view models that no artboard is of

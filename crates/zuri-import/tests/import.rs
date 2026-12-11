@@ -755,7 +755,12 @@ fn a_lottie_layer_keeps_its_blend_mode() {
     let two = layer([100.0, 100.0], json!([rect([0.0, 0.0], 20.0), fill(RED), rect([30.0, 0.0], 20.0), fill(BLUE)]));
     let hidden = with(with(square([100.0, 100.0], RED), "bm", json!(3)), "hd", json!(true));
     let (_, notes) = imported("blend.json", json!([]), json!([with(two, "bm", json!(2)), hidden]));
-    assert_eq!(notes, ["blend modes of layers that draw more than one thing, or a picture (each shape blends on its own; a picture as it is)"]);
+    assert_eq!(notes, ["blend modes of layers that draw more than one thing, a picture, or what blends in a way of its own (each shape blends on its own, as itself; a picture as it is)"]);
+    // (A precomposition that screens one shape that multiplies: it multiplies, said.)
+    let inner = json!([{ "id": "inner", "layers": [with(square([100.0, 100.0], RED), "bm", json!(1))] }]);
+    let precomp = json!([{ "ty": 0, "refId": "inner", "ip": 0, "op": 60, "w": 200, "h": 200, "ks": ks([0.0, 0.0]), "bm": 2 }]);
+    let (source, notes) = imported("blend.json", inner, precomp);
+    assert_eq!((notes, source.contains("multiply")), (vec!["blend modes of layers that draw more than one thing, a picture, or what blends in a way of its own (each shape blends on its own, as itself; a picture as it is)".to_string()], true), "{source}");
     // (Add, 16, Zuri has not: as normal, said. A mode written 1.0 is 1.)
     let layers = json!([with(square([100.0, 100.0], RED), "bm", json!(16)), with(square([20.0, 20.0], RED), "bm", json!(1.0))]);
     let (source, notes) = imported("blend.json", json!([]), layers);
@@ -3385,12 +3390,34 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
     assert_eq!(drawn[0], json!({ "type": "Node", "name": "badge place", "x": 50.0, "y": 30.0, "children": [inner] }));
     assert!(source.contains(r#""target": "badge place""#), "{source}");
     assert_eq!((at(&source, 40, 25), at(&source, 75, 45), notes.len()), (red, none, 0));
-    // More than one thing said to play: the first is played, and that is said. The speed
-    // of an animation (199) is the nested artboard's.
+    // More than one thing said to play. Two state machines: the first is played, the second
+    // said.
+    let machines = vec![nest(1, vec![]), (95, vec![(parent, U(1)), (198, U(0))]), (95, vec![(parent, U(1)), (198, U(0))])];
+    let (drawn, notes, _) = import(vec![host("Main", machines), leaf(0.0)]);
+    assert_eq!((&drawn[0]["play"], notes), (&json!("go"), vec!["nested artboards that play a state machine past the first thing they play".to_string()]));
+    // Two animations are each a Play of the nested artboard, in order, at its own speed (back,
+    // below 0), which the host's keys of it key; the nested artboard plays nothing of its own
+    // (its `speed` would be both of theirs).
+    let two = vec![
+        nest(1, vec![]),
+        (96, vec![(parent, U(1)), (198, U(0)), (201, B(true)), (199, F(2.0))]),
+        (96, vec![(parent, U(1)), (198, U(0)), (201, B(true)), (199, F(-0.5))]),
+    ];
+    let keyed = [(31, vec![(55, S("run")), (56, U(10)), (57, U(10))]), (25, vec![(51, U(3))]), (26, vec![(53, U(199))])];
+    let keyed = [keyed.to_vec(), vec![(30, vec![(67, U(0)), (70, F(1.0))]), (30, vec![(67, U(10)), (70, F(-1.0))])]].concat();
+    let (drawn, notes, source) = import(vec![host("Main", [two, keyed].concat()), leaf(0.0)]);
+    let (first, play) = (&drawn[0]["children"][0], &drawn[0]["children"][1]);
+    assert_eq!((&drawn[0]["play"], drawn[0].get("speed"), &first["play"], &first["speed"]), (&json!(""), None, &json!("spin"), &json!(2.0)), "{source}");
+    assert_eq!((&play["type"], &play["play"], &play["speed"]), (&json!("Play"), &json!("spin"), &json!(-0.5)));
+    let track = all(&source, "Track").remove(0);
+    assert_eq!((&track["target"], &track["property"], notes.len()), (&play["name"], &json!("speed"), 0), "{notes:?} {source}");
+    // An animation and a state machine after it: the machine is played (it has no speed), the
+    // animation a Play over it, where Rive's is under it: said.
     let both = vec![nest(1, vec![]), (96, vec![(parent, U(1)), (198, U(0)), (201, B(true)), (199, F(2.0))]), (95, vec![(parent, U(1)), (198, U(0))])];
     let (drawn, notes, _) = import(vec![host("Main", both), leaf(0.0)]);
-    assert_eq!((&drawn[0]["play"], &drawn[0]["speed"]), (&json!("spin"), &json!(2.0)));
-    assert_eq!(notes, ["nested artboards that play more than one thing (the first is played)"]);
+    let play = &drawn[0]["children"][0];
+    assert_eq!((&drawn[0]["play"], drawn[0].get("speed"), &play["play"], &play["speed"]), (&json!("go"), None, &json!("spin"), &json!(2.0)));
+    assert_eq!(notes, ["animations a nested artboard plays before its state machine (Zuri lays them over it)"]);
     // Its play keyed (201, KeyFrameBool 84: off, then on from frame 5) is the nested
     // artboard's speed keyed: 0, then its own (1.5), held. With its speed keyed as well
     // (KeyFrameDouble 30: 1 to 3), those keys say it, as one Track.

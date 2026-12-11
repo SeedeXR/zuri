@@ -261,10 +261,13 @@ struct Riv<'a> {
     /// Of those, the nested artboards' inputs that a Listener or a Transition changes: their
     /// Property is bound into them both ways, so what the nested artboard does to one comes up.
     shared: BTreeSet<usize>,
-    /// The NestedSimpleAnimations that nested artboards play, each with its nested artboard,
-    /// its speed, and whether it is held (not playing, and keyed to play by no animation):
-    /// Zuri's `speed` of the nested artboard is its speed and its play.
+    /// The NestedSimpleAnimations that nested artboards play, each with what has its `speed`
+    /// in Zuri (its nested artboard, or its Play: itself), its speed, and whether it is held
+    /// (not playing, and keyed to play by no animation): that `speed` is its speed and its play.
     paced: BTreeMap<usize, (usize, f64, bool)>,
+    /// What each nested artboard plays past the first: Zuri's Plays (the NestedSimpleAnimation,
+    /// the Animation's name there, its speed).
+    also: BTreeMap<usize, Vec<(usize, String, f64)>>,
     /// Of each artboard, the artboards its nested artboards that are made are of.
     nested: Vec<Vec<usize>>,
     /// For each of those, a name for the group it is in where it is in one (a host
@@ -2829,7 +2832,17 @@ impl<'a> Riv<'a> {
             // (One that is not in the document, which is said where that is found, or
             // that is hidden, is a group of what it holds.)
             "NestedArtboard" => {
-                let nest = self.nests.get(&i).cloned();
+                let mut nest = self.nests.get(&i).cloned();
+                // (What it plays past the first: its Plays.)
+                for (play, name, pace) in self.also.get(&i).cloned().unwrap_or_default() {
+                    let mut o = Map::from_iter([("type".to_string(), json!("Play")), ("play".to_string(), json!(name))]);
+                    o.extend(self.names.get(&play).map(|name| ("name".to_string(), json!(name))));
+                    put(&mut o, "speed", num(pace), 1.0);
+                    if let Some(children) = nest.as_mut().and_then(|nest| nest.0.entry("children").or_insert_with(|| json!([])).as_array_mut()) {
+                        children.push(J::Object(o));
+                        self.made.insert(play);
+                    }
+                }
                 // ponytail: Zuri's NestedArtboard has no blend mode: `blendMode` on it in the schema.
                 if nest.is_some() && from.u("blendModeValue", 3) != 3 {
                     self.leave("the blend mode of a nested artboard");
@@ -5054,6 +5067,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         fed: BTreeMap::new(),
         shared: BTreeSet::new(),
         paced: BTreeMap::new(),
+        also: BTreeMap::new(),
         nested: Vec::new(),
         aside: BTreeMap::new(),
         aims: BTreeMap::new(),
@@ -5197,24 +5211,50 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                         _ => None,
                     }
                 };
-                let mut said = r.inside[nest].iter().filter_map(named).filter(|(play, _)| {
+                let said = r.inside[nest].iter().filter_map(named).filter(|(play, _)| {
                     let from = &objects[*play];
                     from.name() == "NestedStateMachine" || from.u("isPlaying", 0) != 0 || keyed(*play)
                 });
-                // (Zuri's plays one thing, as it is: the first that is said.)
-                let plays = said.next();
-                if said.next().is_some() {
-                    r.leave("nested artboards that play more than one thing (the first is played)");
+                // (The first that is said is its `play`, each animation after it a Play laid over it
+                // in Rive's order; where the first is an animation too, each is a Play, at its own
+                // speed: the nested artboard's `speed` would be all of theirs. A state machine past
+                // the first is left.)
+                let said: Vec<(usize, String)> = said.map(|(play, name)| (play, name.clone())).collect();
+                // (Of animations and a state machine, the machine is its `play`, which has no speed:
+                // Rive's lays an animation before it under it, Zuri's Plays over it, said.)
+                let all = said.len() > 1 && objects[said[0].0].name() == "NestedSimpleAnimation";
+                let machine = said.iter().position(|(play, _)| objects[*play].name() == "NestedStateMachine").filter(|_| all);
+                let (plays, rest) = match (said.split_first(), machine) {
+                    (Some((first, rest)), _) if !all => (Some(first.clone()), rest.to_vec()),
+                    (_, Some(at)) => {
+                        r.leave("animations a nested artboard plays before its state machine (Zuri lays them over it)");
+                        (Some(said[at].clone()), [&said[..at], &said[at + 1..]].concat())
+                    }
+                    _ => (None, said.clone()),
+                };
+                let mut also = Vec::new();
+                for (play, name) in rest {
+                    if objects[play].name() != "NestedSimpleAnimation" {
+                        r.leave("nested artboards that play a state machine past the first thing they play");
+                        continue;
+                    }
+                    let (pace, playing) = (objects[play].f("speed", 1.0), objects[play].u("isPlaying", 0) != 0);
+                    if objects[play].f("mix", 1.0) != 1.0 {
+                        r.leave("the mix of an animation that a nested artboard plays");
+                    }
+                    r.paced.insert(play, (play, pace, !playing && !keyed(play)));
+                    also.push((play, name, if playing { pace } else { 0.0 }));
                 }
+                r.also.insert(nest, also);
                 let mut held = r.inside[nest].iter().copied().filter(still);
                 let (held, more) = (held.next(), held.next().is_some());
-                if plays.is_some() && held.is_some() {
+                if !said.is_empty() && held.is_some() {
                     r.leave("animations of a nested artboard that are not playing, beside one that is (Rive holds the first frame of one under it)");
                 } else if more {
                     r.leave("animations of a nested artboard that are not playing, more than one (Rive holds the first frame of each: the first is held)");
                 }
-                let plays = plays.or_else(|| held.as_ref().and_then(named));
-                if let Some((play, _)) = plays.filter(|(play, _)| objects[*play].name() == "NestedSimpleAnimation") {
+                let plays = plays.or_else(|| held.as_ref().and_then(named).filter(|_| said.is_empty()).map(|(play, name)| (play, name.clone())));
+                if let Some(&(play, _)) = plays.as_ref().filter(|(play, _)| objects[*play].name() == "NestedSimpleAnimation") {
                     let (pace, playing) = (objects[play].f("speed", 1.0), objects[play].u("isPlaying", 0) != 0);
                     // (`held`: not playing, and nothing keys it to play.)
                     if objects[play].f("mix", 1.0) != 1.0 {
@@ -5227,9 +5267,9 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     r.paced.insert(play, (nest, pace, !playing && !keyed(play)));
                 }
                 // (Where nothing is said to play, Rive's plays nothing: `""` is Zuri's nothing.)
-                o.insert("play".into(), json!(plays.map_or("", |(_, name)| name.as_str())));
+                o.insert("play".into(), json!(plays.as_ref().map_or("", |(_, name)| name.as_str())));
                 let remapped = r.inside[nest].iter().any(|play| objects[*play].name() == "NestedRemapAnimation" && objects[*play].f("mix", 1.0) != 0.0);
-                if plays.is_none() && remapped {
+                if plays.is_none() && said.is_empty() && remapped {
                     r.leave("animations of a nested artboard at a time that is remapped (Rive shows that frame: it stands as its artboard has it)");
                 }
                 // (An input of the nested artboard that is given a value here, by its number in
@@ -5683,6 +5723,8 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         let found: Vec<usize> = keyed
             .chain(switched)
             .chain(moved_paths)
+            // (A nested artboard's Plays, which their keys key.)
+            .chain(r.also.values().flatten().map(|play| play.0))
             .chain(steering)
             .chain(bars.values().copied())
             .chain(faded.flatten())
@@ -6062,7 +6104,8 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                             continue;
                         }
                         _ if r.kinds(frames, &Turn::Same) => {
-                            if frames.iter().any(|k| objects[*k].f("value", 0.0) < 0.0) {
+                            // (A Play's goes back: a nested artboard's own speed does not.)
+                            if Some(nest) != *object && frames.iter().any(|k| objects[*k].f("value", 0.0) < 0.0) {
                                 r.leave("animations that a nested artboard plays backwards (they stand still)");
                             }
                             frames.iter().enumerate().map(|(n, k)| r.key(*k, frames.get(n + 1).copied(), &Turn::Same, start, places)).collect()

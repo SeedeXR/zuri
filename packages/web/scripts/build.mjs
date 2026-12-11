@@ -130,7 +130,10 @@ mkdirSync(dist, { recursive: true });
 // Raised to 99,700 for models drawn on the GPU (2026-12-10: the lite draws them on the CPU, but the
 // projection is shared: 99,240), and brotli's moves with code that moves (the raw wasm 70 bytes
 // smaller, brotli 109 more: 99,349 on macOS, about 99,483 on Linux, too near 99,500).
-const LITE_LIMIT = 99_700; // bytes, brotli: a tripwire, not the budget (100 KB)
+// Raised to 100,200 for a nested artboard's Plays (2026-12-11: what it plays past its first thing,
+// each at a speed of its own, with its Cues): 99,899 on macOS, from 99,226; about 100,033 on
+// Linux. The owner allowed the lite past 100 KB for it the same day (to about 100,100).
+const LITE_LIMIT = 100_200; // bytes, brotli: a tripwire
 // Every build but the lite runs scripts in the page's sandbox (`scripting-hosted`:
 // luau-guest.wasm, copied beside them, fetched when a file first has a script).
 const variants = [

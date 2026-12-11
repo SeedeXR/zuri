@@ -5,6 +5,45 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-12 02:37:56 - Session 5 (continued): a nested artboard plays more than one thing (Play)
+
+**Owner's choices (2026-12-11, asked):** the engine plays several (over a made-up machine in the
+importer); path booleans by a crate in zuri-import only (not started); the lite allowed past 100 KB
+for this (to about 100,100). The plan: `memory/nested_plays.md`.
+
+**Done.** zuri-core: a new scene type `Play` (69: `play`, `speed`) inside a NestedArtboard, one more
+Animation laid over what `play` plays, on a clock of its own at its `speed` (keyable, times the
+NestedArtboard's). `file.rs: build_nests` gives `Nest.also`; `instance.rs`: each copy's `also`
+(anim, time, speed), `pace_plays` writes the speeds from the host's Play nodes before a step and
+in `seek`, and `advance` moves each on after the main player: a one-shot stays at its ends (turned
+round it goes on from there); one its own speed plays back counts from its end (`map_frame`'s
+back), as a played one; its Cues report their Events. riv.rs: of a nest's said plays, a machine is
+`play` and each animation a Play (`Riv::also`, named in the naming chain, written where the
+NestedArtboard is made), at its own speed, which the host's keys of 199/201 key (`paced` now names
+what has the speed); animations alone are all Plays (the nest's `speed` would be theirs all); an
+animation before the machine is laid over it (said); a second machine is said. studiorun's three
+notes gone (its nest plays a machine and animation 62, whose speed its host keys).
+
+**Lite:** 99,226 to 99,899 on macOS (about 100,033 on Linux); `LITE_LIMIT` 100,200, written in
+build.mjs. Cuts measured on the way: a Vec of speeds each frame, a second `Arc` clone, a closure in
+`start` (the from-end start became map_frame's back).
+
+**Reviews.** Ponytail: `play_also` folded into `advance`, `active` is that the time moved, the
+importer's loop shortened (fetching children once would add `children: []` to every nest: not
+done). Code review (high; the first run died on a network error, run again), 4 important, all
+fixed and tested: the nest's speed multiplied its Plays' (animations alone are all Plays now; a
+machine is `play`); a one-shot Play going back by its own speed stood still; its Cues fired
+nothing; and of 7ed2161 (Lottie): a precomposition's blend mode dropped where its shape had its
+own, unsaid (`blend` gives back whether one did: said). Mutations of each fix and of the clamp,
+seek speeds and `active` fail the tests (`a_nested_artboard_plays_more_than_one_thing`, the nested
+artboards import test, the blend test). `verify.sh`; `build-luau-guest.sh --check`.
+
+**Open.** Path booleans (merge paths, mask order, outside a matte with masks) by a crate in
+zuri-import, the owner's choice. The lite is past 100 KB now: ask the new ceiling before the next
+runtime feature that grows it.
+
+---
+
 ## 2026-12-11 20:41:47 - Session 5 (continued): Lottie blend modes of layers
 
 **Done.** `lottie.rs`: a drawn layer's `bm` (1 to 15: Lottie's numbers are Zuri's `blendMode`

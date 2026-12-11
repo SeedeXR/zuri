@@ -274,6 +274,8 @@ pub struct Nest {
     pub node: u32,
     pub artboard: usize,
     pub play: Play,
+    /// Its Plays: (the Play's node here, the Animation it plays there), laid over `play` in order.
+    pub also: Vec<(u32, usize)>,
     /// (view-model slot here, slot in the nested artboard, `direction`): written down every
     /// frame (0), taken back from it (1), or both (2).
     pub binds: Vec<(usize, usize, u32)>,
@@ -1459,6 +1461,14 @@ fn build_nests(objects: &[RawObject], children: &[Vec<u32>], artboards: &[Artboa
                 _ => bail!("{here}: artboard '{}' has no StateMachine or Animation named '{name}'", child.name),
             },
         };
+        let mut also = Vec::new();
+        for &at in children[n.obj as usize].iter().filter(|at| objects[**at as usize].type_key == t::PLAY_NODE) {
+            let name = objects[at as usize].str(p::PLAY).unwrap_or("");
+            let Some(anim) = child.anims.iter().position(|a| a.name == name) else {
+                bail!("{}: artboard '{}' has no Animation named '{name}'", describe(objects, at as usize), child.name)
+            };
+            also.extend(ab.local.get(&at).map(|node| (*node, anim)));
+        }
         let (mut binds, mut indexed, mut starts) = (Vec::new(), Vec::new(), Vec::new());
         for &s in children[n.obj as usize].iter().filter(|s| objects[**s as usize].type_key == t::START_NODE) {
             let so = &objects[s as usize];
@@ -1527,7 +1537,7 @@ fn build_nests(objects: &[RawObject], children: &[Vec<u32>], artboards: &[Artboa
         if let Some(start) = starts.iter().find(|start| indexed.contains(&start.to) || binds.iter().any(|b| b.1 == start.to && b.2 != 1)) {
             bail!("{here}: a Start of '{}' is written over by a Bind into it", child.vm[start.to].name);
         }
-        nests.push(Nest { node: node as u32, artboard, play, binds, indexed, starts });
+        nests.push(Nest { node: node as u32, artboard, play, also, binds, indexed, starts });
     }
     Ok(nests)
 }

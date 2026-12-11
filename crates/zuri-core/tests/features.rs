@@ -341,6 +341,95 @@ fn a_nested_artboard_goes_at_its_speed() {
 }
 
 #[test]
+fn a_nested_artboard_plays_more_than_one_thing() {
+    // The child's `slide` moves `dot` across (child x 5 to 15 in a second, over and over); its
+    // `rise` moves `lift` down once (child y 4 to 14 in a second). The nest plays `slide`, and a
+    // Play of it `rise` as well, at the speed the host's keys give it. (Host = 40 + 2 x child.)
+    let scene = |keys: &str| {
+        format!(
+            r##"{{ "type": "Artboard", "name": "Parent", "width": 100, "height": 100, "children": [
+              {{ "type": "NestedArtboard", "name": "nest", "artboard": "Child", "x": 40, "y": 40, "scaleX": 2, "scaleY": 2, "play": "slide", "children": [
+                {{ "type": "Play", "name": "rising", "play": "rise" }} ] }}{keys} ] }},
+            {{ "type": "Artboard", "name": "Child", "width": 30, "height": 30, "children": [
+              {{ "type": "Shape", "name": "dot", "x": 5, "y": 10, "children": [ {{ "type": "Rectangle", "width": 4, "height": 4 }}, {{ "type": "Fill", "color": "#ff0000" }} ] }},
+              {{ "type": "Shape", "name": "lift", "x": 15, "y": 4, "children": [ {{ "type": "Rectangle", "width": 4, "height": 4 }}, {{ "type": "Fill", "color": "#ff0000" }} ] }},
+              {{ "type": "Animation", "name": "slide", "fps": 60, "duration": 60, "loop": "loop", "children": [
+                {{ "type": "Track", "target": "dot", "property": "x", "children": [ {{ "type": "Key", "frame": 0, "value": 5 }}, {{ "type": "Key", "frame": 60, "value": 15 }} ] }} ] }},
+              {{ "type": "Animation", "name": "rise", "fps": 60, "duration": 60, "children": [
+                {{ "type": "Track", "target": "lift", "property": "y", "children": [ {{ "type": "Key", "frame": 0, "value": 4 }}, {{ "type": "Key", "frame": 60, "value": 14 }} ] }} ] }} ] }}"##
+        )
+    };
+    let speed = |keys: &str| {
+        format!(
+            r#", {{ "type": "Animation", "name": "go", "fps": 60, "duration": 120, "children": [ {{ "type": "Track", "target": "rising", "property": "speed", "children": [ {keys} ] }} ] }}"#
+        )
+    };
+    // Both at once: at half a second the dot is at child x 10, the lift at child y 9.
+    let mut inst = play(&load(&scene("")));
+    inst.advance(0.5);
+    let at = pixels(&mut inst);
+    assert_eq!((at(60, 60), at(70, 58), at(70, 48)), (RED, RED, CLEAR), "half way, each on its own");
+    // A one-shot stays at its end; the loop goes on.
+    assert!(inst.advance(1.0));
+    assert_eq!(pixels(&mut inst)(70, 68), RED, "the lift at its end, child y 14");
+    // Its speed keyed by the host: held at 0, the lift stays where it starts while the dot slides.
+    let mut inst = play(&load(&scene(&speed(r#"{ "type": "Key", "frame": 0, "value": 0, "interp": "hold" }"#))));
+    inst.advance(0.5);
+    let at = pixels(&mut inst);
+    assert_eq!((at(60, 60), at(70, 48)), (RED, RED), "the dot slides, the lift holds");
+    // (A seek takes that speed too.)
+    assert!(inst.seek(0.5));
+    inst.advance(0.0);
+    assert_eq!(pixels(&mut inst)(70, 48), RED, "held at its start after a seek");
+    // Turned back at half a second, it goes back from where it is (each step at the speed it
+    // ends at): 0.49 s on, 0.26 s back, child y 6.3.
+    let keys = r#"{ "type": "Key", "frame": 0, "value": 1, "interp": "hold" }, { "type": "Key", "frame": 30, "value": -1, "interp": "hold" }"#;
+    let mut inst = play(&load(&scene(&speed(keys))));
+    inst.advance(0.49);
+    inst.advance(0.26);
+    let at = pixels(&mut inst);
+    assert_eq!((at(70, 53), at(70, 61)), (RED, CLEAR), "back from child y 8.9, not from its end");
+    // (Past its end, a one-shot stays there: turned back after 1.49 s, 0.26 s back is child y 11.4.)
+    let keys = r#"{ "type": "Key", "frame": 0, "value": 1, "interp": "hold" }, { "type": "Key", "frame": 90, "value": -1, "interp": "hold" }"#;
+    let mut late = play(&load(&scene(&speed(keys))));
+    late.advance(1.49);
+    late.advance(0.26);
+    let at = pixels(&mut late);
+    assert_eq!((at(70, 60), at(70, 68)), (RED, CLEAR), "back from its end, child y 11.4");
+    // (Playing nothing but its Play, it is a new picture until the one-shot ends.)
+    let mut alone = play(&load(&scene("").replace(r#""play": "slide""#, r#""play": """#)));
+    assert!(alone.advance(0.5), "the lift moves");
+    alone.advance(1.0);
+    assert!(!alone.advance(0.1), "the lift is at its end");
+    // (Its Cues report their Events to the host, as a played one's do.)
+    let cued =
+        scene("").replace(r#"{ "type": "Animation", "name": "rise""#, r#"{ "type": "Event", "name": "halfway" }, { "type": "Animation", "name": "rise""#);
+    let cued =
+        cued.replace(r#"{ "type": "Track", "target": "lift""#, r#"{ "type": "Cue", "frame": 30, "emit": "halfway" }, { "type": "Track", "target": "lift""#);
+    let mut cued = play(&load(&cued));
+    cued.take_events();
+    cued.advance(0.6);
+    assert_eq!(cued.take_events(), ["halfway"]);
+    // (One its Animation's own speed plays back starts at its end: half a second back from
+    // child y 14 is 9.)
+    let back = scene("").replace(r#""name": "rise", "fps": 60"#, r#""name": "rise", "speed": -1, "fps": 60"#);
+    let mut back = play(&load(&back));
+    back.advance(0.5);
+    let at = pixels(&mut back);
+    assert_eq!((at(70, 58), at(70, 68), at(70, 48)), (RED, CLEAR, CLEAR), "from its end back to child y 9");
+    // A seek runs it to the same time (at the speed it has there): 0.4 s, child y 8.
+    assert!(inst.seek(0.4));
+    inst.advance(0.0);
+    let at = pixels(&mut inst);
+    assert_eq!((at(70, 56), at(70, 49)), (RED, CLEAR), "at 0.4 s again");
+    // A Play of an Animation the artboard has not is a load error.
+    let src = format!(r#"{{ "zuri": 1, "children": [ {} ] }}"#, scene("").replace(r#""play": "rise""#, r#""play": "nope""#));
+    let objects = json::compile(&src, &|_| unreachable!()).unwrap();
+    let err = File::load(&format::write(&objects, 0).unwrap()).err().unwrap().0;
+    assert!(err.contains("artboard 'Child' has no Animation named 'nope'"), "{err}");
+}
+
+#[test]
 fn images_draw_host_decoded_pixels() {
     let file = load(
         r##"{ "type": "ImageAsset", "name": "quad", "bytes": "AAAA", "width": 2, "height": 2 },

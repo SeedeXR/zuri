@@ -124,7 +124,7 @@ props! {
     FPS = 37, "fps", Float, 60.0, "Frames per second the animation's key frames are expressed in.";
     DURATION = 38, "duration", Float, 60.0, "Animation length in frames.";
     LOOP = 39, "loop", Enum(names(&["oneshot", "loop", "pingpong"])), 0.0, "What happens when the animation reaches its end. Event with a sound: other than `oneshot`, the host plays it over and over, until an Event that `stops` it.";
-    SPEED = 40, "speed", Float, 1.0, "Playback speed multiplier (an Animation's, or a State's on its animation). Below 0 it plays backwards: a one-shot from its end to its start, where it ends; a State's exit time counts what has been played either way. NestedArtboard: how fast time goes in it, for what it plays and all else in it; 0 holds it where it is (an animation at the frame it is at, its first until it has played), and below 0 is 0. Key it to start, stop or speed up what a nested artboard plays.";
+    SPEED = 40, "speed", Float, 1.0, "Playback speed multiplier (an Animation's, or a State's on its animation). Below 0 it plays backwards: a one-shot from its end to its start, where it ends; a State's exit time counts what has been played either way. NestedArtboard: how fast time goes in it, for what it plays and all else in it; 0 holds it where it is (an animation at the frame it is at, its first until it has played), and below 0 is 0. Key it to start, stop or speed up what a nested artboard plays. Play: how fast its animation goes, times its NestedArtboard's; 0 holds it, below 0 it goes back from where it is.";
     TARGET = 41, "target", Ref, 0.0, "Track: the object to animate, or a view-model Property (its `value`). Listener: the shape or node that receives the pointer (omit for the whole artboard); an `event` Listener's, the NestedArtboard whose Event it hears. Constraint: the object to follow. Skin: the Bone that holds the path. DrawTarget: what the moved things are drawn over or under.";
     PROPERTY = 42, "property", PropKey, 0.0, "Name of the property to animate or bind.";
     FRAME = 43, "frame", Float, 0.0, "Frame this Key or Cue sits on.";
@@ -166,7 +166,7 @@ props! {
     DASH = 79, "dash", Float, 0.0, "Length of each dash along a stroke. 0 draws a solid line.";
     GAP = 80, "gap", Float, 0.0, "Stroke: length of the gap between dashes (0 uses the dash length). Layout: the space between one child and the next. NestedArtboard with a `count`: the space between one copy and the next.";
     DASH_OFFSET = 81, "dashOffset", Float, 0.0, "Shifts the dash pattern along the path (see `dashRound` for where it starts). Animate it for marching ants.";
-    PLAY = 82, "play", Str, 0.0, "Name of the StateMachine or Animation of the nested artboard to play. Omit to play its first state machine, or failing that its first animation; `\"\"` plays nothing (it stands as its artboard has it).";
+    PLAY = 82, "play", Str, 0.0, "Name of the StateMachine or Animation of the nested artboard to play. Omit to play its first state machine, or failing that its first animation; `\"\"` plays nothing (it stands as its artboard has it). Play: the Animation of its NestedArtboard's artboard that it plays.";
     INTO = 83, "into", Str, 0.0, "Bind inside a NestedArtboard: name of the nested artboard's view-model Property (of the same type) to write the source into, every frame (or to take back from it: `direction`). Triggers fire through. Start: the Property it starts.";
     ORDER = 84, "order", Float, 0.0, "Draw order among siblings: higher is drawn later (on top); equal values keep document order. Animatable.";
     PAUSE = 86, "pause", Bool, 0.0, "Freeze the state being left for the length of the cross-fade. By default it keeps playing underneath.";
@@ -398,6 +398,7 @@ types! {
     START_NODE = 55, "Start", [&[INTO, VALUE, COLOR_VALUE, TEXT_VALUE, COPY]], [NESTED_ARTBOARD], "A value the nested artboard's view-model Property `into` starts with, once, when it is made (each copy of a list, as it is made: all of them, or the one `copy` says): a number, a bool, an enum's position or name, a #color or a string, in `value`. After that it is the nested artboard's own, to change; a Bind `into` writes every frame instead, and the two do not go together. A `copy` the list never makes starts nothing.";
     SCRIPT_ASSET = 56, "ScriptAsset", [NAMED, &[CODE, SIGNATURE]], [], "A Luau script (see docs/dev/scripting.md): its top level gives back a function that makes the script's `self`, on which the runtime calls `init`, then `convert` for a converter. Only in a build with scripting.";
     SCRIPT_INPUT = 57, "ScriptInput", [NAMED, &[SOURCE, VALUE, COLOR_VALUE, TEXT_VALUE]], [BIND, CONDITION, ACTION_NODE, KEY, TRANSITION, SCRIPTED_NODE, SCRIPTED_PATH_EFFECT, SCRIPTED_LAYOUT], "An input of the script of the Bind (or Condition, Action, Key, Transition, ScriptedNode, ScriptedPathEffect or ScriptedLayout) it is in: a field of the script's `self` by its `name`, set before `init`; a number, a #color (as `0xAARRGGBB`) or a string in `value`, or the view-model Property `source` names, whose changes set it again (and call the script's `update`, and convert the Bind's value afresh).";
+    PLAY_NODE = 69, "Play", [NAMED, &[PLAY, SPEED]], [NESTED_ARTBOARD], "One more Animation its NestedArtboard plays, laid over what that one's own `play` plays (and the Plays before it), from its start, on a clock of its own: at its `speed`, which can be keyed, times the NestedArtboard's. A one-shot stays at its end, or at its start going back.";
     SHADER_ASSET = 53, "ShaderAsset", [NAMED, &[WGSL, GLSL, HLSL]], [], "A fragment shader.";
 }
 
@@ -436,7 +437,7 @@ pub fn default(key: u16) -> f32 {
 pub fn is_scene(ty: u16) -> bool {
     (ARTBOARD..=SHADER_PAINT).contains(&ty)
         || (SCRIPTED_NODE..=SCRIPTED_LAYOUT).contains(&ty)
-        || matches!(ty, CONSTRAINT | BONE | RUN | LAYOUT | JOYSTICK | MODIFIER | RANGE | TEXT_INPUT | CARET | SELECTION)
+        || matches!(ty, CONSTRAINT | BONE | RUN | LAYOUT | JOYSTICK | MODIFIER | RANGE | TEXT_INPUT | CARET | SELECTION | PLAY_NODE)
 }
 /// Objects that are drawn in their own right, in sibling order (the rest paint or shape their parent).
 pub fn is_drawable(ty: u16) -> bool {

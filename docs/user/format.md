@@ -1001,6 +1001,12 @@ takes pointer input, and its events reach the host.
   for all else in it. At 0 it holds where it is (an animation at the frame it is at, its
   first until it has played); below 0 is 0. Key it to start, stop or speed up what a
   nested artboard plays: `{ "type": "Track", "target": "wheel", "property": "speed", ... }`.
+- A **Play** child plays one more Animation of the nested artboard, laid over what `play`
+  plays (and the Plays before it), from its start on a clock of its own (since 2026-12-11):
+  `{ "type": "Play", "name": "blink", "play": "blink", "speed": 1 }`. Its `speed`, which can
+  be keyed by its name, is times the NestedArtboard's: 0 holds it, and below 0 it goes back
+  from where it is (a one-shot stays at its end, or at its start going back; one whose
+  Animation's own speed is below 0 starts at its end). Its Cues report their Events.
 - A **Bind** with `into` writes a view-model Property of this artboard into the nested
   artboard's Property of that name, every frame. The two must have the same `valueType`.
   A trigger fired here fires there in the same frame. With `"direction": "twoWay"` it also

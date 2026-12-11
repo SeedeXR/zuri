@@ -695,14 +695,17 @@ fn outlines_only(nodes: &mut Vec<J>, keyed: &BTreeSet<String>) {
     }
 }
 
-/// `mode` as the blend mode of each Shape of `nodes` and of all in them that has none of its own.
-fn blend(nodes: &mut [J], mode: &str) {
+/// `mode` as the blend mode of each Shape of `nodes` and of all in them that has none of its own:
+/// whether one had another of its own (a precomposition's layer's).
+fn blend(nodes: &mut [J], mode: &str) -> bool {
+    let mut other = false;
     for n in nodes {
         if let Some(o) = n.as_object_mut().filter(|o| o["type"] == "Shape") {
-            o.entry("blendMode").or_insert(json!(mode));
+            other |= *o.entry("blendMode").or_insert(json!(mode)) != mode;
         }
-        n.get_mut("children").and_then(J::as_array_mut).into_iter().for_each(|c| blend(c, mode));
+        other |= n.get_mut("children").and_then(J::as_array_mut).is_some_and(|c| blend(c, mode));
     }
+    other
 }
 
 /// The names of `nodes` and of all in them.
@@ -2227,10 +2230,11 @@ impl Lottie<'_> {
             let bm = layer["bm"].as_f64().unwrap_or(0.0);
             match blends.get(bm as usize).filter(|_| bm.fract() == 0.0 && bm > 0.0) {
                 Some(mode) => {
-                    blend(&mut content, mode);
-                    if draws(&content) > 1 || format!("{content:?}").contains("\"Image\"") {
-                        self.notes
-                            .insert("blend modes of layers that draw more than one thing, or a picture (each shape blends on its own; a picture as it is)");
+                    let other = blend(&mut content, mode);
+                    if other || draws(&content) > 1 || format!("{content:?}").contains("\"Image\"") {
+                        self.notes.insert(
+                            "blend modes of layers that draw more than one thing, a picture, or what blends in a way of its own (each shape blends on its own, as itself; a picture as it is)",
+                        );
                     }
                 }
                 // (Add and Hard Mix, 16 and 17, Zuri has not.)

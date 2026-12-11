@@ -403,7 +403,11 @@ What is imported:
   listeners may change after, as Rive's. An input keyed by the host's animation is fed by
   a Property of the host's own (named as the input is in Rive, or `nested input`), which
   the keys key (a bool's held) and a Bind carries into the nested artboard; a trigger
-  keyed so is fired by a Cue of its Property's at each of its keys.
+  keyed so is fired by a Cue of its Property's at each of its keys. One that plays more
+  than one thing (since 2026-12-11) plays a state machine as its `play` and each animation
+  as a Play, at its own speed, which the host's keys of its speed and play key (one before
+  the machine is laid over it, where Rive's is under it: said); of animations alone, each
+  is a Play. A second state machine is left out, said.
 - Text, with the fonts it is in: a font that is in the file comes into the document as
   a FontAsset with its bytes, whole (give it `glyphs` to keep only the letters the
   document uses: see the format), once however many texts are in it. A Text is
