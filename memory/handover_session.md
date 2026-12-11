@@ -5,6 +5,25 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 20:41:47 - Session 5 (continued): Lottie blend modes of layers
+
+**Done.** `lottie.rs`: a drawn layer's `bm` (1 to 15: Lottie's numbers are Zuri's `blendMode`
+names in order, read from zuri-core's schema) is set on each Shape the layer makes (`blend`, a
+Shape's own kept). Lottie blends the layer as one: where it draws more than one thing (`draws`)
+or a picture, said. Add and Hard Mix (16, 17), which Zuri has not, are as normal, said; a mode
+written 1.0 is 1. A hidden layer, or a matte, says nothing. sample_animation's note is gone (its
+lighten Ellipse comes in; its two overlay Vectors are hidden). Test
+`a_lottie_layer_keeps_its_blend_mode`, mutations fail.
+
+**Reviews.** Ponytail: the copied table of names is zuri-core's. Code review (high): a `bm` of 16,
+17 or a float went unsaid: fixed, tested. `verify.sh`.
+
+**Open.** Nested artboards that play more than one thing (studiorun's nest 13839: a state machine
+and animation 62, whose play and speed its host keys): the engine playing several (lite bytes) or a
+made-up machine in the importer: the owner's choice, in the todo.
+
+---
+
 ## 2026-12-11 20:26:57 - Session 5 (continued): Rive groups inside a Shape whose turn or size is keyed
 
 **Found.** studiorun's 4 "paths in a group inside a Shape that moves" and character-selection's 1

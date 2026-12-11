@@ -189,7 +189,9 @@ What is imported:
 
 - Shape layers, solid layers, image layers, null layers (as parents) and
   precompositions. A layer is there from its in point to its out point, the first layer
-  of the file on top. A parent hands on its transform and not its opacity.
+  of the file on top. A parent hands on its transform and not its opacity. A layer's
+  blend mode is each of its shapes': as Lottie's where it draws one thing; where it draws
+  more, each blends with those under it as well (said), and a picture has none.
 - A transform is a Node at the position, turned, scaled and faded, with a Node inside
   that takes the anchor off: key either.
 - Rectangles, ellipses, stars, polygons and paths, in groups with their transforms. A
@@ -272,8 +274,8 @@ What is not imported: the command says which of these a file has ("not imported:
   anchor, skew, 3D turns, stroke, tracking, hue, saturation and brightness, or the like (a
   fill's opacity, a blur), their random order, expression selectors and grouping by words or
   lines or about another point, text on a path, capitals set by the layer (as written),
-  letters drawn as compositions, a text's letters past 10000 (and past 20000 or 16 MB of their shapes in a file). Effects, expressions (the keys under them are kept), blend modes of
-  layers, auto-orient, 3D layers (the turn about z is kept).
+  letters drawn as compositions, a text's letters past 10000 (and past 20000 or 16 MB of their shapes in a file). Effects, expressions (the keys under them are kept), the blend
+  mode of a layer as one where it draws more than one thing, auto-orient, 3D layers (the turn about z is kept).
 - Track mattes by brightness of a gradient or a keyed color, a gray one over a layer that
   draws more than one thing (Zuri's opacity is each thing's, not the layer's as one), and
   inverted ones of a gray between white and black; a matte's keyed opacity

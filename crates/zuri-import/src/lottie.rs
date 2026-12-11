@@ -695,6 +695,16 @@ fn outlines_only(nodes: &mut Vec<J>, keyed: &BTreeSet<String>) {
     }
 }
 
+/// `mode` as the blend mode of each Shape of `nodes` and of all in them that has none of its own.
+fn blend(nodes: &mut [J], mode: &str) {
+    for n in nodes {
+        if let Some(o) = n.as_object_mut().filter(|o| o["type"] == "Shape") {
+            o.entry("blendMode").or_insert(json!(mode));
+        }
+        n.get_mut("children").and_then(J::as_array_mut).into_iter().for_each(|c| blend(c, mode));
+    }
+}
+
 /// The names of `nodes` and of all in them.
 fn names_in(nodes: &[J], out: &mut BTreeSet<String>) {
     for n in nodes {
@@ -2105,7 +2115,7 @@ impl Lottie<'_> {
         if layer["ef"].as_array().is_some_and(|a| !a.is_empty()) {
             self.notes.insert("effects");
         }
-        for (key, note) in [("ao", "auto-orient along a motion path"), ("bm", "blend modes of layers"), ("ddd", "3D layers (turned about the z axis alone)")] {
+        for (key, note) in [("ao", "auto-orient along a motion path"), ("ddd", "3D layers (turned about the z axis alone)")] {
             if layer[key].as_f64().is_some_and(|v| v != 0.0) {
                 self.notes.insert(note);
             }
@@ -2205,6 +2215,28 @@ impl Lottie<'_> {
             node.insert("children".into(), J::Array(content));
             vec![J::Object(node)]
         } else {
+            // Its blend mode is each of its Shapes': Lottie's blends the layer as one, so where it
+            // draws more than one thing each blends with those under it as well (said), and a
+            // picture has none.
+            let mut content = content;
+            // (Lottie's `bm` numbers are Zuri's blend modes, in the same order.)
+            let blends = match zuri_core::schema::prop(zuri_core::schema::p::BLEND_MODE).map(|of| of.kind) {
+                Some(zuri_core::schema::Kind::Enum(names)) => names,
+                _ => &[],
+            };
+            let bm = layer["bm"].as_f64().unwrap_or(0.0);
+            match blends.get(bm as usize).filter(|_| bm.fract() == 0.0 && bm > 0.0) {
+                Some(mode) => {
+                    blend(&mut content, mode);
+                    if draws(&content) > 1 || format!("{content:?}").contains("\"Image\"") {
+                        self.notes
+                            .insert("blend modes of layers that draw more than one thing, or a picture (each shape blends on its own; a picture as it is)");
+                    }
+                }
+                // (Add and Hard Mix, 16 and 17, Zuri has not.)
+                None if bm != 0.0 => drop(self.notes.insert("blend modes of layers that Zuri has not (add, hard mix): as normal")),
+                None => {}
+            }
             content
         };
         let (content, cuts) = self.masks(layer, time, content);

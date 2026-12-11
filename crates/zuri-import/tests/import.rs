@@ -742,6 +742,27 @@ fn a_lottie_animation_comes_in_with_its_layers_and_keys() {
 }
 
 #[test]
+fn a_lottie_layer_keeps_its_blend_mode() {
+    use lot::*;
+    // A red square that multiplies (`bm` 1) over a blue one 10 to its left: black where they
+    // overlap, each as it is elsewhere.
+    let layers = json!([with(square([100.0, 100.0], RED), "bm", json!(1)), square([90.0, 100.0], BLUE)]);
+    let (source, notes) = imported("blend.json", json!([]), layers);
+    let px = render(&source, 200, 200, 0.0);
+    let at = |x, y| pixel(&px, 200, x, y);
+    assert_eq!((at(95, 100), at(105, 100), at(85, 100), notes.len()), ([0, 0, 0, 255], [255, 0, 0, 255], [0, 0, 255, 255], 0), "{notes:?} {source}");
+    // (Of a layer that draws two things, each blends on its own: said. Of a hidden one, nothing.)
+    let two = layer([100.0, 100.0], json!([rect([0.0, 0.0], 20.0), fill(RED), rect([30.0, 0.0], 20.0), fill(BLUE)]));
+    let hidden = with(with(square([100.0, 100.0], RED), "bm", json!(3)), "hd", json!(true));
+    let (_, notes) = imported("blend.json", json!([]), json!([with(two, "bm", json!(2)), hidden]));
+    assert_eq!(notes, ["blend modes of layers that draw more than one thing, or a picture (each shape blends on its own; a picture as it is)"]);
+    // (Add, 16, Zuri has not: as normal, said. A mode written 1.0 is 1.)
+    let layers = json!([with(square([100.0, 100.0], RED), "bm", json!(16)), with(square([20.0, 20.0], RED), "bm", json!(1.0))]);
+    let (source, notes) = imported("blend.json", json!([]), layers);
+    assert_eq!((notes, source.matches("multiply").count()), (vec!["blend modes of layers that Zuri has not (add, hard mix): as normal".to_string()], 1));
+}
+
+#[test]
 fn a_lottie_path_has_its_corners_rounded() {
     use lot::*;
     // A square of 40 about the middle of its layer (at 100, 100), as a path that `r` rounds the corners of.
