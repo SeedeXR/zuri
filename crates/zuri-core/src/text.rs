@@ -262,6 +262,13 @@ impl OutlineBuilder for Builder<'_> {
     }
 }
 
+/// The outline of `glyph`, placed by `to` (from the font's units, y up).
+pub fn outline(face: &Face, glyph: GlyphId, to: Mat) -> Path {
+    let mut out = Path::new();
+    face.outline_glyph(glyph, &mut Builder { out: &mut out, to, cur: P::default() });
+    out
+}
+
 /// A stretch of text in one font, size and weight, with `spacing` more after each letter.
 #[derive(Clone, Copy)]
 pub struct Span<'a> {

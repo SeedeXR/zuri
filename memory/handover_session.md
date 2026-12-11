@@ -5,6 +5,36 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 05:35:23 - Session 5 (continued): Lottie text in a font file beside it
+
+**Done.** `lottie.rs`: a text whose font has no shapes in `chars` is drawn from a font file
+(`font_file`: its `fPath` where that names a `.ttf`/`.otf`, else `<fName>` or `<fFamily>` `.ttf`/
+`.otf` beside the Lottie, through the same `read` as pictures; a `.lottie`'s `f/` too, in
+`lib.rs: dot_lottie`, where the sample keeps `f/Cal Sans Regular.ttf`; each font read once, cached
+on the importer). `letters_of` makes `chars`-like glyphs of the letters used: zuri-core's new
+`text::outline` (the Builder Text draws with, made public) at 100/em with y down, its path
+elements as Lottie points with handles; advances as lottie-web's measureText (no kerning); at
+`weight` (lottie-web's getFontProperties: `fWeight`, or the style's word; 400) on a `wght` axis.
+A font found that draws nothing (an empty text) is still a font: as a matte, a mask of nothing.
+sample_animation now draws "Tap to flip" in Cal Sans (rendered and looked at); its notes
+re-recorded (text animators, not "a font by name alone"). Docs, todo. Note text: "nor its font
+file beside it".
+
+**Verified.** The text test: "HI" in Outfit at 150 (beside the file): the stems' middles, the gap;
+an O against Zuri's own Text of Outfit at 150, set over each other by where they draw: 0 of 4021
+pixels apart; an empty text in Outfit as a matte hides the solid, no note. Mutations, each failed:
+no y flip; no advance; the scale; no file; quadratics as lines; no weight; Regular as Light; an
+empty text as no font; no out handle. All zuri-import tests; `build-luau-guest.sh --check` (the
+guest unchanged); `verify.sh`.
+
+**Reviews.** Code review (2 important): a font found with no letters was said not found (and as a
+matte drew its layer uncut): `letters_of` keeps its Option; the font re-read and parsed for each
+text: cached. Ponytail: zuri-core's outline builder reused (the importer's own Pen gone); the
+guessed `fonts/` folders dropped (only `f/`, seen in the sample); the check of the file's own
+shapes once; the test's font written once: done.
+
+---
+
 ## 2026-12-11 04:53:59 - Session 5 (continued): Lottie text as a matte; text's budget and gaps
 
 **Done.** `lottie.rs`: a text layer may be a track matte (`ty` 5 with 1 and 4: its letters are

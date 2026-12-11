@@ -8,6 +8,7 @@
 
 use serde_json::{json, Map, Value as J};
 use std::collections::BTreeSet;
+use zuri_core::geom::{pt, El, Mat, P};
 use zuri_core::{Error, Result};
 
 type Obj = Map<String, J>;
@@ -417,6 +418,57 @@ fn painted<'a>(nodes: &'a [J], opacity: f64, names: &mut Vec<String>, out: &mut 
     }
 }
 
+/// How heavy a font of the file is: its `fWeight`, or as its style says, as lottie-web's
+/// getFontProperties (400 where it says nothing).
+fn weight(font: &J) -> f32 {
+    let named = font["fWeight"].as_f64().or_else(|| font["fWeight"].as_str()?.parse().ok());
+    let said = font["fStyle"].as_str().unwrap_or("").split(' ').fold(400.0, |w, word| match word.to_ascii_lowercase().as_str() {
+        "bold" => 700.0,
+        "black" => 900.0,
+        "medium" => 500.0,
+        "regular" | "normal" => 400.0,
+        "light" | "thin" => 200.0,
+        _ => w,
+    });
+    named.unwrap_or(said) as f32
+}
+
+/// The letters of `text` that a font has, as Lottie's `chars` give them: by a size of 100, down
+/// from the baseline, each its outlines (a curve of TrueType's as the cubic it is) and how far on
+/// it goes, at `weight` where the font has that axis. None where it is no font.
+fn letters_of(font: &[u8], weight: f32, text: &[String]) -> Option<Vec<J>> {
+    let mut face = ttf_parser::Face::parse(font, 0).ok()?;
+    face.set_variation(ttf_parser::Tag::from_bytes(b"wght"), weight);
+    let k = 100.0 / f32::from(face.units_per_em());
+    let mut seen = BTreeSet::new();
+    let letters = text.iter().filter(|c| seen.insert(c.as_str())).filter_map(|c| {
+        let id = face.glyph_index(c.chars().next()?)?;
+        // (Each outline its points, each with its handles in and out as Lottie writes them: from it.)
+        let mut outlines: Vec<Vec<[P; 3]>> = Vec::new();
+        for el in zuri_core::text::outline(&face, id, Mat::trs(0.0, 0.0, 0.0, k, -k)) {
+            match (el, outlines.last_mut()) {
+                (El::M(p), _) => outlines.push(vec![[p, P::default(), P::default()]]),
+                (El::L(p), Some(c)) => c.push([p, P::default(), P::default()]),
+                (El::C(a, b, p), Some(c)) => {
+                    c.last_mut().into_iter().for_each(|last| last[2] = pt(a.x - last[0].x, a.y - last[0].y));
+                    c.push([p, pt(b.x - p.x, b.y - p.y), P::default()]);
+                }
+                _ => {}
+            }
+        }
+        let point = |p: &P| json!([num(f64::from(p.x)), num(f64::from(p.y))]);
+        let it: Vec<J> = outlines
+            .iter()
+            .map(|c| {
+                let part = |n: usize| c.iter().map(|v| point(&v[n])).collect::<Vec<J>>();
+                json!({ "ty": "sh", "ks": { "a": 0, "k": { "c": true, "v": part(0), "i": part(1), "o": part(2) } } })
+            })
+            .collect();
+        Some(json!({ "ch": c, "w": f32::from(face.glyph_hor_advance(id).unwrap_or(0)) * k, "data": { "shapes": [{ "ty": "gr", "it": it }] } }))
+    });
+    Some(letters.collect())
+}
+
 /// The paths (`sh`) among Lottie shape items, in their groups too.
 fn paths<'a>(items: &'a J, out: &mut Vec<&'a J>) {
     for item in items.as_array().into_iter().flatten() {
@@ -474,6 +526,8 @@ struct Lottie<'a> {
     /// times they may make a layer come or go.
     remapped: (usize, usize),
     tracks: Vec<J>,
+    /// The font files of the file's fonts, by the font: read once.
+    font_files: std::collections::HashMap<String, Option<std::rc::Rc<[u8]>>>,
     /// The ImageAssets that image layers show.
     images: Vec<J>,
     notes: BTreeSet<&'static str>,
@@ -1060,8 +1114,24 @@ impl Lottie<'_> {
         let root = self.root;
         // (A font it does not name is the first: as lottie-web's getFontByName.)
         let fonts = root["fonts"]["list"].as_array().map_or(&[][..], Vec::as_slice);
-        let (Some(font), Some(chars)) = (fonts.iter().find(|f| f["fName"] == doc["f"]).or(fonts.first()), root["chars"].as_array()) else {
-            self.notes.insert("text layers set in a font by name alone (the file has no shapes of its letters)");
+        let Some(font) = fonts.iter().find(|f| f["fName"] == doc["f"]).or(fonts.first()) else {
+            self.notes.insert("text layers set in a font by name alone (no shapes of its letters in the file, nor its font file beside it)");
+            return None;
+        };
+        let mut text: Vec<String> = doc["t"].as_str()?.chars().take(10_001).map(String::from).collect();
+        if text.len() > 10_000 {
+            text.pop();
+            self.notes.insert("a text's letters beyond 10000 (cut short)");
+        }
+        // Its letters' shapes: those the file has of its font, or else those of a font file
+        // beside it named as the font (what a browser draws a font by name in, measured letter
+        // by letter as lottie-web's measureText is: no kerning).
+        let ours = |g: &&J| g["style"] == font["fStyle"] && g["fFamily"] == font["fFamily"];
+        let chars = root["chars"].as_array().map_or(&[][..], Vec::as_slice);
+        let made =
+            if chars.iter().any(|g| ours(&g)) { Some(Vec::new()) } else { self.font_file(font).and_then(|bytes| letters_of(&bytes, weight(font), &text)) };
+        let Some(made) = made else {
+            self.notes.insert("text layers set in a font by name alone (no shapes of its letters in the file, nor its font file beside it)");
             return None;
         };
         for (gone, note) in [
@@ -1079,7 +1149,7 @@ impl Lottie<'_> {
         let scale = size / 100.0;
         // (Its font's letters, each by the first the file has of it.)
         let mut glyphs = std::collections::HashMap::new();
-        for g in chars.iter().filter(|g| g["style"] == font["fStyle"] && g["fFamily"] == font["fFamily"]) {
+        for g in chars.iter().filter(ours).chain(&made) {
             glyphs.entry(g["ch"].as_str().unwrap_or("")).or_insert(g);
         }
         let glyph = |c: &str| glyphs.get(c).copied();
@@ -1087,11 +1157,6 @@ impl Lottie<'_> {
         // (A letter it has no shape of takes no room and draws nothing, as lottie-web's.)
         let width = |c: &str| if newline(c) { 0.0 } else { glyph(c).and_then(|g| g["w"].as_f64()).unwrap_or(0.0) * scale };
         let tracking = doc["tr"].as_f64().unwrap_or(0.0) / 1000.0 * size;
-        let mut text: Vec<String> = doc["t"].as_str()?.chars().take(10_001).map(String::from).collect();
-        if text.len() > 10_000 {
-            text.pop();
-            self.notes.insert("a text's letters beyond 10000 (cut short)");
-        }
         if text.iter().any(|c| !newline(c) && glyph(c).is_none()) {
             self.notes.insert("letters of a text that the file has no shapes of (left out, as lottie-web does)");
         }
@@ -1203,6 +1268,23 @@ impl Lottie<'_> {
             items.push(json!({ "ty": "fl", "c": c }));
         }
         Some(self.scope(&items, &[], Mods::default(), time))
+    }
+
+    /// A font file for a font a text names: where its `fPath` names one, or by its name or its
+    /// family, `.ttf` or `.otf`, beside the Lottie (or in its archive). Each read once.
+    fn font_file(&mut self, font: &J) -> Option<std::rc::Rc<[u8]>> {
+        let key = font.to_string();
+        if let Some(read) = self.font_files.get(&key) {
+            return read.clone();
+        }
+        let file = |path: &str| path.rsplit_once('.').is_some_and(|(_, e)| ["ttf", "otf"].contains(&e.to_ascii_lowercase().as_str()));
+        let mut paths: Vec<String> = font["fPath"].as_str().filter(|p| file(p)).map(String::from).into_iter().collect();
+        for name in [&font["fName"], &font["fFamily"]].into_iter().filter_map(J::as_str) {
+            paths.extend(["ttf", "otf"].map(|ext| format!("{name}.{ext}")));
+        }
+        let read = paths.iter().find_map(|path| (self.read)(path)).map(std::rc::Rc::from);
+        self.font_files.insert(key, read.clone());
+        read
     }
 
     /// The layers of a composition `size` large, in Zuri's order (the last on top).
@@ -1539,6 +1621,7 @@ pub fn lottie(data: &[u8], name: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>) -
         deep: 0,
         remapped: (100_000, 50_000),
         tracks: Vec::new(),
+        font_files: Default::default(),
         images: Vec::new(),
         notes: BTreeSet::new(),
         named: 0,

@@ -31,11 +31,16 @@ fn import_bytes(name: &str, bytes: &[u8]) -> Result<(String, Vec<String>), Strin
     import_bytes_with(name, bytes, zuri_import::Options::default())
 }
 
-fn import_bytes_with(name: &str, bytes: &[u8], options: zuri_import::Options) -> Result<(String, Vec<String>), String> {
-    // (A folder for each test's thread: tests run side by side, several with the same name.)
+/// A folder for each test's thread: tests run side by side, several with the same name.
+fn scratch() -> std::path::PathBuf {
     let thread = format!("{:?}", std::thread::current().id()).replace(|c: char| !c.is_ascii_alphanumeric(), "");
-    let path = std::env::temp_dir().join("zuri-import-test").join(thread).join(name);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let dir = std::env::temp_dir().join("zuri-import-test").join(thread);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn import_bytes_with(name: &str, bytes: &[u8], options: zuri_import::Options) -> Result<(String, Vec<String>), String> {
+    let path = scratch().join(name);
     std::fs::write(&path, bytes).unwrap();
     zuri_import::import_with(&path, options).map_err(|e| e.to_string())
 }
@@ -4755,7 +4760,51 @@ fn a_lottie_text_layer_draws_the_shapes_of_its_letters() {
     let (px, notes) = text([20.0, 100.0], json!({ "t": "XI" }), &chars);
     assert!(red(&px, 27, 80) && notes.len() == 1, "{notes:?}");
     let (px, notes) = text([20.0, 100.0], json!({}), &Value::Null);
-    assert!(none(&px, 27, 80) && notes == ["text layers set in a font by name alone (the file has no shapes of its letters)"], "{notes:?}");
+    assert!(
+        none(&px, 27, 80) && notes == ["text layers set in a font by name alone (no shapes of its letters in the file, nor its font file beside it)"],
+        "{notes:?}"
+    );
+    // A font by name with its file beside (no `chars`): its letters' own outlines, each on by its
+    // advance. "HI" in Outfit at 150 from (20, 180): the middles of the H's left stem and of the
+    // I's (the H's stem as wide as the I, both by their bounding boxes).
+    let font = std::fs::read(assets().join("Outfit.ttf")).unwrap();
+    std::fs::write(scratch().join("Outfit.ttf"), &font).unwrap();
+    let face = ttf_parser::Face::parse(&font, 0).unwrap();
+    let k = 150.0 / f64::from(face.units_per_em());
+    let [h, i] = ['H', 'I'].map(|c| face.glyph_index(c).unwrap());
+    let stem = face.glyph_bounding_box(i).unwrap();
+    let middle = |from: f64| ((from + f64::from(stem.x_min + stem.x_max) / 2.0 * k) as u32, (180.0 - f64::from(stem.y_max) / 2.0 * k) as u32);
+    let ((hx, y), (ix, _)) = (middle(20.0), middle(20.0 + f64::from(face.glyph_hor_advance(h).unwrap()) * k));
+    let outfit = layer_of([20.0, 180.0], json!({ "t": "HI", "f": "Outfit", "s": 150 }));
+    let fonts = json!({ "list": [{ "fName": "Outfit", "fFamily": "Outfit", "fStyle": "Regular", "ascent": 70 }] });
+    let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "fonts": fonts, "layers": [outfit] });
+    let (source, notes) = import_bytes("outfit.json", lottie.to_string().as_bytes()).unwrap();
+    let px = render(&source, 200, 200, 0.0);
+    assert!(red(&px, hx, y) && red(&px, ix, y) && none(&px, ix - 8, y) && none(&px, hx, 184) && notes.is_empty(), "{notes:?}");
+    // (Its curves as the font's own, at the weight its style says (Regular: 400, of Outfit's
+    // axis): an O at 150, imported and as a Zuri Text in the same font, set over each other by
+    // where they draw, differs at no more than the edges.)
+    let drawn = |px: &[u8]| {
+        let at: Vec<(u32, u32)> = (0..200 * 200).filter(|n| px[*n as usize * 4 + 3] > 127).map(|n| (n % 200, n / 200)).collect();
+        (at.iter().map(|p| p.0).min().unwrap(), at.iter().map(|p| p.1).min().unwrap(), at)
+    };
+    let o = layer_of([20.0, 180.0], json!({ "t": "O", "f": "Outfit", "s": 150 }));
+    let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "fonts": fonts, "layers": [o] });
+    let ours = render(&import_bytes("outfit.json", lottie.to_string().as_bytes()).unwrap().0, 200, 200, 0.0);
+    // (And with its font there, a text of nothing as a matte is a mask of nothing, unsaid.)
+    let blue = json!({ "ty": 1, "sw": 200, "sh": 200, "sc": "#0000ff", "ip": 0, "op": 60, "ks": ks([0.0, 0.0]), "tt": 1 });
+    let empty = with(layer_of([20.0, 180.0], json!({ "t": "", "f": "Outfit" })), "td", json!(1));
+    let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "fonts": fonts, "layers": [empty, blue] });
+    let (source, notes) = import_bytes("outfit.json", lottie.to_string().as_bytes()).unwrap();
+    assert!(none(&render(&source, 200, 200, 0.0), 100, 100) && notes.is_empty(), "{notes:?}");
+    std::fs::remove_file(scratch().join("Outfit.ttf")).unwrap();
+    let zuri = json!({ "zuri": 1, "children": [{ "type": "FontAsset", "name": "Outfit", "bytes": "@Outfit.ttf" }, { "type": "Artboard", "name": "o", "width": 200, "height": 200,
+        "children": [{ "type": "Text", "asset": "Outfit", "size": 150, "text": "O", "x": 20, "y": 20, "children": [{ "type": "Fill", "color": "#ff0000" }] }] }] });
+    let theirs = render(&zuri.to_string(), 200, 200, 0.0);
+    let ((ox, oy, ours), (tx, ty, theirs)) = (drawn(&ours), drawn(&theirs));
+    let theirs: std::collections::HashSet<(u32, u32)> = theirs.into_iter().map(|(x, y)| (x - tx + ox, y - ty + oy)).collect();
+    let apart = ours.iter().filter(|p| !theirs.contains(p)).count() + theirs.iter().filter(|p| !ours.contains(p)).count();
+    assert!(apart * 100 <= ours.len(), "{apart} of {} pixels apart", ours.len());
     // Text is a matte: a blue solid shows in its letters (in the O, not in its hole) and not between them.
     let blue = json!({ "ty": 1, "sw": 200, "sh": 200, "sc": "#0000ff", "ip": 0, "op": 60, "ks": ks([0.0, 0.0]), "tt": 1 });
     let (px, notes) = text_over([20.0, 100.0], json!({}), std::slice::from_ref(&blue));

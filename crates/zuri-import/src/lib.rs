@@ -146,7 +146,7 @@ fn dot_lottie(bytes: &[u8], name: &str) -> Result<(serde_json::Value, Vec<String
     let unpacked = std::cell::RefCell::new(std::collections::HashMap::new());
     let file = |named: &str| {
         let last = named.rsplit('/').next().unwrap_or(named);
-        let read = || zip.read(named).or_else(|| zip.read(&format!("i/{last}"))).or_else(|| zip.read(&format!("images/{last}")));
+        let read = || ["i/", "images/", "f/"].iter().fold(zip.read(named), |found, folder| found.or_else(|| zip.read(&format!("{folder}{last}"))));
         unpacked.borrow_mut().entry(named.to_string()).or_insert_with(read).clone()
     };
     let (mut doc, mut notes) = lottie::lottie(&animation, name, &file)?;

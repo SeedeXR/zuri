@@ -164,7 +164,10 @@ What is imported:
   cuts the shapes before it (those of the groups before it too): the strokes that
   paint them are trimmed.
 - Text layers whose letters the file has the shapes of (`chars`, as an exporter writes
-  them with glyphs): the first text, as one Shape of its letters' paths in its fill and
+  them with glyphs), or whose font is a font file beside it: by its `fPath`, or named as
+  the font (`fName` or `fFamily`, `.ttf` or `.otf`) beside the Lottie or in a `.lottie`'s
+  `f/`, at the weight its style says (as lottie-web, which measures a font's letters one
+  by one: no kerning). The first text, as one Shape of its letters' paths in its fill and
   stroke (the stroke on top), placed as lottie-web places them: each letter on by its
   width and the tracking, lines by their height, left, right or centred, and in a box
   (`sz`) broken at spaces, the first line its ascent down from `ps` (from the layer's
@@ -201,8 +204,8 @@ What is imported:
 What is not imported: the command says which of these a file has ("not imported: ...";
 `notes` with `--json` and from the MCP tool).
 
-- Text set in a font by name alone (no shapes of its letters in the file; the layer is
-  left out), keyed text (the first is kept), text animators, text on a path, capitals
+- Text set in a font by name alone (no shapes of its letters in the file, nor its font
+  file beside it; the layer is left out), keyed text (the first is kept), text animators, text on a path, capitals
   set by the layer (as written), letters drawn as compositions, a text's letters past
   10000 (and past 20000 or 16 MB of their shapes in a file). Effects, expressions (the keys under them are kept), blend modes of
   layers, auto-orient, 3D layers (the turn about z is kept).
