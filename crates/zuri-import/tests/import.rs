@@ -4791,7 +4791,14 @@ fn a_dot_lottie_state_machine_plays_its_states() {
     let mut lottie = lottie.clone();
     let late = with(with(layer([150.0, 150.0], json!([rect([0.0, 0.0], 10.0), fill(RED)])), "nm", json!("late")), "ip", json!(30));
     let knob = layer([150.0, 30.0], json!([{ "ty": "gr", "nm": "knob", "it": [rect([0.0, 0.0], 10.0), fill(RED), with(ks([0.0, 0.0]), "ty", json!("tr"))] }]));
-    lottie["layers"].as_array_mut().unwrap().extend([late, knob]);
+    // (A matte copy of it, blue, made first, is not the one listened on.)
+    let knob_matte = with(
+        layer([150.0, 30.0], json!([{ "ty": "gr", "nm": "knob", "it": [rect([0.0, 0.0], 10.0), fill(BLUE), with(ks([0.0, 0.0]), "ty", json!("tr"))] }])),
+        "td",
+        json!(1),
+    );
+    let knob_cut = with(layer([150.0, 30.0], json!([rect([0.0, 0.0], 4.0), fill(GREEN)])), "tt", json!(1));
+    lottie["layers"].as_array_mut().unwrap().extend([late, knob_matte, knob_cut, knob]);
     let archive = zip(&[
         ("manifest.json", manifest, false),
         ("a/main.json", lottie.to_string().as_bytes(), true),
@@ -4830,6 +4837,8 @@ fn a_dot_lottie_state_machine_plays_its_states() {
     assert_eq!(targets, [&Value::Null, &json!("late"), &json!("knob")], "no `square 2`; `late`; `knob`");
     let compact = doc.to_string();
     assert!(compact.contains(r#""property":"solo","target":"late""#), "`late` comes and goes by its `solo`");
+    let knob = compact.find(r#""name":"knob""#).map(|at| &compact[at.saturating_sub(400)..at]).unwrap_or("");
+    assert!(knob.contains("#ff0000") && !knob.contains("#0000ff"), "the red knob drawn, not its blue matte: {knob}");
     zuri_import::build(&source, &assets()).unwrap();
 
     // What names what it does not have is left out, said, and what is left builds: a way to a
@@ -4947,6 +4956,9 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
             json!({ "id": "shade", "type": "Gradient", "value": if edged { vec![stop(0.0), stop(1.0)] } else { vec![stop(0.0), stop(0.5), stop(1.0)] } }),
         );
         rules.extend(edged.then(|| json!({ "id": "glow", "type": "Gradient", "value": [stop(0.0), stop(1.0)] })));
+        // (A rule of the slot `shade 0`, whose Property's name `shade`'s first stop has: it
+        // does not change that stop.)
+        rules.push(json!({ "id": "shade 0", "type": "Color", "value": [0, 0, 1] }));
         json!({ "rules": rules })
     };
     let machine = json!({ "initial": "s", "inputs": [{ "type": "Boolean", "name": "paint", "value": true }],
@@ -5116,6 +5128,65 @@ fn a_lottie_text_layer_draws_the_shapes_of_its_letters() {
     let (px, notes) = text([20.0, 100.0], json!({}), &Value::Null);
     assert!(
         none(&px, 27, 80) && notes == ["text layers set in a font by name alone (no shapes of its letters in the file, nor its font file beside it)"],
+        "{notes:?}"
+    );
+    // Animators: a typewriter (opacity 0 over a range whose start goes from 0 % to 100 % in
+    // frames 0 to 30, by letters: at 0 all hidden, at 15 the first half shown (the I and the O
+    // of "IO I"), at 30 all shown); one that moves every letter 20 up, blue. One of the hue,
+    // saturation and brightness alone is said, and the text one Shape as it was.
+    let animate = |animators: Value| {
+        let mut l = layer_of([20.0, 100.0], json!({}));
+        l["t"]["a"] = animators;
+        let fonts = json!({ "list": [{ "fName": "F", "fFamily": "Fam", "fStyle": "Regular", "ascent": 70 }] });
+        let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "fonts": fonts, "chars": chars, "layers": [l] });
+        import_bytes("text.json", lottie.to_string().as_bytes()).unwrap()
+    };
+    let typewriter = json!([{ "s": { "t": 0, "s": keyed((0.0, json!([0])), (30.0, json!([100])), None), "e": v(100), "o": v(0), "r": 1, "b": 1, "sh": 1, "a": v(100) },
+        "a": { "o": v(0) } }]);
+    let (source, notes) = animate(typewriter);
+    let seen = |seconds: f32| {
+        let px = render(&source, 200, 200, seconds);
+        [red(&px, 27, 80), red(&px, 45, 80), red(&px, 100, 80)]
+    };
+    assert_eq!((seen(0.0), seen(0.5), seen(1.0), notes.len()), ([false; 3], [true, true, false], [true; 3], 0), "{notes:?}");
+    let moved = json!([{ "s": { "t": 0, "s": v(0), "e": v(100), "o": v(0), "r": 1, "b": 1, "sh": 1, "a": v(100) },
+        "a": { "p": v([0, -20]), "fc": v([0, 0, 1]) } }]);
+    let (source, _) = animate(moved);
+    let px = render(&source, 200, 200, 0.0);
+    assert!(pixel(&px, 200, 27, 60) == [0, 0, 255, 255] && none(&px, 27, 95), "20 up, blue");
+    // (A range that ends half way through a letter takes half of it: the last I of four at
+    // 87.5 %, half seen, the rest hidden.)
+    let half = json!([{ "s": { "t": 0, "s": v(0), "e": v(87.5), "o": v(0), "r": 1, "b": 1, "sh": 1, "a": v(100) }, "a": { "o": v(0) } }]);
+    let (source, notes) = animate(half);
+    assert!(notes.is_empty(), "{notes:?}");
+    let px = render(&source, 200, 200, 0.0);
+    assert!(none(&px, 27, 80) && (120..=136).contains(&pixel(&px, 200, 100, 80)[3]), "{:?}", pixel(&px, 200, 100, 80));
+    // (An animator of an expression selector is left out, said: the letters stay. One of a
+    // fill's opacity alone (`fo`) is said (a blur of nothing, `bl` 0, is at rest). An old file's 0 to 255 colors mix as its own 0 to 1:
+    // the last I half way to blue is purple; an opacity of 50 at half a share is lottie-web's
+    // 0.625; an anchor point grouping off the baseline is said.)
+    let (source, notes) = animate(json!([{ "s": { "t": 1, "xe": v(0) }, "a": { "p": v([0, -50]) } }]));
+    assert!(red(&render(&source, 200, 200, 0.0), 27, 80) && notes == ["text animators by an expression selector"], "{notes:?}");
+    let (_, notes) = animate(json!([{ "s": { "t": 0, "s": v(0), "e": v(100), "r": 1, "b": 1, "sh": 1, "a": v(100) }, "a": { "fo": v(0), "bl": v(0) } }]));
+    assert_eq!(notes, ["text animators' anchor, skew, 3D turns, stroke, tracking, or hue, saturation and brightness, or the like"]);
+    let partial = |props: Value| json!([{ "s": { "t": 0, "s": v(0), "e": v(87.5), "o": v(0), "r": 1, "b": 1, "sh": 1, "a": v(100) }, "a": props }]);
+    let (source, _) = animate(partial(json!({ "fc": v([0, 0, 255]) })));
+    let purple = pixel(&render(&source, 200, 200, 0.0), 200, 100, 80);
+    assert!(purple[0].abs_diff(128) < 4 && purple[1] < 4 && purple[2].abs_diff(128) < 4, "{purple:?}");
+    let (source, _) = animate(partial(json!({ "o": v(50) })));
+    assert!(pixel(&render(&source, 200, 200, 0.0), 200, 100, 80)[3].abs_diff(159) <= 2, "lottie-web's 0.625");
+    let mut l = layer_of([20.0, 100.0], json!({}));
+    l["t"]["a"] = partial(json!({ "o": v(0) }));
+    l["t"]["m"] = json!({ "g": 1, "a": v([0, -50]) });
+    assert_eq!(
+        run(&[l], &chars).1,
+        ["text animators grouped by words, lines or all, or turned about another point (by letters, about each one's middle on its baseline)"]
+    );
+    let tinted = json!([{ "s": { "t": 0, "s": v(0), "e": v(100), "r": 1, "b": 1, "sh": 1, "a": v(100) }, "a": { "fs": v(100), "fb": v(100) } }]);
+    let (source, notes) = animate(tinted);
+    assert!(
+        red(&render(&source, 200, 200, 0.0), 27, 80)
+            && notes == ["text animators' anchor, skew, 3D turns, stroke, tracking, or hue, saturation and brightness, or the like"],
         "{notes:?}"
     );
     // A font by name with its file beside (no `chars`): its letters' own outlines, each on by its

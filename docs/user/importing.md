@@ -221,7 +221,13 @@ What is imported:
   stroke (the stroke on top), placed as lottie-web places them: each letter on by its
   width and the tracking, lines by their height, left, right or centred, and in a box
   (`sz`) broken at spaces, the first line its ascent down from `ps` (from the layer's
-  start without one). A letter the file has no shape of takes no room.
+  start without one). A letter the file has no shape of takes no room. With **text
+  animators** that move, size, turn, fade or color its letters (range selectors: start, end,
+  offset, in percent or by place, by letters, letters but spaces, words or lines, each shape
+  of them, ease and smoothness, amount: as lottie-web's), each letter is a Node at its middle
+  on its baseline, keyed through each frame of the layer where anything of them is keyed (a
+  frame on the straight way between its neighbours left out; a million letters' frames in a
+  file at the most, past that every so many, said).
 - Masks, as `Clip`s to Shapes that hold the masks' paths (keyed ones morph): those that
   add, subtract, intersect and take the difference, and inverted ones.
 - Track mattes by alpha, where the matte is a solid, filled shapes or text (with its
@@ -255,9 +261,11 @@ What is not imported: the command says which of these a file has ("not imported:
 `notes` with `--json` and from the MCP tool).
 
 - Text set in a font by name alone (no shapes of its letters in the file, nor its font
-  file beside it; the layer is left out), keyed text (the first is kept), text animators, text on a path, capitals
-  set by the layer (as written), letters drawn as compositions, a text's letters past
-  10000 (and past 20000 or 16 MB of their shapes in a file). Effects, expressions (the keys under them are kept), blend modes of
+  file beside it; the layer is left out), keyed text (the first is kept), text animators'
+  anchor, skew, 3D turns, stroke, tracking, hue, saturation and brightness, or the like (a
+  fill's opacity, a blur), their random order, expression selectors and grouping by words or
+  lines or about another point, text on a path, capitals set by the layer (as written),
+  letters drawn as compositions, a text's letters past 10000 (and past 20000 or 16 MB of their shapes in a file). Effects, expressions (the keys under them are kept), blend modes of
   layers, auto-orient, 3D layers (the turn about z is kept).
 - Track mattes by brightness of a gradient or a keyed color, a gray one over a layer that
   draws more than one thing (Zuri's opacity is each thing's, not the layer's as one), and

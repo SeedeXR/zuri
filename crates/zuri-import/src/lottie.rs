@@ -469,6 +469,186 @@ fn letters_of(font: &[u8], weight: f32, text: &[String]) -> Option<Vec<J>> {
     Some(letters.collect())
 }
 
+/// A text color as written (0 to 1, or 0 to 255 in old files), as red, green and blue from 0
+/// to 1 (black where there is none).
+fn text_color(c: &J) -> [f64; 3] {
+    let c = nums(c);
+    let unit = if c.iter().take(3).any(|v| *v > 1.0) { 255.0 } else { 1.0 };
+    std::array::from_fn(|d| c.get(d).copied().unwrap_or(0.0) / unit)
+}
+
+/// Samples on a straight line between their neighbours left out (each value within a
+/// thousandth of it), and the last one that is the same as the first after it.
+fn straight(samples: &[Kf]) -> Vec<Kf> {
+    let mut kept: Vec<Kf> = Vec::new();
+    for (n, k) in samples.iter().enumerate() {
+        let (Some(a), Some(b)) = (kept.last(), samples.get(n + 1)) else {
+            kept.push(k.clone());
+            continue;
+        };
+        let on = (b.t - a.t).abs() > 0.0 && k.s.iter().enumerate().all(|(d, v)| (a.s[d] + (b.s[d] - a.s[d]) * (k.t - a.t) / (b.t - a.t) - v).abs() < 1e-3);
+        if !on {
+            kept.push(k.clone());
+        }
+    }
+    if kept.iter().all(|k| k.s == kept[0].s) {
+        kept.truncate(1);
+    }
+    kept
+}
+
+/// A range selector's values at a frame: start, end, offset (in percent of the count, or as
+/// places with `index`), amount (0 to 1), smoothness, ease high and low, and its shape.
+struct Sel {
+    s: f64,
+    e: f64,
+    o: f64,
+    a: f64,
+    sm: f64,
+    xe: f64,
+    ne: f64,
+    index: bool,
+    shape: i64,
+}
+
+/// How much of an animator the letter at `place` of `total` takes: lottie-web's
+/// `TextSelectorProperty.getMult`.
+fn share(sel: &Sel, place: f64, total: f64) -> f64 {
+    let divisor = if sel.index { 1.0 } else { 100.0 / total.max(1.0) };
+    let (o, mut s, mut e) = (sel.o / divisor, sel.s / divisor, sel.e / divisor);
+    (s, e) = (s + o, e + o);
+    if s > e {
+        (s, e) = (e, s);
+    }
+    let (mut x1, mut y1, mut x2, mut y2) = (0.0, 0.0, 1.0, 1.0);
+    if sel.ne > 0.0 {
+        x1 = sel.ne / 100.0;
+    } else {
+        y1 = -sel.ne / 100.0;
+    }
+    if sel.xe > 0.0 {
+        x2 = 1.0 - sel.xe / 100.0;
+    } else {
+        y2 = 1.0 + sel.xe / 100.0;
+    }
+    let ramp = |ind: f64| (0.5 / (e - s) + (ind - s) / (e - s)).clamp(0.0, 1.0);
+    let mult = eased(
+        x1,
+        y1,
+        x2,
+        y2,
+        match sel.shape {
+            2 => {
+                if e == s {
+                    (place >= e) as u8 as f64
+                } else {
+                    ramp(place)
+                }
+            }
+            3 => {
+                if e == s {
+                    (place < e) as u8 as f64
+                } else {
+                    1.0 - ramp(place)
+                }
+            }
+            4 => {
+                if e == s {
+                    0.0
+                } else {
+                    let m = ramp(place);
+                    if m < 0.5 {
+                        m * 2.0
+                    } else {
+                        1.0 - 2.0 * (m - 0.5)
+                    }
+                }
+            }
+            5 => {
+                if e == s {
+                    0.0
+                } else {
+                    let (tot, ind) = (e - s, (place + 0.5 - s).clamp(0.0, e - s));
+                    let (x, a) = (-tot / 2.0 + ind, tot / 2.0);
+                    (1.0 - x * x / (a * a)).max(0.0).sqrt()
+                }
+            }
+            6 => {
+                if e == s {
+                    0.0
+                } else {
+                    let ind = (place + 0.5 - s).clamp(0.0, e - s);
+                    (1.0 + (std::f64::consts::PI + std::f64::consts::TAU * ind / (e - s)).cos()) / 2.0
+                }
+            }
+            _ => {
+                if place >= s.floor() {
+                    if place - s < 0.0 {
+                        (e.min(1.0) - (s - place)).clamp(0.0, 1.0)
+                    } else {
+                        (e - place).clamp(0.0, 1.0)
+                    }
+                } else {
+                    0.0
+                }
+            }
+        },
+    );
+    // (Smoothness narrows the range from the middle: lottie-web's.)
+    let mult = if sel.sm == 100.0 {
+        mult
+    } else {
+        let smooth = (sel.sm / 100.0).max(1e-8);
+        let threshold = 0.5 - smooth / 2.0;
+        if mult < threshold {
+            0.0
+        } else {
+            ((mult - threshold) / smooth).min(1.0)
+        }
+    };
+    mult * sel.a
+}
+
+/// A cubic ease from (0, 0) to (1, 1) by its two handles, at `x` (as a key's curve is).
+fn eased(x1: f64, y1: f64, x2: f64, y2: f64, x: f64) -> f64 {
+    let from = Kf { t: 0.0, s: vec![0.0], hold: false, ease: Some([vec![x1], vec![y1], vec![x2], vec![y2]]) };
+    at(&[from, Kf { t: 1.0, s: vec![1.0], hold: false, ease: None }], x, x).s[0]
+}
+
+/// The animators that move a text's letters (by a range selector: lottie-web takes `t` 1 for an
+/// expression's), when one of them changes a place, a size, a turn, an opacity or the fill's
+/// color (`fill`). What else they do is said.
+fn animated<'a>(animators: &[&'a J], fill: [f64; 3], notes: &mut BTreeSet<&'static str>) -> Vec<&'a J> {
+    let at_rest = |prop: &J, rest: f64| prop.is_null() || frames(prop).is_empty() && nums(&prop["k"]).iter().all(|v| *v == rest);
+    let mut kept = Vec::new();
+    for a in animators.iter().copied() {
+        if a["s"]["t"] == 1 {
+            notes.insert("text animators by an expression selector");
+            continue;
+        }
+        if a["s"]["rn"] == 1 {
+            notes.insert("text animators that take their letters at random (they take them in order)");
+        }
+        let props = a["a"].as_object().into_iter().flatten();
+        // (At rest: an opacity at 100, a stroke's color never, anything else at 0: a blur, a
+        // skew, an offset.)
+        let rest = |key: &str| match key {
+            "fo" | "so" => Some(100.0),
+            "sc" => None,
+            _ => Some(0.0),
+        };
+        if props.filter(|(k, _)| !["p", "s", "r", "o", "fc"].contains(&k.as_str())).any(|(k, v)| rest(k).is_none_or(|r| !at_rest(v, r))) {
+            notes.insert("text animators' anchor, skew, 3D turns, stroke, tracking, or hue, saturation and brightness, or the like");
+        }
+        let p = &a["a"];
+        let colored = !p["fc"].is_null() && (!frames(&p["fc"]).is_empty() || text_color(&p["fc"]["k"]) != fill);
+        if !at_rest(&p["p"], 0.0) || !at_rest(&p["s"], 100.0) || !at_rest(&p["r"], 0.0) || !at_rest(&p["o"], 100.0) || colored {
+            kept.push(a);
+        }
+    }
+    kept
+}
+
 /// The paths (`sh`) among Lottie shape items, in their groups too.
 fn paths<'a>(items: &'a J, out: &mut Vec<&'a J>) {
     for item in items.as_array().into_iter().flatten() {
@@ -529,8 +709,12 @@ struct Lottie<'a> {
     /// The names of layers a state machine listens on, and those of them found.
     wanted: &'a BTreeSet<String>,
     found: BTreeSet<String>,
+    /// Whether the layer being made is a matte.
+    in_matte: bool,
+    /// How many more letters' frames text animators may be sampled at, in the file.
+    sampled: usize,
     /// The slot each of those Properties is of, by its name.
-    slot_from: std::collections::HashMap<String, String>,
+    slot_from: Owners,
     /// The view model's Properties of the slots that colors are bound to, by name.
     slots: std::collections::BTreeMap<String, J>,
     /// The font files of the file's fonts, by the font: read once.
@@ -1111,7 +1295,7 @@ impl Lottie<'_> {
                     }
                     let mut group = self.transform(tr, item["nm"].as_str().unwrap_or("group"), true, time, inside);
                     // (A group a state machine listens on, by its name, as a layer is.)
-                    if let Some(name) = item["nm"].as_str().filter(|nm| self.wanted.contains(*nm) && self.found.insert(nm.to_string())) {
+                    if let Some(name) = item["nm"].as_str().filter(|nm| !self.in_matte && self.wanted.contains(*nm) && self.found.insert(nm.to_string())) {
                         group = vec![json!({ "type": "Node", "name": name, "children": group })];
                     }
                     out.extend(group.into_iter().rev());
@@ -1234,7 +1418,6 @@ impl Lottie<'_> {
         for (gone, note) in [
             (t["d"]["x"].is_string(), "expressions (the keys under them are kept)"),
             (docs.len() > 1, "a text layer's text keyed (the first is kept)"),
-            (t["a"].as_array().is_some_and(|a| !a.is_empty()), "text animators"),
             (!t["p"]["m"].is_null(), "text on a path"),
             (doc["ca"].as_i64().is_some_and(|ca| ca != 0), "text set in capitals or small capitals (it is as written)"),
         ] {
@@ -1315,14 +1498,28 @@ impl Lottie<'_> {
         let ps = nums(&doc["ps"]);
         let (dx, dy) = if ps.is_empty() { (0.0, 0.0) } else { (ps[0], ps.get(1).copied().unwrap_or(0.0) + ascent) };
         let height = doc["lh"].as_f64().filter(|lh| *lh != 0.0).unwrap_or(size * 1.2);
+        // (With animators that move its letters, each letter is drawn about its middle on its
+        // baseline, where its Node stands, as lottie-web turns and sizes it there.)
+        let all: Vec<&J> = t["a"].as_array().into_iter().flatten().collect();
+        let animators = animated(&all, text_color(&doc["fc"]), &mut self.notes);
+        let moving = !animators.is_empty();
+        if moving && (t["m"]["g"].as_i64().is_some_and(|g| g != 1) || nums(&t["m"]["a"]["k"]).iter().any(|v| *v != 0.0)) {
+            self.notes
+                .insert("text animators grouped by words, lines or all, or turned about another point (by letters, about each one's middle on its baseline)");
+        }
         let (mut x, mut y, mut line) = (0.0, -doc["ls"].as_f64().unwrap_or(0.0), 0);
-        let (mut items, mut dropped) = (Vec::new(), false);
-        for c in &text {
+        let (mut items, mut dropped, mut letters) = (Vec::new(), false, Vec::new());
+        for (i, c) in text.iter().enumerate() {
             if newline(c) {
                 (x, y, line) = (0.0, y + height + if line == 0 { 1.0 } else { 0.0 }, line + 1);
                 continue;
             }
-            let at = (dx + x + start(lines[line]), dy + y);
+            let origin = (dx + x + start(lines[line]), dy + y);
+            let middle = (origin.0 + width(c) / 2.0, origin.1);
+            let at = if moving { (-width(c) / 2.0, 0.0) } else { origin };
+            if moving {
+                letters.push((i, middle, items.len()));
+            }
             x += width(c) + tracking;
             let mut shapes = Vec::new();
             paths(glyph(c).map_or(&J::Null, |g| &g["data"]["shapes"]), &mut shapes);
@@ -1360,15 +1557,164 @@ impl Lottie<'_> {
         }
         // Its stroke over its fill (as lottie-web's SVG), round at the joins.
         let color = |c: &J| c.is_array().then(|| json!({ "a": 0, "k": c }));
+        let mut paints = Vec::new();
         if let Some(c) = color(&doc["sc"]).filter(|_| doc["sw"].as_f64().is_some_and(|w| w > 0.0)) {
-            items.push(json!({ "ty": "st", "c": c, "w": { "a": 0, "k": doc["sw"] }, "lj": 2 }));
+            paints.push(json!({ "ty": "st", "c": c, "w": { "a": 0, "k": doc["sw"] }, "lj": 2 }));
         }
         if let Some(c) = color(&doc["fc"]) {
-            items.push(json!({ "ty": "fl", "c": c }));
+            paints.push(json!({ "ty": "fl", "c": c }));
         }
+        if moving {
+            let ends = letters.iter().map(|l| l.2).skip(1).chain([items.len()]);
+            let letters: Vec<(usize, (f64, f64), Vec<J>)> =
+                letters.iter().zip(ends).map(|(&(i, middle, from), to)| (i, middle, items[from..to].to_vec())).collect();
+            let fill = text_color(&doc["fc"]);
+            return Some(self.letters(layer, &animators, &text, letters, &paints, fill, time)).filter(|drawn| !(dropped && drawn.is_empty()));
+        }
+        items.extend(paints);
         // (One that drew nothing because its letters were left out is no text: as a matte, not taken
         // for a mask of nothing.)
         Some(self.scope(&items, &[], Mods::default(), time)).filter(|drawn| !(dropped && drawn.is_empty()))
+    }
+
+    /// A text's letters as animators move them: each a Node at its middle on its baseline
+    /// holding a Shape of its paths (`(index in the text, middle, paths)`) in `paints`, its
+    /// place, size, turn, opacity and fill color (from `fill`) as the animators' shares of it
+    /// make them at each frame of the layer (where anything of them is keyed: else once).
+    #[allow(clippy::too_many_arguments)]
+    fn letters(
+        &mut self,
+        layer: &J,
+        animators: &[&J],
+        text: &[String],
+        letters: Vec<(usize, (f64, f64), Vec<J>)>,
+        paints: &[J],
+        fill: [f64; 3],
+        time: &Time,
+    ) -> Vec<J> {
+        // Each letter's place in each animator's count, as lottie-web's `anIndexes` (counted
+        // before the count goes on), and the count.
+        let counts: Vec<(Vec<f64>, f64)> = animators
+            .iter()
+            .map(|a| {
+                let based = a["s"]["b"].as_i64().unwrap_or(1);
+                let (mut n, mut at) = (0.0, Vec::new());
+                for (i, c) in text.iter().enumerate() {
+                    at.push(n);
+                    let (line, last) = (c == "\r" || c == "\u{3}", i + 1 == text.len());
+                    let counts = match based {
+                        2 => !line && c != " ",
+                        3 => line || c == " " || last,
+                        4 => line || last,
+                        _ => !line,
+                    };
+                    n += if counts { 1.0 } else { 0.0 };
+                }
+                (at, n)
+            })
+            .collect();
+        // Each animator's keys, read once: of its selector (start, end, offset, amount,
+        // smoothness, ease high, ease low) and of what it changes (place, size, turn, opacity,
+        // fill color).
+        let names = [("s", 0.0), ("e", 100.0), ("o", 0.0), ("a", 100.0), ("sm", 100.0), ("xe", 0.0), ("ne", 0.0)];
+        // (Each property its keys.)
+        type Read = Vec<Vec<Kf>>;
+        let read: Vec<(Read, Read)> = animators
+            .iter()
+            .map(|a| {
+                let keyed = |l: &mut Self, prop: &J, rest: &[f64]| {
+                    if prop.is_null() {
+                        vec![Kf { t: 0.0, s: rest.to_vec(), hold: true, ease: None }]
+                    } else {
+                        l.keys(prop)
+                    }
+                };
+                let sel = names.iter().map(|(k, rest)| keyed(self, &a["s"][*k], &[*rest])).collect();
+                let props = [("p", &[0.0, 0.0][..]), ("s", &[100.0, 100.0]), ("r", &[0.0]), ("o", &[100.0]), ("fc", &fill[..])]
+                    .iter()
+                    .map(|(k, rest)| keyed(self, &a["a"][*k], rest))
+                    .collect();
+                (sel, props)
+            })
+            .collect();
+        let keyed = read.iter().any(|(sel, props)| sel.iter().chain(props).any(|k| k.len() > 1));
+        // (Each frame of the layer where anything is keyed; at most 1000000 letters' frames in a
+        // file, past that every so many, said.)
+        let (from, to) = (layer["ip"].as_f64().unwrap_or(0.0), layer["op"].as_f64().unwrap_or(0.0));
+        let span = (to - from).max(1.0).ceil();
+        let want = if keyed { span * letters.len() as f64 } else { letters.len() as f64 };
+        let step = if keyed { (want / self.sampled.max(1) as f64).ceil().max(1.0) } else { span };
+        if step > 1.0 && keyed {
+            self.notes.insert("text animators over more than 1000000 letters' frames in a file (taken every so many frames)");
+        }
+        let frames_at: Vec<f64> = (0..).map(|n| from + n as f64 * step).take_while(|f| *f < to || *f == from).collect();
+        self.sampled = self.sampled.saturating_sub(frames_at.len() * letters.len());
+        let mut out = Vec::new();
+        for (i, middle, paths) in letters {
+            // Per frame: x, y, scale x, scale y, turn, opacity, and the fill's color.
+            let mut channels: Vec<Vec<Kf>> = vec![Vec::new(); 7];
+            for &f in &frames_at {
+                let (mut v, mut c) = ([middle.0, middle.1, 1.0, 1.0, 0.0, 1.0], fill);
+                for ((a, (sel, props)), (at, total)) in animators.iter().zip(&read).zip(&counts) {
+                    let now = |keys: &[Kf]| self::at(keys, f, f).s;
+                    let selector = Sel {
+                        s: now(&sel[0])[0],
+                        e: now(&sel[1])[0],
+                        o: now(&sel[2])[0],
+                        a: now(&sel[3])[0] / 100.0,
+                        sm: now(&sel[4])[0],
+                        xe: now(&sel[5])[0],
+                        ne: now(&sel[6])[0],
+                        index: a["s"]["r"].as_i64() == Some(2),
+                        shape: a["s"]["sh"].as_i64().unwrap_or(1),
+                    };
+                    let m = share(&selector, at[i], *total);
+                    let (p, sc, r, o) = (now(&props[0]), now(&props[1]), now(&props[2]), now(&props[3]));
+                    let d = |v: &[f64], n: usize, rest: f64| v.get(n).copied().unwrap_or(rest);
+                    v[0] += d(&p, 0, 0.0) * m;
+                    v[1] += d(&p, 1, 0.0) * m;
+                    v[2] *= 1.0 + (d(&sc, 0, 100.0) / 100.0 - 1.0) * m;
+                    v[3] *= 1.0 + (d(&sc, 1, 100.0) / 100.0 - 1.0) * m;
+                    v[4] += d(&r, 0, 0.0) * m;
+                    // (lottie-web's: the share twice over.)
+                    v[5] += (d(&o, 0, 100.0) / 100.0 * m - v[5]) * m;
+                    let to = text_color(&json!(now(&props[4])));
+                    c = std::array::from_fn(|n| c[n] + (to[n] - c[n]) * m);
+                }
+                for (n, x) in v.into_iter().enumerate() {
+                    channels[n].push(Kf { t: f, s: vec![x], hold: false, ease: None });
+                }
+                channels[6].push(Kf { t: f, s: c.to_vec(), hold: false, ease: None });
+            }
+            let mut node = obj("Node");
+            for (n, (property, rest)) in
+                [("x", f64::NAN), ("y", f64::NAN), ("scaleX", 1.0), ("scaleY", 1.0), ("rotation", 0.0), ("opacity", 1.0)].into_iter().enumerate()
+            {
+                let keys = straight(&channels[n]);
+                if keys.len() > 1 {
+                    let target = self.name(&mut node, "letter");
+                    self.track(&target, property, &keys, 0, time, &|k| ("value", num(k.s[0])));
+                }
+                if keys[0].s[0] != rest {
+                    node.insert(property.into(), num(keys[0].s[0]));
+                }
+            }
+            let mut shapes = self.scope(&[paths, paints.to_vec()].concat(), &[], Mods::default(), time);
+            let colors = straight(&channels[6]);
+            if colors.len() > 1 || colors[0].s != fill {
+                let first = shapes.first_mut().and_then(|s| s["children"].as_array_mut()).and_then(|c| c.iter_mut().find(|c| c["type"] == "Fill"));
+                if let Some(paint) = first.and_then(J::as_object_mut) {
+                    paint.insert("color".into(), hex(&colors[0].s, 1.0));
+                    if colors.len() > 1 {
+                        let target = self.name(paint, "letter");
+                        self.track(&target, "color", &colors, 0, time, &|k| ("colorValue", hex(&k.s, 1.0)));
+                    }
+                }
+            }
+            node.insert("children".into(), J::Array(shapes));
+            out.push(J::Object(node));
+        }
+        out
     }
 
     /// A font file for a font a text names: where its `fPath` names one, or by its name or its
@@ -1450,6 +1796,8 @@ impl Lottie<'_> {
         }
         let root = self.root;
         let asset = root["assets"].as_array().into_iter().flatten().find(|a| a["id"] == layer["refId"] && a["id"].is_string());
+        // (A matte's groups are not what a state machine listens on: its layer is drawn.)
+        self.in_matte = matte;
         let content = match ty {
             Some(4) => self.scope(layer["shapes"].as_array().map_or(&[], Vec::as_slice), &[], Mods::default(), time),
             Some(1) => {
@@ -1548,6 +1896,7 @@ impl Lottie<'_> {
                 return None;
             }
         };
+        self.in_matte = false;
         if layer["ef"].as_array().is_some_and(|a| !a.is_empty()) {
             self.notes.insert("effects");
         }
@@ -1721,11 +2070,15 @@ impl Lottie<'_> {
     }
 }
 
+/// The slot each Property of a view model `slots` is of, by the Property's name.
+pub type Owners = std::collections::HashMap<String, String>;
+
 /// A Lottie animation as a Zuri document, and what of it was not imported.
 /// `read`: the bytes of a picture file it names, by the path it names it by.
 /// `wanted`: the names of layers (or groups) a state machine of its archive listens on, each a
 /// Node of its name.
-pub fn lottie(data: &[u8], name: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>, wanted: &BTreeSet<String>) -> Result<(J, Vec<String>)> {
+/// Also, the slot each Property of the view model `slots` is of, by the Property's name.
+pub fn lottie(data: &[u8], name: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>, wanted: &BTreeSet<String>) -> Result<(J, Vec<String>, Owners)> {
     // (Some tools begin a file with a byte order mark, which is no JSON.)
     let root: J = serde_json::from_slice(data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data)).map_err(|e| Error(format!("this is not JSON: {e}")))?;
     let (Some(layers), Some(w), Some(h)) = (root["layers"].as_array(), root["w"].as_f64(), root["h"].as_f64()) else {
@@ -1748,6 +2101,8 @@ pub fn lottie(data: &[u8], name: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>, w
         found: BTreeSet::new(),
         slots: Default::default(),
         slot_from: Default::default(),
+        sampled: 1_000_000,
+        in_matte: false,
         font_files: Default::default(),
         images: Vec::new(),
         notes: BTreeSet::new(),
@@ -1761,5 +2116,5 @@ pub fn lottie(data: &[u8], name: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>, w
         children.push(json!({ "type": "Animation", "name": name, "fps": fps, "duration": num(end), "loop": "loop", "children": l.tracks }));
     }
     l.images.push(json!({ "type": "Artboard", "name": name, "width": w, "height": h, "children": children }));
-    Ok((json!({ "zuri": 1, "children": l.images }), l.notes.into_iter().map(String::from).collect()))
+    Ok((json!({ "zuri": 1, "children": l.images }), l.notes.into_iter().map(String::from).collect(), l.slot_from))
 }

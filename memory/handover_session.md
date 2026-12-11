@@ -5,6 +5,44 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 10:17:15 - Session 5 (continued): Lottie text animators
+
+**Plan:** `memory/lottie_text_animators.md` (done).
+
+**Done.** `lottie.rs: letters`: a text whose animators move, size, turn, fade or color its
+letters (`animated`: range selectors; `t` 1, lottie-web's expression selector, left out and
+said) is a Node for each letter at its middle on its baseline, holding a Shape of its paths in
+the text's paints; x, y, scaleX, scaleY, rotation, opacity and the Fill's color worked out per
+frame of the layer (each animator's keys read once) from each letter's share (`share`,
+lottie-web's getMult: start / end / offset in percent or places, the six shapes, ease by `eased`
+through `at`'s curve, smoothness, amount; the letter's place by `b` as lottie-web's anIndexes),
+then the samples on a straight line left out (`straight`), through `track`. Opacity as
+lottie-web's (`o += (a*m - o)*m`); an animator's color 0-255 or 0-1 as the file writes it. A
+million letters' frames in a file, then sampled every so many, said. Said: anchor, skew, 3D
+turns, stroke, tracking, hue / saturation / brightness and the like (unknown keys not at 0; a
+fill or stroke opacity not at 100), random order, grouping by words or lines or about another
+point (`m.a`). The sample's animator (`fs` / `fb` 100 only) is said and its title stays one Shape.
+Also: a matte's shape groups do not take a listened name (`in_matte`); a theme's rule changes
+only Properties of its own slot (`lottie` returns `Owners`, `themes` checks).
+
+**Verified.** The text test: a typewriter (hidden at 0, the I and the O at 0.5, all at 1); 20 up
+and blue; half a letter at 87.5 % (alpha ~128); an expression selector left out; `fo` said, `bl`
+0 not; purple from an old 0-255 blue at half; 0.625 opacity at half a share of 50; `m.a` said.
+The state machine test: the red `knob` listened on, not its blue matte. The theme test: a `shade
+0` rule leaves `shade` red. Mutations, each failed: the square shape whole; no opacity / y move /
+color; not sampled; the tint unsaid; percent as places; an expression kept; the old opacity; `fc`
+raw; matte groups claiming; the owner unchecked; the alignment unsaid; `fo` at rest at 0. All
+zuri-import tests. `verify.sh`.
+
+**Reviews.** Ponytail: `eased` through `at`; the ease once in `share`; one check of what is said;
+the fill passed in; one color channel; small inlines: done. Code review (8 important): an
+expression selector still moving; no budget and keys read per sample; a matte's groups claiming a
+name; a theme rule by name only; unknown animator keys unsaid; an old file's 0-255 animator color;
+lottie-web's opacity (twice the share: checked in its getMeasures, line 452); `m.a` unsaid: all
+fixed (unknown keys at rest at 0, not always said: a blur of 0 is nothing).
+
+---
+
 ## 2026-12-11 09:30:08 - Session 5 (continued): dotLottie pointer interactions on a layer
 
 **Done.** A `layerName` on a pointer interaction listens on that layer: `lib.rs: dot_lottie` reads

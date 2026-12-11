@@ -453,7 +453,8 @@ pub struct Theming {
 /// whose id is `id`: an enum Property (its first Option the slots as they are, then each
 /// theme) and an Animation for each that keys the slots' Properties it changes. None where the
 /// artboard has no slots, said.
-pub fn themes(artboard: &mut J, id: &str, themes: &[(String, J)], notes: &mut BTreeSet<&'static str>) -> Option<Theming> {
+/// `owners`: the slot each of the slots' Properties is of (a rule changes its own slot's alone).
+pub fn themes(artboard: &mut J, id: &str, themes: &[(String, J)], owners: &crate::lottie::Owners, notes: &mut BTreeSet<&'static str>) -> Option<Theming> {
     let children = artboard["children"].as_array_mut()?;
     let Some(slots) = children.iter().find(|c| c["type"] == "ViewModel" && c["name"] == "slots").and_then(|vm| vm["children"].as_array()).cloned() else {
         notes.insert("themes of an animation with no slots to change");
@@ -475,7 +476,7 @@ pub fn themes(artboard: &mut J, id: &str, themes: &[(String, J)], notes: &mut BT
             let plain = rule["expression"].is_null();
             match rule["type"].as_str() {
                 // (A color of a slot that no color is bound to, as one keyed, changes nothing.)
-                Some("Color") => match (values.get_mut(&name), rule["value"].as_array()) {
+                Some("Color") => match (values.get_mut(&name).filter(|_| owners.get(&name) == Some(&name)), rule["value"].as_array()) {
                     (None, _) => {}
                     (Some(value), Some(c)) if c.len() >= 3 && plain => {
                         *value = crate::lottie::hex(&crate::lottie::nums(&rule["value"]), c.get(3).and_then(J::as_f64).unwrap_or(1.0));
@@ -484,7 +485,7 @@ pub fn themes(artboard: &mut J, id: &str, themes: &[(String, J)], notes: &mut BT
                 },
                 // (A gradient's stops, each its color and place, where it has as many as its slot.)
                 Some("Gradient") => {
-                    let had = (0..).take_while(|n| values.contains_key(&format!("{name} {n}"))).count();
+                    let had = (0..).take_while(|n| owners.get(&format!("{name} {n}")) == Some(&name)).count();
                     if had == 0 {
                         continue;
                     }
