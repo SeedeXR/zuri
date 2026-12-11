@@ -526,6 +526,11 @@ struct Lottie<'a> {
     /// times they may make a layer come or go.
     remapped: (usize, usize),
     tracks: Vec<J>,
+    /// The names of layers a state machine listens on, and those of them found.
+    wanted: &'a BTreeSet<String>,
+    found: BTreeSet<String>,
+    /// The slot each of those Properties is of, by its name.
+    slot_from: std::collections::HashMap<String, String>,
     /// The view model's Properties of the slots that colors are bound to, by name.
     slots: std::collections::BTreeMap<String, J>,
     /// The font files of the file's fonts, by the font: read once.
@@ -542,8 +547,14 @@ impl Lottie<'_> {
         if let Some(name) = o.get("name").and_then(J::as_str) {
             return name.to_string();
         }
-        self.named += 1;
-        let name = format!("{hint} {}", self.named);
+        // (Not a name a state machine listens on: that is the layer's of the name.)
+        let name = loop {
+            self.named += 1;
+            let name = format!("{hint} {}", self.named);
+            if !self.wanted.contains(&name) {
+                break name;
+            }
+        };
         o.insert("name".into(), json!(name));
         name
     }
@@ -788,10 +799,13 @@ impl Lottie<'_> {
         // And bound to the view model's Property of the slot's name, so that a theme can change
         // it (its paint's opacity kept by the Bind's `mul`).
         if let Some(sid) = slot {
-            if colors.len() > 1 || fades.len() > 1 {
+            let name = sid.replace('/', "-");
+            if self.slot_from.get(&name).is_some_and(|from| *from != name) {
+                self.notes.insert("slots whose Properties' names meet (one of them is not a Property)");
+            } else if colors.len() > 1 || fades.len() > 1 {
                 self.notes.insert("a slot's color that is keyed, or whose paint's opacity is (it is not a Property)");
             } else {
-                let bind = self.slot_color(sid.replace('/', "-"), &colors[0].s, alpha(&fades[0]));
+                let bind = self.slot_color(name, &colors[0].s, alpha(&fades[0]));
                 if let Some(c) = o.entry("children").or_insert_with(|| json!([])).as_array_mut() {
                     c.push(bind);
                 }
@@ -823,6 +837,7 @@ impl Lottie<'_> {
     /// A color Property of a slot, `name`, starting at `c` (taken once), and a Bind of a color
     /// to it, at `opacity`.
     fn slot_color(&mut self, name: String, c: &[f64], opacity: f64) -> J {
+        self.slot_from.entry(name.clone()).or_insert_with(|| name.clone());
         self.slots.entry(name.clone()).or_insert_with(|| json!({ "type": "Property", "name": name, "valueType": "color", "value": hex(c, 1.0) }));
         let mut bind = json!({ "type": "Bind", "source": name, "property": "color" });
         if opacity < 1.0 {
@@ -876,12 +891,18 @@ impl Lottie<'_> {
         // are its colors' alone (no opacity of their own) and none is keyed.
         if let Some(sid) = slot {
             let opaque = alphas.iter().all(|a| (a.1[0] - 1.0).abs() < 1e-6);
-            if stops.len() != colors.len() || !opaque || keyed {
+            // (Its stops' names, `<slot> <n>`, where another slot has one of them: not bound, said.)
+            let name = sid.replace('/', "-");
+            let theirs = |n: usize| [format!("{name} {n}"), format!("{name} {n} at")];
+            if (0..stops.len()).flat_map(theirs).any(|n| self.slot_from.get(&n).is_some_and(|from| *from != name)) {
+                self.notes.insert("slots whose Properties' names meet (one of them is not a Property)");
+            } else if stops.len() != colors.len() || !opaque || keyed {
                 self.notes.insert("a slot's gradient with opacities of its own, or keyed (it is not a Property)");
             } else {
-                let name = sid.replace('/', "-");
                 for (n, (stop, (at, c))) in stops.iter_mut().zip(&colors).enumerate() {
                     let place = format!("{name} {n} at");
+                    self.slot_from.insert(format!("{name} {n}"), name.clone());
+                    self.slot_from.insert(place.clone(), name.clone());
                     self.slots.entry(place.clone()).or_insert_with(|| json!({ "type": "Property", "name": place, "valueType": "number", "value": num(*at) }));
                     stop["children"] = json!([self.slot_color(format!("{name} {n}"), c, opacity), { "type": "Bind", "source": place, "property": "position" }]);
                 }
@@ -1088,7 +1109,12 @@ impl Lottie<'_> {
                     if !later.is_empty() && !inside.is_empty() && (not(self, &tr["o"], 100.0) || pen && not(self, &tr["s"], 100.0)) {
                         self.notes.insert("a group's opacity (a repeater's fade too) on shapes that a fill or stroke after the group paints, and its scale on such a stroke's width (lottie-web leaves those as they are)");
                     }
-                    out.extend(self.transform(tr, item["nm"].as_str().unwrap_or("group"), true, time, inside).into_iter().rev());
+                    let mut group = self.transform(tr, item["nm"].as_str().unwrap_or("group"), true, time, inside);
+                    // (A group a state machine listens on, by its name, as a layer is.)
+                    if let Some(name) = item["nm"].as_str().filter(|nm| self.wanted.contains(*nm) && self.found.insert(nm.to_string())) {
+                        group = vec![json!({ "type": "Node", "name": name, "children": group })];
+                    }
+                    out.extend(group.into_iter().rev());
                 }
                 // Styles one after another paint the same shapes: one Shape.
                 Some(_) if style(item) => {
@@ -1664,12 +1690,32 @@ impl Lottie<'_> {
                 None => drop(self.notes.insert(MATTES)),
             }
         }
-        // One that comes in late or goes early is there for that long only.
-        if turns.len() > 1 {
-            let mut span = obj("Node");
-            self.held(&mut span, hint, "opacity", turns.into_iter().map(|(frame, shown)| (frame, json!(shown as u8))).collect());
-            span.insert("children".into(), J::Array(nodes));
-            nodes = vec![J::Object(span)];
+        // A layer a state machine listens on, by its name (the first drawn of the name, not a
+        // matte), is a Node of that name, as a Listener finds its target by it.
+        let listened = layer["nm"].as_str().filter(|nm| !matte && self.wanted.contains(*nm));
+        let claimed = listened.filter(|nm| self.found.insert(nm.to_string()));
+        if listened.is_some() && claimed.is_none() {
+            self.notes.insert("layers of one name that a state machine listens on (the first is listened on)");
+        }
+        // One that comes in late or goes early is there for that long only: one listened on by
+        // `solo` (between nothing and it), as the pointer goes by what is drawn and not by its
+        // opacity; any other by its opacity.
+        match (claimed, turns.len() > 1) {
+            (Some(name), true) => {
+                let mut o = obj("Node");
+                o.insert("name".into(), json!(name));
+                self.held(&mut o, hint, "solo", turns.into_iter().map(|(frame, shown)| (frame, json!(if shown { 2 } else { 1 }))).collect());
+                o.insert("children".into(), json!([{ "type": "Node" }, { "type": "Node", "children": nodes }]));
+                nodes = vec![J::Object(o)];
+            }
+            (Some(name), false) => nodes = vec![json!({ "type": "Node", "name": name, "children": nodes })],
+            (None, true) => {
+                let mut span = obj("Node");
+                self.held(&mut span, hint, "opacity", turns.into_iter().map(|(frame, shown)| (frame, json!(shown as u8))).collect());
+                span.insert("children".into(), J::Array(nodes));
+                nodes = vec![J::Object(span)];
+            }
+            (None, false) => {}
         }
         Some((nodes, outline))
     }
@@ -1677,7 +1723,9 @@ impl Lottie<'_> {
 
 /// A Lottie animation as a Zuri document, and what of it was not imported.
 /// `read`: the bytes of a picture file it names, by the path it names it by.
-pub fn lottie(data: &[u8], name: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<(J, Vec<String>)> {
+/// `wanted`: the names of layers (or groups) a state machine of its archive listens on, each a
+/// Node of its name.
+pub fn lottie(data: &[u8], name: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>, wanted: &BTreeSet<String>) -> Result<(J, Vec<String>)> {
     // (Some tools begin a file with a byte order mark, which is no JSON.)
     let root: J = serde_json::from_slice(data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data)).map_err(|e| Error(format!("this is not JSON: {e}")))?;
     let (Some(layers), Some(w), Some(h)) = (root["layers"].as_array(), root["w"].as_f64(), root["h"].as_f64()) else {
@@ -1696,7 +1744,10 @@ pub fn lottie(data: &[u8], name: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>) -
         deep: 0,
         remapped: (100_000, 50_000),
         tracks: Vec::new(),
+        wanted,
+        found: BTreeSet::new(),
         slots: Default::default(),
+        slot_from: Default::default(),
         font_files: Default::default(),
         images: Vec::new(),
         notes: BTreeSet::new(),

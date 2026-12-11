@@ -8,7 +8,19 @@ use std::collections::BTreeSet;
 
 /// `machine`, called `called`, into `artboard`: the one `lottie::lottie` made of `lottie`,
 /// the animation of the archive whose id is `id`. What of it is not taken goes to `notes`.
-pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machine: &J, theming: Option<&Theming>, notes: &mut BTreeSet<&'static str>) {
+/// `renamed`: the inputs of the machines before it made their own (by name and kind), which
+/// this one's of that name and kind are.
+#[allow(clippy::too_many_arguments)]
+pub fn state_machine(
+    artboard: &mut J,
+    lottie: &J,
+    id: &str,
+    called: &str,
+    machine: &J,
+    theming: Option<&Theming>,
+    renamed: &mut std::collections::HashMap<(String, &'static str), String>,
+    notes: &mut BTreeSet<&'static str>,
+) {
     // (The timeline the importer made is the Animation named as the artboard is.)
     let timeline_name = artboard["name"].clone();
     let Some(children) = artboard["children"].as_array_mut() else { return };
@@ -64,11 +76,18 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
             notes.insert("a state machine's inputs whose names have a `/` (it is a `-`)");
         }
         let mut zuri_name = name.replace('/', "-");
-        let clash = |n: &str| others.contains(n) || shared.iter().any(|(s, k)| s == n && k != kind) || has.values().any(|h| h.0 == n);
+        // (A name another machine's input was made into is that input's, not this one's.)
+        let clash = |n: &str| {
+            others.contains(n) || shared.iter().any(|(s, k)| s == n && k != kind) || has.values().any(|h| h.0 == n) || renamed.values().any(|r| r == n)
+        };
         if clash(&zuri_name) {
             notes.insert("a state machine's inputs of a name the animation's view model has (made their own: `-2`)");
             // (Another machine's input made its own the same way, of the same kind, is this one.)
-            zuri_name = free(zuri_name, clash);
+            zuri_name = match renamed.get(&(name.to_string(), kind)) {
+                Some(before) => before.clone(),
+                None => free(zuri_name, |n| clash(n) || shared.iter().any(|(s, _)| s == n)),
+            };
+            renamed.insert((name.to_string(), kind), zuri_name.clone());
         }
         let mut p = json!({ "type": "Property", "name": zuri_name, "valueType": kind });
         if !value.is_null() {
@@ -215,10 +234,16 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
                 continue;
             }
         };
-        if i["layerName"].is_string() {
-            notes.insert("pointer interactions on one layer (they are on the whole animation)");
+        // (On a layer by its name: the Node the importer put about it; or else on the whole.)
+        let mut listener = json!({ "type": "Listener", "event": event, "children": act(&i["actions"], &has, theming, &mut events, notes) });
+        if let Some(layer) = i["layerName"].as_str() {
+            if has_node(children, layer) {
+                listener["target"] = json!(layer);
+            } else {
+                notes.insert("pointer interactions on a layer the animation does not have (they are on the whole animation)");
+            }
         }
-        listeners.push(json!({ "type": "Listener", "event": event, "children": act(&i["actions"], &has, theming, &mut events, notes) }));
+        listeners.push(listener);
     }
 
     let name = free(machine["name"].as_str().unwrap_or(called).to_string(), |n| taken(children, "StateMachine", n));
@@ -244,6 +269,11 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
 /// A machine's inputs by their dotLottie names: the Property's name, its kind, its value at
 /// the start.
 type Inputs = std::collections::HashMap<String, (String, &'static str, J)>;
+
+/// Whether a Node of that `name` is among `nodes` or in them.
+fn has_node(nodes: &[J], name: &str) -> bool {
+    nodes.iter().any(|n| n["type"] == "Node" && n["name"] == name || n["children"].as_array().is_some_and(|c| has_node(c, name)))
+}
 
 /// Whether `children` has a `kind` of that `name`.
 fn taken(children: &[J], kind: &str, name: &str) -> bool {

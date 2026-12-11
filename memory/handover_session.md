@@ -5,6 +5,36 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 09:30:08 - Session 5 (continued): dotLottie pointer interactions on a layer
+
+**Done.** A `layerName` on a pointer interaction listens on that layer: `lib.rs: dot_lottie` reads
+its machines first and gives the names they listen on to `lottie::lottie` (a `wanted` set; the
+other callers give none); `layer()` puts a Node of the name about the first layer drawn of it (not
+a matte: they are made first, and a copy of a layer as its matte keeps its name) and `scope()`
+about a shape group of it (ThorVG finds a target by any paint's name); a second of the name is
+said. One that comes and goes has `solo` keyed on that Node (between an empty Node and it), as
+Zuri's pointer goes by what is drawn (`hit_node`: `drawn_children`), not by opacity. The names
+the importer makes itself (`<hint> <n>`) skip the wanted ones. `dotlottie.rs: state_machine` sets
+the Listener's `target` where a Node of the name is (`has_node`), else said. Also: inputs renamed
+for a clash are kept by name and kind across machines (`renamed`), and a machine's own input of a
+name another was renamed to is its own (`paint-2-2`); slots whose Properties' names meet (`bg 0`
+a color, `bg`'s first stop) leave the second unbound, said (`slot_from`).
+
+**Verified.** The state machine test: a click elsewhere, or on the matte copy at (180, 180), does
+nothing; on the square, `go`; `deep` in a precomposition (its own box) the target; `late` keyed by
+`solo`; `knob` a group; `square 2` (the name the square's Node would have) no target. The theme
+test: `paint-2` once, `paint-2-2`; `shade 0` and `rim 0` said, `rim` not bound. Mutations, each
+failed: a matte claiming the name; names not reserved; no `solo`; groups not named; a real
+`paint-2` merged; stop names meeting; only top-level Nodes found; no named Node; no target. All
+zuri-import tests. `verify.sh`.
+
+**Reviews.** Ponytail: `lottie_listened` folded into `lottie` (a `wanted` parameter), the set
+borrowed, `Vec<_>`: done. Code review (6 important): the matte copy taking the name; generated
+names meeting a wanted one; a renamed input merging with a real one of that name; slot Property
+names meeting; a layer out of its time still hit (now by `solo`); groups by name: all fixed.
+
+---
+
 ## 2026-12-11 08:47:02 - Session 5 (continued): dotLottie themes of gradients (stage 2b)
 
 **Done.** `lottie.rs: gradient`: a gradient whose stops name a slot (`g.k.sid`) is the slot's (its

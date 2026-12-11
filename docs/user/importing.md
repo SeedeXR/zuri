@@ -160,12 +160,16 @@ Its **state machines** (`s/`, as 2.0 has them) are state machines of the first a
   its `duration` by its easing. Guards are Conditions (an event's trigger, or an input
   compared with a value or with another input, `$name`).
 - Interactions: a click and the pointer's down, up, enter, exit and move are Listeners on the
-  whole artboard; a state's end (`OnComplete`, of one that plays once) and each of its laps
+  whole artboard, or on a layer by its `layerName` (the importer puts a Node of that name about
+  the first layer drawn of it, not a matte, in a precomposition too, or about a shape group of
+  it; a second of the name is said); one that comes and goes is there to the pointer only
+  while it is (its `solo` keyed, as the pointer goes by what is drawn, not by its opacity); a state's end (`OnComplete`, of one that plays once) and each of its laps
   (`OnLoopComplete`) an Event its Animation's last frame reports, that a Listener hears.
 - Actions: fire, set, toggle, add (`Increment`, `Decrement`), `Reset`; `OpenUrl` an Event with
   its `url`, `FireCustomEvent` an Event of its name, `SetTheme` the `theme` Property. A state's entry and exit actions are on
   each Transition into it and out of it.
-- Said, and left: a pointer interaction on one layer (it is on the whole artboard), actions
+- Said, and left: a pointer interaction on a layer the animation does not have (it is on the
+  whole artboard), actions
   that set the frame or the progress (or a theme the archive does not have), an action's
   value of another input, the
   count of a state's loops, a bounce once, the end or the laps of a state that bounces or

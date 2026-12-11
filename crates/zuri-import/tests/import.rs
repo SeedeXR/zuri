@@ -4704,18 +4704,27 @@ fn a_dot_lottie_state_machine_plays_its_states() {
     use zuri_core::Pointer;
     // Two segments of a timeline of 60 frames (a square that goes from x 50 to 150 on it):
     // `idle` (0 to 20, looped) and `Go` (20 to 60, once); a click anywhere fires `tap`, which
-    // goes to `go`; its end fires `done`, which goes back.
-    let mut square = layer([50.0, 100.0], json!([rect([0.0, 0.0], 20.0), fill(RED)]));
+    // goes to `go`; its end fires `done`, which goes back. A click on the square layer, by its
+    // name: one elsewhere does nothing.
+    let mut square = with(layer([50.0, 100.0], json!([rect([0.0, 0.0], 20.0), fill(RED)])), "nm", json!("square"));
     square["ks"]["p"] = keyed((0.0, json!([50, 100])), (60.0, json!([150, 100])), None);
-    let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "layers": [square],
-        "markers": [{ "cm": "idle", "tm": 0, "dr": 20 }, { "cm": "Go", "tm": 20, "dr": 40 }] });
+    // (And a layer `deep` in a precomposition (in a box of its own: not as wide), out of the way
+    // at (180, 10).)
+    let deep = with(layer([180.0, 10.0], json!([rect([0.0, 0.0], 4.0), fill(BLUE)])), "nm", json!("deep"));
+    let inner = json!({ "ty": 0, "refId": "inner", "w": 199, "h": 200, "ip": 0, "op": 60, "st": 0, "ks": ks([0.0, 0.0]) });
+    // (A matte that is a copy of it, of its name, away at (180, 180) over a layer it cuts: the
+    // square drawn is the one listened on.)
+    let copy = with(with(layer([180.0, 180.0], json!([rect([0.0, 0.0], 10.0), fill(RED)])), "nm", json!("square")), "td", json!(1));
+    let cut = with(layer([180.0, 180.0], json!([rect([0.0, 0.0], 10.0), fill(BLUE)])), "tt", json!(1));
+    let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "layers": [copy, cut, square, inner],
+        "assets": [{ "id": "inner", "layers": [deep] }], "markers": [{ "cm": "idle", "tm": 0, "dr": 20 }, { "cm": "Go", "tm": 20, "dr": 40 }] });
     let machine = json!({ "initial": "idle", "inputs": [{ "type": "Event", "name": "tap" }, { "type": "Event", "name": "done" }],
         "states": [
             { "name": "idle", "type": "PlaybackState", "animation": "main", "segment": "idle", "loop": true, "autoplay": true,
               "transitions": [{ "type": "Transition", "toState": "go", "guards": [{ "type": "Event", "inputName": "tap" }] }] },
             { "name": "go", "type": "PlaybackState", "animation": "main", "segment": "Go", "autoplay": true,
               "transitions": [{ "type": "Transition", "toState": "idle", "guards": [{ "type": "Event", "inputName": "done" }] }] }],
-        "interactions": [{ "type": "Click", "actions": [{ "type": "Fire", "inputName": "tap" }] },
+        "interactions": [{ "type": "Click", "layerName": "square", "actions": [{ "type": "Fire", "inputName": "tap" }] },
             { "type": "OnComplete", "stateName": "go", "actions": [{ "type": "Fire", "inputName": "done" }] }] });
     let manifest = br#"{ "version": "2", "animations": [{ "id": "main" }], "stateMachines": [{ "id": "machine" }] }"#;
     let archive = zip(&[
@@ -4738,11 +4747,14 @@ fn a_dot_lottie_state_machine_plays_its_states() {
     // It starts in `idle`, at the start of the timeline: the square's left edge at 40.
     assert_eq!((inst.states(), x(&mut inst)), (vec![state("idle")], 40));
     // A click: `go`, from frame 20 (its left edge a third of the way on, at 73).
-    // (A press alone is no click.)
+    // (A click elsewhere is not on the square; a press alone is no click.)
     inst.pointer(Pointer::Down, 10.0, 10.0);
+    inst.pointer(Pointer::Up, 10.0, 10.0);
+    inst.advance(0.0);
+    inst.pointer(Pointer::Down, 50.0, 100.0);
     inst.advance(0.0);
     assert_eq!(inst.states(), [state("idle")]);
-    inst.pointer(Pointer::Up, 10.0, 10.0);
+    inst.pointer(Pointer::Up, 50.0, 100.0);
     inst.advance(0.0);
     inst.advance(0.0);
     assert_eq!((inst.states(), x(&mut inst)), (vec![state("go")], 73));
@@ -4767,7 +4779,19 @@ fn a_dot_lottie_state_machine_plays_its_states() {
             { "name": "everywhere", "type": "GlobalState",
               "transitions": [{ "type": "Transition", "toState": "a", "guards": [{ "type": "Boolean", "inputName": "on", "conditionType": "Equal", "compareTo": false }] }] }],
         "interactions": [{ "type": "PointerDown", "layerName": "square", "actions": [{ "type": "SetBoolean", "inputName": "on", "value": false }] },
-            { "type": "PointerUp", "actions": [{ "type": "SetFrame", "value": 3 }] }] });
+            { "type": "PointerUp", "actions": [{ "type": "SetFrame", "value": 3 }] },
+            { "type": "PointerExit", "layerName": "nowhere", "actions": [] },
+            { "type": "PointerEnter", "layerName": "deep", "actions": [] },
+            { "type": "PointerEnter", "layerName": "square 2", "actions": [] },
+            { "type": "PointerDown", "layerName": "late", "actions": [] },
+            { "type": "Click", "layerName": "knob", "actions": [] }] });
+    // (Listened on as well: a layer `late` that comes at frame 30, which the pointer finds only
+    // while it is there (`solo` keyed, not its opacity); a group `knob`; `square 2`, the name the
+    // importer would give the square's Node of its own, is no layer's (it gives another).)
+    let mut lottie = lottie.clone();
+    let late = with(with(layer([150.0, 150.0], json!([rect([0.0, 0.0], 10.0), fill(RED)])), "nm", json!("late")), "ip", json!(30));
+    let knob = layer([150.0, 30.0], json!([{ "ty": "gr", "nm": "knob", "it": [rect([0.0, 0.0], 10.0), fill(RED), with(ks([0.0, 0.0]), "ty", json!("tr"))] }]));
+    lottie["layers"].as_array_mut().unwrap().extend([late, knob]);
     let archive = zip(&[
         ("manifest.json", manifest, false),
         ("a/main.json", lottie.to_string().as_bytes(), true),
@@ -4779,7 +4803,7 @@ fn a_dot_lottie_state_machine_plays_its_states() {
         [
             "a state machine's actions that set the frame or the progress",
             "a state's exit actions where a global state's way leaves it",
-            "pointer interactions on one layer (they are on the whole animation)"
+            "pointer interactions on a layer the animation does not have (they are on the whole animation)"
         ]
     );
     let doc: Value = serde_json::from_str(&source).unwrap();
@@ -4797,6 +4821,15 @@ fn a_dot_lottie_state_machine_plays_its_states() {
     assert_eq!((&states[2]["speed"], &states[3]["kind"]), (&json!(2.0), &json!("any")));
     assert_eq!(states[3]["children"][0]["children"][0], json!({ "type": "Condition", "input": "on", "op": "eq", "value": 0 }));
     assert_eq!(machine["children"][1]["children"][0], json!({ "type": "Action", "input": "on", "action": "set", "value": 0 }));
+    assert_eq!(
+        (&machine["children"][1]["target"], &machine["children"][3]["target"], &machine["children"][4]["target"]),
+        (&json!("square"), &Value::Null, &json!("deep")),
+        "on the square; `nowhere` on the whole; `deep` in its precomposition"
+    );
+    let targets: Vec<&Value> = (5..8).map(|n| &machine["children"][n]["target"]).collect();
+    assert_eq!(targets, [&Value::Null, &json!("late"), &json!("knob")], "no `square 2`; `late`; `knob`");
+    let compact = doc.to_string();
+    assert!(compact.contains(r#""property":"solo","target":"late""#), "`late` comes and goes by its `solo`");
     zuri_import::build(&source, &assets()).unwrap();
 
     // What names what it does not have is left out, said, and what is left builds: a way to a
@@ -4893,10 +4926,15 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
     let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200,
         "slots": { "paint": { "p": { "a": 0, "k": [1, 0, 0] } }, "edge": { "p": { "a": 0, "k": [1, 0, 0] } },
             "shade": { "p": { "k": { "a": 0, "k": [0, 1, 0, 0, 1, 1, 0, 0] }, "p": 2 } },
-            "glow": { "p": { "a": 0, "k": [1, 0, 0, 1, 0, 1, 0, 0] } } },
-        "layers": [layer([100.0, 100.0], json!([rect([0.0, 0.0], 40.0), paint])), layer([30.0, 30.0], json!([rect([0.0, 0.0], 20.0), edge])),
+            "glow": { "p": { "a": 0, "k": [1, 0, 0, 1, 0, 1, 0, 0] } }, "shade 0": { "p": { "a": 0, "k": [0, 1, 0] } },
+            "rim": { "p": { "k": { "a": 0, "k": [0, 1, 0, 0, 1, 1, 0, 0] }, "p": 2 } }, "rim 0": { "p": { "a": 0, "k": [0, 0, 1] } } },
+        "layers": [layer([10.0, 190.0], json!([rect([0.0, 0.0], 2.0), { "ty": "fl", "c": { "a": 0, "k": GREEN, "sid": "rim 0" }, "o": v(100) }])),
+            layer([100.0, 100.0], json!([rect([0.0, 0.0], 40.0), paint])), layer([30.0, 30.0], json!([rect([0.0, 0.0], 20.0), edge])),
             layer([170.0, 170.0], json!([rect([0.0, 0.0], 20.0), shade])), layer([170.0, 30.0], json!([rect([0.0, 0.0], 20.0), glow])),
-            layer([30.0, 170.0], json!([rect([0.0, 0.0], 20.0), { "ty": "fl", "c": { "a": 0, "k": GREEN, "sid": "ghost" }, "o": v(100) }]))] });
+            layer([30.0, 170.0], json!([rect([0.0, 0.0], 20.0), { "ty": "fl", "c": { "a": 0, "k": GREEN, "sid": "ghost" }, "o": v(100) }])),
+            layer([100.0, 190.0], json!([rect([0.0, 0.0], 4.0), { "ty": "fl", "c": { "a": 0, "k": GREEN, "sid": "shade 0" }, "o": v(100) }])),
+            layer([190.0, 190.0], json!([rect([0.0, 0.0], 2.0), { "ty": "gf", "o": v(100), "s": v([-1, 0]), "e": v([1, 0]), "t": 1,
+                "g": { "p": 2, "k": { "a": 0, "k": [0, 0, 1, 0, 1, 0, 1, 0], "sid": "rim" } } }]))] });
     let theme = |c: [f64; 3], edged: bool| {
         let mut rules = vec![
             json!({ "id": "paint", "type": "Color", "value": c }),
@@ -4914,11 +4952,14 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
     let machine = json!({ "initial": "s", "inputs": [{ "type": "Boolean", "name": "paint", "value": true }],
         "states": [{ "name": "s", "type": "PlaybackState", "animation": "main", "loop": true, "transitions": [] }],
         "interactions": [{ "type": "Click", "actions": [{ "type": "SetTheme", "value": "blue" }, { "type": "SetTheme", "value": "none" }] }] });
-    // (A second machine with an input `paint` too: the same `paint-2`.)
+    // (A second machine with an input `paint` too: the same `paint-2`; a third whose own input is
+    // `paint-2`: its own, `paint-2-2`.)
     let second = json!({ "initial": "t", "inputs": [{ "type": "Boolean", "name": "paint" }],
         "states": [{ "name": "t", "type": "PlaybackState", "animation": "main", "transitions": [] }] });
+    let third = json!({ "initial": "u", "inputs": [{ "type": "Boolean", "name": "paint-2" }],
+        "states": [{ "name": "u", "type": "PlaybackState", "animation": "main", "transitions": [] }] });
     let manifest = br#"{ "version": "2", "animations": [{ "id": "main" }], "themes": [{ "id": "blue" }, { "id": "green" }],
-        "stateMachines": [{ "id": "m" }, { "id": "n" }] }"#;
+        "stateMachines": [{ "id": "m" }, { "id": "n" }, { "id": "o" }] }"#;
     let archive = zip(&[
         ("manifest.json", manifest, false),
         ("a/main.json", lottie.to_string().as_bytes(), false),
@@ -4927,12 +4968,14 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
         ("t/unlisted.json", b"{}", false),
         ("s/m.json", machine.to_string().as_bytes(), false),
         ("s/n.json", second.to_string().as_bytes(), false),
+        ("s/o.json", third.to_string().as_bytes(), false),
     ]);
     let (source, notes) = import_bytes("themed.lottie", &archive).unwrap();
     assert_eq!(
         notes,
         [
             "a property of a slot the file does not have (it is its own)",
+            "slots whose Properties' names meet (one of them is not a Property)",
             "a state machine's actions that set a theme the archive does not have",
             "a state machine's inputs of a name the animation's view model has (made their own: `-2`)",
             "a theme's gradients of another number of stops than their slot's, keyed, or written as expressions",
@@ -4941,6 +4984,10 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
         ]
     );
     assert!(source.contains(r#""name": "paint-2""#) && !source.contains(r#""name": "paint-3""#), "the input made its own, once");
+    assert!(source.contains(r#""name": "paint-2-2""#), "another's own `paint-2` its own");
+    // (Slots whose Properties' names meet, either way round: `shade` before `shade 0`, `rim 0`
+    // before `rim`: the second not bound.)
+    assert!(!source.contains(r#""name": "rim 0 at""#), "`rim`'s stops not bound");
     let file = File::load(&zuri_import::build(&source, &assets()).unwrap()).unwrap();
     let mut inst = Instance::new(&file, 0).unwrap();
     inst.autoplay();

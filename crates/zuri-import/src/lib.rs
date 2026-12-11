@@ -65,7 +65,7 @@ pub fn import_with(path: &Path, options: Options) -> Result<(String, Vec<String>
                 let within = Path::new(named).components().all(|part| matches!(part, std::path::Component::Normal(_)));
                 dir.filter(|_| within).and_then(|dir| std::fs::read(dir.join(named)).ok())
             };
-            let (doc, notes) = if ext == "lottie" { dot_lottie(&bytes, &name)? } else { lottie::lottie(&bytes, &name, &beside)? };
+            let (doc, notes) = if ext == "lottie" { dot_lottie(&bytes, &name)? } else { lottie::lottie(&bytes, &name, &beside, &Default::default())? };
             return Ok((serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n", notes));
         }
         "riv" => {
@@ -150,9 +150,19 @@ fn dot_lottie(bytes: &[u8], name: &str) -> Result<(serde_json::Value, Vec<String
         let read = || ["i/", "images/", "f/"].iter().fold(zip.read(named), |found, folder| found.or_else(|| zip.read(&format!("{folder}{last}"))));
         unpacked.borrow_mut().entry(named.to_string()).or_insert_with(read).clone()
     };
-    let (mut doc, mut notes) = lottie::lottie(&animation, name, &file)?;
-    // Its state machines, into the artboard of the animation (as the importer read it).
+    // (The layers its state machines listen on, by name: each a Node of its name.)
+    let json = |path: String| {
+        zip.read(&path).and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes)).ok())
+    };
     let machines: Vec<&str> = manifest["stateMachines"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str()).collect();
+    let read_machines: Vec<_> = machines.iter().map(|m| (*m, json(format!("s/{m}.json")))).collect();
+    let listened: std::collections::BTreeSet<String> = read_machines
+        .iter()
+        .filter_map(|(_, m)| m.as_ref())
+        .flat_map(|m| m["interactions"].as_array().into_iter().flatten().filter_map(|i| i["layerName"].as_str().map(String::from)))
+        .collect();
+    let (mut doc, mut notes) = lottie::lottie(&animation, name, &file, &listened)?;
+    // Its state machines, into the artboard of the animation (as the importer read it).
     let lottie: serde_json::Value = serde_json::from_slice(animation.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&animation)).unwrap_or_default();
     let mut said = std::collections::BTreeSet::new();
     // (One the manifest does not list, or in the `states/` that writers before 2.0 are said to
@@ -163,9 +173,6 @@ fn dot_lottie(bytes: &[u8], name: &str) -> Result<(serde_json::Value, Vec<String
     {
         said.insert("state machines of the archive that its manifest does not list");
     }
-    let json = |path: String| {
-        zip.read(&path).and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes)).ok())
-    };
     // Its themes (`t/`, those its manifest lists), as values of its slots a state machine sets.
     let listed_themes: Vec<&str> = manifest["themes"].as_array().into_iter().flatten().filter_map(|t| t["id"].as_str()).collect();
     if zip
@@ -183,9 +190,10 @@ fn dot_lottie(bytes: &[u8], name: &str) -> Result<(serde_json::Value, Vec<String
     }
     let has_themes = !themes.is_empty();
     let theming = if themes.is_empty() { None } else { first_artboard(&mut doc).and_then(|a| dotlottie::themes(a, id, &themes, &mut said)) };
-    for m in machines.iter().copied() {
-        match (json(format!("s/{m}.json")), first_artboard(&mut doc)) {
-            (Some(machine), Some(artboard)) => dotlottie::state_machine(artboard, &lottie, id, m, &machine, theming.as_ref(), &mut said),
+    let mut renamed = std::collections::HashMap::new();
+    for (m, machine) in read_machines {
+        match (machine, first_artboard(&mut doc)) {
+            (Some(machine), Some(artboard)) => dotlottie::state_machine(artboard, &lottie, id, m, &machine, theming.as_ref(), &mut renamed, &mut said),
             _ => drop(said.insert("a state machine the archive lists and does not have (or that is not JSON)")),
         }
     }
@@ -210,7 +218,9 @@ fn dot_lottie(bytes: &[u8], name: &str) -> Result<(serde_json::Value, Vec<String
     // taken is `{id}-{name}`, and its Images say so.
     let mut seen = std::collections::HashSet::from([id]);
     for other in listed.iter().copied().filter(|other| seen.insert(*other)) {
-        let made = read(other).ok_or_else(|| "it is not there".to_string()).and_then(|bytes| lottie::lottie(&bytes, other, &file).map_err(|e| e.0));
+        let made = read(other)
+            .ok_or_else(|| "it is not there".to_string())
+            .and_then(|bytes| lottie::lottie(&bytes, other, &file, &Default::default()).map_err(|e| e.0));
         let (more, said) = match made {
             Ok(made) => made,
             Err(why) => {
