@@ -639,7 +639,7 @@ fn a_lottie_animation_comes_in_with_its_layers_and_keys() {
             "a precomposition that the file does not have, or one more than 16 deep",
             "a solid's color that is not written #rrggbb (it is black)",
             "an image that the file does not have",
-            "track mattes other than the alpha of a solid or of one filled shape (or its brightness, of one still color), and what is outside one with masks (what they cut is drawn whole)"
+            "track mattes other than the alpha of a solid or of filled shapes (or their brightness, of still colors as bright), and what is outside one with masks (what they cut is drawn whole)"
         ]
     );
     let dir = std::env::temp_dir().join("zuri-import-test");
@@ -4874,6 +4874,29 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     assert_eq!(alpha(grouped(v(100), json!({ "ty": "fl", "c": keyed((0.0, json!(GREEN)), (30.0, json!([0, 0, 1])), None), "o": v(50) })), 1), (128, 0, 0));
     assert_eq!(alpha(grouped(v(100), json!({ "ty": "fl", "c": v(GREEN), "o": blink() })), 1), (255, 0, 1));
     assert_eq!(alpha(grouped(blink(), fill(GREEN)), 1), (255, 0, 1));
+    // A matte of several filled shapes cuts by all of them as one: squares at (100, 60) and
+    // (30, 60). By brightness where they are as bright; and of several, one not opaque cuts as
+    // if it were, and one with no fill is not taken, each said.
+    let pair = |paint: Value| {
+        let square = |at: [f64; 2], paint: Value| json!({ "ty": "gr", "it": [rect(at, 20.0), paint, with(ks([0.0, 0.0]), "ty", json!("tr"))] });
+        layer([0.0, 0.0], json!([square([100.0, 60.0], fill(GREEN)), square([30.0, 60.0], paint)]))
+    };
+    let green = (0.7152f64 * 255.0).round() as u8;
+    assert_eq!(alpha(pair(fill(GREEN)), 1), (255, 255, 0));
+    assert_eq!(alpha(pair(fill(GREEN)), 2), (0, 0, 0));
+    assert_eq!(alpha(pair(fill(GREEN)), 3), (green, green, 0));
+    assert_eq!(alpha(pair(fill([0.0, 0.0, 1.0])), 3), (255, 255, 1));
+    assert_eq!(alpha(pair(json!({ "ty": "fl", "c": v(GREEN), "o": v(50) })), 1), (255, 255, 1));
+    let edged = with(with(pair(json!({ "ty": "st", "c": v(GREEN), "o": v(100), "w": v(4) })), "td", json!(1)), "ind", json!(7));
+    let (source, notes) = imported("matte.json", json!([]), json!([with(whole(1), "tp", json!(7)), edged]));
+    assert_eq!((pixel(&render(&source, 200, 200, 0.0), 200, 160, 150)[3], notes.len()), (255, 1), "drawn whole: a stroke alone is not taken");
+    assert_eq!(alpha(pair(with(fill(GREEN), "r", json!(2))), 1), (255, 255, 1), "one of several even-odd cuts by the usual rule, said");
+    // (Two even-odd squares that overlap, (95, 60) to (105, 60): the overlap is in the matte, as
+    // each is filled by its own rule.)
+    let odd = |at: [f64; 2]| json!({ "ty": "gr", "it": [rect(at, 20.0), with(fill(GREEN), "r", json!(2)), with(ks([0.0, 0.0]), "ty", json!("tr"))] });
+    let overlap = with(with(layer([0.0, 0.0], json!([odd([95.0, 60.0]), odd([105.0, 60.0])])), "td", json!(1)), "ind", json!(7));
+    let (source, notes) = imported("matte.json", json!([]), json!([with(whole(1), "tp", json!(7)), overlap]));
+    assert_eq!((pixel(&render(&source, 200, 200, 0.0), 200, 100, 60)[3], notes.len()), (255, 1));
     // (A white solid is a matte by brightness too, whole.)
     assert_eq!(matted(json!([with(solid("#ffffff", json!([mask("a", small.clone())])), "td", json!(1)), whole(3)])).1, 0);
     // (Outside two bars that cross, filled the usual way, is outside both: not the middle

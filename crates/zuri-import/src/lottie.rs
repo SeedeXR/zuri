@@ -401,29 +401,20 @@ fn clip((source, evenodd): &(String, bool), invert: bool) -> J {
     J::Object(clip)
 }
 
-/// The Shapes among `nodes` that have a Fill or a Stroke.
-fn painted<'a>(nodes: &'a mut [J], out: &mut Vec<&'a mut Obj>) {
+/// Each Shape among `nodes` that has a Fill or a Stroke, with the opacity of the Nodes about
+/// it as written (times `opacity`); the names of those Nodes go to `names`.
+fn painted<'a>(nodes: &'a [J], opacity: f64, names: &mut Vec<String>, out: &mut Vec<(&'a J, f64)>) {
     for node in nodes {
-        let paints = node["children"].as_array().is_some_and(|c| c.iter().any(|c| matches!(c["type"].as_str(), Some("Fill" | "Stroke"))));
-        if node["type"] == "Shape" && paints {
-            out.extend(node.as_object_mut());
-        } else if let Some(children) = node.get_mut("children").and_then(J::as_array_mut) {
-            painted(children, out);
+        if node["type"] == "Shape" && draws(std::slice::from_ref(node)) > 0 {
+            out.push((node, opacity));
+        } else if let Some(children) = node["children"].as_array() {
+            let before = out.len();
+            painted(children, opacity * node["opacity"].as_f64().unwrap_or(1.0), names, out);
+            if out.len() > before {
+                names.extend(node["name"].as_str().map(String::from));
+            }
         }
     }
-}
-
-/// Of the one Shape among `nodes` that has a paint: the opacity of the Nodes about it, as
-/// written; their names go to `names`.
-fn around(nodes: &[J], names: &mut Vec<String>) -> Option<f64> {
-    nodes.iter().find_map(|node| {
-        if node["type"] == "Shape" && draws(std::slice::from_ref(node)) > 0 {
-            return Some(1.0);
-        }
-        let inside = around(node["children"].as_array()?, names)?;
-        names.extend(node["name"].as_str().map(String::from));
-        Some(inside * node["opacity"].as_f64().unwrap_or(1.0))
-    })
 }
 
 /// How many things nodes draw: each paint of each Shape, and each Image.
@@ -446,7 +437,7 @@ fn still(ks: &J) -> bool {
     unmoved && fixed(&ks["s"], 100.0) && fixed(if ks["r"].is_null() { &ks["rz"] } else { &ks["r"] }, 0.0)
 }
 
-const MATTES: &str = "track mattes other than the alpha of a solid or of one filled shape (or its brightness, of one still color), and what is outside one with masks (what they cut is drawn whole)";
+const MATTES: &str = "track mattes other than the alpha of a solid or of filled shapes (or their brightness, of still colors as bright), and what is outside one with masks (what they cut is drawn whole)";
 
 struct Lottie<'a> {
     assets: &'a [J],
@@ -1207,50 +1198,69 @@ impl Lottie<'_> {
                 self.notes.insert(note);
             }
         }
-        let (mut content, mut cuts) = self.masks(layer, time, content);
-        // A matte is not drawn: it is there as the outline of what it would draw, which
-        // has to be one Shape with a Fill (by that Fill's rule).
-        let mut outline = None;
-        if matte {
-            let mut names = Vec::new();
-            let groups = around(&content, &mut names).unwrap_or(1.0);
-            let mut shapes = Vec::new();
-            painted(&mut content, &mut shapes);
-            let fill = |shape: &Obj| shape["children"].as_array().and_then(|c| c.iter().find(|c| c["type"] == "Fill")).cloned();
-            let Some((shape, fill)) = shapes.pop().filter(|_| shapes.is_empty()).and_then(|shape| fill(shape).map(|fill| (shape, fill))) else {
+        // A matte is not drawn: it is there as the outline of what it would draw, as one, which
+        // has to be Shapes each with a Fill: a Node about them (inside its masks), at no opacity.
+        let mut whole = None;
+        let content = if matte {
+            let (mut shapes, mut names) = (Vec::new(), Vec::new());
+            painted(&content, 1.0, &mut names, &mut shapes);
+            let fills: Option<Vec<(&J, f64)>> =
+                shapes.iter().map(|&(shape, groups)| Some((shape["children"].as_array()?.iter().find(|c| c["type"] == "Fill")?, groups))).collect();
+            let Some(fills) = fills.filter(|fills| !fills.is_empty()) else {
                 self.tracks.truncate(mark);
                 self.notes.insert(MATTES);
                 return None;
             };
-            if shape["children"].as_array().is_some_and(|c| c.iter().any(|c| c["type"] == "Stroke")) {
+            if shapes.iter().any(|(shape, _)| shape["children"].as_array().is_some_and(|c| c.iter().any(|c| c["type"] == "Stroke"))) {
                 self.notes.insert("a matte's stroke (it cuts by its fill alone)");
             }
-            shape.insert("opacity".into(), json!(0));
-            cuts.insert(0, (self.name(shape, "matte"), fill["fillRule"] == "evenodd"));
-            // (How bright it is, where its color is still: a Fill is named where its color or
-            // opacity is keyed, and a gradient's has no color. Rec. 709's weights on the color as
-            // written: SVG's luminanceToAlpha, by which lottie-web draws a matte by brightness.)
-            let argb = fill["color"].as_str().and_then(zuri_core::json::parse_color);
+            // (By the even-odd rule where it is one shape so filled: of several, the rule would
+            // be of all their outlines as one, where each is filled by its own in Lottie.)
+            let evenodd = fills.iter().map(|(fill, _)| fill["fillRule"] == "evenodd");
+            if fills.len() > 1 && evenodd.clone().any(|odd| odd) {
+                self.notes.insert("a matte of several shapes, one filled by the even-odd rule (it cuts by the usual one)");
+            }
+            let evenodd = fills.len() == 1 && evenodd.into_iter().all(|odd| odd);
+            // (How bright it is, where its colors are still and as bright: a Fill is named where its
+            // color or opacity is keyed, and a gradient's has no color. Rec. 709's weights on the
+            // color as written: SVG's luminanceToAlpha, by which lottie-web draws a matte by brightness.)
+            let argb = |fill: &J| fill["color"].as_str().and_then(zuri_core::json::parse_color);
             let channel = |argb: u32, shift: u32| f64::from(argb >> shift & 255) / 255.0;
-            let lit = argb.filter(|_| fill.get("name").is_none()).map(|c| 0.2126 * channel(c, 16) + 0.7152 * channel(c, 8) + 0.0722 * channel(c, 0));
+            let luma =
+                |fill: &J| argb(fill).filter(|_| fill.get("name").is_none()).map(|c| 0.2126 * channel(c, 16) + 0.7152 * channel(c, 8) + 0.0722 * channel(c, 0));
+            let lit = fills.iter().map(|(fill, _)| luma(fill)).reduce(|a, b| a.filter(|_| a == b)).flatten();
             // (How opaque: its layer's opacity times its groups' and its Fill's; where any of them
-            // is keyed, or the Fill's alpha with its color, it is taken as whole, which is said.)
-            names.extend(fill["name"].as_str().map(String::from));
+            // is keyed, or a Fill's alpha with its color, it is taken as whole, which is said; and of
+            // several shapes, each as if whole where one is not, as where they overlap it adds up.)
+            names.extend(fills.iter().filter_map(|(fill, _)| fill["name"].as_str().map(String::from)));
             let alpha = |c: &J| c.as_str().and_then(zuri_core::json::parse_color).map(|c| c >> 24);
             let fades = |track: &J| match (track["property"].as_str(), track["children"].as_array()) {
                 (Some("opacity"), _) => true,
                 (Some("color"), Some(keys)) => keys.iter().any(|k| alpha(&k["colorValue"]) != alpha(&keys[0]["colorValue"])),
                 _ => false,
             };
+            let each: Vec<f64> = fills.iter().map(|(fill, groups)| groups * argb(fill).map_or(1.0, |c| channel(c, 24))).collect();
             let fade = &layer["ks"]["o"];
+            let own = nums(&fade["k"]).first().map_or(1.0, |o| o.clamp(0.0, 100.0) / 100.0);
             let opacity = if !frames(fade).is_empty() || self.tracks[mark..].iter().any(|t| names.iter().any(|n| t["target"] == *n) && fades(t)) {
                 self.notes.insert("a matte's keyed opacity (it cuts as if whole)");
                 1.0
+            } else if each.len() > 1 && each.iter().any(|o| *o < 0.999) {
+                self.notes.insert("a matte of several shapes not all opaque (it cuts as if they were)");
+                own
             } else {
-                nums(&fade["k"]).first().map_or(1.0, |o| o.clamp(0.0, 100.0) / 100.0) * groups * argb.map_or(1.0, |c| channel(c, 24))
+                own * each[0]
             };
-            outline = Some((cuts, lit, opacity, turns.clone()));
-        }
+            let mut node = obj("Node");
+            whole = Some((self.name(&mut node, "matte"), evenodd, lit, opacity));
+            node.insert("opacity".into(), json!(0));
+            node.insert("children".into(), J::Array(content));
+            vec![J::Object(node)]
+        } else {
+            content
+        };
+        let (content, cuts) = self.masks(layer, time, content);
+        let outline = whole.map(|(name, evenodd, lit, opacity)| ([(name, evenodd)].into_iter().chain(cuts).collect(), lit, opacity, turns.clone()));
         let mut nodes = self.transform(&layer["ks"], hint, true, time, content);
         // A parent hands on its transform and not its opacity. (Not more of them than there are layers: a ring of parents ends.)
         let mut parent = layer["parent"].as_i64();

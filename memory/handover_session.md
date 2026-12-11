@@ -5,6 +5,31 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 04:05:50 - Session 5 (continued): Lottie: mattes of several filled shapes
+
+**Done.** `lottie.rs`: a matte's content is wrapped, before its masks, in a named Node at
+opacity 0, and what it cuts gets a Clip to that Node (Zuri's group source: all its Shapes as one),
+so a matte may be several filled shapes. The matte is read before the masks: `painted` (now
+immutable) gives each painted Shape with its groups' opacity, and their names. Several shapes: by
+brightness where all are still and as bright (`reduce`); not all opaque, cut as if they were,
+said; one with a stroke alone, not taken (MATTES); one even-odd among several, cut by nonzero,
+said (one rule over all outlines would cut a hole where two overlap; a single shape keeps its
+rule). MATTES' text names filled shapes. Docs, todo.
+
+**Verified.** The matte test: two squares in (255, 255) and outside (0, 0); by brightness, the same
+green (182, 182), green and blue not taken; one at half said; a stroke alone drawn whole (checked
+outside both); one even-odd of two said; two even-odd overlapping keep their overlap, said. All
+earlier matte cases as before through the Node. Mutations, each failed: no several-not-opaque
+branch; brightness of the first alone; the fill required; the rule always and never even-odd;
+the rule note; the matte drawn; several even-odd kept even-odd; group names not kept. All
+zuri-import tests. `verify.sh`.
+
+**Reviews.** Code review (1 important): several even-odd shapes lose their overlap: fixed (above).
+Ponytail: one names list (`painted` adds a group's name only where it held a painted Shape),
+borrowed Fills, the brightness one `reduce`: done.
+
+---
+
 ## 2026-12-11 03:51:10 - Session 5 (continued): Lottie: a matte's in and out points; its groups' and Fill's opacity
 
 **Done.** `lottie.rs`: a matte carries when it is there (`Matte`'s fourth field, its layer's
