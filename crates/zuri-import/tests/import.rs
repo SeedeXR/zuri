@@ -5000,6 +5000,7 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
             // (A color for the number `fade` is no rule of it; a keyed number is said.)
             rules.push(json!({ "id": "fade", "type": "Color", "value": [1, 0, 0] }));
             rules.push(json!({ "id": "spot", "type": "Position", "keyframes": [{ "frame": 0, "value": [0, 0] }] }));
+            rules.push(json!({ "id": "paint", "type": "Scalar", "value": 3 }));
         }
         let stop = |offset: f64| json!({ "offset": offset, "color": [c[0], c[1], c[2], 1] });
         rules.push(
@@ -5041,6 +5042,7 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
             "a state machine's actions that set a theme the archive does not have",
             "a state machine's inputs of a name the animation's view model has (made their own: `-2`)",
             "a theme's gradients of another number of stops than their slot's, keyed, or written as expressions",
+            "a theme's numbers and places for slots that are not Properties (or of other numbers)",
             "a theme's rules for another animation of the archive",
             "a theme's rules other than colors, gradients, numbers and places, or keyed or written as expressions",
             "themes of the archive that its manifest does not list",
@@ -5099,15 +5101,25 @@ fn a_dot_lottie_theme_changes_the_colors_of_its_slots() {
     // (And a round gradient whose end is the slot `reach`, 30 from its start: its radius the
     // slot's, as every reading of a property of a slot is.)
     let rounded = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200,
-        "slots": { "round": { "p": { "a": 0, "k": 0 } }, "reach": { "p": { "a": 0, "k": [30, 0] } } },
+        "slots": { "round": { "p": { "a": 0, "k": 0 } }, "reach": { "p": { "a": 0, "k": [30, 0] } }, "here": { "p": { "a": 0, "k": [0, 0] } },
+            "big": { "p": keyed((0.0, json!([20])), (30.0, json!([40])), None) } },
+        "assets": [{ "id": "inner", "layers": [layer([100.0, 100.0], json!([rect([0.0, 0.0], 10.0), fill(RED)]))] }],
         "layers": [layer([100.0, 100.0], json!([{ "ty": "rc", "p": v([0, 0]), "s": v([40, 40]), "r": { "a": 0, "k": 0, "sid": "round" } },
             { "ty": "rd", "r": v(10) }, fill(RED)])),
             layer([50.0, 50.0], json!([rect([0.0, 0.0], 20.0), { "ty": "gf", "o": v(100), "t": 2, "s": v([0, 0]), "e": { "a": 0, "k": [10, 0], "sid": "reach" },
-                "g": { "p": 2, "k": v([0, 1, 0, 0, 1, 0, 0, 1]) } }]))] });
+                "g": { "p": 2, "k": v([0, 1, 0, 0, 1, 0, 0, 1]) } }])),
+            { "ty": 0, "refId": "inner", "w": 200, "h": 200, "ip": 0, "op": 60, "st": 0,
+                "ks": { "p": { "a": 0, "k": [0, 0], "sid": "here" }, "a": v([0, 0]), "s": v([100, 100]), "r": v(0), "o": v(100) } },
+            layer([150.0, 50.0], json!([{ "ty": "sr", "sy": 1, "p": v([0, 0]), "pt": v(5), "or": { "a": 0, "k": 20, "sid": "big" }, "ir": v(8), "r": v(0) },
+                { "ty": "rd", "r": v(2) }, fill(RED)]))] });
     let (source, _) = import_bytes("rounded.json", rounded.to_string().as_bytes()).unwrap();
     let compact = serde_json::from_str::<Value>(&source).unwrap().to_string();
     assert!(compact.contains(r#""radius":10.0"#) && !compact.contains(r#""property":"radius""#), "{compact}");
     assert!(compact.contains(r#""radius":30.0"#), "the gradient's reach the slot's");
+    // (A precomposition placed by a slot keeps its box: a theme can move it. A star whose
+    // radius is a slot that is keyed stays a Star, keyed.)
+    assert!(compact.contains(r#""type":"Clip""#), "its box");
+    assert!(compact.contains(r#""type":"Star""#), "a Star, keyed");
 
     // Themes and no state machine: the machine made for them plays the timeline too (a square
     // that moves from x 50 to 150).

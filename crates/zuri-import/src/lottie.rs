@@ -717,6 +717,10 @@ fn draws(nodes: &[J]) -> usize {
 
 /// Whether a Lottie transform leaves what it holds where it is, at its size, for good.
 fn still(root: &J, ks: &J) -> bool {
+    // (Not one placed, sized or turned by a slot: a theme can change that.)
+    if ["p", "a", "s", "r", "rz"].iter().any(|key| ks[*key]["sid"].as_str().is_some_and(|sid| root["slots"][sid]["p"].is_object())) {
+        return false;
+    }
     let get = |key: &str| slotted(root, &ks[key]);
     let fixed = |prop: &J, rest: f64| frames(prop).is_empty() && nums(&prop["k"]).iter().take(2).all(|v| *v == rest);
     let place = |prop: &J| nums(&prop["k"]).into_iter().take(2).collect::<Vec<_>>();
@@ -890,7 +894,7 @@ impl Lottie<'_> {
         } else {
             self.set(o, hint, "x", p, 0, 0.0, time, scale);
             self.set(o, hint, "y", p, 1, 0.0, time, scale);
-            if frames(p).iter().any(|k| nums(&k["to"]).iter().chain(&nums(&k["ti"])).any(|v| *v != 0.0)) {
+            if frames(slotted(self.root, p)).iter().any(|k| nums(&k["to"]).iter().chain(&nums(&k["ti"])).any(|v| *v != 0.0)) {
                 self.notes.insert("curved motion paths (the way from key to key is straight)");
             }
         }
@@ -928,8 +932,10 @@ impl Lottie<'_> {
         // turn and place, without roundness of its own; its place not split into x and y): a
         // Path of its points, rounded as a path's corners are, also by a rounding that is
         // keyed. (Keyed, a star is a Star still, and it is said below.)
-        let still = |prop: &J| frames(prop).is_empty();
-        let flat = [&item["os"], &item["is"]].iter().all(|prop| still(prop) && keys(prop)[0].s.first().is_none_or(|v| *v == 0.0));
+        // (Each read as its slot's, where it has one.)
+        let root = self.root;
+        let still = |prop: &J| frames(slotted(root, prop)).is_empty();
+        let flat = [&item["os"], &item["is"]].iter().all(|prop| still(prop) && keys(slotted(root, prop))[0].s.first().is_none_or(|v| *v == 0.0));
         let held = ["pt", "or", "ir", "r", "p"].iter().all(|key| still(&item[*key])) && item["p"]["s"] != true;
         if ty == "sr" && round.is_some() && flat && held {
             // (Read as every property is, so that an expression on one is said.)
@@ -977,7 +983,9 @@ impl Lottie<'_> {
                     o.insert("innerRadius".into(), num((inner / outer).clamp(0.0, 1.0)));
                 }
                 // (Zuri's inner radius is a part of the outer one: keyed, either moves it.)
-                let keyed = [(&item["pt"], true), (&item["ir"], star), (&item["or"], star)].iter().any(|(prop, counts)| *counts && !frames(prop).is_empty());
+                let keyed = [(&item["pt"], true), (&item["ir"], star), (&item["or"], star)]
+                    .iter()
+                    .any(|(prop, counts)| *counts && !frames(slotted(self.root, prop)).is_empty());
                 let round = [&item["os"], &item["is"]].iter().any(|prop| keys(prop).iter().any(|k| k.s.first().is_some_and(|v| *v != 0.0)));
                 if keyed || round {
                     self.notes

@@ -512,11 +512,17 @@ pub fn themes(artboard: &mut J, id: &str, themes: &[(String, J)], owners: &crate
                         notes.insert("a theme's rules other than colors, gradients, numbers and places, or keyed or written as expressions");
                         continue;
                     }
+                    // (One that sets none of its slot's: its slot not a Property, or of other numbers.)
+                    let mut took = false;
                     for (n, v) in numbers.iter().enumerate() {
                         let key = if numbers.len() > 1 { format!("{name} {n}") } else { name.clone() };
                         if ours(&key, "number") {
                             values.insert(key, crate::lottie::num(*v));
+                            took = true;
                         }
+                    }
+                    if !took {
+                        notes.insert("a theme's numbers and places for slots that are not Properties (or of other numbers)");
                     }
                 }
                 _ => drop(notes.insert("a theme's rules other than colors, gradients, numbers and places, or keyed or written as expressions")),

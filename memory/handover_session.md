@@ -5,6 +5,35 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 13:45:14 - Session 5 (continued): numbers' themes, review fixes; the React Native iOS check waits for its log
+
+**CI.** fdaa7c6's run failed in "React Native on an iOS simulator" alone ("no 'ZURI_OK clicked'
+in the app's log" after 3 minutes; it had passed every run before; the change was the Lottie
+importer's): re-run (`gh run rerun --failed`), the waiter on it again. Thought the cause (not
+seen): `log stream` started and the app launched at once, the app clicking as soon as it is up, a
+line logged before the stream listens lost. `scripts/verify-react-native.sh` now waits 5 seconds
+after the stream begins. (A retry of three launches was written and taken out: the ponytail
+review's "one or the other"; if it fails again so, the log says whether this was it.) Not run
+here: no simulator runtime on this Mac.
+
+**Done.** After code review of b4fc0a4 (3 important): a theme's number or place for a slot that is
+no Property (an opacity a paint reads, a star's points) or of other numbers is said; a
+precomposition placed, sized or turned by a slot is not `still` (a theme can move it: it keeps
+its box); the star's and the motion path's checks of keys read the slot's (a keyed slot is not
+flattened unsaid).
+
+**Verified.** The theme test: a Scalar rule for the color slot `paint` said; a precomposition
+placed by `here` keeps its Clip; a star whose radius is the keyed slot `big` stays a Star. Mutations,
+each failed: a slotted place still; the star's slot unread; the number rule unsaid. All
+zuri-import tests. `verify.sh`. The script: `bash -n`.
+
+**target/ wiped again** (2026-12-11, 99 % full, 8.4 GB free; 28 GB after the rebuild), with the
+re-run's waiter mid-run: `target/scratch/waiter.sh` written again from the handovers (the engines
+unless `SKIP_ENGINES=1`, CI's run by commit on `ci`, cancelled-only runs re-run three times,
+main pushed and `MAIN <sha>` logged on success).
+
+---
+
 ## 2026-12-11 13:07:33 - Session 5 (continued): dotLottie themes of numbers and places (stage 2c); slots wherever read
 
 **Done.** `lottie.rs: set`: a number of a slot (an opacity, a turn, a width, a place's or size's

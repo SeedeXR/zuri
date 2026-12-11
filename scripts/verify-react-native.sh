@@ -55,6 +55,9 @@ case "$platform" in
         xcrun simctl install "$device" "$built"
         xcrun simctl spawn "$device" log stream --style compact --predicate 'eventMessage CONTAINS "ZURI_OK"' > "$APP/log.txt" &
         trap "kill $! 2>/dev/null || true" EXIT
+        # (The stream a moment to begin: the app clicks as soon as it is up, and a line logged
+        # before it listens is lost.)
+        sleep 5
         xcrun simctl launch "$device" "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$built/Info.plist")"
         wait_for "$APP/log.txt"
         ;;

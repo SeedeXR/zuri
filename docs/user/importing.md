@@ -147,7 +147,8 @@ Layer `theme` that plays it when `theme` says so (an archive without a state mac
 of its own, `themes`, which plays the timeline as well), so a host sets `theme` (`setNumber("theme", 1)`, or by name) and a
 state machine's `SetTheme` action sets it too. Its Color, Gradient, Scalar, Position and
 Vector rules are taken; a gradient of another number of stops than its slot's, and its
-rules of a text or a picture (or keyed, or written as expressions), are said and left.
+rules of a text or a picture (or keyed, or written as expressions), are said and left, as is a number for a slot that is no Property (one an opacity of a
+paint reads, a star's points).
 
 Its **state machines** (`s/`, as 2.0 has them) are state machines of the first artboard
 (since 2026-12-11), as the dotLottie 2.0 specification says they play:
