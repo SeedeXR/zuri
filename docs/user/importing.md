@@ -127,9 +127,33 @@ first it lists), named after the file, which is the one a player plays; each oth
 id, or with `-2` and on where that is taken (since 2026-12-03; one listed twice is one).
 Their pictures are taken from the archive, each unpacked once: one that animations show
 alike, under whatever name, is one, and another under a name taken is named after its
-animation (`small-pic`). Its themes and state machines are not imported, and the command
-says so. An archive is read up to 64 MB
-of unpacked files.
+animation (`small-pic`). An archive is read up to 64 MB of unpacked files. Its themes are
+not imported, and the command says so.
+
+Its **state machines** (`s/`, as 2.0 has them) are state machines of the first artboard
+(since 2026-12-11), as the dotLottie 2.0 specification says they play:
+
+- Each playback state plays its own Animation: the stretch of the timeline its `segment`
+  names (a marker; the whole without one), looped, once, or back and forth (`Bounce`,
+  `loop`), backwards for `Reverse`, at its `speed`; one that does not `autoplay` stands at its
+  start. A global state is an `any` State. A `final` state has no way out.
+- Inputs are the view model's Properties (events as triggers, booleans, numbers, strings).
+- Transitions, guarded ones first, then those with no guard; a `Tweened` one cross-fades for
+  its `duration` by its easing. Guards are Conditions (an event's trigger, or an input
+  compared with a value or with another input, `$name`).
+- Interactions: a click and the pointer's down, up, enter, exit and move are Listeners on the
+  whole artboard; a state's end (`OnComplete`, of one that plays once) and each of its laps
+  (`OnLoopComplete`) an Event its Animation's last frame reports, that a Listener hears.
+- Actions: fire, set, toggle, add (`Increment`, `Decrement`), `Reset`; `OpenUrl` an Event with
+  its `url`, `FireCustomEvent` an Event of its name. A state's entry and exit actions are on
+  each Transition into it and out of it.
+- Said, and left: a pointer interaction on one layer (it is on the whole artboard), actions
+  that set the frame, the progress or the theme, an action's value of another input, the
+  count of a state's loops, a bounce once, the end or the laps of a state that bounces or
+  plays backwards, a state's exit actions where a global state's way leaves it, a state
+  that plays another animation of the archive (it plays this one's); states of other
+  kinds, and what names a state or an input the machine does not have (a machine whose
+  initial state is such is left out); a machine the manifest does not list.
 
 What is imported:
 

@@ -4482,42 +4482,43 @@ fn a_rive_file_comes_in_with_its_constraints() {
     }
 }
 
+/// A ZIP of `files` (name, bytes, deflated or stored as it is): each with its local
+/// header, then the directory, then the record that says where the directory is.
+fn zip(files: &[(&str, &[u8], bool)]) -> Vec<u8> {
+    let (mut out, mut directory) = (Vec::new(), Vec::new());
+    let le = |v: usize, n: usize| (0..n as u32).map(move |b| v.checked_shr(8 * b).unwrap_or(0) as u8);
+    for (name, bytes, deflate) in files {
+        let packed = if *deflate { miniz_oxide::deflate::compress_to_vec(bytes, 6) } else { bytes.to_vec() };
+        // (Version, flags, method, time, date, checksum, sizes, lengths of the name and
+        // of the extra field: four bytes of one, as a real archive has here and there.)
+        let fields: Vec<u8> =
+            [(20, 2), (0, 2), (if *deflate { 8 } else { 0 }, 2), (0, 2), (0, 2), (0, 4), (packed.len(), 4), (bytes.len(), 4), (name.len(), 2), (4, 2)]
+                .into_iter()
+                .flat_map(|(v, n)| le(v, n))
+                .collect();
+        directory.extend(
+            b"PK\x01\x02\x14\x00"
+                .iter()
+                .copied()
+                .chain(fields.iter().copied())
+                .chain(le(0, 10))
+                .chain(le(out.len(), 4))
+                .chain(name.bytes())
+                .chain(le(0xcafe, 4)),
+        );
+        out.extend(b"PK\x03\x04".iter().copied().chain(fields).chain(name.bytes()).chain(le(0xcafe, 4)).chain(packed));
+    }
+    let (at, count) = (out.len(), files.len());
+    out.extend(directory.iter().copied());
+    out.extend(
+        b"PK\x05\x06".iter().copied().chain(le(0, 4)).chain(le(count, 2)).chain(le(count, 2)).chain(le(out.len() - at, 4)).chain(le(at, 4)).chain(le(0, 2)),
+    );
+    out
+}
+
 #[test]
 fn a_dot_lottie_archive_is_its_animations() {
     use lot::*;
-    // A ZIP of `files` (name, bytes, deflated or stored as it is): each with its local
-    // header, then the directory, then the record that says where the directory is.
-    let zip = |files: &[(&str, &[u8], bool)]| {
-        let (mut out, mut directory) = (Vec::new(), Vec::new());
-        let le = |v: usize, n: usize| (0..n as u32).map(move |b| v.checked_shr(8 * b).unwrap_or(0) as u8);
-        for (name, bytes, deflate) in files {
-            let packed = if *deflate { miniz_oxide::deflate::compress_to_vec(bytes, 6) } else { bytes.to_vec() };
-            // (Version, flags, method, time, date, checksum, sizes, lengths of the name and
-            // of the extra field: four bytes of one, as a real archive has here and there.)
-            let fields: Vec<u8> =
-                [(20, 2), (0, 2), (if *deflate { 8 } else { 0 }, 2), (0, 2), (0, 2), (0, 4), (packed.len(), 4), (bytes.len(), 4), (name.len(), 2), (4, 2)]
-                    .into_iter()
-                    .flat_map(|(v, n)| le(v, n))
-                    .collect();
-            directory.extend(
-                b"PK\x01\x02\x14\x00"
-                    .iter()
-                    .copied()
-                    .chain(fields.iter().copied())
-                    .chain(le(0, 10))
-                    .chain(le(out.len(), 4))
-                    .chain(name.bytes())
-                    .chain(le(0xcafe, 4)),
-            );
-            out.extend(b"PK\x03\x04".iter().copied().chain(fields).chain(name.bytes()).chain(le(0xcafe, 4)).chain(packed));
-        }
-        let (at, count) = (out.len(), files.len());
-        out.extend(directory.iter().copied());
-        out.extend(
-            b"PK\x05\x06".iter().copied().chain(le(0, 4)).chain(le(count, 2)).chain(le(count, 2)).chain(le(out.len() - at, 4)).chain(le(at, 4)).chain(le(0, 2)),
-        );
-        out
-    };
     let import = |archive: &[u8]| import_bytes("packed.lottie", archive);
     // An animation that is a square of `size` and the picture `named` (four bytes of it).
     let animation = |size: f64, u: &str, p: &str| {
@@ -4619,9 +4620,9 @@ fn a_dot_lottie_archive_is_its_animations() {
         ("images/b.png", png, false),
         ("themes/dark.lss", b"", false),
     ]);
-    assert_eq!(import(&themed).unwrap().1, ["the themes and state machines of the archive"]);
+    assert_eq!(import(&themed).unwrap().1, ["the themes of the archive"]);
     // As 2.0 has it: `a/` and `i/` (a picture by its file name alone), `initial.animation`,
-    // and themes and state machines, which are said to be left.
+    // and themes, which are said to be left (its state machines: the next test).
     let only = animation(40.0, "", "b.png");
     let v2 = zip(&[
         ("manifest.json", br#"{ "version": "2", "animations": [{ "id": "zero" }, { "id": "one" }], "initial": { "animation": "one" } }"#, false),
@@ -4632,7 +4633,7 @@ fn a_dot_lottie_archive_is_its_animations() {
     ]);
     let (source, notes) = import(&v2).unwrap();
     assert!(has(&source, 40.0), "{source}");
-    assert_eq!(notes, ["the themes and state machines of the archive"]);
+    assert_eq!(notes, ["the themes of the archive"]);
     assert_eq!(artboards(&source), ["packed", "zero"]);
 
     // (A byte order mark at the start of the manifest or of the animation is passed over;
@@ -4694,6 +4695,143 @@ fn a_dot_lottie_archive_is_its_animations() {
         changed[cut] ^= 0xff;
         let _ = import(&changed);
     }
+}
+
+#[test]
+fn a_dot_lottie_state_machine_plays_its_states() {
+    use lot::*;
+    use zuri_core::Pointer;
+    // Two segments of a timeline of 60 frames (a square that goes from x 50 to 150 on it):
+    // `idle` (0 to 20, looped) and `Go` (20 to 60, once); a click anywhere fires `tap`, which
+    // goes to `go`; its end fires `done`, which goes back.
+    let mut square = layer([50.0, 100.0], json!([rect([0.0, 0.0], 20.0), fill(RED)]));
+    square["ks"]["p"] = keyed((0.0, json!([50, 100])), (60.0, json!([150, 100])), None);
+    let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "layers": [square],
+        "markers": [{ "cm": "idle", "tm": 0, "dr": 20 }, { "cm": "Go", "tm": 20, "dr": 40 }] });
+    let machine = json!({ "initial": "idle", "inputs": [{ "type": "Event", "name": "tap" }, { "type": "Event", "name": "done" }],
+        "states": [
+            { "name": "idle", "type": "PlaybackState", "animation": "main", "segment": "idle", "loop": true, "autoplay": true,
+              "transitions": [{ "type": "Transition", "toState": "go", "guards": [{ "type": "Event", "inputName": "tap" }] }] },
+            { "name": "go", "type": "PlaybackState", "animation": "main", "segment": "Go", "autoplay": true,
+              "transitions": [{ "type": "Transition", "toState": "idle", "guards": [{ "type": "Event", "inputName": "done" }] }] }],
+        "interactions": [{ "type": "Click", "actions": [{ "type": "Fire", "inputName": "tap" }] },
+            { "type": "OnComplete", "stateName": "go", "actions": [{ "type": "Fire", "inputName": "done" }] }] });
+    let manifest = br#"{ "version": "2", "animations": [{ "id": "main" }], "stateMachines": [{ "id": "machine" }] }"#;
+    let archive = zip(&[
+        ("manifest.json", manifest, false),
+        ("a/main.json", lottie.to_string().as_bytes(), true),
+        ("s/machine.json", machine.to_string().as_bytes(), false),
+    ]);
+    let (source, notes) = import_bytes("machine.lottie", &archive).unwrap();
+    assert!(notes.is_empty(), "{notes:?}");
+    let file = File::load(&zuri_import::build(&source, &assets()).unwrap()).unwrap();
+    let state = |name: &str| file.objects.iter().position(|o| o.str(zuri_core::schema::p::NAME) == Some(name)).unwrap() as u32;
+    let x = |inst: &mut Instance| {
+        let mut px = vec![0u8; 200 * 200 * 4];
+        inst.render(&mut Raster::default(), &mut px, 200, 200, zuri_core::geom::Mat::IDENTITY);
+        (0..200).find(|x| pixel(&px, 200, *x, 100)[3] > 127).unwrap()
+    };
+    let mut inst = Instance::new(&file, 0).unwrap();
+    inst.autoplay();
+    inst.advance(0.0);
+    // It starts in `idle`, at the start of the timeline: the square's left edge at 40.
+    assert_eq!((inst.states(), x(&mut inst)), (vec![state("idle")], 40));
+    // A click: `go`, from frame 20 (its left edge a third of the way on, at 73).
+    // (A press alone is no click.)
+    inst.pointer(Pointer::Down, 10.0, 10.0);
+    inst.advance(0.0);
+    assert_eq!(inst.states(), [state("idle")]);
+    inst.pointer(Pointer::Up, 10.0, 10.0);
+    inst.advance(0.0);
+    inst.advance(0.0);
+    assert_eq!((inst.states(), x(&mut inst)), (vec![state("go")], 73));
+    // At its end it goes back.
+    for _ in 0..90 {
+        inst.advance(1.0 / 60.0);
+    }
+    assert_eq!(inst.states(), [state("idle")]);
+
+    // The rest of what a machine says, as written: a number compared with another input, a
+    // boolean, a tween with its easing, a global state, the actions of a state's leaving and
+    // coming (on each way out and in), an address opened; a pointer on one layer and the
+    // frame set are said.
+    let machine = json!({ "initial": "a", "inputs": [{ "type": "Numeric", "name": "n", "value": 2 }, { "type": "Numeric", "name": "m", "value": 3 },
+            { "type": "Boolean", "name": "on", "value": true }],
+        "states": [
+            { "name": "a", "type": "PlaybackState", "animation": "main", "mode": "Bounce", "loop": true, "exitActions": [{ "type": "Increment", "inputName": "n" }],
+              "transitions": [{ "type": "Tweened", "toState": "b", "duration": 0.5, "easing": [0.4, 0, 0.6, 1],
+                "guards": [{ "type": "Numeric", "inputName": "n", "conditionType": "GreaterThanOrEqual", "compareTo": "$m" }] }] },
+            { "name": "b", "type": "PlaybackState", "animation": "main", "speed": 2, "entryActions": [{ "type": "OpenUrl", "url": "https://example.org/", "target": "_self" }],
+              "transitions": [] },
+            { "name": "everywhere", "type": "GlobalState",
+              "transitions": [{ "type": "Transition", "toState": "a", "guards": [{ "type": "Boolean", "inputName": "on", "conditionType": "Equal", "compareTo": false }] }] }],
+        "interactions": [{ "type": "PointerDown", "layerName": "square", "actions": [{ "type": "SetBoolean", "inputName": "on", "value": false }] },
+            { "type": "PointerUp", "actions": [{ "type": "SetFrame", "value": 3 }] }] });
+    let archive = zip(&[
+        ("manifest.json", manifest, false),
+        ("a/main.json", lottie.to_string().as_bytes(), true),
+        ("s/machine.json", machine.to_string().as_bytes(), false),
+    ]);
+    let (source, notes) = import_bytes("machine.lottie", &archive).unwrap();
+    assert_eq!(
+        notes,
+        [
+            "a state machine's actions that set the frame, the progress or the theme",
+            "a state's exit actions where a global state's way leaves it",
+            "pointer interactions on one layer (they are on the whole animation)"
+        ]
+    );
+    let doc: Value = serde_json::from_str(&source).unwrap();
+    let artboard = &doc["children"].as_array().unwrap().iter().find(|c| c["type"] == "Artboard").unwrap()["children"];
+    let named = |kind: &str, name: &str| artboard.as_array().unwrap().iter().find(|c| c["type"] == kind && c["name"] == name).cloned().unwrap();
+    assert_eq!(named("Animation", "machine a")["loop"], "pingpong");
+    assert_eq!(named("Event", "open https://example.org/")["urlTarget"], "self");
+    let machine = named("StateMachine", "machine");
+    let states = &machine["children"][0]["children"];
+    let a_to_b = &states[1]["children"][0];
+    assert_eq!((&a_to_b["blend"], &a_to_b["interp"], &a_to_b["easeX1"]), (&json!(0.5), &json!("cubic"), &json!(0.4)));
+    assert_eq!(a_to_b["children"][0], json!({ "type": "Condition", "input": "n", "op": "ge", "with": "m" }));
+    assert_eq!(a_to_b["children"][1], json!({ "type": "Action", "input": "n", "action": "add", "value": 1.0 }));
+    assert_eq!(a_to_b["children"][2], json!({ "type": "Emit", "emit": "open https://example.org/" }));
+    assert_eq!((&states[2]["speed"], &states[3]["kind"]), (&json!(2.0), &json!("any")));
+    assert_eq!(states[3]["children"][0]["children"][0], json!({ "type": "Condition", "input": "on", "op": "eq", "value": 0 }));
+    assert_eq!(machine["children"][1]["children"][0], json!({ "type": "Action", "input": "on", "action": "set", "value": 0 }));
+    zuri_import::build(&source, &assets()).unwrap();
+
+    // What names what it does not have is left out, said, and what is left builds: a way to a
+    // state of a kind not taken, a guard on an input not declared, the end of a state that
+    // plays backwards; one machine not listed (`s/other.json`), and one whose initial state is of
+    // a kind not taken. The machine read past a byte order mark; a still Lottie with no `fr`.
+    let still = json!({ "v": "5.7.0", "ip": 0, "op": 30, "w": 200, "h": 200, "layers": [layer([100.0, 100.0], json!([rect([0.0, 0.0], 20.0), fill(RED)]))] });
+    let odd = json!({ "initial": "a", "inputs": [{ "type": "Event", "name": "e" }],
+        "states": [{ "name": "a", "type": "PlaybackState", "animation": "main", "mode": "Reverse",
+            "transitions": [{ "type": "Transition", "toState": "later", "guards": [{ "type": "Event", "inputName": "e" }] },
+                { "type": "Transition", "toState": "a", "guards": [{ "type": "Event", "inputName": "nobody" }] }] },
+            { "name": "later", "type": "SyncState" }],
+        "interactions": [{ "type": "OnComplete", "stateName": "a", "actions": [{ "type": "Fire", "inputName": "e" }] }] });
+    let gone = json!({ "initial": "x", "states": [{ "name": "x", "type": "SyncState" }] });
+    let manifest = br#"{ "version": "2", "animations": [{ "id": "main" }], "stateMachines": [{ "id": "odd" }, { "id": "gone" }] }"#;
+    let marked = [b"\xEF\xBB\xBF".as_slice(), odd.to_string().as_bytes()].concat();
+    let archive = zip(&[
+        ("manifest.json", manifest, false),
+        ("a/main.json", still.to_string().as_bytes(), false),
+        ("s/odd.json", &marked, false),
+        ("s/gone.json", gone.to_string().as_bytes(), false),
+        ("s/other.json", b"{}", false),
+    ]);
+    let (source, notes) = import_bytes("machine.lottie", &archive).unwrap();
+    assert_eq!(
+        notes,
+        [
+            "a state machine whose initial state it does not have",
+            "a state machine's guards and actions on inputs it does not have",
+            "a state machine's states other than playback and global ones",
+            "a state machine's ways to a state it does not have",
+            "state machines of the archive that its manifest does not list",
+            "the end, or the laps, of a state that bounces or plays backwards",
+        ]
+    );
+    zuri_import::build(&source, &assets()).unwrap();
 }
 
 #[test]

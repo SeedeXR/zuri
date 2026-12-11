@@ -1,6 +1,7 @@
 //! Authoring-time tools: everything that turns other formats into Zuri source, and the
 //! full build step. None of this ships in a runtime; it is used by the CLI and the editor.
 
+mod dotlottie;
 pub mod font;
 mod lottie;
 mod mesh;
@@ -150,6 +151,29 @@ fn dot_lottie(bytes: &[u8], name: &str) -> Result<(serde_json::Value, Vec<String
         unpacked.borrow_mut().entry(named.to_string()).or_insert_with(read).clone()
     };
     let (mut doc, mut notes) = lottie::lottie(&animation, name, &file)?;
+    // Its state machines, into the artboard of the animation (as the importer read it).
+    let machines: Vec<&str> = manifest["stateMachines"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str()).collect();
+    let lottie: serde_json::Value = serde_json::from_slice(animation.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&animation)).unwrap_or_default();
+    let mut said = std::collections::BTreeSet::new();
+    // (One the manifest does not list, or in the `states/` that writers before 2.0 are said to
+    // use, is not read: said.)
+    if zip
+        .names()
+        .any(|file| file.starts_with("states/") || file.strip_prefix("s/").and_then(|f| f.strip_suffix(".json")).is_some_and(|m| !machines.contains(&m)))
+    {
+        said.insert("state machines of the archive that its manifest does not list");
+    }
+    for m in machines.iter().copied() {
+        let machine = zip
+            .read(&format!("s/{m}.json"))
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes)).ok());
+        let artboard = doc["children"].as_array_mut().and_then(|c| c.iter_mut().find(|c| c["type"] == "Artboard"));
+        match (machine, artboard) {
+            (Some(machine), Some(artboard)) => dotlottie::state_machine(artboard, &lottie, id, m, &machine, &mut said),
+            _ => drop(said.insert("a state machine the archive lists and does not have (or that is not JSON)")),
+        }
+    }
+    notes.extend(said.into_iter().map(String::from));
     // Each other animation is an artboard after it, by its id (once, and another name where
     // that is taken). A picture of it that one before has is that one; another under a name
     // taken is `{id}-{name}`, and its Images say so.
@@ -187,10 +211,10 @@ fn dot_lottie(bytes: &[u8], name: &str) -> Result<(serde_json::Value, Vec<String
         }
         notes.extend(said.into_iter().filter(|note| !notes.contains(note)).collect::<Vec<_>>());
     }
-    // (`themes/` and `states/` too, where writers before 2.0 are said to put them: the 1.0
-    // specification has neither, and this was not checked against such a file.)
-    if zip.names().any(|file| ["t/", "s/", "themes/", "states/"].iter().any(|folder| file.starts_with(folder))) {
-        notes.push("the themes and state machines of the archive".into());
+    // (`themes/` too, where writers before 2.0 are said to put them: the 1.0 specification has
+    // none, and this was not checked against such a file.)
+    if zip.names().any(|file| ["t/", "themes/"].iter().any(|folder| file.starts_with(folder))) {
+        notes.push("the themes of the archive".into());
     }
     Ok((doc, notes))
 }

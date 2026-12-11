@@ -5,6 +5,45 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 07:11:40 - Session 5 (continued): dotLottie state machines (stage 1)
+
+**Plan:** `memory/dotlottie_state_machines.md` (stage 1 done; stage 2, themes, next). The spec read
+from https://dotlottie.io/spec/2.0/ (by an agent: dotlottie-rs's source was not reached; the
+spec's own example writes `"equals"` where its table has `"Equal"`, so both are taken).
+
+**Done.** `crates/zuri-import/src/dotlottie.rs`, called from `lib.rs: dot_lottie` for each machine
+the manifest lists (`s/<id>.json`, past a byte order mark), into the first artboard: each
+PlaybackState its own Animation, the timeline's Tracks cut to its marker (`stretch`: Keys shifted
+by `tm - ip`, those beyond the ones about it left out; negative frames are fine to the runtime),
+looped / once / pingpong, speed (negative for Reverse; 0 without autoplay); GlobalState an `any`
+State; inputs a ViewModel's Properties; guards Conditions (`$name` a `with`); Tweened a blend with
+its easing; pointer interactions Listeners on the whole artboard; OnComplete / OnLoopComplete a
+Cue at the Animation's end reporting an Event an `event` Listener hears (a one-shot's last-frame
+Cue fires on the landing step: `instance.rs: cues`); actions Action children (OpenUrl an Event with
+`url`, FireCustomEvent an Event, both by Emit); entry / exit actions on each way in / out. What
+names a state or input not written is left out, said; a machine whose initial state is such is
+left out. The sample's machine: idle loops, a click flips, the flip's end goes back (built and
+inspected: `zuri info`). Its .zur 475 KB to 926 KB (each state's Tracks again: `ponytail:` note).
+The archive's note is now "the themes of the archive".
+
+**Verified.** `a_dot_lottie_state_machine_plays_its_states`: idle at x 40; a press alone stays; the
+click to `go` at x 73 (frame 20); back to idle after its end. The rest by the source written
+(ge with `with`, the tween, the global state, exit and entry actions, OpenUrl's Event, Bounce's
+pingpong); edge notes (a way to a state not taken, a guard on an undeclared input, a backwards
+end, an unlisted machine, an initial state not taken, a byte order mark, a still Lottie with no
+`fr`: builds). Mutations, each failed: ge as gt; `with` as value; no Cue; no entry / exit
+actions; click as down; Keys not shifted; bounce as loop; ways to any state; guards on any input;
+the backwards end; no byte order mark stripped. All zuri-import tests. `verify.sh`.
+
+**Reviews.** Code review (6 important): names not written (fails to build); a backwards end
+(never fires); unlisted / `states/` machines dropped unsaid; a byte order mark; global ways
+skipping exit actions (said); the fallback timeline's fps: all fixed. Ponytail: one loop over
+the states (the initial checked first), the end's two `if`s, no second de-duplication of
+Events, `s/` alone, the easing by a slice pattern: done; declined: matching the spec's exact
+spellings only (its example writes `"equals"`).
+
+---
+
 ## 2026-12-11 06:28:39 - Session 5 (continued): the iOS simulator's Flutter test waits for the boot; text's left-out letters
 
 **CI.** 6a80fc6's `apple` job sat 48 minutes in "Flutter on an iOS simulator" (its whole job took 37
