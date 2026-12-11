@@ -241,9 +241,11 @@ What is imported:
   it is (inverted luma): of white, all but the outline; of black, no matte.
 - A matte's own opacity, where still, times its groups' and its Fill's: what it cuts
   shows at it inside the matte (times its brightness, by brightness), where the layer
-  draws one thing with one paint; outside a matte that is nothing, there is no matte.
-  Over a layer that draws more, or outside the matte, or where one of those opacities is
-  keyed, it cuts as if whole, which is said.
+  draws one thing with one paint; outside a matte that is nothing, there is no matte. Its
+  layer's opacity keyed (and its groups' and Fill's not) keys what it cuts the same way, where
+  it shows inside the matte, draws one thing, and the matte comes and goes at no time of its
+  own. Over a layer that draws more, or outside the matte, or where its groups' or Fill's
+  opacity is keyed, it cuts as if whole, which is said.
 - A matte's in and out points: while it is not there, what shows in it shows nothing
   and what shows outside it shows whole (as lottie-web, whose mask is then empty); the
   same for a matte that draws nothing (a text of spaces).
@@ -269,8 +271,8 @@ What is not imported: the command says which of these a file has ("not imported:
   layers, auto-orient, 3D layers (the turn about z is kept).
 - Track mattes by brightness of a gradient or a keyed color, a gray one over a layer that
   draws more than one thing (Zuri's opacity is each thing's, not the layer's as one), and
-  inverted ones of a gray between white and black; a matte's keyed opacity (it cuts as
-  if whole), and of several shapes not all opaque (as if they were); what is outside a
+  inverted ones of a gray between white and black; a matte's keyed opacity
+  where it cannot key what it cuts (it cuts as if whole), and of several shapes not all opaque (as if they were); what is outside a
   matte that has masks; and mattes that are neither a solid, filled shapes nor text (a
   shape with a stroke alone, a precomposition, an image): what they cut is drawn whole. A
   matte's stroke about its fill (it cuts by the fill); several shapes of which one is

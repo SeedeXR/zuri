@@ -5,6 +5,29 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 10:52:50 - Session 5 (continued): a Lottie matte's keyed opacity; text animators' review fixes
+
+**Done.** `lottie.rs`: a matte whose layer's opacity is keyed (and nothing else of its opacity)
+carries those keys (`Matte`'s fifth field); what it cuts is keyed by them (`set`, times the
+still strength) where it shows inside the matte, draws one thing, and the matte comes and goes at
+no time of its own (else as if whole, said, as before). Text animators after code review: an
+animator changes only what it has (lottie-web's `propType`: a move alone no longer fades a letter
+it takes part of, nor pulls an earlier animator's color back); a selector's value of no number is
+its rest (it panicked); no letters, no sampling, and at most 100000 frames a letter; an
+animator's color 0 to 1 or 0 to 255 decided by all its keys at once (each sample decided it).
+
+**Verified.** The matte test: a matte fading in over 30 frames: 0 at its start, half at 0.5 s;
+inverted, said. The text test: a move alone leaves the half-taken I opaque; a color then a move
+stays blue; an empty selector value imports; a line break alone over 1e9 frames is quick; an old
+file's black-to-white keyed color dark at frame 1. Mutations, each failed: the cut's keys not set;
+the keyed opacity ignored; an inverted one keyed; an absent opacity / color applied; an empty
+value indexed; the unit per sample. All zuri-import tests. `verify.sh`.
+
+**Reviews.** Ponytail (matte): `own` is 1 when keyed, so one expression: done. Code review (4
+important, all of the text animators before): fixed (above).
+
+---
+
 ## 2026-12-11 10:17:15 - Session 5 (continued): Lottie text animators
 
 **Plan:** `memory/lottie_text_animators.md` (done).

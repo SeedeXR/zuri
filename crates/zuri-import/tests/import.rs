@@ -5141,8 +5141,11 @@ fn a_lottie_text_layer_draws_the_shapes_of_its_letters() {
         let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "fonts": fonts, "chars": chars, "layers": [l] });
         import_bytes("text.json", lottie.to_string().as_bytes()).unwrap()
     };
-    let typewriter = json!([{ "s": { "t": 0, "s": keyed((0.0, json!([0])), (30.0, json!([100])), None), "e": v(100), "o": v(0), "r": 1, "b": 1, "sh": 1, "a": v(100) },
-        "a": { "o": v(0) } }]);
+    let typewriter_keys = || {
+        json!([{ "s": { "t": 0, "s": keyed((0.0, json!([0])), (30.0, json!([100])), None), "e": v(100), "o": v(0), "r": 1, "b": 1, "sh": 1, "a": v(100) },
+            "a": { "o": v(0) } }])
+    };
+    let typewriter = typewriter_keys();
     let (source, notes) = animate(typewriter);
     let seen = |seconds: f32| {
         let px = render(&source, 200, 200, seconds);
@@ -5175,6 +5178,24 @@ fn a_lottie_text_layer_draws_the_shapes_of_its_letters() {
     assert!(purple[0].abs_diff(128) < 4 && purple[1] < 4 && purple[2].abs_diff(128) < 4, "{purple:?}");
     let (source, _) = animate(partial(json!({ "o": v(50) })));
     assert!(pixel(&render(&source, 200, 200, 0.0), 200, 100, 80)[3].abs_diff(159) <= 2, "lottie-web's 0.625");
+    // (What an animator does not have it leaves: one that moves alone leaves a letter it takes
+    // half of whole (the last I 10 up, opaque); a color, then one that moves, leaves the color.
+    // A selector's value of no number is its rest; a text of nothing over a billion frames, and
+    // an old file's color keyed from black to white over 300 frames: dark at the first.)
+    let (source, _) = animate(partial(json!({ "p": v([0, -20]) })));
+    assert_eq!(pixel(&render(&source, 200, 200, 0.0), 200, 100, 60)[3], 255, "opaque");
+    let whole = |props: Value| json!({ "s": { "t": 0, "s": v(0), "e": v(100), "o": v(0), "r": 1, "b": 1, "sh": 1, "a": v(100) }, "a": props });
+    let (source, _) = animate(json!([whole(json!({ "fc": v([0, 0, 1]) })), whole(json!({ "p": v([0, 0]), "r": v(0.001) }))]));
+    assert_eq!(pixel(&render(&source, 200, 200, 0.0), 200, 27, 80), [0, 0, 255, 255], "blue stays");
+    let (_, _) = animate(json!([{ "s": { "t": 0, "s": { "a": 0 }, "e": { "a": 0, "k": [] }, "r": 1, "b": 1, "sh": 1, "a": v(100) }, "a": { "o": v(0) } }]));
+    let mut nothing = layer_of([20.0, 100.0], json!({ "t": "\r" }));
+    nothing["op"] = json!(1e9);
+    nothing["t"]["a"] = typewriter_keys();
+    let started = std::time::Instant::now();
+    run(&[nothing], &chars);
+    assert!(started.elapsed().as_secs() < 10, "no frames sampled for no letters");
+    let (source, _) = animate(json!([whole(json!({ "fc": keyed((0.0, json!([0, 0, 0])), (300.0, json!([255, 255, 255])), None) }))]));
+    assert!(pixel(&render(&source, 200, 200, 1.0 / 30.0), 200, 27, 80)[0] < 20, "dark");
     let mut l = layer_of([20.0, 100.0], json!({}));
     l["t"]["a"] = partial(json!({ "o": v(0) }));
     l["t"]["m"] = json!({ "g": 1, "a": v([0, -50]) });
@@ -5424,7 +5445,13 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     let (source, notes) = imported("luma.json", json!([]), json!([two, with(with(faded(v(50)), "td", json!(1)), "ind", json!(7))]));
     let px = render(&source, 200, 200, 0.0);
     assert_eq!((pixel(&px, 200, 95, 60)[3], pixel(&px, 200, 30, 60)[3], notes.len()), (255, 0, 1));
-    assert_eq!(alpha(faded(keyed((0.0, json!([0])), (30.0, json!([100])), None)), 1), (255, 0, 1));
+    // (A matte whose layer's opacity is keyed, 0 to 100 in frames 0 to 30: what it cuts fades in
+    // with it, unsaid; outside it, it cuts as if whole, said.)
+    let fading = faded(keyed((0.0, json!([0])), (30.0, json!([100])), None));
+    assert_eq!(alpha(fading.clone(), 1), (0, 0, 0));
+    let (source, _) = imported("luma.json", json!([]), json!([with(whole(1), "tp", json!(7)), with(with(fading.clone(), "td", json!(1)), "ind", json!(7))]));
+    assert!(pixel(&render(&source, 200, 200, 0.5), 200, 100, 60)[3].abs_diff(128) <= 3, "half way in");
+    assert_eq!(alpha(fading, 2), (0, 255, 1));
     // (A group's opacity about it counts as well, and a Fill's at half with its color keyed;
     // a Fill's opacity keyed, or a group's, cuts as if whole, said.)
     let grouped = |o: Value, paint: Value| {

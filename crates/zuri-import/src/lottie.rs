@@ -386,8 +386,10 @@ type Time = [Pace];
 type Cuts = Vec<(String, bool)>;
 /// A matte's outline; how bright it is all over where it is one still color (what a matte by
 /// brightness shows its layer by); and how opaque it is, its layer's opacity times its Fill's
-/// (0 to 1); and when it is there: from frame 0 on, whether it is, each time that changes.
-type Matte = (Cuts, Option<f64>, f64, Vec<(f64, bool)>);
+/// (0 to 1); when it is there: from frame 0 on, whether it is, each time that changes; and its
+/// layer's opacity where that is keyed (and nothing else of its opacity is): the third is then
+/// the rest of it.
+type Matte = (Cuts, Option<f64>, f64, Vec<(f64, bool)>, Option<J>);
 
 /// A Clip to a cut; `invert`: to all but it.
 fn clip((source, evenodd): &(String, bool), invert: bool) -> J {
@@ -1592,6 +1594,9 @@ impl Lottie<'_> {
         fill: [f64; 3],
         time: &Time,
     ) -> Vec<J> {
+        if letters.is_empty() {
+            return Vec::new();
+        }
         // Each letter's place in each animator's count, as lottie-web's `anIndexes` (counted
         // before the count goes on), and the count.
         let counts: Vec<(Vec<f64>, f64)> = animators
@@ -1638,12 +1643,16 @@ impl Lottie<'_> {
             })
             .collect();
         let keyed = read.iter().any(|(sel, props)| sel.iter().chain(props).any(|k| k.len() > 1));
+        // (Each animator's fill color 0 to 1, or 0 to 255 in old files: by all its keys at once.)
+        let units: Vec<f64> =
+            read.iter().map(|(_, props)| if props[4].iter().flat_map(|k| k.s.iter().take(3)).any(|v| *v > 1.0) { 255.0 } else { 1.0 }).collect();
         // (Each frame of the layer where anything is keyed; at most 1000000 letters' frames in a
         // file, past that every so many, said.)
         let (from, to) = (layer["ip"].as_f64().unwrap_or(0.0), layer["op"].as_f64().unwrap_or(0.0));
         let span = (to - from).max(1.0).ceil();
         let want = if keyed { span * letters.len() as f64 } else { letters.len() as f64 };
-        let step = if keyed { (want / self.sampled.max(1) as f64).ceil().max(1.0) } else { span };
+        // (And at most 100000 frames a letter, as the samples of each are kept at once.)
+        let step = if keyed { (want / self.sampled.max(1) as f64).ceil().max((span / 100_000.0).ceil()).max(1.0) } else { span };
         if step > 1.0 && keyed {
             self.notes.insert("text animators over more than 1000000 letters' frames in a file (taken every so many frames)");
         }
@@ -1655,16 +1664,18 @@ impl Lottie<'_> {
             let mut channels: Vec<Vec<Kf>> = vec![Vec::new(); 7];
             for &f in &frames_at {
                 let (mut v, mut c) = ([middle.0, middle.1, 1.0, 1.0, 0.0, 1.0], fill);
-                for ((a, (sel, props)), (at, total)) in animators.iter().zip(&read).zip(&counts) {
+                for (((a, (sel, props)), (at, total)), unit) in animators.iter().zip(&read).zip(&counts).zip(&units) {
                     let now = |keys: &[Kf]| self::at(keys, f, f).s;
+                    // (A selector's value written as no number is its rest.)
+                    let sel = |n: usize| now(&sel[n]).first().copied().unwrap_or(names[n].1);
                     let selector = Sel {
-                        s: now(&sel[0])[0],
-                        e: now(&sel[1])[0],
-                        o: now(&sel[2])[0],
-                        a: now(&sel[3])[0] / 100.0,
-                        sm: now(&sel[4])[0],
-                        xe: now(&sel[5])[0],
-                        ne: now(&sel[6])[0],
+                        s: sel(0),
+                        e: sel(1),
+                        o: sel(2),
+                        a: sel(3) / 100.0,
+                        sm: sel(4),
+                        xe: sel(5),
+                        ne: sel(6),
                         index: a["s"]["r"].as_i64() == Some(2),
                         shape: a["s"]["sh"].as_i64().unwrap_or(1),
                     };
@@ -1676,10 +1687,14 @@ impl Lottie<'_> {
                     v[2] *= 1.0 + (d(&sc, 0, 100.0) / 100.0 - 1.0) * m;
                     v[3] *= 1.0 + (d(&sc, 1, 100.0) / 100.0 - 1.0) * m;
                     v[4] += d(&r, 0, 0.0) * m;
-                    // (lottie-web's: the share twice over.)
-                    v[5] += (d(&o, 0, 100.0) / 100.0 * m - v[5]) * m;
-                    let to = text_color(&json!(now(&props[4])));
-                    c = std::array::from_fn(|n| c[n] + (to[n] - c[n]) * m);
+                    // (Only what it has: lottie-web's opacity the share twice over.)
+                    if !a["a"]["o"].is_null() {
+                        v[5] += (d(&o, 0, 100.0) / 100.0 * m - v[5]) * m;
+                    }
+                    if !a["a"]["fc"].is_null() {
+                        let to = now(&props[4]);
+                        c = std::array::from_fn(|n| c[n] + (d(&to, n, c[n] * unit) / unit - c[n]) * m);
+                    }
                 }
                 for (n, x) in v.into_iter().enumerate() {
                     channels[n].push(Kf { t: f, s: vec![x], hold: false, ease: None });
@@ -1915,7 +1930,7 @@ impl Lottie<'_> {
             // one that is never there.)
             if shapes.is_empty() {
                 self.tracks.truncate(mark);
-                return Some((Vec::new(), Some((Vec::new(), None, 0.0, vec![(0.0, false)]))));
+                return Some((Vec::new(), Some((Vec::new(), None, 0.0, vec![(0.0, false)], None))));
             }
             let fills: Option<Vec<(&J, f64)>> =
                 shapes.iter().map(|&(shape, groups)| Some((shape["children"].as_array()?.iter().find(|c| c["type"] == "Fill")?, groups))).collect();
@@ -1955,17 +1970,22 @@ impl Lottie<'_> {
             let each: Vec<f64> = fills.iter().map(|(fill, groups)| groups * argb(fill).map_or(1.0, |c| channel(c, 24))).collect();
             let fade = &layer["ks"]["o"];
             let own = nums(&fade["k"]).first().map_or(1.0, |o| o.clamp(0.0, 100.0) / 100.0);
-            let opacity = if !frames(fade).is_empty() || self.tracks[mark..].iter().any(|t| names.iter().any(|n| t["target"] == *n) && fades(t)) {
+            // (Its layer's opacity keyed, and nothing else of it, is keys of what it cuts: where it
+            // can be. Its groups' or its Fill's keyed, it is taken as whole, said.)
+            let (opacity, keyed) = if self.tracks[mark..].iter().any(|t| names.iter().any(|n| t["target"] == *n) && fades(t)) {
                 self.notes.insert("a matte's keyed opacity (it cuts as if whole)");
-                1.0
-            } else if each.len() > 1 && each.iter().any(|o| *o < 0.999) {
-                self.notes.insert("a matte of several shapes not all opaque (it cuts as if they were)");
-                own
+                (1.0, None)
             } else {
-                own * each[0]
+                let rest = if each.len() > 1 && each.iter().any(|o| *o < 0.999) {
+                    self.notes.insert("a matte of several shapes not all opaque (it cuts as if they were)");
+                    1.0
+                } else {
+                    each[0]
+                };
+                (own * rest, (!frames(fade).is_empty()).then(|| fade.clone()))
             };
             let mut node = obj("Node");
-            whole = Some((self.name(&mut node, "matte"), evenodd, lit, opacity));
+            whole = Some((self.name(&mut node, "matte"), evenodd, lit, opacity, keyed));
             node.insert("opacity".into(), json!(0));
             node.insert("children".into(), J::Array(content));
             vec![J::Object(node)]
@@ -1973,7 +1993,8 @@ impl Lottie<'_> {
             content
         };
         let (content, cuts) = self.masks(layer, time, content);
-        let outline = whole.map(|(name, evenodd, lit, opacity)| ([(name, evenodd)].into_iter().chain(cuts).collect(), lit, opacity, turns.clone()));
+        let outline =
+            whole.map(|(name, evenodd, lit, opacity, keyed)| ([(name, evenodd)].into_iter().chain(cuts).collect(), lit, opacity, turns.clone(), keyed));
         let mut nodes = self.transform(&layer["ks"], hint, true, time, content);
         // A parent hands on its transform and not its opacity. (Not more of them than there are layers: a ring of parents ends.)
         let mut parent = layer["parent"].as_i64();
@@ -2023,9 +2044,20 @@ impl Lottie<'_> {
             }
             match how.zip(matted.map(|m| &m.0)).filter(|((invert, _), cuts)| !invert || cuts.len() == 1) {
                 Some(((invert, shows), cuts)) => {
+                    let one = draws(&nodes) == 1;
                     let mut cut = json!({ "type": "Node", "children": cuts.iter().map(|cut| clip(cut, invert)).chain(nodes).collect::<Vec<J>>() });
                     if shows < 1.0 {
                         cut["opacity"] = num(shows);
+                    }
+                    // (The matte's layer's opacity keyed: what it cuts keyed by it, where it shows
+                    // inside it, draws one thing (as the layer's opacity is each thing's), and is
+                    // not keyed by when the matte is there.)
+                    if let Some(fade) = matted.and_then(|m| m.4.as_ref()) {
+                        if !invert && one && there.len() <= 1 {
+                            self.set(cut.as_object_mut()?, hint, "opacity", fade, 0, 1.0, time, 0.01 * shows);
+                        } else {
+                            self.notes.insert("a matte's keyed opacity (it cuts as if whole)");
+                        }
                     }
                     // While the matte is not there its layer shows nothing (inside it), or all
                     // of it (outside it: its one Clip off).
