@@ -7964,11 +7964,64 @@ fn a_rive_file_comes_in_with_its_grouped_paths() {
     ];
     let (px, source, notes) = scene(vec![], own, 0.5);
     assert_eq!((at(&px, 110, 35), at(&px, 60, 35), notes.len()), (red, none, 0), "{notes:?} {source}");
-    // (The group's turn keyed: its paths stand where it is in the design, said.)
-    let turned =
-        vec![(31, vec![(55, S("go")), (56, U(10)), (57, U(10))]), (25, vec![(51, U(2))]), (26, vec![(53, U(15))]), (30, vec![(67, U(0)), (70, F(1.0))])];
-    let (_, _, notes) = scene(vec![], turned, 0.0);
-    assert!(notes.contains(&"paths in a group inside a Shape that moves (they stand where it is in the design)".to_string()), "{notes:?}");
+    // Its turn keyed, a quarter over a second: the path's place and turn at each frame, half
+    // way at half a second (neither where the design nor the end has it).
+    let turn = |to: f32| {
+        let key = |frame: u64, value: f32| (30, vec![(67, U(frame)), (68, U(1)), (70, F(value))]);
+        vec![(31, vec![(55, S("go")), (56, U(10)), (57, U(10))]), (25, vec![(51, U(2))]), (26, vec![(53, U(15))]), key(0, 0.0), key(10, to)]
+    };
+    let (px, source, notes) = scene(vec![], turn(std::f32::consts::FRAC_PI_2), 0.5);
+    assert_eq!((at(&px, 48, 39), at(&px, 60, 30), at(&px, 35, 30), notes.len()), (red, none, none, 0), "{notes:?} {source}");
+    // (A whole turn goes round, the short way from a frame to the next: past half of it, the
+    // square is above where it starts.)
+    // (Its middle at 0.45 of it, 162 degrees, is at (37, 19); at 0.55, 198, at (44, 12).)
+    for (seconds, x, y) in [(0.45, 37, 19), (0.55, 43, 13)] {
+        let (px, source, _) = scene(vec![], turn(std::f32::consts::TAU), seconds);
+        assert_eq!(at(&px, x, y), red, "{seconds} {source}");
+    }
+    // (Its place keyed beside: one Track of the path's x, of the frames.)
+    let mut both = turn(std::f32::consts::FRAC_PI_2);
+    both.extend([(26, vec![(53, U(13))]), (30, vec![(67, U(0)), (68, U(1)), (70, F(50.0))]), (30, vec![(67, U(10)), (68, U(1)), (70, F(150.0))])]);
+    let (px, source, notes) = scene(vec![], both, 1.0);
+    let xs = all(&source, "Track").into_iter().filter(|t| t["property"] == "x").count();
+    assert_eq!((xs, at(&px, 140, 35), notes.len()), (1, red, 0), "{notes:?} {source}");
+    // (Holding a Shape beside the path, the group keeps its own turn keyed, for that Shape.)
+    let mut beside = vec![(3, vec![(parent, U(2))]), (7, vec![(parent, U(10)), (20, F(10.0)), (21, F(10.0))])];
+    beside.extend(turn(std::f32::consts::FRAC_PI_2));
+    let (_, source, notes) = scene(vec![], beside, 0.0);
+    let turns: Vec<_> = all(&source, "Track").into_iter().filter(|t| t["property"] == "rotation").map(|t| t["target"].clone()).collect();
+    assert_eq!((turns.len(), notes.len()), (2, 0), "{turns:?} {notes:?}");
+    // (Sized from nothing in the design, it grows to where it stands at the end.)
+    let grow = |key: u64| [(26, vec![(53, U(key))]), (30, vec![(67, U(0)), (68, U(1)), (70, F(0.0))]), (30, vec![(67, U(10)), (68, U(1)), (70, F(1.0))])];
+    let mut grown = vec![(31, vec![(55, S("go")), (56, U(10)), (57, U(10))]), (25, vec![(51, U(2))])];
+    grown.extend(grow(16).into_iter().chain(grow(17)));
+    let (px, source, notes) = scene(vec![(16, F(0.0)), (17, F(0.0))], grown, 1.0);
+    assert_eq!((at(&px, 60, 35), notes.len()), (red, 0), "{notes:?} {source}");
+    // (Its height keyed through nothing to -1, a mirror: no turn, which would spin it between
+    // two frames.)
+    let mut flipped = vec![(31, vec![(55, S("go")), (56, U(10)), (57, U(10))]), (25, vec![(51, U(2))]), (26, vec![(53, U(17))])];
+    flipped.extend([(30, vec![(67, U(0)), (68, U(1)), (70, F(1.0))]), (30, vec![(67, U(10)), (68, U(1)), (70, F(-1.0))])]);
+    let (_, source, notes) = scene(vec![], flipped, 0.0);
+    assert!(notes.is_empty() && !all(&source, "Track").iter().any(|t| t["property"] == "rotation"), "{notes:?} {source}");
+    // (Where it cannot be keyed so, the path's own turn keyed too, the group's place keyed is
+    // still the path's.)
+    let mut own_turn = turn(std::f32::consts::FRAC_PI_2);
+    own_turn.extend([(26, vec![(53, U(13))]), (30, vec![(67, U(0)), (70, F(50.0))]), (30, vec![(67, U(10)), (70, F(150.0))])]);
+    own_turn.extend([(25, vec![(51, U(3))]), (26, vec![(53, U(15))]), (30, vec![(67, U(0)), (70, F(1.0))])]);
+    let (_, source, notes) = scene(vec![], own_turn, 0.0);
+    let slid = all(&source, "Track").iter().any(|t| t["property"] == "x" && t["target"] == "PointsPath");
+    assert!(slid && notes.iter().any(|n| n.starts_with("paths in a group inside a Shape that moves")), "{notes:?} {source}");
+    // (A group in a Shape that holds a Shape and no path places it as a group does: its turn
+    // keyed is its own, nothing said.)
+    let mut held = vec![(23, vec![]), (1, vec![(7, F(200.0)), (8, F(100.0))]), (3, vec![(parent, U(0))]), (2, vec![(parent, U(1))])];
+    held.extend([(3, vec![(parent, U(2))]), (7, vec![(parent, U(3)), (20, F(10.0)), (21, F(10.0))]), (20, vec![(parent, U(3))]), (18, vec![(parent, U(5))])]);
+    held.extend([(31, vec![(55, S("go")), (56, U(10)), (57, U(10))]), (25, vec![(51, U(2))]), (26, vec![(53, U(15))]), (30, vec![(67, U(0)), (70, F(1.0))])]);
+    let (source, notes) = import_bytes("held.riv", &riv_bytes(7, &[], &held)).unwrap();
+    assert!(notes.is_empty() && all(&source, "Track").iter().any(|t| t["property"] == "rotation"), "{notes:?} {source}");
+    // (Nor of one that has a constraint: it is the group's.)
+    held.push((87, vec![(parent, U(2)), (172, F(1.0))]));
+    let (_, notes) = import_bytes("held.riv", &riv_bytes(7, &[], &held)).unwrap();
+    assert!(!notes.iter().any(|n| n.starts_with("paths in a group")), "{notes:?}");
     // (A Shape in the group keeps its own keys: it is placed by itself, no path of the outer one.)
     let inner = vec![
         (3, vec![(parent, U(2))]),
@@ -8061,6 +8114,12 @@ fn a_rive_file_comes_in_with_its_grouped_paths() {
     skewed.extend([(20, vec![(parent, U(1))]), (18, vec![(parent, U(9)), (37, C(0xffff_0000))])]);
     let (_, notes) = import_bytes("skewed.riv", &riv_bytes(7, &[], &skewed)).unwrap();
     assert_eq!(notes, ["paths in a group inside a Shape that turns and sizes them unevenly (left out)"]);
+    // (The same where the inner group's turn is keyed there from none: said, as it comes to it.)
+    skewed[4].1 = vec![(parent, U(2))];
+    skewed.extend([(31, vec![(55, S("go")), (56, U(10)), (57, U(10))]), (25, vec![(51, U(3))]), (26, vec![(53, U(15))])]);
+    skewed.extend([(30, vec![(67, U(0)), (68, U(1)), (70, F(0.0))]), (30, vec![(67, U(10)), (68, U(1)), (70, F(std::f32::consts::FRAC_PI_4))])]);
+    let (source, notes) = import_bytes("skewed.riv", &riv_bytes(7, &[], &skewed)).unwrap();
+    assert_eq!(notes, ["paths in a group inside a Shape that turns and sizes them unevenly (left out)"], "{source}");
 }
 
 #[test]

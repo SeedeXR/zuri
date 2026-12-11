@@ -5,6 +5,40 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 20:26:57 - Session 5 (continued): Rive groups inside a Shape whose turn or size is keyed
+
+**Found.** studiorun's 4 "paths in a group inside a Shape that moves" and character-selection's 1
+were of groups that hold only Shapes (and groups of Shapes), which are made and keep their own
+keys: said wrongly. `grouped` now says a bound or constrained group only where it carries a path,
+and says nothing of keys there.
+
+**Done.** `riv.rs: swung`: a path in groups inside a Shape, where an animation keys one of those
+groups' turn or size, gets Tracks of its x, y, rotation, scaleX and scaleY at every frame from the
+first key of its groups to the last (`value_at` of each group's keys, `placed` for each group's
+matrix, `thin` to drop the frames that going straight puts there; only the properties that move
+from where it stands). A turn goes the short way from the frame before, and a half turn with both
+sizes mirrored is taken where it is nearer the frame before (a size keyed through nothing does not
+spin). A skew partway is left out and said (`SKEWED`). Run before the track loop: a path it cannot
+key (its own place keyed, keys of no number, past `APART` or the room) keeps its groups' x/y keys
+as before. `carried` keeps the path's own place (no inverse: a group sized from nothing works).
+A group that holds what is placed by itself beside paths (`holds_own`) keeps its own Tracks too.
+Such paths are named (`moved_paths`: keys 13 to 17). `placed` replaced three spelled-out
+`Mat::trs` of a group.
+
+**Reviews.** Code review (high), 4 important, all fixed and tested: a group holding a path and a
+Shape lost its own turn keys; an inverse that fails at a design scale of 0; the decomposition's
+180-degree jump where a size crosses 0; a path `swung` failed for lost its group's place keys.
+Ponytail: one helper for the group matrix, the kept frames as a set, frames gathered once, `axis`
+from `of`: all applied. Mutations of each fix and of the wrap, skew, naming, skip and last-frame
+lines all fail the test (`a_rive_file_comes_in_with_its_grouped_paths`). Samples blessed: the two
+notes gone. `verify.sh`.
+
+**Open.** A key that holds is a one-frame step in the frames (ponytail comment in `swung`).
+Next: nested artboards that play more than one thing (studiorun): Zuri's NestedArtboard plays one;
+a made-up state machine of one layer each on the nested artboard would need no engine change.
+
+---
+
 ## 2026-12-11 19:07:14 - Session 5 (continued): the script fuzz's slack; two more of the Rive middle keys
 
 **CI of 111434e failed, none of it the change's:** the macOS gate's `script_fuzz` (zuri-core,

@@ -340,7 +340,9 @@ What is imported:
   the order is turned round. A Shape that holds other Shapes becomes a group of them
   with itself on top, as Rive stacks them. A Shape that is hidden comes in as its
   outline with no paint: it draws nothing, and as in Rive it still takes the pointer
-  and clips what is clipped to it. A path that is hidden is left out.
+  and clips what is clipped to it. A path that is hidden is left out. Paths in groups
+  inside a Shape are placed where those groups put them; where an animation keys the
+  groups' turn or size, the paths are keyed frame by frame.
 - Bones, as Bones: a root bone where it says, a bone at the far end of the one it is
   on, each with its length, which can be keyed as its turn and size can. What is on
   a bone is carried by it. (A root bone on a bone is in a group of its own there:
