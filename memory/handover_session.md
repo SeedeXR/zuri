@@ -5,6 +5,32 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 18:04:43 - Session 5 (continued): Rive keys of the size of a box placed by another point
+
+**Done.** `riv.rs`: a Rectangle, Ellipse, Polygon or Star placed by another point of its box than
+its middle (`off_middle`) dropped every key (Zuri places it by its middle, which its size moves).
+Now a key of its width, height, scaleX or scaleY keys the middle too (`middle_keys`: x and y in a
+line with that value, `Turn::Scaled(times, plus)`, worked out by `middle` at 0 and at 1; `middle`
+is also where `geometry` puts it), where its place, turn and origin are not keyed, it is not
+bound, no group in its Shape places it, and no other size keyed moves the middle along the same
+axis; an axis it does not move gets no Track. Such a path is named for its keys. Studiorun's
+"keys of Rectangle scaleX/Y" are gone (its sample notes blessed); its "keys of Node x/y" stay: a
+group under a Rectangle that holds only a joystick, drawn by nothing (the joystick note says it).
+
+**Verified.** The animations test: a box by its left edge sized 1 to 2 along x (its right edge at
+180 by the end, its left still); its width keyed too, said; by its top left, its height keyed as
+well (one x and one y Track, down to 90 by the end); its origin keyed, said. Mutations, each
+failed: no x track; not named; never shared; still axes written; origin keys unseen. All
+zuri-import tests, clippy, the samples. `verify.sh`.
+
+**Reviews.** Ponytail (4): the bind converter's arm for `Scaled` (never made there) deleted; the
+"not by its middle" test one (`off_middle`); the middle's formula one (`middle`, with
+`geometry`); the naming shorter: all done. Code review (2 important): width and height keyed
+together wrote a still Track of the other axis (from dropping the skip of still axes as a
+simplification: back, with its reason); keys of the origin not looked at: both fixed.
+
+---
+
 ## 2026-12-11 17:08:13 - Session 5 (continued): Lottie masks whose order matters, said
 
 **Done.** `lottie.rs: masks` takes the masks that add as one outline, then cuts by each that

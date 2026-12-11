@@ -488,6 +488,18 @@ fn settle(o: &mut J, whole: &BTreeSet<String>, bones: &BTreeSet<String>, gone: &
     children.iter_mut().for_each(|child| settle(child, whole, bones, gone));
 }
 
+/// Where the middle of a path's box is, placed by the point of it at `originX` and `originY`
+/// (its middle unless said) as it is turned and sized: Zuri's place of it. Each of its
+/// numbers is `value(name, or)`.
+fn middle(from: &Obj, value: &dyn Fn(&str, f32) -> f64) -> [f64; 2] {
+    let off = (
+        (0.5 - from.f("originX", 0.5)) * value("width", 0.0) * value("scaleX", 1.0),
+        (0.5 - from.f("originY", 0.5)) * value("height", 0.0) * value("scaleY", 1.0),
+    );
+    let (sin, cos) = value("rotation", 0.0).sin_cos();
+    [value("x", 0.0) + off.0 * cos - off.1 * sin, value("y", 0.0) + off.0 * sin + off.1 * cos]
+}
+
 /// What is done to a key's value on the way: nothing, radians to degrees, a move by so
 /// much, or a color with its alpha faded by so much. A key of a point of a path is no
 /// key of the document's: the path's outline is, frame by frame.
@@ -499,6 +511,8 @@ enum Turn {
     Nudged,
     Degrees,
     Moved(f64),
+    /// Times the first and plus the second: the middle of a path placed by another point.
+    Scaled(f64, f64),
     Color(f64),
     Outline,
     /// A string: a text's.
@@ -513,6 +527,7 @@ impl Turn {
             Turn::Nudged => v + NUDGE,
             Turn::Degrees => v.to_degrees(),
             Turn::Moved(by) => v + by,
+            Turn::Scaled(times, plus) => v * times + plus,
             _ => v,
         }
     }
@@ -636,8 +651,9 @@ impl<'a> Riv<'a> {
         let path = self.rounded(i).is_some();
         let sized = matches!(from.name(), "Rectangle" | "Ellipse" | "Polygon" | "Star") && !path;
         // (A path that is not placed by its middle is put where its middle comes to be, by
-        // its size and its turn: a key of any of those would move it another way.)
-        if sized && (from.f("originX", 0.5), from.f("originY", 0.5)) != (0.5, 0.5) {
+        // its size and its turn: a key of any of those would move it another way; its size
+        // alone is keyed with its middle, `middle_keys`.)
+        if self.off_middle(i) {
             return None;
         }
         // (A path in groups that a Shape holds is placed by them: its place keyed is moved by
@@ -845,7 +861,7 @@ impl<'a> Riv<'a> {
         let value = match (from.name(), turn, from.get("value")) {
             // (A nudge is not rounded away.)
             ("KeyFrameDouble", Turn::Nudged, _) => json!(turn.of(from.f("value", 0.0))),
-            ("KeyFrameDouble", Turn::Same | Turn::Negated | Turn::Degrees | Turn::Moved(_), _) => num(turn.of(from.f("value", 0.0))),
+            ("KeyFrameDouble", Turn::Same | Turn::Negated | Turn::Degrees | Turn::Moved(_) | Turn::Scaled(..), _) => num(turn.of(from.f("value", 0.0))),
             ("KeyFrameColor", Turn::Color(fade), color) => hex(if let Some(Val::Color(color)) = color { *color } else { 0 }, *fade),
             ("KeyFrameString", Turn::Text, _) => json!(from.text("value").unwrap_or_default()),
             _ => return None,
@@ -3320,8 +3336,7 @@ impl<'a> Riv<'a> {
         // A path with a size is placed by a point of its box (`originX`, `originY`: its
         // middle unless said), and Zuri's by its middle: the middle is that far off, as
         // the path is turned and sized.
-        let off = ((0.5 - from.f("originX", 0.5)) * w * from.f("scaleX", 1.0), (0.5 - from.f("originY", 0.5)) * h * from.f("scaleY", 1.0));
-        let (sin, cos) = from.f("rotation", 0.0).sin_cos();
+        let at = middle(from, &|key, or| from.f(key, or));
         match from.name() {
             "Rectangle" if ty == "Path" => drop(o.insert("d".into(), json!(self.rounded(i).unwrap_or_default()))),
             "PointsPath" => {
@@ -3367,8 +3382,8 @@ impl<'a> Riv<'a> {
                 o.insert("d".into(), json!(format!("M{} {} L{} {} L{} {} Z", n(left + w / 2.0), n(top), n(left + w), n(top + h), n(left), n(top + h))));
             }
             kind => {
-                o.insert("x".into(), num(from.f("x", 0.0) + off.0 * cos - off.1 * sin));
-                o.insert("y".into(), num(from.f("y", 0.0) + off.0 * sin + off.1 * cos));
+                o.insert("x".into(), num(at[0]));
+                o.insert("y".into(), num(at[1]));
                 o.insert("width".into(), num(w));
                 o.insert("height".into(), num(h));
                 match kind {
@@ -3482,6 +3497,41 @@ impl<'a> Riv<'a> {
     /// The groups between the object `i` and what holds them (its Shape, for a path), nearest first.
     fn groups(&self, i: usize) -> impl Iterator<Item = usize> + '_ {
         std::iter::successors(self.up[i], |at| self.up[*at]).take(2 * DEEPEST + 1).take_while(|at| self.objects[*at].name() == "Node")
+    }
+
+    /// Whether the path `i` has a box (a rectangle, ellipse, polygon or star that is no path of
+    /// points) that it is placed by another point of than its middle: Zuri's is by its middle.
+    fn off_middle(&self, i: usize) -> bool {
+        let from = &self.objects[i];
+        matches!(from.name(), "Rectangle" | "Ellipse" | "Polygon" | "Star")
+            && self.rounded(i).is_none()
+            && (from.f("originX", 0.5), from.f("originY", 0.5)) != (0.5, 0.5)
+    }
+
+    /// Where the middle of the path `i`, placed by another point of its box, goes as its
+    /// `property` (its width, height or size along an axis) goes: Zuri's x and y, each times the
+    /// value and plus so much. None where another keyed or bound moves the middle the same way
+    /// (it would not go in a line), or its place or turn is keyed, or groups in its Shape place it.
+    fn middle_keys(&self, i: usize, property: &str) -> Option<[Turn; 2]> {
+        let from = &self.objects[i];
+        let sizes = [("width", 20), ("height", 21), ("scaleX", 16), ("scaleY", 17)];
+        // (Its place, turn or origin keyed, its middle goes otherwise.)
+        let placed = [13, 14, 15, 123, 124].iter().any(|key| self.moving.contains(&(i, *key)));
+        if !self.off_middle(i) || placed || self.driven.contains(&i) || self.chain(i).is_some() || !sizes.iter().any(|(name, _)| *name == property) {
+            return None;
+        }
+        // (As `geometry` puts it, with `which` at `v`: in a line, so by 0 and 1.)
+        let at = |which: &str, v: f64| middle(from, &|key, or| if key == which { v } else { from.f(key, or) });
+        let line = |which: &str| {
+            let (zero, one) = (at(which, 0.0), at(which, 1.0));
+            [0, 1].map(|axis| (one[axis] - zero[axis], zero[axis]))
+        };
+        let mine = line(property);
+        let shared = sizes.iter().filter(|(name, key)| *name != property && self.moving.contains(&(i, *key))).any(|(name, _)| {
+            let theirs = line(name);
+            (0..2).any(|axis| mine[axis].0.abs() > 1e-9 && theirs[axis].0.abs() > 1e-9)
+        });
+        (!shared).then(|| mine.map(|(times, plus)| Turn::Scaled(times, plus)))
     }
 
     /// Where the groups that the path `i` is in, inside its Shape, put it there: none where
@@ -5501,6 +5551,10 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             {
                 return Some(gradient);
             }
+            // (A path placed by another point, whose size is keyed: its middle is too.)
+            if object.zip(of).is_some_and(|(at, of)| r.middle_keys(at, of).is_some() && r.kinds(frames, &Turn::Same)) {
+                return *object;
+            }
             let to = object.zip(of).and_then(|(object, of)| r.keyed(object, of));
             to.filter(|to| r.kinds(frames, &to.2)).map(|to| to.0)
         });
@@ -5986,6 +6040,23 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                             match target.zip(r.keys(frames, &Turn::Moved(offset), start, places, &mut room)) {
                                 Some((target, keys)) => tracks.push(json!({ "type": "Track", "target": target, "property": axis, "children": keys })),
                                 None => r.leave(GROUP_MOVES),
+                            }
+                        }
+                        continue;
+                    }
+                }
+                // (A key of the size of a path placed by another point of its box is a key of its
+                // middle too.)
+                if let Some((at, of, [x, y])) = object.zip(of).and_then(|(at, of)| Some((at, of, r.middle_keys(at, of)?))) {
+                    if let Some(target) = r.target(at).cloned().filter(|_| r.made.contains(&at)) {
+                        for (property, turn) in [(of, Turn::Same), ("x", x), ("y", y)] {
+                            // (Not an axis it does not move: another size keyed may move it, and
+                            // a still Track would hold it.)
+                            if matches!(turn, Turn::Scaled(times, _) if times.abs() <= 1e-9) {
+                                continue;
+                            }
+                            if let Some(keys) = r.keys(frames, &turn, start, places, &mut room) {
+                                tracks.push(json!({ "type": "Track", "target": target, "property": property, "children": keys }));
                             }
                         }
                         continue;

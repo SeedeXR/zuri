@@ -811,9 +811,12 @@ What is not imported: the command says which of these a file has ("not imported:
   go straight).
 - In animations ("keys of ..." names the object and the property): keys that are not
   numbers, colors or a run's text (what is hidden, events; which of a Solo's groups shows is in since
-  2026-12-01: such a Solo holds all of them, and Zuri's `solo` says which), every key of a
+  2026-12-01: such a Solo holds all of them, and Zuri's `solo` says which), keys of a
   rectangle, ellipse, polygon or star that is not placed by its middle (its place is
-  worked out from its size and its turn), a triangle's size, the paints of a Shape
+  worked out from its size and its turn), but those of its width, height or size along
+  an axis where its place, turn and origin are not keyed nor it bound and no other of those keyed
+  moves its middle the same way (since 2026-12-11: its middle keyed with it, in a line), a
+  triangle's size, the paints of a Shape
   whose being hidden is keyed (of one hidden and not keyed so, they are of what Rive
   draws nothing of either: left out, unsaid); a curve of values between two keys that
   differ less than they are written to (three places), and eases that are scripted, which
