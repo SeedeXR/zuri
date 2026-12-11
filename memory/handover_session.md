@@ -5,6 +5,32 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 16:22:01 - Session 5 (continued): Lottie repeaters whose offset, anchor, opacities or scale are keyed
+
+**Done.** `lottie.rs: sampled_at` (out of the rounded stars' code): the frames to take keyed
+properties at (their slots' keys too), those their keys span and the timeline shows, a frame of
+the artboard's apart (finer where slowed), the last key's always, within the file's `outlined`
+budget (said past it, each with its own note; one frame where nothing is keyed). `repeated`:
+keys on the offset, anchor, start or end opacity, or on a scale raised to powers (from the third
+copy on, or with an offset), each read through `keys` (slots, expressions), make each copy's
+transform (place, anchor, opacity, turn, size) taken at those frames; a curved way of its place
+then said. Keys on how many copies stay as at the first key (said, a note of its own now). The
+note on a keyed scale's even sizes is gone (it is exact now).
+
+**Verified.** The repeater test: a scale from 100 to 10 on three copies (the third 3 wide half way,
+not 5) and with an offset; an offset keyed (the copies a step on by the end); an end opacity
+keyed (the last copy gone); an offset keyed in a slot (both ends); a curved place said. The path
+test: a star whose roundness is a slot's stays a Star, said. Mutations, each failed: no sampling;
+the offset not keyed; the fade at the first key; the power dropped; a slot's roundness not seen;
+the span not read through slots; the curve unsaid. All zuri-import tests, clippy. `verify.sh`.
+
+**Reviews.** Ponytail (5): the keys bound once, the property list once, `split` and `part`
+used again, the offset from `n(t)`: done. Code review (3 important): a star's roundness of a
+slot made a sharp Path, unsaid (from the last unit): it is a Star now, said; a repeater's keys in
+slots not seen; a curved place taken straight, unsaid: all fixed.
+
+---
+
 ## 2026-12-11 15:32:11 - Session 5 (continued): Lottie rounded stars that are keyed
 
 **The owner (2026-12-11):** "I do manually clean ups when the computer somehow gets full": the

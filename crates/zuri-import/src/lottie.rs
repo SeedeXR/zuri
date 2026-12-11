@@ -770,7 +770,8 @@ struct Lottie<'a> {
     found: BTreeSet<String>,
     /// Whether the layer being made is a matte.
     in_matte: bool,
-    /// How many more numbers of outlines rounded stars that are keyed may be sampled at, in the file.
+    /// How many more numbers things keyed that Zuri keys otherwise (rounded stars, repeaters)
+    /// may be sampled at, in the file.
     outlined: usize,
     /// How many more letters' frames text animators may be sampled at, in the file.
     sampled: usize,
@@ -927,6 +928,31 @@ impl Lottie<'_> {
         inside
     }
 
+    /// The frames to take something keyed at, which Zuri cannot key as Lottie does: those its
+    /// `keyed` properties' keys (their slots', where they have them) span and the timeline shows, a frame of the artboard's apart
+    /// (finer where the timeline is slowed), the last key's always; within the file's budget of
+    /// numbers sampled (`each` a frame), past which every so many frames, and `note` is said.
+    fn sampled_at(&mut self, keyed: &[&J], time: &Time, each: f64, note: &'static str) -> Vec<f64> {
+        let root = self.root;
+        let span: Vec<f64> = keyed.iter().flat_map(|prop| frames(slotted(root, prop)).iter().filter_map(|f| f["t"].as_f64())).collect();
+        let (seen_from, seen_to) = seen(time, self.end);
+        if span.is_empty() {
+            return vec![seen_from];
+        }
+        let from = span.iter().copied().fold(f64::INFINITY, f64::min).max(seen_from.floor());
+        let to = span.iter().copied().fold(f64::NEG_INFINITY, f64::max).min(seen_to.ceil() + 1.0).max(from);
+        let pace: f64 = time.iter().map(|p| if let Pace::Line { pace, .. } = p { pace.abs() } else { 1.0 }).product();
+        let fine = 1.0 / pace.max(1e-3);
+        let step = fine.max((to - from) / (self.outlined as f64 / each).max(2.0));
+        if step > fine * 1.001 {
+            self.notes.insert(note);
+        }
+        let mut at_frames: Vec<f64> = (0..).map(|n| from + n as f64 * step).take_while(|t| *t < to).collect();
+        at_frames.push(to);
+        self.outlined = self.outlined.saturating_sub((at_frames.len() as f64 * each) as usize);
+        at_frames
+    }
+
     /// A Rectangle, Ellipse, Star, Polygon or Path for a Lottie shape.
     fn geometry(&mut self, item: &J, round: Option<&J>, time: &Time) -> J {
         let (ty, hint) = (item["ty"].as_str().unwrap_or(""), item["nm"].as_str().unwrap_or("path"));
@@ -940,7 +966,7 @@ impl Lottie<'_> {
         let still = |prop: &J| frames(prop).is_empty();
         let flat = [&item["os"], &item["is"]].iter().all(|prop| still(prop) && keys(prop)[0].s.first().is_none_or(|v| *v == 0.0));
         let split = item["p"]["s"] == true || item["p"]["s"] == 1;
-        let slotted_any = ["pt", "or", "ir", "r", "p"].iter().any(|key| item[*key]["sid"].is_string());
+        let slotted_any = ["pt", "or", "ir", "r", "p", "os", "is"].iter().any(|key| item[*key]["sid"].is_string());
         if ty == "sr" && round.is_some() && flat && still(&item["pt"]) && !split && !slotted_any {
             let points = self.keys(&item["pt"])[0].s.first().copied().unwrap_or(0.0);
             let moving: Vec<&str> = ["or", "ir", "r", "p"].into_iter().filter(|key| !still(&item[*key])).collect();
@@ -963,23 +989,13 @@ impl Lottie<'_> {
                     .collect();
                 json!({ "a": 1, "k": keyframes })
             } else {
-                // (The frames the keys span and the timeline shows, a frame of the artboard's
-                // apart; within 5000000 numbers of outlines in a file, said where fewer.)
-                let span: Vec<f64> = moving.iter().flat_map(|key| frames(&item[*key]).iter().filter_map(|f| f["t"].as_f64())).collect();
-                let (seen_from, seen_to) = seen(time, self.end);
-                let from = span.iter().copied().fold(f64::INFINITY, f64::min).max(seen_from.floor());
-                let to = span.iter().copied().fold(f64::NEG_INFINITY, f64::max).min(seen_to.ceil() + 1.0).max(from);
-                let pace: f64 = time.iter().map(|p| if let Pace::Line { pace, .. } = p { pace.abs() } else { 1.0 }).product();
-                let fine = 1.0 / pace.max(1e-3);
-                let each = 12.0 * points.clamp(3.0, 1e3);
-                let room = (self.outlined as f64 / each).max(2.0);
-                let step = fine.max((to - from) / room);
-                if step > fine * 1.001 {
-                    self.notes.insert("rounded stars keyed over more frames than a file may hold the outlines of (taken every so many frames)");
-                }
-                let mut at_frames: Vec<f64> = (0..).map(|n| from + n as f64 * step).take_while(|t| *t < to).collect();
-                at_frames.push(to);
-                self.outlined = self.outlined.saturating_sub((at_frames.len() as f64 * each) as usize);
+                let keyed: Vec<&J> = moving.iter().map(|key| &item[*key]).collect();
+                let at_frames = self.sampled_at(
+                    &keyed,
+                    time,
+                    12.0 * points.clamp(3.0, 1e3),
+                    "rounded stars keyed over more frames than a file may hold the outlines of (taken every so many frames)",
+                );
                 let keyframes: Vec<J> = at_frames.iter().map(|t| json!({ "t": t, "s": [shape(self, *t)] })).collect();
                 json!({ "a": 1, "k": keyframes })
             };
@@ -1306,23 +1322,25 @@ impl Lottie<'_> {
     /// position, turned `n` times its rotation and sized by its scale `n` times over,
     /// about its anchor; the copies fade from its start opacity to its end opacity down
     /// the list; and with composite 1 the first copy is the top one, otherwise the last.
-    // ponytail: the number of copies, the offset, the anchor and the two opacities are
-    // taken as they are at their first key (said in a note). A scale that is keyed is
-    // raised to its power at each key and goes evenly between (said too: lottie-web
-    // raises each frame's; keys between would bring it near). Sized unevenly and
-    // turned at once, a copy is turned after it is sized, where lottie-web sizes it
-    // after it is turned: two groups a copy would be exact.
-    fn repeated(&mut self, items: &[J], rp: &J) -> Vec<J> {
+    // ponytail: the number of copies is taken as it is at its first key (said in a note). Its
+    // offset, anchor or opacities keyed, or its scale keyed and raised to powers, each copy's
+    // transform is taken at each frame (`sampled_at`). Sized unevenly and turned at once, a
+    // copy is turned after it is sized, where lottie-web sizes it after it is turned: two
+    // groups a copy would be exact.
+    fn repeated(&mut self, items: &[J], rp: &J, time: &Time) -> Vec<J> {
         let tr = &rp["tr"];
-        let first = |l: &mut Self, prop: &J, rest: f64, dim: usize| {
-            let keys = l.keys(prop);
-            if keys.len() > 1 {
-                l.notes.insert("keys on a repeater's copies, offset, anchor or opacities (they are as at the first key)");
-            }
-            keys[0].s.get(dim).copied().unwrap_or(rest)
-        };
-        let (wanted, offset) = (first(self, &rp["c"], 0.0, 0).ceil().max(0.0), first(self, &rp["o"], 0.0, 0));
-        let (anchor, fade) = ([0, 1].map(|dim| first(self, &tr["a"], 0.0, dim)), [&tr["so"], &tr["eo"]].map(|prop| first(self, prop, 100.0, 0)));
+        let count = self.keys(&rp["c"]);
+        if count.len() > 1 {
+            self.notes.insert("keys on how many copies a repeater makes (as many as at the first key)");
+        }
+        let wanted = count[0].s.first().copied().unwrap_or(0.0).ceil().max(0.0);
+        // (Each read as every property is, its slot's where it has one, so that an expression on
+        // one is said.)
+        let props = [&rp["o"], &tr["a"], &tr["so"], &tr["eo"], &tr["p"], &tr["p"]["x"], &tr["p"]["y"], &tr["r"], &tr["s"]];
+        let [offset_keys, anchor_keys, so, eo, at_p, at_x, at_y, r, sc] = props.map(|prop| self.keys(prop));
+        let now = |keys: &[Kf], t: f64, dim: usize, rest: f64| at(keys, t, t).s.get(dim).copied().unwrap_or(rest);
+        let (offset, anchor) = (now(&offset_keys, 0.0, 0, 0.0), [0, 1].map(|dim| now(&anchor_keys, 0.0, dim, 0.0)));
+        let fade = [now(&so, 0.0, 0, 100.0), now(&eo, 0.0, 0, 100.0)];
         // (Not the transform of the group they are all in: that stays the group's.)
         let shapes: Vec<J> = items.iter().filter(|item| item["ty"] != "tr").cloned().collect();
         let weight = serde_json::to_vec(&shapes).map_or(1, |text| text.len().max(1));
@@ -1331,30 +1349,55 @@ impl Lottie<'_> {
         if (copies as f64) < wanted {
             self.notes.insert("a repeater's copies beyond 1000 (or beyond 20000 copies, or 16 MB of shapes written again, in all)");
         }
-        if (copies > 2 || offset != 0.0) && frames(&tr["s"]).len() > 1 {
-            self.notes.insert("keys on a repeater's scale (between them each copy's size goes evenly, not as the scale's power)");
-        }
+        let split = tr["p"]["s"] == true || tr["p"]["s"] == 1;
+        let keyed = [&offset_keys, &anchor_keys, &so, &eo].iter().any(|keys| keys.len() > 1) || ((copies > 2 || offset != 0.0) && sc.len() > 1);
+        let at_frames = if keyed && copies > 0 {
+            // (A curved way of its place is taken straight, as `at` goes.)
+            if frames(&tr["p"]).iter().any(|k| nums(&k["to"]).iter().chain(&nums(&k["ti"])).any(|v| *v != 0.0)) {
+                self.notes.insert("curved motion paths (the way from key to key is straight)");
+            }
+            self.sampled_at(&props, time, 9.0 * copies as f64, "repeaters keyed over more frames than a file may hold (taken every so many frames)")
+        } else {
+            vec![]
+        };
         let uneven = keys(&tr["s"]).iter().any(|k| k.s.first() != k.s.get(1).or(k.s.first()));
         if uneven && keys(&tr["r"]).iter().any(|k| k.s.first().is_some_and(|r| *r != 0.0)) {
             self.notes.insert("a repeater that sizes its copies unevenly and turns them (each is turned after it is sized)");
         }
         // The size of the copy at the offset: a part of a step is a part of the way from 1.
         // (Before the first copy, a negative offset, it is one over that.)
-        let start = |size: f64| (size.powf(offset.abs().trunc()) * (1.0 + (size - 1.0) * offset.abs().fract())).powf(offset.signum());
+        let start = |size: f64, offset: f64| (size.powf(offset.abs().trunc()) * (1.0 + (size - 1.0) * offset.abs().fract())).powf(offset.signum());
         let name = rp["nm"].as_str().unwrap_or("repeater");
         let copy = |i: u32| {
             let step = if rp["m"].as_f64() == Some(1.0) { i } else { copies - 1 - i } as f64;
             let n = offset + step;
-            let opacity = fade[0] + (fade[1] - fade[0]) * if copies > 1 { i as f64 / (copies - 1) as f64 } else { 0.0 };
+            let part = if copies > 1 { i as f64 / (copies - 1) as f64 } else { 0.0 };
+            let opacity = fade[0] + (fade[1] - fade[0]) * part;
             let place = |prop: &J, dim: usize| mapped(prop, json!(0), &|v, _| v * n + anchor[dim]);
-            let p = if tr["p"]["s"] == true || tr["p"]["s"] == 1 {
+            let p = if split {
                 json!({ "s": true, "x": place(&tr["p"]["x"], 0), "y": place(&tr["p"]["y"], 1) })
             } else {
                 mapped(&tr["p"], json!([0, 0]), &|v, dim| v * n + anchor[dim.min(1)])
             };
-            let transform = json!({ "ty": "tr", "p": p, "a": { "a": 0, "k": anchor }, "o": { "a": 0, "k": opacity },
+            let mut transform = json!({ "ty": "tr", "p": p, "a": { "a": 0, "k": anchor }, "o": { "a": 0, "k": opacity },
                 "r": mapped(&tr["r"], json!(0), &|v, _| v * n),
-                "s": mapped(&tr["s"], json!([100, 100]), &|v, _| 100.0 * start(v / 100.0) * (v / 100.0).powf(step)) });
+                "s": mapped(&tr["s"], json!([100, 100]), &|v, _| 100.0 * start(v / 100.0, offset) * (v / 100.0).powf(step)) });
+            if !at_frames.is_empty() {
+                // (Taken at each frame: `value(t)` of each, keyed straight from frame to frame.)
+                let keyed =
+                    |value: &dyn Fn(f64) -> Vec<f64>| json!({ "a": 1, "k": at_frames.iter().map(|t| json!({ "t": t, "s": value(*t) })).collect::<Vec<_>>() });
+                let n = |t: f64| now(&offset_keys, t, 0, 0.0) + step;
+                let anchor = |t: f64, dim: usize| now(&anchor_keys, t, dim, 0.0);
+                transform["a"] = keyed(&|t| vec![anchor(t, 0), anchor(t, 1)]);
+                transform["o"] = keyed(&|t| vec![now(&so, t, 0, 100.0) + (now(&eo, t, 0, 100.0) - now(&so, t, 0, 100.0)) * part]);
+                transform["r"] = keyed(&|t| vec![now(&r, t, 0, 0.0) * n(t)]);
+                transform["s"] = keyed(&|t| (0..2).map(|dim| now(&sc, t, dim, 100.0) / 100.0).map(|v| 100.0 * start(v, n(t) - step) * v.powf(step)).collect());
+                transform["p"] = if split {
+                    json!({ "s": true, "x": keyed(&|t| vec![now(&at_x, t, 0, 0.0) * n(t) + anchor(t, 0)]), "y": keyed(&|t| vec![now(&at_y, t, 0, 0.0) * n(t) + anchor(t, 1)]) })
+                } else {
+                    keyed(&|t| (0..2).map(|dim| now(&at_p, t, dim, 0.0) * n(t) + anchor(t, dim)).collect())
+                };
+            }
             let mut it = shapes.clone();
             it.push(transform);
             json!({ "ty": "gr", "nm": format!("{name} {}", i + 1), "it": it })
@@ -1385,7 +1428,7 @@ impl Lottie<'_> {
                 let plain: Vec<J> = items.iter().filter(|item| !repeater(item)).cloned().collect();
                 return self.scope(&plain, outer, from, time);
             }
-            let mut copies = self.repeated(&items[..n], &items[n]);
+            let mut copies = self.repeated(&items[..n], &items[n], time);
             copies.extend_from_slice(&items[n + 1..]);
             self.deep += 1;
             let out = self.scope(&copies, outer, from, time);

@@ -203,10 +203,10 @@ What is imported:
 - A repeater: the shapes before it in its list are written once for each copy (with
   their Tracks), in a Node that is moved, turned and sized as many times over as the
   copy's number, about the repeater's anchor, and faded between its start and end
-  opacity; the offset is where the copies start. Keys on the repeater's position,
-  rotation and scale are each copy's (a keyed scale goes evenly between its keys for
-  each copy: from the third copy on, or with an offset, that is not quite the scale's
-  power). Which copy is on top is as lottie-web has it
+  opacity; the offset is where the copies start. Keys on the repeater's position and
+  rotation are each copy's. Keys on its offset, anchor or opacities, or on a scale raised
+  to powers (from the third copy on, or with an offset), are taken at each frame the
+  timeline shows (since 2026-12-11), within a file's budget, said past it. Which copy is on top is as lottie-web has it
   (with composite 1 the first, otherwise the last). A part of a copy is one more.
 - Fills and strokes: color and opacity (as the color's alpha), fill rule (Rive's
   clockwise rule as Rive's own renderer draws it, measured on 2026-12-01 against its
@@ -287,8 +287,7 @@ What is not imported: the command says which of these a file has ("not imported:
   group paints, and the group's scale on such a stroke's width: lottie-web gives those
   the group's place and nothing else, and here they are in the group with the rest.
 - Modifiers other than trims, rounded corners and repeaters (merges, offsets, puckers);
-  keys on how many copies a repeater makes, on its offset, its anchor or its two
-  opacities (they are as at the first key); a repeater that sizes its copies unevenly
+  keys on how many copies a repeater makes (as many as at the first key); a repeater that sizes its copies unevenly
   and turns them (each is turned after it is sized); copies beyond 1,000 a repeater,
   or 20,000 copies or 16 MB of shapes written again a file, and repeaters more than 16
   deep; keys made by time remaps beyond 100,000 numbers a file (what is keyed past them
