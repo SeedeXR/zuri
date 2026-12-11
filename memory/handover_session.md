@@ -5,6 +5,32 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 04:53:59 - Session 5 (continued): Lottie text as a matte; text's budget and gaps
+
+**Done.** `lottie.rs`: a text layer may be a track matte (`ty` 5 with 1 and 4: its letters are
+filled Shapes, so the several-shapes matte takes it; MATTES names text). A matte that draws
+nothing (a text of spaces, an empty shape layer) is lottie-web's mask of nothing, as one never
+there: in it nothing shows, outside it all. `text`: glyphs looked up once (a map, the first of
+each letter); a text cut at 10000 letters, said; each letter charged to the repeaters' budget
+(`again`: one copy and its shapes' bytes), said where it runs out; letters drawn as compositions
+(`t` 1) said; a text or glyph expression said; a box (`sz`) breaks and justifies without a `ps`,
+which only places it (its ascent down from it). Docs, todo.
+
+**Verified.** The text test: text matte over blue (in the letters and the O's ring, not in the
+hole or between); a text of a space as a matte hides what it cuts (`tt` 1) and shows all
+outside (`tt` 2); `ps` empty and absent: broken, from the start; the expression, composition and
+10000 notes. Mutations, each failed: the guard without text; no empty matte; no expression note;
+no composition note; no cap; `sz` needing `ps`. All zuri-import tests, zuri-cli render. `verify.sh`.
+Not tested: the 20000-letter / 16 MB budget note (as the repeaters', shared).
+
+**Reviews.** Code review (5 important, 4 of the text unit before): no budget (O(n²) wrap, a
+glyph's shapes per letter, a scan of `chars` per lookup); composition letters gone unsaid; a
+matte of nothing drawn whole; `sz` without `ps` not wrapped; expressions unsaid: all fixed (above;
+the wrap stays inserting, bounded by the cap). Ponytail (test only): a slice for the layers
+under, the asserts joined: done (the helper split into `layer_of` and `run`).
+
+---
+
 ## 2026-12-11 04:26:36 - Session 5 (continued): Lottie text layers, of the shapes of their letters
 
 **Done.** `lottie.rs: text`: a text layer (`ty` 5) whose letters the file has the shapes of

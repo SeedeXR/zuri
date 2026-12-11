@@ -639,7 +639,7 @@ fn a_lottie_animation_comes_in_with_its_layers_and_keys() {
             "a precomposition that the file does not have, or one more than 16 deep",
             "a solid's color that is not written #rrggbb (it is black)",
             "an image that the file does not have",
-            "track mattes other than the alpha of a solid or of filled shapes (or their brightness, of still colors as bright), and what is outside one with masks (what they cut is drawn whole)"
+            "track mattes other than the alpha of a solid, of filled shapes or of text (or their brightness, of still colors as bright), and what is outside one with masks (what they cut is drawn whole)"
         ]
     );
     let dir = std::env::temp_dir().join("zuri-import-test");
@@ -4710,15 +4710,20 @@ fn a_lottie_text_layer_draws_the_shapes_of_its_letters() {
         ),
         glyph(" ", 30.0, vec![]),
     ]);
-    let text = |at: [f64; 2], doc: Value, chars: &Value| {
+    let layer_of = |at: [f64; 2], doc: Value| {
         let mut d = json!({ "t": "IO I", "s": 50, "f": "F", "fc": [1, 0, 0], "j": 0, "tr": 0, "lh": 60 });
         d.as_object_mut().unwrap().extend(doc.as_object().unwrap().clone());
-        let layer = json!({ "ty": 5, "ip": 0, "op": 60, "st": 0, "ks": ks(at), "t": { "d": { "k": [{ "s": d, "t": 0 }] } } });
+        json!({ "ty": 5, "ip": 0, "op": 60, "st": 0, "ks": ks(at), "t": { "d": { "k": [{ "s": d, "t": 0 }] } } })
+    };
+    let run = |layers: &[Value], chars: &Value| {
         let fonts = json!({ "list": [{ "fName": "F", "fFamily": "Fam", "fStyle": "Regular", "ascent": 70 }] });
-        let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "fonts": fonts, "chars": chars, "layers": [layer] });
+        let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "fonts": fonts, "chars": chars, "layers": layers });
         let (source, notes) = import_bytes("text.json", lottie.to_string().as_bytes()).unwrap();
         (render(&source, 200, 200, 0.0), notes)
     };
+    let text = |at: [f64; 2], doc: Value, chars: &Value| run(&[layer_of(at, doc)], chars);
+    // The text a matte of the layers under it.
+    let text_over = |at: [f64; 2], doc: Value, under: &[Value]| run(&[&[with(layer_of(at, doc), "td", json!(1))][..], under].concat(), &chars);
     let red = |px: &[u8], x: u32, y: u32| pixel(px, 200, x, y) == [255, 0, 0, 255];
     let none = |px: &[u8], x: u32, y: u32| pixel(px, 200, x, y)[3] == 0;
     // From its baseline at (20, 100): the I, the O and its hole, the space, the second I.
@@ -4736,9 +4741,12 @@ fn a_lottie_text_layer_draws_the_shapes_of_its_letters() {
     // In a box 50 wide at (20, 20): broken at its spaces, the first baseline its ascent (35) down.
     let (px, _) = text([20.0, 20.0], json!({ "t": "I I I", "sz": [50, 200], "ps": [0, 0] }), &chars);
     assert!(red(&px, 27, 40) && none(&px, 45, 40) && red(&px, 27, 100) && red(&px, 27, 160));
-    // (A box with no place is no box: set from its start.)
-    let (px, _) = text([20.0, 100.0], json!({ "sz": [50, 200], "ps": [] }), &chars);
-    assert!(red(&px, 27, 80) && red(&px, 100, 80));
+    // (A box with no place is broken all the same, and set from its start: the I, then the O
+    // a line lower; nothing after the I.)
+    for ps in [json!([]), Value::Null] {
+        let (px, _) = text([20.0, 100.0], json!({ "sz": [50, 200], "ps": ps }), &chars);
+        assert!(red(&px, 27, 80) && red(&px, 27, 140) && none(&px, 45, 80) && none(&px, 100, 80));
+    }
     // Its stroke over its fill.
     let (px, _) = text([20.0, 100.0], json!({ "sc": [0, 0, 1], "sw": 4 }), &chars);
     assert!(pixel(&px, 200, 22, 80) == [0, 0, 255, 255] && red(&px, 27, 80));
@@ -4748,6 +4756,26 @@ fn a_lottie_text_layer_draws_the_shapes_of_its_letters() {
     assert!(red(&px, 27, 80) && notes.len() == 1, "{notes:?}");
     let (px, notes) = text([20.0, 100.0], json!({}), &Value::Null);
     assert!(none(&px, 27, 80) && notes == ["text layers set in a font by name alone (the file has no shapes of its letters)"], "{notes:?}");
+    // Text is a matte: a blue solid shows in its letters (in the O, not in its hole) and not between them.
+    let blue = json!({ "ty": 1, "sw": 200, "sh": 200, "sc": "#0000ff", "ip": 0, "op": 60, "ks": ks([0.0, 0.0]), "tt": 1 });
+    let (px, notes) = text_over([20.0, 100.0], json!({}), std::slice::from_ref(&blue));
+    let is_blue = |px: &[u8], x: u32, y: u32| pixel(px, 200, x, y) == [0, 0, 255, 255];
+    assert!(is_blue(&px, 27, 80) && is_blue(&px, 45, 80) && none(&px, 60, 82) && none(&px, 88, 80) && is_blue(&px, 100, 80) && notes.is_empty(), "{notes:?}");
+    // (A text that draws nothing is a mask of nothing, as lottie-web's: in it nothing shows,
+    // outside it all.)
+    let (px, notes) = text_over([20.0, 100.0], json!({ "t": " " }), std::slice::from_ref(&blue));
+    assert!(none(&px, 27, 80) && none(&px, 150, 150) && notes.is_empty(), "{notes:?}");
+    let (px, notes) = text_over([20.0, 100.0], json!({ "t": " " }), &[with(blue, "tt", json!(2))]);
+    assert!(is_blue(&px, 27, 80) && is_blue(&px, 150, 150) && notes.is_empty(), "{notes:?}");
+    // Said: a text of an expression; a letter drawn as a composition; more than 10000 letters.
+    let mut expressed = layer_of([20.0, 100.0], json!({}));
+    expressed["t"]["d"]["x"] = json!("time");
+    assert_eq!(run(&[expressed], &chars).1, ["expressions (the keys under them are kept)"]);
+    let mut composed = chars.clone();
+    composed[0]["t"] = json!(1);
+    assert_eq!(text([20.0, 100.0], json!({}), &composed).1, ["letters drawn as compositions (left out)"]);
+    // (Of a letter it has no shape of, so that nothing is drawn.)
+    assert!(text([20.0, 100.0], json!({ "t": "X".repeat(10_001) }), &chars).1.contains(&"a text's letters beyond 10000 (cut short)".to_string()));
 }
 
 #[test]

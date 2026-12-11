@@ -167,12 +167,12 @@ What is imported:
   them with glyphs): the first text, as one Shape of its letters' paths in its fill and
   stroke (the stroke on top), placed as lottie-web places them: each letter on by its
   width and the tracking, lines by their height, left, right or centred, and in a box
-  (`sz`, `ps`) broken at spaces, the first line its ascent down. A letter the file has no
-  shape of takes no room.
+  (`sz`) broken at spaces, the first line its ascent down from `ps` (from the layer's
+  start without one). A letter the file has no shape of takes no room.
 - Masks, as `Clip`s to Shapes that hold the masks' paths (keyed ones morph): those that
   add, subtract, intersect and take the difference, and inverted ones.
-- Track mattes by alpha, where the matte is a solid or filled shapes (with its masks):
-  what it cuts is clipped to their outlines as one, and the matte is not drawn. A layer
+- Track mattes by alpha, where the matte is a solid, filled shapes or text (with its
+  masks): what it cuts is clipped to their outlines as one, and the matte is not drawn. A layer
   that shows where its matte is not (an inverted matte) is clipped to all but the
   outline (a Clip with `invert`).
 - Track mattes by brightness (luma), where the matte is a solid or shapes of still,
@@ -186,7 +186,8 @@ What is imported:
   Over a layer that draws more, or outside the matte, or where one of those opacities is
   keyed, it cuts as if whole, which is said.
 - A matte's in and out points: while it is not there, what shows in it shows nothing
-  and what shows outside it shows whole (as lottie-web, whose mask is then empty).
+  and what shows outside it shows whole (as lottie-web, whose mask is then empty); the
+  same for a matte that draws nothing (a text of spaces).
 - A precomposition's time: where it starts, how fast it goes (time stretch), and a time
   remap, forwards, backwards and standing still (an eased remap goes in twelve straight
   pieces from key to key); the keys in it are moved to where they
@@ -202,14 +203,15 @@ What is not imported: the command says which of these a file has ("not imported:
 
 - Text set in a font by name alone (no shapes of its letters in the file; the layer is
   left out), keyed text (the first is kept), text animators, text on a path, capitals
-  set by the layer (as written). Effects, expressions (the keys under them are kept), blend modes of
+  set by the layer (as written), letters drawn as compositions, a text's letters past
+  10000 (and past 20000 or 16 MB of their shapes in a file). Effects, expressions (the keys under them are kept), blend modes of
   layers, auto-orient, 3D layers (the turn about z is kept).
 - Track mattes by brightness of a gradient or a keyed color, a gray one over a layer that
   draws more than one thing (Zuri's opacity is each thing's, not the layer's as one), and
   inverted ones of a gray between white and black; a matte's keyed opacity (it cuts as
   if whole), and of several shapes not all opaque (as if they were); what is outside a
-  matte that has masks; and mattes that are neither a solid nor filled shapes (a shape
-  with a stroke alone, a precomposition, an image): what they cut is drawn whole. A
+  matte that has masks; and mattes that are neither a solid, filled shapes nor text (a
+  shape with a stroke alone, a precomposition, an image): what they cut is drawn whole. A
   matte's stroke about its fill (it cuts by the fill); several shapes of which one is
   filled by the even-odd rule (it cuts by the usual one). A mask's opacity, feather and expansion; masks that lighten or darken.
 - Skew; a motion path's curve (the way from key to key is straight).

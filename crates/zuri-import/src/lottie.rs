@@ -448,7 +448,7 @@ fn still(ks: &J) -> bool {
     unmoved && fixed(&ks["s"], 100.0) && fixed(if ks["r"].is_null() { &ks["rz"] } else { &ks["r"] }, 0.0)
 }
 
-const MATTES: &str = "track mattes other than the alpha of a solid or of filled shapes (or their brightness, of still colors as bright), and what is outside one with masks (what they cut is drawn whole)";
+const MATTES: &str = "track mattes other than the alpha of a solid, of filled shapes or of text (or their brightness, of still colors as bright), and what is outside one with masks (what they cut is drawn whole)";
 
 struct Lottie<'a> {
     /// The file: its fonts and the shapes of their letters, for text layers.
@@ -1065,6 +1065,7 @@ impl Lottie<'_> {
             return None;
         };
         for (gone, note) in [
+            (t["d"]["x"].is_string(), "expressions (the keys under them are kept)"),
             (docs.len() > 1, "a text layer's text keyed (the first is kept)"),
             (t["a"].as_array().is_some_and(|a| !a.is_empty()), "text animators"),
             (!t["p"]["m"].is_null(), "text on a path"),
@@ -1076,20 +1077,32 @@ impl Lottie<'_> {
         }
         let size = doc["s"].as_f64().unwrap_or(0.0);
         let scale = size / 100.0;
-        let glyph = |c: &str| chars.iter().find(|g| g["ch"] == c && g["style"] == font["fStyle"] && g["fFamily"] == font["fFamily"]);
+        // (Its font's letters, each by the first the file has of it.)
+        let mut glyphs = std::collections::HashMap::new();
+        for g in chars.iter().filter(|g| g["style"] == font["fStyle"] && g["fFamily"] == font["fFamily"]) {
+            glyphs.entry(g["ch"].as_str().unwrap_or("")).or_insert(g);
+        }
+        let glyph = |c: &str| glyphs.get(c).copied();
         let newline = |c: &str| c == "\r" || c == "\u{3}";
         // (A letter it has no shape of takes no room and draws nothing, as lottie-web's.)
         let width = |c: &str| if newline(c) { 0.0 } else { glyph(c).and_then(|g| g["w"].as_f64()).unwrap_or(0.0) * scale };
         let tracking = doc["tr"].as_f64().unwrap_or(0.0) / 1000.0 * size;
-        let mut text: Vec<String> = doc["t"].as_str()?.chars().map(String::from).collect();
+        let mut text: Vec<String> = doc["t"].as_str()?.chars().take(10_001).map(String::from).collect();
+        if text.len() > 10_000 {
+            text.pop();
+            self.notes.insert("a text's letters beyond 10000 (cut short)");
+        }
         if text.iter().any(|c| !newline(c) && glyph(c).is_none()) {
             self.notes.insert("letters of a text that the file has no shapes of (left out, as lottie-web does)");
+        }
+        // (A letter drawn as a composition of its own, lottie-web's `t` of 1, has no shapes here.)
+        if text.iter().filter_map(|c| glyph(c)).any(|g| g["t"] == 1) {
+            self.notes.insert("letters drawn as compositions (left out)");
         }
         // In a box: lines broken at the last space before the letter that would cross its
         // edge, or before that letter where there is none. (Not before the first letter of a
         // line: lottie-web's would break there without end.)
-        let ps = nums(&doc["ps"]);
-        let boxed = nums(&doc["sz"]).first().copied().filter(|_| !ps.is_empty());
+        let boxed = nums(&doc["sz"]).first().copied();
         if let Some(across) = boxed {
             let (mut i, mut line, mut space) = (0, 0.0, None);
             while i < text.len() {
@@ -1136,7 +1149,9 @@ impl Lottie<'_> {
             _ => 0.0,
         };
         let ascent = font["ascent"].as_f64().unwrap_or(0.0) * scale;
-        let (dx, dy) = if boxed.is_some() { (ps[0], ps.get(1).copied().unwrap_or(0.0) + ascent) } else { (0.0, 0.0) };
+        // (Where the box is: as lottie-web, its ascent down from `ps`, and none without one.)
+        let ps = nums(&doc["ps"]);
+        let (dx, dy) = if ps.is_empty() { (0.0, 0.0) } else { (ps[0], ps.get(1).copied().unwrap_or(0.0) + ascent) };
         let height = doc["lh"].as_f64().filter(|lh| *lh != 0.0).unwrap_or(size * 1.2);
         let (mut x, mut y, mut line) = (0.0, -doc["ls"].as_f64().unwrap_or(0.0), 0);
         let mut items = Vec::new();
@@ -1149,7 +1164,17 @@ impl Lottie<'_> {
             x += width(c) + tracking;
             let mut shapes = Vec::new();
             paths(glyph(c).map_or(&J::Null, |g| &g["data"]["shapes"]), &mut shapes);
+            // (Each letter is its shapes written again: within the budget repeaters have.)
+            let weight = serde_json::to_vec(&shapes).map_or(1, |bytes| bytes.len().max(1));
+            if self.again.0 == 0 || self.again.1 < weight {
+                self.notes.insert("letters of texts beyond 20000, or 16 MB of their shapes, in all, with repeaters' copies (cut short)");
+                break;
+            }
+            self.again = (self.again.0 - 1, self.again.1 - weight);
             for sh in shapes {
+                if sh["ks"]["x"].is_string() {
+                    self.notes.insert("expressions (the keys under them are kept)");
+                }
                 let Some(k) = sh["ks"]["k"].as_object().filter(|_| sh["ks"]["a"] != 1) else {
                     self.notes.insert("a letter's shape that is keyed (left out)");
                     continue;
@@ -1236,7 +1261,7 @@ impl Lottie<'_> {
             return None;
         }
         self.room -= 1;
-        if matte && !matches!(ty, Some(1 | 4)) {
+        if matte && !matches!(ty, Some(1 | 4 | 5)) {
             self.notes.insert(MATTES);
             return None;
         }
@@ -1354,6 +1379,12 @@ impl Lottie<'_> {
         let content = if matte {
             let (mut shapes, mut names) = (Vec::new(), Vec::new());
             painted(&content, 1.0, &mut names, &mut shapes);
+            // (One that draws nothing, as a text of spaces, is lottie-web's mask of nothing: as
+            // one that is never there.)
+            if shapes.is_empty() {
+                self.tracks.truncate(mark);
+                return Some((Vec::new(), Some((Vec::new(), None, 0.0, vec![(0.0, false)]))));
+            }
             let fills: Option<Vec<(&J, f64)>> =
                 shapes.iter().map(|&(shape, groups)| Some((shape["children"].as_array()?.iter().find(|c| c["type"] == "Fill")?, groups))).collect();
             let Some(fills) = fills.filter(|fills| !fills.is_empty()) else {
