@@ -5,6 +5,38 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-11 07:39:04 - Session 5 (continued): state machines' review fixes; the iOS simulator step tried twice
+
+**CI.** 1539222 failed: "Flutter on an iOS simulator" ran out its 20 minutes; its log shows the
+simulator booted all the way (bootstatus, 48 s), "Xcode build done" at 04:06:59, then nothing
+for 16 minutes: the hang is after the build, on a booted simulator, so the boot wait was not
+it. Root cause not found (no verbose log of a hung try). The step now runs each try at most 15
+minutes in a process group of its own (a perl helper: the whole group ended, exit 142; a death by
+a signal is 128 + it, not 0), and once more on the simulator booted afresh; 40 minutes in all.
+Tried locally: a timeout 142 with its child gone, a kill -9 137, a failure its code, success 0.
+
+**Done.** `dotlottie.rs` after code review (10 important): states made their own in the artboard
+(`idle-2`: Zuri finds a State by its name there; two machines of one state's name did not
+build); only playback states are where a machine starts or a way goes; a way with a guard not
+taken is left out whole (one without would fire at once), and so is one that compares with
+nothing (`value: null` did not build); a string that begins with `#` written as `textValue`
+(Property and Condition); SetString and a string's Reset left out, said (an Action's value is
+a number); Reset to the value the Property starts with (one not declared included); an input's
+`/` a `-`, said (the compiler refuses it); the timeline found by the artboard's name, not the
+first Animation (a second machine took the first's state Animation).
+
+**Verified.** The edge test: two machines with `idle` (`idle-2`), `menu/n` as `menu-n` reset to 0,
+`#home` / `#away` as textValue, the SetString left out, the guard with nothing left out with its
+way, a machine starting in a global state not written; the notes as listed; it builds.
+Mutations, each failed: names not made own; no textValue; a way kept without its guard; a global
+state as where to go; the `/` kept; a number's Reset; a string set written. All zuri-import
+tests. `verify.sh`.
+
+**Reviews.** Ponytail on the CI step: lean already. Code review (10 important): all fixed (above;
+the CI's signal exit too).
+
+---
+
 ## 2026-12-11 07:11:40 - Session 5 (continued): dotLottie state machines (stage 1)
 
 **Plan:** `memory/dotlottie_state_machines.md` (stage 1 done; stage 2, themes, next). The spec read

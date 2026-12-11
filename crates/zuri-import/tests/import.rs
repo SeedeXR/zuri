@@ -4810,7 +4810,21 @@ fn a_dot_lottie_state_machine_plays_its_states() {
             { "name": "later", "type": "SyncState" }],
         "interactions": [{ "type": "OnComplete", "stateName": "a", "actions": [{ "type": "Fire", "inputName": "e" }] }] });
     let gone = json!({ "initial": "x", "states": [{ "name": "x", "type": "SyncState" }] });
-    let manifest = br#"{ "version": "2", "animations": [{ "id": "main" }], "stateMachines": [{ "id": "odd" }, { "id": "gone" }] }"#;
+    // (Two more of one state's name, `idle`, made their own: an input named with a `/`, its
+    // Reset to its start; a string that begins with `#`, in a guard too; one set, and a guard
+    // that compares with nothing, both left out, the way of the latter too; a global state as
+    // the initial one: a machine left out.)
+    let twin = |extra: Value| {
+        json!({ "initial": "idle", "inputs": [{ "type": "Numeric", "name": "menu/n" }, { "type": "String", "name": "tag", "value": "#home" }],
+            "states": [{ "name": "idle", "type": "PlaybackState", "animation": "main",
+                "transitions": [{ "type": "Transition", "toState": "idle", "guards": [{ "type": "String", "inputName": "tag", "conditionType": "Equal", "compareTo": "#away" }] },
+                    { "type": "Transition", "toState": "idle", "guards": [extra] }] }],
+            "interactions": [{ "type": "Click", "actions": [{ "type": "Reset", "inputName": "menu/n" }, { "type": "SetString", "inputName": "tag", "value": "x" }] }] })
+    };
+    let one = twin(json!({ "type": "Numeric", "inputName": "menu/n", "conditionType": "Equal" }));
+    let two = twin(json!({ "type": "Numeric", "inputName": "menu/n", "conditionType": "Equal", "compareTo": 1 }));
+    let global = json!({ "initial": "g", "states": [{ "name": "g", "type": "GlobalState", "transitions": [] }] });
+    let manifest = br#"{ "version": "2", "animations": [{ "id": "main" }], "stateMachines": [{ "id": "odd" }, { "id": "gone" }, { "id": "one" }, { "id": "two" }, { "id": "global" }] }"#;
     let marked = [b"\xEF\xBB\xBF".as_slice(), odd.to_string().as_bytes()].concat();
     let archive = zip(&[
         ("manifest.json", manifest, false),
@@ -4818,19 +4832,38 @@ fn a_dot_lottie_state_machine_plays_its_states() {
         ("s/odd.json", &marked, false),
         ("s/gone.json", gone.to_string().as_bytes(), false),
         ("s/other.json", b"{}", false),
+        ("s/one.json", one.to_string().as_bytes(), false),
+        ("s/two.json", two.to_string().as_bytes(), false),
+        ("s/global.json", global.to_string().as_bytes(), false),
     ]);
     let (source, notes) = import_bytes("machine.lottie", &archive).unwrap();
     assert_eq!(
         notes,
         [
-            "a state machine whose initial state it does not have",
+            "a state machine whose initial state it does not have (or one that plays nothing)",
+            "a state machine's actions that set a string",
             "a state machine's guards and actions on inputs it does not have",
+            "a state machine's guards that compare with nothing",
+            "a state machine's inputs whose names have a `/` (it is a `-`)",
             "a state machine's states other than playback and global ones",
-            "a state machine's ways to a state it does not have",
+            "a state machine's ways to a state it does not have (or one that plays nothing)",
+            "a state machine's ways with a guard it cannot take (left out)",
             "state machines of the archive that its manifest does not list",
             "the end, or the laps, of a state that bounces or plays backwards",
         ]
     );
+    let compact = serde_json::from_str::<Value>(&source).unwrap().to_string();
+    for (said, kept) in [
+        (r##""name":"idle-2""##, true),
+        (r##""name":"menu-n""##, true),
+        (r##""textValue":"#home""##, true),
+        (r##""textValue":"#away""##, true),
+        (r##"{"action":"set","input":"menu-n","type":"Action","value":0.0}"##, true),
+        (r##""input":"tag","type":"Action""##, false),
+        (r##""name":"global","type":"StateMachine""##, false),
+    ] {
+        assert_eq!(compact.contains(said), kept, "{said}");
+    }
     zuri_import::build(&source, &assets()).unwrap();
 }
 

@@ -214,11 +214,20 @@ jobs:
           nm -gU build/macos/Build/Products/Release/zuri_example.app/Contents/MacOS/zuri_example | grep -q ' _zuri_file_load$'
       - name: Flutter on an iOS simulator
         working-directory: integrations/flutter/example
-        timeout-minutes: 20
+        timeout-minutes: 40
         run: |
           device=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone[^(]*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')
-          # Booted all the way first: a test begun on a simulator still booting can wait without end.
-          xcrun simctl bootstatus "$device" -b
-          flutter test integration_test -d "$device"
+          # The test can wait on the app without end once it is built (seen on a simulator booted
+          # all the way: 16 minutes after "Xcode build done"). So 15 minutes a try, in a process
+          # group of its own that is ended whole when they are up (exit 142), and once more on
+          # the simulator booted afresh; a test that fails, or dies of a signal, fails.
+          bounded() { perl -e '$t = shift; $p = fork; if (!$p) { setpgrp(0, 0); exec @ARGV } $SIG{ALRM} = sub { kill "TERM", -$p; sleep 5; kill "KILL", -$p; exit 142 }; alarm $t; waitpid($p, 0); exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$@"; }
+          for try in 1 2; do
+            xcrun simctl bootstatus "$device" -b
+            bounded 900 flutter test integration_test -d "$device" && exit 0
+            status=$?
+            [ "$status" = 142 ] && [ "$try" = 1 ] || exit "$status"
+            xcrun simctl shutdown "$device" || true
+          done
       - name: React Native on an iOS simulator
         run: bash scripts/verify-react-native.sh ios

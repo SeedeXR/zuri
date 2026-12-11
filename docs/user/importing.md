@@ -152,8 +152,11 @@ Its **state machines** (`s/`, as 2.0 has them) are state machines of the first a
   count of a state's loops, a bounce once, the end or the laps of a state that bounces or
   plays backwards, a state's exit actions where a global state's way leaves it, a state
   that plays another animation of the archive (it plays this one's); states of other
-  kinds, and what names a state or an input the machine does not have (a machine whose
-  initial state is such is left out); a machine the manifest does not list.
+  kinds, and what names a state or an input the machine does not have, or a global state as
+  where it goes (a machine whose initial state is such is left out); a way with a guard that
+  cannot be taken (one that compares with nothing, too) is left out whole; actions that set
+  a string; a machine the manifest does not list. An input's `/` is a `-` (said); states of
+  one name in two machines are made their own (`idle-2`).
 
 What is imported:
 

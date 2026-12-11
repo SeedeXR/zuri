@@ -9,22 +9,39 @@ use std::collections::BTreeSet;
 /// `machine`, called `called`, into `artboard`: the one `lottie::lottie` made of `lottie`,
 /// the animation of the archive whose id is `id`. What of it is not taken goes to `notes`.
 pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machine: &J, notes: &mut BTreeSet<&'static str>) {
+    // (The timeline the importer made is the Animation named as the artboard is.)
+    let timeline_name = artboard["name"].clone();
     let Some(children) = artboard["children"].as_array_mut() else { return };
     let list = |key: &str| machine[key].as_array().map_or(&[][..], Vec::as_slice);
     let (inputs, states, interactions) = (list("inputs"), list("states"), list("interactions"));
     // What it has that Zuri takes: the states and inputs that are written, by name. A way, a
     // guard or an action naming anything else is left out (said), and so is a machine whose
-    // initial state is not one of them.
-    let kept: BTreeSet<&str> =
-        states.iter().filter(|s| matches!(s["type"].as_str(), Some("PlaybackState" | "GlobalState"))).filter_map(|s| s["name"].as_str()).collect();
+    // initial state is not one that plays. Its states' names, where another machine of the
+    // artboard has them, are made its own (Zuri finds a State by its name in the artboard).
+    let playing = |s: &&J| s["type"] == "PlaybackState";
+    let targets: BTreeSet<&str> = states.iter().filter(playing).filter_map(|s| s["name"].as_str()).collect();
+    let kept: BTreeSet<&str> = states.iter().filter(|s| playing(s) || s["type"] == "GlobalState").filter_map(|s| s["name"].as_str()).collect();
     if states.iter().any(|s| s["name"].is_string() && !kept.contains(s["name"].as_str().unwrap_or(""))) {
         notes.insert("a state machine's states other than playback and global ones");
     }
     let initial = machine["initial"].as_str().unwrap_or("");
-    if !kept.contains(initial) {
-        notes.insert("a state machine whose initial state it does not have");
+    if !targets.contains(initial) {
+        notes.insert("a state machine whose initial state it does not have (or one that plays nothing)");
         return;
     }
+    let mut named: BTreeSet<String> = children.iter().filter(|c| c["type"] == "StateMachine").flat_map(state_names).collect();
+    let mut zuri: std::collections::HashMap<&str, String> = std::collections::HashMap::new();
+    for name in std::iter::once("entry").chain(kept.iter().copied()) {
+        let free_name = free(name.to_string(), |n| named.contains(n));
+        named.insert(free_name.clone());
+        zuri.insert(name, free_name);
+    }
+    let entry = zuri["entry"].clone();
+    let to_zuri = |name: &str| zuri.get(name).cloned().unwrap_or_default();
+
+    // Its inputs: the view model's Properties (one view model for all the machines; a `/`,
+    // which parts a host's path, is a `-`).
+    let mut has: Inputs = std::collections::HashMap::new();
     let mut properties = Vec::new();
     for input in inputs {
         let Some(name) = input["name"].as_str() else { continue };
@@ -38,15 +55,18 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
                 continue;
             }
         };
-        let mut p = json!({ "type": "Property", "name": name, "valueType": kind });
+        if name.contains('/') {
+            notes.insert("a state machine's inputs whose names have a `/` (it is a `-`)");
+        }
+        let zuri_name = name.replace('/', "-");
+        let mut p = json!({ "type": "Property", "name": zuri_name, "valueType": kind });
         if !value.is_null() {
-            p["value"] = value;
+            p[text_key(&value)] = value.clone();
         }
         properties.push(p);
+        has.insert(name.to_string(), (zuri_name, kind, value));
     }
-    let has: BTreeSet<String> = properties.iter().filter_map(|p| p["name"].as_str().map(String::from)).collect();
     let mut events: Vec<J> = Vec::new();
-    let act = |actions: &J, events: &mut Vec<J>, notes: &mut BTreeSet<&'static str>| act(actions, inputs, &has, events, notes);
 
     // Its states, each playing a stretch of the timeline of its own (by its segment, a
     // marker; the whole without one, as the specification falls back to), as it says to; and
@@ -55,7 +75,7 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
     // ponytail: a state's Animation is the timeline's Tracks again (the Keys about its
     // stretch), one for each state: two states of one segment have it twice. One for each
     // (segment, loop, cues) where that matters.
-    let timeline = children.iter().find(|c| c["type"] == "Animation").cloned().unwrap_or_else(|| {
+    let timeline = children.iter().find(|c| c["type"] == "Animation" && c["name"] == timeline_name).cloned().unwrap_or_else(|| {
         let fps = lottie["fr"].as_f64().filter(|fps| *fps > 0.0).unwrap_or(60.0);
         json!({ "fps": fps, "duration": (lottie["op"].as_f64().unwrap_or(0.0) - lottie["ip"].as_f64().unwrap_or(0.0)).max(1.0) })
     });
@@ -68,13 +88,12 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
     let (fps, whole) = (timeline["fps"].clone(), timeline["duration"].as_f64().unwrap_or(0.0));
     let tracks = timeline["children"].as_array().map_or(&[][..], Vec::as_slice).iter().filter(|t| t["type"] == "Track");
     let entry_of = |name: &str| states.iter().find(|s| s["name"] == name).map_or(J::Null, |s| s["entryActions"].clone());
-    let entry = free("entry".into(), |n| kept.contains(n));
-    let into = json!({ "type": "Transition", "to": initial, "children": act(&entry_of(initial), &mut events, notes) });
+    let into = json!({ "type": "Transition", "to": to_zuri(initial), "children": act(&entry_of(initial), &has, &mut events, notes) });
     let mut layer = vec![json!({ "type": "State", "name": entry, "kind": "entry", "children": [into] })];
     let (mut made, mut lengths) = (Vec::<J>::new(), std::collections::HashMap::new());
     for state in states.iter().filter(|s| s["name"].as_str().is_some_and(|n| kept.contains(n))) {
         let name = state["name"].as_str().unwrap_or("");
-        let mut o = json!({ "type": "State", "name": name });
+        let mut o = json!({ "type": "State", "name": to_zuri(name) });
         if state["type"] == "GlobalState" {
             o["kind"] = json!("any");
             // (A state's exit actions are on its own ways out, not on a global state's.)
@@ -119,11 +138,16 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
         ways.sort_by_key(|t| t["guards"].as_array().is_none_or(Vec::is_empty));
         let mut out = Vec::new();
         for t in ways {
-            let Some(to) = t["toState"].as_str().filter(|to| kept.contains(to)) else {
-                notes.insert("a state machine's ways to a state it does not have");
+            let Some(to) = t["toState"].as_str().filter(|to| targets.contains(to)) else {
+                notes.insert("a state machine's ways to a state it does not have (or one that plays nothing)");
                 continue;
             };
-            let mut way = json!({ "type": "Transition", "to": to });
+            // (Each of its guards taken, or the way is not: one without would fire at once.)
+            let Some(mut inside) = t["guards"].as_array().into_iter().flatten().map(|g| condition(g, &has, notes)).collect::<Option<Vec<J>>>() else {
+                notes.insert("a state machine's ways with a guard it cannot take (left out)");
+                continue;
+            };
+            let mut way = json!({ "type": "Transition", "to": to_zuri(to) });
             if t["type"] == "Tweened" {
                 way["blend"] = json!(t["duration"].as_f64().unwrap_or(0.0));
                 if let Some([x1, y1, x2, y2]) = t["easing"].as_array().map(Vec::as_slice) {
@@ -133,9 +157,8 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
                     way["interp"] = json!("cubic");
                 }
             }
-            let mut inside: Vec<J> = t["guards"].as_array().into_iter().flatten().filter_map(|g| condition(g, &has, notes)).collect();
-            inside.extend(act(&state["exitActions"], &mut events, notes));
-            inside.extend(act(&entry_of(to), &mut events, notes));
+            inside.extend(act(&state["exitActions"], &has, &mut events, notes));
+            inside.extend(act(&entry_of(to), &has, &mut events, notes));
             way["children"] = json!(inside);
             out.push(way);
         }
@@ -173,7 +196,7 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
                         cues.push(json!({ "type": "Cue", "frame": length, "emit": heard }));
                     }
                 }
-                listeners.push(json!({ "type": "Listener", "event": "event", "hears": heard, "children": act(&i["actions"], &mut events, notes) }));
+                listeners.push(json!({ "type": "Listener", "event": "event", "hears": heard, "children": act(&i["actions"], &has, &mut events, notes) }));
                 continue;
             }
             _ => {
@@ -184,7 +207,7 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
         if i["layerName"].is_string() {
             notes.insert("pointer interactions on one layer (they are on the whole animation)");
         }
-        listeners.push(json!({ "type": "Listener", "event": event, "children": act(&i["actions"], &mut events, notes) }));
+        listeners.push(json!({ "type": "Listener", "event": event, "children": act(&i["actions"], &has, &mut events, notes) }));
     }
 
     let name = free(machine["name"].as_str().unwrap_or(called).to_string(), |n| taken(children, "StateMachine", n));
@@ -213,11 +236,32 @@ pub fn state_machine(artboard: &mut J, lottie: &J, id: &str, called: &str, machi
     children.push(json!({ "type": "StateMachine", "name": name, "children": inside }));
 }
 
+/// A machine's inputs by their dotLottie names: the Property's name, its kind, its value at
+/// the start.
+type Inputs = std::collections::HashMap<String, (String, &'static str, J)>;
+
+/// The names of the States of a StateMachine already written.
+fn state_names(machine: &J) -> Vec<String> {
+    let layers = machine["children"].as_array().into_iter().flatten().filter(|c| c["type"] == "Layer");
+    layers.flat_map(|l| l["children"].as_array().into_iter().flatten()).filter_map(|s| s["name"].as_str().map(String::from)).collect()
+}
+
+/// Where a value is written: a string that begins with `#` as `textValue` (it would be read
+/// as a color).
+fn text_key(value: &J) -> &'static str {
+    if value.as_str().is_some_and(|v| v.starts_with('#')) {
+        "textValue"
+    } else {
+        "value"
+    }
+}
+
 /// A guard as a Condition: an event's trigger, or its input compared with a value or with
-/// another input (`$name`).
-fn condition(guard: &J, has: &BTreeSet<String>, notes: &mut BTreeSet<&'static str>) -> Option<J> {
+/// another input (`$name`). None, said, where it cannot be.
+fn condition(guard: &J, has: &Inputs, notes: &mut BTreeSet<&'static str>) -> Option<J> {
     let other = guard["compareTo"].as_str().and_then(|c| c.strip_prefix('$'));
-    let Some(input) = guard["inputName"].as_str().filter(|i| has.contains(*i) && other.is_none_or(|o| has.contains(o))) else {
+    let found = |name: &str| has.get(name).map(|h| h.0.clone());
+    let Some(input) = guard["inputName"].as_str().and_then(found).filter(|_| other.is_none_or(|o| has.contains_key(o))) else {
         notes.insert("a state machine's guards and actions on inputs it does not have");
         return None;
     };
@@ -238,9 +282,13 @@ fn condition(guard: &J, has: &BTreeSet<String>, notes: &mut BTreeSet<&'static st
     };
     let mut o = json!({ "type": "Condition", "input": input, "op": op });
     match &guard["compareTo"] {
-        _ if other.is_some() => o["with"] = json!(other),
+        _ if other.is_some() => o["with"] = json!(other.and_then(found)),
         J::Bool(b) => o["value"] = json!(i32::from(*b)),
-        value => o["value"] = value.clone(),
+        J::Null => {
+            notes.insert("a state machine's guards that compare with nothing");
+            return None;
+        }
+        value => o[text_key(value)] = value.clone(),
     }
     Some(o)
 }
@@ -268,21 +316,25 @@ fn stretch(track: &J, from: f64, length: f64) -> J {
 }
 
 /// Actions as Action children of a Transition or Listener, and Emits of the Events they
-/// report (in `events`, once each).
-fn act(actions: &J, inputs: &[J], has: &BTreeSet<String>, events: &mut Vec<J>, notes: &mut BTreeSet<&'static str>) -> Vec<J> {
+/// report (in `events`).
+fn act(actions: &J, has: &Inputs, events: &mut Vec<J>, notes: &mut BTreeSet<&'static str>) -> Vec<J> {
     let mut out = Vec::new();
     for a in actions.as_array().into_iter().flatten() {
-        let input = a["inputName"].as_str().unwrap_or("");
-        if !a["inputName"].is_null() && !has.contains(input) {
-            notes.insert("a state machine's guards and actions on inputs it does not have");
-            continue;
-        }
+        let named = a["inputName"].as_str();
+        let input = match named.map(|n| has.get(n)) {
+            Some(None) => {
+                notes.insert("a state machine's guards and actions on inputs it does not have");
+                continue;
+            }
+            Some(Some(found)) => Some(found),
+            None => None,
+        };
         if a["value"].as_str().is_some_and(|v| v.starts_with('$')) && a["type"] != "SetString" {
             notes.insert("a state machine's actions whose value is another input's");
             continue;
         }
         let action = |action: &str, value: Option<J>| {
-            let mut o = json!({ "type": "Action", "input": input, "action": action });
+            let mut o = json!({ "type": "Action", "input": input.map_or("", |i| i.0.as_str()), "action": action });
             if let Some(value) = value {
                 o["value"] = value;
             }
@@ -297,16 +349,24 @@ fn act(actions: &J, inputs: &[J], has: &BTreeSet<String>, events: &mut Vec<J>, n
             Some("Fire") => action("fire", None),
             Some("SetNumeric") => action("set", Some(json!(a["value"].as_f64().unwrap_or(0.0)))),
             Some("SetBoolean") => action("set", Some(json!(i32::from(a["value"] != false)))),
-            Some("SetString") => action("set", Some(json!(a["value"].as_str().unwrap_or("")))),
             Some("Toggle") => action("toggle", None),
             Some("Increment") => action("add", Some(json!(a["value"].as_f64().unwrap_or(1.0)))),
             Some("Decrement") => action("add", Some(json!(-a["value"].as_f64().unwrap_or(1.0)))),
-            // (Back to where it began; an event has nothing to go back to.)
-            Some("Reset") => match inputs.iter().find(|i| i["name"] == input).map(|i| &i["value"]) {
-                Some(J::Bool(b)) => action("set", Some(json!(i32::from(*b)))),
-                Some(value) if !value.is_null() => action("set", Some(value.clone())),
+            // (Back to the value it was given at the start; an event has none to go back to.
+            // A string's is not one an Action can set.)
+            Some("Reset") => match input {
+                Some((_, "bool", J::Bool(b))) => action("set", Some(json!(i32::from(*b)))),
+                Some((_, "number", value)) => action("set", Some(value.clone())),
+                Some((_, "string", _)) => {
+                    notes.insert("a state machine's actions that set a string");
+                    continue;
+                }
                 _ => continue,
             },
+            Some("SetString") => {
+                notes.insert("a state machine's actions that set a string");
+                continue;
+            }
             Some("OpenUrl") => {
                 let url = a["url"].as_str().unwrap_or("");
                 let target = match a["target"].as_str() {
