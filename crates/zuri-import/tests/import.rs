@@ -864,10 +864,30 @@ fn a_lottie_offset_grows_its_shapes() {
     assert_eq!(offset(with(square.clone(), "d", json!(3)), op(5.0, 1)).0, [false, true, false, false]);
     let anticlockwise = json!({ "ty": "sh", "ks": v(corners(&[[-10.0, -10.0], [-10.0, 10.0], [10.0, 10.0], [10.0, -10.0]])) });
     assert_eq!(offset(anticlockwise, op(5.0, 1)).0, [false, true, false, false]);
-    // (Its amount keyed: as it is, said.)
-    let keyed_by = with(op(5.0, 1), "a", keyed((0.0, json!([0])), (30.0, json!([5])), None));
-    let said = "offset paths of shapes that are keyed or open, or that are keyed themselves (the shapes are as they are)";
-    assert_eq!(offset(square, keyed_by), ([false, true, true, false], vec![said.to_string()]));
+    // Keyed, at each frame: its amount from 0 to 5 over a second (as it is at the start, grown
+    // at the end); a square that moves from 0 to 10 across, grown by 5 (its right side 115, then 125).
+    let at = |shapes: Value, seconds: f32, x: u32| {
+        let (source, notes) = imported("offset.json", json!([]), json!([layer([100.0, 100.0], shapes)]));
+        (pixel(&render(&source, 200, 200, seconds), 200, x, 100) == [255, 0, 0, 255], notes.len())
+    };
+    let growing = json!([square.clone(), with(op(5.0, 1), "a", keyed((0.0, json!([0])), (30.0, json!([5])), None)), fill(RED)]);
+    assert_eq!([at(growing.clone(), 0.0, 112), at(growing, 1.0, 112)], [(false, 0), (true, 0)]);
+    let moving = json!([{ "ty": "rc", "p": keyed((0.0, json!([0, 0])), (30.0, json!([10, 0])), None), "s": v([20, 20]), "r": v(0) }, op(5.0, 1), fill(RED)]);
+    assert_eq!([at(moving.clone(), 0.0, 120), at(moving, 1.0, 120)], [(false, 0), (true, 0)]);
+    // (An open path: as it is, said.)
+    let line = json!([{ "ty": "sh", "ks": v(json!({ "c": false, "v": [[-10, 0], [10, 0]], "i": [[0, 0], [0, 0]], "o": [[0, 0], [0, 0]] })) }, op(5.0, 1), { "ty": "st", "c": v(RED), "o": v(100), "w": v(2) }]);
+    let (_, notes) = imported("offset.json", json!([]), json!([layer([100.0, 100.0], line)]));
+    let said = "offset paths of open shapes, of shapes bound to a slot, or of keyed shapes rounded from outside (they are as they are)";
+    assert_eq!(notes, [said]);
+    // (So too a keyed shape rounded from outside, whose frames would not be.)
+    let rounded = json!([{ "ty": "rc", "p": keyed((0.0, json!([0, 0])), (30.0, json!([10, 0])), None), "s": v([20, 20]), "r": v(0) }, { "ty": "rd", "r": v(4) }, op(5.0, 1), fill(RED)]);
+    let (_, notes) = imported("offset.json", json!([]), json!([layer([100.0, 100.0], rounded)]));
+    assert!(notes.contains(&said.to_string()), "{notes:?}");
+    // (And one bound to a slot.)
+    let bound = json!([{ "ty": "rc", "p": v([0, 0]), "s": { "sid": "size", "a": 0, "k": [20, 20] }, "r": v(0) }, op(5.0, 1), fill(RED)]);
+    let file = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "layers": [layer([100.0, 100.0], bound)], "slots": { "size": { "p": { "a": 0, "k": [20, 20] } } } });
+    let (_, notes) = import_bytes("bound.json", file.to_string().as_bytes()).unwrap();
+    assert!(notes.contains(&said.to_string()), "{notes:?}");
 }
 
 #[test]

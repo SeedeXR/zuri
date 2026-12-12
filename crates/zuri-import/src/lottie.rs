@@ -716,6 +716,21 @@ fn outline_of(o: &J) -> Option<boolean::Polygons> {
     Some(boolean::polygons(&path, &place, 0.05))
 }
 
+/// The properties of a Lottie shape `item`: its own, and its place's x and y where it is split.
+fn shape_props(item: &J) -> impl Iterator<Item = &J> {
+    item.as_object().into_iter().flat_map(|o| o.values()).chain(item["p"].as_object().into_iter().flat_map(|p| p.values()))
+}
+
+/// Those of `props` that are keyed, or a slot's that is: as `sampled_at` reads them.
+fn keyed_props<'x>(root: &'x J, props: impl IntoIterator<Item = &'x J>) -> impl Iterator<Item = &'x J> {
+    props.into_iter().filter(move |v| !frames(slotted(root, v)).is_empty())
+}
+
+/// How many numbers `outline` is written as.
+fn numbers(outline: &boolean::Polygons) -> usize {
+    outline.iter().map(|p| 2 * p.len()).sum()
+}
+
 /// What merge paths made: its outline at each frame it was taken at (one, at 0, where still).
 type Merged = Vec<(f64, boolean::Polygons)>;
 
@@ -1350,8 +1365,15 @@ impl Lottie<'_> {
         let mut children: Vec<J> = shapes
             .iter()
             .map(|(item, mods)| {
+                let mark = self.tracks.len();
                 let geometry = self.geometry(item, mods.round, time);
-                mods.offset.and_then(|by| self.offset(&geometry, item, by)).unwrap_or(geometry)
+                let written = self.tracks.len();
+                // (Grown, the keys of what it was go with it.)
+                if let Some(grown) = mods.offset.and_then(|by| self.offset(&geometry, item, by, mods.round.is_some(), time)) {
+                    self.tracks.drain(mark..written);
+                    return grown;
+                }
+                geometry
             })
             .collect();
         children.extend(styles.iter().rev().map(|style| self.paint(style, trim, time)));
@@ -1386,10 +1408,7 @@ impl Lottie<'_> {
             match outline_of(&o) {
                 Some(outline) => still.push(Some(outline)),
                 None if o.get("children").is_none() => {
-                    // (Keyed, or a slot's that is: as `sampled_at` reads them.)
-                    let root = self.root;
-                    let props = item.as_object()?.values().chain(item["p"].as_object().into_iter().flat_map(|p| p.values()));
-                    keyed.extend(props.filter(|v| !frames(slotted(root, v)).is_empty()));
+                    keyed.extend(keyed_props(self.root, shape_props(item)));
                     still.push(None);
                 }
                 None => return None,
@@ -1401,7 +1420,7 @@ impl Lottie<'_> {
         if !keyed.is_empty() {
             // (Each frame weighs what the outline at the first does, as numbers: what is written is
             // weighed again below.)
-            let each = self.merged_at(first, shapes, &still, op, 0.0).map_or(64, |outline| outline.iter().map(|p| 2 * p.len()).sum::<usize>());
+            let each = self.merged_at(first, shapes, &still, op, 0.0).as_ref().map_or(64, numbers);
             let note = "merge paths keyed over more frames than a file may hold the outlines of (taken every so many frames)";
             weighed = each.max(64);
             at.extend(self.sampled_at(&keyed, time, weighed as f64, note));
@@ -1416,8 +1435,8 @@ impl Lottie<'_> {
         }
         // (What the outlines came to past what was weighed for them.)
         if weighed > 0 {
-            let numbers: usize = out.iter().flat_map(|(_, outline)| outline.iter().map(|p| 2 * p.len())).sum();
-            self.outlined = self.outlined.saturating_sub(numbers.saturating_sub(out.len() * weighed));
+            let written: usize = out.iter().map(|(_, outline)| numbers(outline)).sum();
+            self.outlined = self.outlined.saturating_sub(written.saturating_sub(out.len() * weighed));
         }
         Some(Some(out))
     }
@@ -1475,50 +1494,84 @@ impl Lottie<'_> {
     fn with_merged(&mut self, shapes: &[(&J, Mods)], styles: &[&J], merged: &Option<Merged>, time: &Time) -> J {
         let mut shape = self.shape(shapes, styles, time);
         let Some(merged) = merged else { return shape };
-        let mut o = obj("Path");
-        o.insert("d".into(), json!(boolean::path_data(&merged[0].1)));
-        if merged.len() > 1 {
-            let target = self.name(&mut o, "merged");
-            let ds: Vec<String> = merged.iter().map(|(_, outline)| boolean::path_data(outline)).collect();
-            let keys: Vec<Kf> = merged.iter().enumerate().map(|(n, (t, _))| Kf { t: *t, s: vec![n as f64], hold: true, ease: None }).collect();
-            self.track(&target, "d", &keys, 0, time, &|k| ("value", json!(ds[k.s[0] as usize])));
-        }
+        let path = self.held_path(merged, "merged", time);
         if let Some(children) = shape["children"].as_array_mut() {
-            children.insert(0, J::Object(o));
+            children.insert(0, path);
         }
         shape
     }
 
-    /// The still `geometry` of the Lottie shape `item` grown by the offset paths `by` after it
-    /// (shrunk below 0), as lottie-web's OffsetPathModifier: which way is by the way its points go
+    /// A Path of `outlines`: held at each frame it was taken at, where there are more than one.
+    fn held_path(&mut self, outlines: &Merged, hint: &str, time: &Time) -> J {
+        let mut o = obj("Path");
+        o.insert("d".into(), json!(boolean::path_data(&outlines[0].1)));
+        if outlines.len() > 1 {
+            let target = self.name(&mut o, hint);
+            let ds: Vec<String> = outlines.iter().map(|(_, outline)| boolean::path_data(outline)).collect();
+            let keys: Vec<Kf> = outlines.iter().enumerate().map(|(n, (t, _))| Kf { t: *t, s: vec![n as f64], hold: true, ease: None }).collect();
+            self.track(&target, "d", &keys, 0, time, &|k| ("value", json!(ds[k.s[0] as usize])));
+        }
+        J::Object(o)
+    }
+
+    /// The `geometry` of the Lottie shape `item` grown by the offset paths `op` after it (shrunk
+    /// below 0), as lottie-web's OffsetPathModifier: which way is by the way its points go
     /// (clockwise on screen grows), its corners joined by `lj` (1 mitred while the tip is within
-    /// `ml` of the corner, 2 round, 3 bevelled). A Path; None where it is left as it is (said where
-    /// it is keyed or open, or the offset keyed).
+    /// `ml` of the corner, 2 round, 3 bevelled). A Path, held at each frame the keys of either
+    /// span where they are keyed; None where it is left as it is (an open one, said, or one bound).
     // ponytail: of a flattened outline, where lottie-web offsets the curves themselves; an open
     // path, which lottie-web makes the outline of both its sides, is left.
-    fn offset(&mut self, geometry: &J, item: &J, op: &J) -> Option<J> {
+    fn offset(&mut self, geometry: &J, item: &J, op: &J, rounded: bool, time: &Time) -> Option<J> {
         let (amount, limit) = (self.keys(&op["a"]), self.keys(&op["ml"]));
-        let a = amount[0].s.first().copied().unwrap_or(0.0);
         let open = geometry["d"].as_str().is_some_and(|d| !d.trim_end().ends_with(['Z', 'z']));
-        let Some(outline) = outline_of(geometry).filter(|_| amount.len() == 1 && limit.len() == 1 && !open && a != 0.0) else {
-            if a != 0.0 || amount.len() > 1 {
-                self.notes.insert("offset paths of shapes that are keyed or open, or that are keyed themselves (the shapes are as they are)");
+        // (Still, its outline; keyed, at each frame, as merge paths' are. Bound, or open: as it is.)
+        let still = outline_of(geometry);
+        let mut keyed: Vec<&J> = keyed_props(self.root, [&op["a"], &op["ml"]]).collect();
+        // (Open, bound to a slot, or keyed and rounded from outside (which the frames would not
+        // be): as it is, said where it would grow.)
+        let bound = still.is_none() && geometry.get("children").is_some();
+        if open || bound || (still.is_none() && rounded) {
+            if amount.len() > 1 || amount[0].s.first().is_some_and(|a| *a != 0.0) {
+                self.notes.insert("offset paths of open shapes, of shapes bound to a slot, or of keyed shapes rounded from outside (they are as they are)");
             }
             return None;
-        };
-        // (Which way its points go: a rectangle's, ellipse's or star's by its `d`, 3 the other
-        // way; a path's by its points, clockwise on screen where its area counts up.)
-        let clockwise = if item["ty"] == "sh" { boolean::signed_area(&outline) > 0.0 } else { item["d"].as_f64() != Some(3.0) };
-        let grow = if clockwise { a } else { -a };
-        // (lottie-web's mitre is kept while its tip is within `ml` of the corner: while the turn
-        // is under 2 atan(ml / a), the corner's inside angle over pi less that.)
-        let ml = limit[0].s.first().copied().unwrap_or(0.0);
-        let join = match op["lj"].as_f64() {
-            Some(2.0) => boolean::LineJoin::Round(0.1),
-            Some(3.0) => boolean::LineJoin::Bevel,
-            _ => boolean::LineJoin::Miter(std::f64::consts::PI - 2.0 * (ml / a.abs()).atan()),
-        };
-        Some(json!({ "type": "Path", "d": boolean::path_data(&boolean::offset(&outline, grow, join)) }))
+        }
+        if still.is_none() {
+            keyed.extend(keyed_props(self.root, shape_props(item)));
+        }
+        if keyed.is_empty() && amount[0].s.first().is_none_or(|a| *a == 0.0) {
+            return None;
+        }
+        // (With nothing keyed, one frame.)
+        let each = still.as_ref().map_or(0, numbers).max(64);
+        let note = "offset paths keyed over more frames than a file may hold the outlines of (taken every so many frames)";
+        let mut outlines = Vec::new();
+        for t in self.sampled_at(&keyed, time, each as f64, note) {
+            let mut outline = still.clone().or_else(|| self.outline_at(item, t))?;
+            let (a, ml) = [&amount, &limit].map(|keys| at(keys, t, t).s.first().copied().unwrap_or(0.0)).into();
+            if a == 0.0 {
+                outlines.push((t, outline));
+                continue;
+            }
+            // (Which way its points go: a rectangle's, ellipse's or star's by its `d`, 3 the other
+            // way; a path's by its points, clockwise on screen where its area counts up.)
+            let clockwise = if item["ty"] == "sh" { boolean::signed_area(&outline) > 0.0 } else { item["d"].as_f64() != Some(3.0) };
+            // (lottie-web's mitre is kept while its tip is within `ml` of the corner: while the
+            // turn is under 2 atan(ml / a), the corner's inside angle over pi less that.)
+            let join = match op["lj"].as_f64() {
+                Some(2.0) => boolean::LineJoin::Round(0.1),
+                Some(3.0) => boolean::LineJoin::Bevel,
+                _ => boolean::LineJoin::Miter(std::f64::consts::PI - 2.0 * (ml / a.abs()).atan()),
+            };
+            outline = boolean::offset(&outline, if clockwise { a } else { -a }, join);
+            outlines.push((t, outline));
+        }
+        // (What the outlines came to past what was weighed for them.)
+        let written: usize = outlines.iter().map(|(_, outline)| numbers(outline)).sum();
+        if outlines.len() > 1 {
+            self.outlined = self.outlined.saturating_sub(written.saturating_sub(outlines.len() * each));
+        }
+        Some(self.held_path(&outlines, "offset", time))
     }
 
     /// The copies a Lottie repeater makes of `items`, the shapes before it in its list:

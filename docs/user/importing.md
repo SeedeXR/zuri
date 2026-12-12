@@ -225,7 +225,9 @@ What is imported:
   points go (clockwise on screen grows; a rectangle, ellipse or star drawn the other way
   shrinks), its corners mitred while the mitre's tip is within the miter limit of the
   corner (else bevelled), round, or bevelled. Curves come out as short straight lines.
-  Keyed or open shapes, or a keyed offset, are as they are, said.
+  Where the shape or the offset is keyed, the outline is taken at each frame the keys span
+  (since 2026-12-12). Open shapes, shapes bound to a slot, and keyed shapes rounded from
+  outside are as they are, said.
 - Fills and strokes: color and opacity (as the color's alpha), fill rule (Rive's
   clockwise rule as Rive's own renderer draws it, measured on 2026-12-01 against its
   WebGL2 renderer: a path wound the other way is a hole, or alone nothing; Rive's
@@ -312,7 +314,7 @@ What is not imported: the command says which of these a file has ("not imported:
   the group's place and nothing else, and here they are in the group with the rest.
 - Modifiers other than trims, rounded corners, repeaters, merge paths and offset paths
   (puckers, twists, zig-zags); merge paths of trimmed, rounded or offset shapes, or of groups;
-  offset paths of keyed or open shapes, or keyed themselves;
+  offset paths of open shapes, of shapes bound to a slot, or of keyed shapes rounded from outside;
   keys on how many copies a repeater makes (as many as at the first key); a repeater that sizes its copies unevenly
   and turns them (each is turned after it is sized); copies beyond 1,000 a repeater,
   or 20,000 copies or 16 MB of shapes written again a file, and repeaters more than 16

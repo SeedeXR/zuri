@@ -5,6 +5,24 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-12 10:01:58 - Session 5 (continued): Lottie offset paths of keyed shapes, frame by frame
+
+**Done.** `lottie.rs: offset`: where the shape or the offset (`a`, `ml`) is keyed (its own keys or a
+slot's), the outline is offset at each frame the keys span (`sampled_at`; `outline_at` for a keyed
+shape, its winding taken at each frame), a held `d` Path (`held_path`, shared with `with_merged`).
+The Tracks the replaced geometry pushed go with it (drained in `shape`). Said and left as they are:
+open shapes, shapes bound to a slot, and keyed shapes rounded from outside (the frames would lose the
+rounding). What the outlines come to is charged against the outline budget, as merge paths' are.
+New shared helpers: `shape_props`, `keyed_props`, `numbers`. Test: `a_lottie_offset_grows_its_shapes`
+(a keyed amount and a keyed square at two frames, the three notes). Mutations fail it.
+
+**Reviews.** Ponytail: `sampled_at` gives the one frame where nothing is keyed; the helpers above
+replace three copies; an early return in `shape`'s map; the test's extra build dropped. Code review
+(high), 3 important, all fixed: a keyed rounded shape lost its rounding (said now, tested); an offset
+on a slot-bound shape went unsaid (said, tested); the written size was not charged (charged now). `verify.sh`.
+
+---
+
 ## 2026-12-12 04:46:42 - Session 5 (continued): Lottie merge paths of keyed shapes, frame by frame
 
 **Done.** `lottie.rs: merge`: a shape that is keyed (its own keys or a slot's) is taken at each
