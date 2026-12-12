@@ -5,6 +5,25 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-12 13:00:38 - Session 5 (continued): Lottie mattes by the brightness of a keyed color
+
+**Done.** `lottie.rs`: a track matte by brightness (`tt` 3) whose matte is one Fill with only its
+color keyed (not its alpha, nor anything else of its opacity) keys the opacity of what it cuts. The
+brightness at each of the color Track's keys, times the matte's opacity, becomes Zuri Keys of the cut
+Node's `opacity`, with the color's frames and eases: brightness is a sum of the channels, so it goes
+as they do. This holds where the layer draws one thing and the matte does not come and go. `type
+Matte` has a sixth field for it (`lit_keys`). Inverted ones, gradients, and over more than one
+thing stay said. Test: the brightness part of `a_lottie_animation_keeps_its_masks_mattes_and_time`
+(black to white in a second: 0, half, whole). Mutation of the Track fails it. Also committed before
+it: a todo entry on the Flutter iOS simulator step's debug-connection flake, seen again on a7c9f3c
+(passed on the third run).
+
+**Reviews.** Ponytail: one `bright` closure, the key's color parsed directly, the keys scaled by the
+opacity where they are made (`with_value` gone), the test's overwritten `ind`. Code review (high):
+nothing found. `verify.sh`.
+
+---
+
 ## 2026-12-12 10:44:34 - Session 5 (continued): Lottie keyed masks whose order matters, frame by frame
 
 **Done.** `lottie.rs: in_order` now takes keyed masks (their own keys or a slot's) too: at each frame

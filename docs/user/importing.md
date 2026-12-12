@@ -267,7 +267,10 @@ What is imported:
   opaque colors all as bright: as bright all over, so what it cuts is clipped to its outline at
   that brightness as its opacity (Rec. 709 weights, as lottie-web's SVG filter), where
   the layer draws one thing with one paint (or the matte is white or black). By how dark
-  it is (inverted luma): of white, all but the outline; of black, no matte.
+  it is (inverted luma): of white, all but the outline; of black, no matte. A matte of one
+  Fill whose color alone is keyed (since 2026-12-12) keys the opacity of what it cuts, as
+  bright as the color is at each key, eased as the color is (where that layer draws one
+  thing and the matte does not come and go).
 - A matte's own opacity, where still, times its groups' and its Fill's: what it cuts
   shows at it inside the matte (times its brightness, by brightness), where the layer
   draws one thing with one paint; outside a matte that is nothing, there is no matte. Its
@@ -298,7 +301,8 @@ What is not imported: the command says which of these a file has ("not imported:
   lines or about another point, text on a path, capitals set by the layer (as written),
   letters drawn as compositions, a text's letters past 10000 (and past 20000 or 16 MB of their shapes in a file). Effects, expressions (the keys under them are kept), the blend
   mode of a layer as one where it draws more than one thing, auto-orient, 3D layers (the turn about z is kept).
-- Track mattes by brightness of a gradient or a keyed color, a gray one over a layer that
+- Track mattes by brightness of a gradient, of a keyed color over what draws more than one
+  thing or inverted, a gray one over a layer that
   draws more than one thing (Zuri's opacity is each thing's, not the layer's as one), and
   inverted ones of a gray between white and black; a matte's keyed opacity
   where it cannot key what it cuts (it cuts as if whole), and of several shapes not all opaque (as if they were); what is outside a

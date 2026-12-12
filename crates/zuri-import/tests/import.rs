@@ -5820,6 +5820,13 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     assert_eq!(alpha(gray(1.0), 4), (0, 255, 0));
     assert_eq!(alpha(gray(0.0), 4), (255, 255, 0));
     assert_eq!(alpha(gray(0.5), 4), (255, 255, 1));
+    // Of one color that is keyed (black to white in a second, its alpha still): what it cuts
+    // shows as the color is bright at each frame, keys of its opacity.
+    let blinking =
+        layer([100.0, 60.0], json!([rect([0.0, 0.0], 20.0), { "ty": "fl", "c": keyed((0.0, json!([0, 0, 0])), (30.0, json!([1, 1, 1])), None), "o": v(100) }]));
+    let (source, notes) = imported("luma.json", json!([]), json!([with(whole(3), "tp", json!(7)), with(with(blinking, "td", json!(1)), "ind", json!(7))]));
+    let shown = |seconds: f32| pixel(&render(&source, 200, 200, seconds), 200, 100, 60)[3];
+    assert_eq!((shown(0.0), (126..=129).contains(&shown(0.5)), shown(1.0), notes.len()), (0, true, 255, 0), "{notes:?} {source}");
     let shaded = with(
         layer(
             [100.0, 60.0],

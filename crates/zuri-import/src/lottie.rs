@@ -398,8 +398,9 @@ type Cuts = Vec<(String, bool)>;
 /// brightness shows its layer by); and how opaque it is, its layer's opacity times its Fill's
 /// (0 to 1); when it is there: from frame 0 on, whether it is, each time that changes; and its
 /// layer's opacity where that is keyed (and nothing else of its opacity is): the third is then
-/// the rest of it.
-type Matte = (Cuts, Option<f64>, f64, Vec<(f64, bool)>, Option<J>);
+/// the rest of it; and how bright it is at each key of its color times its opacity, where it is one
+/// Fill whose color alone is keyed (Zuri's Keys).
+type Matte = (Cuts, Option<f64>, f64, Vec<(f64, bool)>, Option<J>, Option<Vec<J>>);
 
 /// A Clip to a cut; `invert`: to all but it.
 fn clip((source, evenodd): &(String, bool), invert: bool) -> J {
@@ -2477,7 +2478,7 @@ impl Lottie<'_> {
             // one that is never there.)
             if shapes.is_empty() {
                 self.tracks.truncate(mark);
-                return Some((Vec::new(), Some((Vec::new(), None, 0.0, vec![(0.0, false)], None))));
+                return Some((Vec::new(), Some((Vec::new(), None, 0.0, vec![(0.0, false)], None, None))));
             }
             let fills: Option<Vec<(&J, f64)>> =
                 shapes.iter().map(|&(shape, groups)| Some((shape["children"].as_array()?.iter().find(|c| c["type"] == "Fill")?, groups))).collect();
@@ -2501,8 +2502,8 @@ impl Lottie<'_> {
             // color as written: SVG's luminanceToAlpha, by which lottie-web draws a matte by brightness.)
             let argb = |fill: &J| fill["color"].as_str().and_then(zuri_core::json::parse_color);
             let channel = |argb: u32, shift: u32| f64::from(argb >> shift & 255) / 255.0;
-            let luma =
-                |fill: &J| argb(fill).filter(|_| fill.get("name").is_none()).map(|c| 0.2126 * channel(c, 16) + 0.7152 * channel(c, 8) + 0.0722 * channel(c, 0));
+            let bright = |c: u32| 0.2126 * channel(c, 16) + 0.7152 * channel(c, 8) + 0.0722 * channel(c, 0);
+            let luma = |fill: &J| argb(fill).filter(|_| fill.get("name").is_none()).map(bright);
             let lit = fills.iter().map(|(fill, _)| luma(fill)).reduce(|a, b| a.filter(|_| a == b)).flatten();
             // (How opaque: its layer's opacity times its groups' and its Fill's; where any of them
             // is keyed, or a Fill's alpha with its color, it is taken as whole, which is said; and of
@@ -2537,8 +2538,28 @@ impl Lottie<'_> {
                 };
                 (own * rest, (!frames(fade).is_empty()).then(|| fade.clone()))
             };
+            // (One Fill whose color alone is keyed, not its alpha nor anything else of its
+            // opacity: how bright it is at each of its keys, which goes between them as the color
+            // does, a sum of its channels.)
+            let lit_keys = match &fills[..] {
+                [(fill, _)] if lit.is_none() && keyed.is_none() && opacity > 0.0 => fill["name"].as_str().and_then(|name| {
+                    let mine: Vec<&J> = self.tracks[mark..].iter().filter(|t| t["target"] == name).collect();
+                    let [track] = mine[..] else { return None };
+                    let keys = track["children"].as_array().filter(|_| track["property"] == "color" && !fades(track))?;
+                    keys.iter()
+                        .map(|k| {
+                            let c = k["colorValue"].as_str().and_then(zuri_core::json::parse_color)?;
+                            let mut k = k.as_object()?.clone();
+                            k.remove("colorValue");
+                            k.insert("value".into(), num(opacity * bright(c)));
+                            Some(J::Object(k))
+                        })
+                        .collect()
+                }),
+                _ => None,
+            };
             let mut node = obj("Node");
-            whole = Some((self.name(&mut node, "matte"), evenodd, lit, opacity, keyed));
+            whole = Some((self.name(&mut node, "matte"), evenodd, lit, opacity, keyed, lit_keys));
             node.insert("opacity".into(), json!(0));
             node.insert("children".into(), J::Array(content));
             vec![J::Object(node)]
@@ -2569,8 +2590,9 @@ impl Lottie<'_> {
             content
         };
         let (content, cuts) = self.masks(layer, time, content);
-        let outline =
-            whole.map(|(name, evenodd, lit, opacity, keyed)| ([(name, evenodd)].into_iter().chain(cuts).collect(), lit, opacity, turns.clone(), keyed));
+        let outline = whole.map(|(name, evenodd, lit, opacity, keyed, lit_keys)| {
+            ([(name, evenodd)].into_iter().chain(cuts).collect(), lit, opacity, turns.clone(), keyed, lit_keys)
+        });
         let mut nodes = self.transform(&layer["ks"], hint, true, time, content);
         // A parent hands on its transform and not its opacity. (Not more of them than there are layers: a ring of parents ends.)
         let mut parent = layer["parent"].as_i64();
@@ -2608,7 +2630,11 @@ impl Lottie<'_> {
             // if whole, which is said; by brightness outside, only a white one is taken.)
             let between = strength.is_some_and(|s| s < 0.999);
             let lit = matted.and_then(|m| m.1);
+            // (By the brightness of a color that is keyed: keys of its opacity, below, where it draws
+            // one thing and the matte does not come and go.)
+            let lit_keys = matted.and_then(|m| m.5.as_ref()).filter(|_| tt == 3 && strength.is_none() && draws(&nodes) == 1 && there.len() <= 1);
             let how = match (tt, strength) {
+                (3, None) if lit_keys.is_some() => Some((false, 1.0)),
                 (1 | 3, Some(s)) if !between || s <= 0.001 || draws(&nodes) == 1 => Some((false, s)),
                 (1 | 3, Some(_)) => Some((false, 1.0)),
                 (2, Some(_)) => Some((true, 1.0)),
@@ -2624,6 +2650,12 @@ impl Lottie<'_> {
                     let mut cut = json!({ "type": "Node", "children": cuts.iter().map(|cut| clip(cut, invert)).chain(nodes).collect::<Vec<J>>() });
                     if shows < 1.0 {
                         cut["opacity"] = num(shows);
+                    }
+                    if let Some(keys) = lit_keys {
+                        let o = cut.as_object_mut()?;
+                        o.insert("opacity".into(), keys[0]["value"].clone());
+                        let target = self.name(o, "matted");
+                        self.tracks.push(json!({ "type": "Track", "target": target, "property": "opacity", "children": keys.clone() }));
                     }
                     // (The matte's layer's opacity keyed: what it cuts keyed by it, where it shows
                     // inside it, draws one thing (as the layer's opacity is each thing's), and is
