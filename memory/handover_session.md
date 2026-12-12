@@ -5,6 +5,38 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-12 04:46:42 - Session 5 (continued): Lottie merge paths of keyed shapes, frame by frame
+
+**Done.** `lottie.rs: merge`: a shape that is keyed (its own keys or a slot's) is taken at each
+frame the keys span (`sampled_at`, as a rounded star's), and the Path of the merged outline gets
+a held `d` Track (`with_merged`, now a method that also builds the Shape). Pieces:
+- `outline_at`: a Lottie rectangle, ellipse, star or path at a frame, as polygons;
+- `star_at`: shared with `geometry`'s rounded star;
+- `Merged`: (frame, outline) pairs; merge paths after keyed ones are held at those frames;
+- `merged_at`: one frame's fold.
+
+The budget: each frame weighs what the outline at frame 0 does, and what is written past that is
+charged after. Test: `a_lottie_merge_paths_make_one_outline` (a keyed rectangle, a keyed path and
+a slot-keyed place, each at two frames). Mutations fail it.
+
+**Reviews.** Ponytail, 7 cuts applied:
+- a type check that was always true;
+- the frame list;
+- the per-shape outline lookup;
+- `star_at` shared;
+- one `polygons` call;
+- `with_merged` takes the shapes;
+- one `red` closure in the test.
+
+Code review (high), 2 important, both fixed:
+- a slot-keyed shape froze at frame 0 (the keyed props are read through `slotted`, tested);
+- the budget charged a flat 64 numbers a frame (now the probe's weight, and the real count
+  after; not tested by a file large enough to reach the cap).
+
+`verify.sh`.
+
+---
+
 ## 2026-12-12 03:33:57 - Session 5 (continued): Lottie offset paths; three earlier gaps fixed
 
 **Done.** `lottie.rs: offset`, after lottie-web's OffsetPathModifier (read through a web-fetch

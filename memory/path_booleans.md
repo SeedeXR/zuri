@@ -34,6 +34,7 @@ where a fill says so.
 ## Status
 
 - [x] dependency + `boolean.rs` helper (flatten, op, write), with a unit test
+- [x] 1b. merge paths of keyed shapes, frame by frame (2026-12-12: `outline_at`, `Merged`, a held `d` Track)
 - [x] 1. merge paths, still shapes in the list (2026-12-12: `lottie.rs: merge`, Skottie's left fold;
   keyed shapes, groups before it, trims and roundings said)
 - [x] 2. masks in order, still ones (2026-12-12: `lottie.rs: in_order`; keyed ones keep the old

@@ -716,13 +716,8 @@ fn outline_of(o: &J) -> Option<boolean::Polygons> {
     Some(boolean::polygons(&path, &place, 0.05))
 }
 
-/// `shape` with the outline `merged` (merge paths') as its first geometry, a Path, where there is one.
-fn with_merged(mut shape: J, merged: &Option<boolean::Polygons>) -> J {
-    if let (Some(merged), Some(children)) = (merged, shape["children"].as_array_mut()) {
-        children.insert(0, json!({ "type": "Path", "d": boolean::path_data(merged) }));
-    }
-    shape
-}
+/// What merge paths made: its outline at each frame it was taken at (one, at 0, where still).
+type Merged = Vec<(f64, boolean::Polygons)>;
 
 /// `mode` as the blend mode of each Shape of `nodes` and of all in them that has none of its own:
 /// whether one had another of its own (a precomposition's layer's).
@@ -1016,9 +1011,8 @@ impl Lottie<'_> {
                 self.notes.insert("curved motion paths (the way from key to key is straight)");
             }
             let shape = |l: &mut Self, t: f64| {
-                let mut now = |key: &str, dim: usize| at(&l.keys(&item[key]), t, t).s.get(dim).copied().unwrap_or(0.0);
-                let (outer, inner, turn, x, y) = (now("or", 0), now("ir", 0), now("r", 0), now("p", 0), now("p", 1));
-                polystar(points, outer, (item["sy"] != 2).then_some(inner), turn, [x, y], item["d"] == 3)
+                let centre = [0, 1].map(|dim| at(&l.keys(&item["p"]), t, t).s.get(dim).copied().unwrap_or(0.0));
+                l.star_at(item, points, centre, t)
             };
             let prop = if moving.is_empty() {
                 json!({ "k": shape(self, 0.0) })
@@ -1365,11 +1359,11 @@ impl Lottie<'_> {
     }
 
     /// The outline merge paths of `mode` (1 to 5) make of `first` (what merge paths before them
-    /// made) and `shapes` (Skottie's: each in turn with the first): Some(None) for mode 1, which
-    /// leaves them as they are; None where it is not made here (a shape keyed, trimmed or
-    /// rounded from outside, or of a kind not drawn).
-    // ponytail: still shapes only; keyed ones would be the outline at each frame (`sampled_at`).
-    fn merge(&mut self, first: Option<&boolean::Polygons>, shapes: &[(&J, Mods)], mode: u64, time: &Time) -> Option<Option<boolean::Polygons>> {
+    /// made) and `shapes` (Skottie's: each in turn with the first), at each frame it is taken at
+    /// (one, where nothing is keyed; else each frame the keys span, as a rounded star's): Some(None)
+    /// for mode 1, which leaves them as they are; None where it is not made here (a shape trimmed,
+    /// rounded or offset from outside, or of a kind not drawn).
+    fn merge(&mut self, first: Option<&Merged>, shapes: &[(&J, Mods)], mode: u64, time: &Time) -> Option<Option<Merged>> {
         let op = match mode {
             1 => return Some(None),
             2 => boolean::Op::Union,
@@ -1377,7 +1371,9 @@ impl Lottie<'_> {
             4 => boolean::Op::Intersect,
             _ => boolean::Op::Xor,
         };
-        let mut outline = first.cloned();
+        // (Each shape's outline where it is still; where it is keyed, its keys, for the frames.)
+        let mut still: Vec<Option<boolean::Polygons>> = Vec::new();
+        let mut keyed: Vec<&J> = Vec::new();
         for (item, mods) in shapes {
             if mods.trim.is_some() || mods.round.is_some() || mods.offset.is_some() {
                 return None;
@@ -1387,13 +1383,110 @@ impl Lottie<'_> {
             let mark = self.tracks.len();
             let o = self.geometry(item, None, time);
             self.tracks.truncate(mark);
-            let these = outline_of(&o)?;
+            match outline_of(&o) {
+                Some(outline) => still.push(Some(outline)),
+                None if o.get("children").is_none() => {
+                    // (Keyed, or a slot's that is: as `sampled_at` reads them.)
+                    let root = self.root;
+                    let props = item.as_object()?.values().chain(item["p"].as_object().into_iter().flat_map(|p| p.values()));
+                    keyed.extend(props.filter(|v| !frames(slotted(root, v)).is_empty()));
+                    still.push(None);
+                }
+                None => return None,
+            }
+        }
+        // (Where merge paths before them were keyed, at their frames too.)
+        let mut at: Vec<f64> = first.filter(|first| first.len() > 1).into_iter().flatten().map(|f| f.0).collect();
+        let mut weighed = 0;
+        if !keyed.is_empty() {
+            // (Each frame weighs what the outline at the first does, as numbers: what is written is
+            // weighed again below.)
+            let each = self.merged_at(first, shapes, &still, op, 0.0).map_or(64, |outline| outline.iter().map(|p| 2 * p.len()).sum::<usize>());
+            let note = "merge paths keyed over more frames than a file may hold the outlines of (taken every so many frames)";
+            weighed = each.max(64);
+            at.extend(self.sampled_at(&keyed, time, weighed as f64, note));
+        } else if at.is_empty() {
+            at.push(0.0);
+        }
+        at.sort_by(f64::total_cmp);
+        at.dedup();
+        let mut out = Vec::new();
+        for t in at {
+            out.push((t, self.merged_at(first, shapes, &still, op, t)?));
+        }
+        // (What the outlines came to past what was weighed for them.)
+        if weighed > 0 {
+            let numbers: usize = out.iter().flat_map(|(_, outline)| outline.iter().map(|p| 2 * p.len())).sum();
+            self.outlined = self.outlined.saturating_sub(numbers.saturating_sub(out.len() * weighed));
+        }
+        Some(Some(out))
+    }
+
+    /// The outline merge paths of `op` make at the frame `t` of `first` (held at its frame before)
+    /// and `shapes`, each `still` where it is so.
+    fn merged_at(
+        &mut self,
+        first: Option<&Merged>,
+        shapes: &[(&J, Mods)],
+        still: &[Option<boolean::Polygons>],
+        op: boolean::Op,
+        t: f64,
+    ) -> Option<boolean::Polygons> {
+        let mut outline = first.map(|first| first[first.partition_point(|f| f.0 <= t).max(1) - 1].1.clone());
+        for ((item, _), still) in shapes.iter().zip(still) {
+            let these = still.clone().or_else(|| self.outline_at(item, t))?;
             outline = Some(match outline {
                 None => these,
                 Some(before) => boolean::apply(&before, &these, op),
             });
         }
-        Some(outline)
+        outline
+    }
+
+    /// The outline of the Lottie shape `item` at its frame `t`, as polygons.
+    fn outline_at(&mut self, item: &J, t: f64) -> Option<boolean::Polygons> {
+        let split = item["p"]["s"] == true || item["p"]["s"] == 1;
+        let now = |l: &mut Self, prop: &J, dim: usize| at(&l.keys(prop), t, t).s.get(dim).copied().unwrap_or(0.0);
+        let (x, y) = if split { (now(self, &item["p"]["x"], 0), now(self, &item["p"]["y"], 0)) } else { (now(self, &item["p"], 0), now(self, &item["p"], 1)) };
+        let bezier = |b: &[f64]| zuri_core::geom::parse_svg_path(&path(b, true, false)).ok();
+        // (A rectangle or an ellipse about its place; a star's or a path's points where they are.)
+        let (path, place) = match item["ty"].as_str()? {
+            "rc" => (zuri_core::geom::rect(now(self, &item["s"], 0) as f32, now(self, &item["s"], 1) as f32, [now(self, &item["r"], 0) as f32; 4]), [x, y]),
+            "el" => (zuri_core::geom::ellipse(now(self, &item["s"], 0) as f32, now(self, &item["s"], 1) as f32), [x, y]),
+            "sr" => {
+                let points = now(self, &item["pt"], 0);
+                (bezier(&flat(&self.star_at(item, points, [x, y], t)))?, [0.0, 0.0])
+            }
+            _ => (bezier(&at(&keys_as(slotted(self.root, &item["ks"]), &flat), t, t).s)?, [0.0, 0.0]),
+        };
+        Some(boolean::polygons(&path, &Mat::trs(place[0] as f32, place[1] as f32, 0.0, 1.0, 1.0), 0.05))
+    }
+
+    /// The points of the Lottie star or polygon `item` of `points` points at its frame `t`, about
+    /// `centre`.
+    fn star_at(&mut self, item: &J, points: f64, centre: [f64; 2], t: f64) -> J {
+        let mut now = |key: &str| at(&self.keys(&item[key]), t, t).s.first().copied().unwrap_or(0.0);
+        let (outer, inner, turn) = (now("or"), now("ir"), now("r"));
+        polystar(points, outer, (item["sy"] != 2).then_some(inner), turn, centre, item["d"] == 3)
+    }
+
+    /// The Shape of `shapes` painted by `styles`, with what merge paths made as its first geometry,
+    /// a Path: held at each frame it was taken at where it is keyed.
+    fn with_merged(&mut self, shapes: &[(&J, Mods)], styles: &[&J], merged: &Option<Merged>, time: &Time) -> J {
+        let mut shape = self.shape(shapes, styles, time);
+        let Some(merged) = merged else { return shape };
+        let mut o = obj("Path");
+        o.insert("d".into(), json!(boolean::path_data(&merged[0].1)));
+        if merged.len() > 1 {
+            let target = self.name(&mut o, "merged");
+            let ds: Vec<String> = merged.iter().map(|(_, outline)| boolean::path_data(outline)).collect();
+            let keys: Vec<Kf> = merged.iter().enumerate().map(|(n, (t, _))| Kf { t: *t, s: vec![n as f64], hold: true, ease: None }).collect();
+            self.track(&target, "d", &keys, 0, time, &|k| ("value", json!(ds[k.s[0] as usize])));
+        }
+        if let Some(children) = shape["children"].as_array_mut() {
+            children.insert(0, J::Object(o));
+        }
+        shape
     }
 
     /// The still `geometry` of the Lottie shape `item` grown by the offset paths `by` after it
@@ -1556,7 +1649,7 @@ impl Lottie<'_> {
         let mut out: Vec<J> = Vec::new();
         let mut shapes: Vec<(&J, Mods)> = Vec::new();
         // (What merge paths made of the shapes before them: the first of the Shapes after.)
-        let mut merged: Option<boolean::Polygons> = None;
+        let mut merged: Option<Merged> = None;
         // (Whether a group came before, which merge paths do not take here.)
         let mut grouped = false;
         let mut n = 0;
@@ -1589,7 +1682,7 @@ impl Lottie<'_> {
                 Some(_) if style(item) => {
                     let run = items[n..].iter().take_while(|next| style(next)).count();
                     if !shapes.is_empty() || merged.is_some() {
-                        out.push(with_merged(self.shape(&shapes, &items[n..n + run], time), &merged));
+                        out.push(self.with_merged(&shapes, &items[n..n + run], &merged, time));
                     }
                     n += run - 1;
                 }
@@ -1614,7 +1707,7 @@ impl Lottie<'_> {
                             }
                         }
                         _ => drop(self.notes.insert(
-                            "merge paths of shapes that are keyed, trimmed or rounded from outside, or of groups before them (the shapes are painted as they are)",
+                            "merge paths of shapes that are trimmed, rounded or offset from outside, or of groups before them (the shapes are painted as they are)",
                         )),
                     },
                 },
@@ -1624,7 +1717,7 @@ impl Lottie<'_> {
             n += 1;
         }
         if (!shapes.is_empty() || merged.is_some()) && !outer.is_empty() {
-            out.push(with_merged(self.shape(&shapes, outer, time), &merged));
+            out.push(self.with_merged(&shapes, outer, &merged, time));
         }
         out.reverse();
         out

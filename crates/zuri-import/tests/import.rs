@@ -789,13 +789,28 @@ fn a_lottie_merge_paths_make_one_outline() {
     // (A fill before them paints nothing, as Skottie's.)
     let (drawn, _, source) = merged(3, fill(BLUE));
     assert!(drawn[0] && !source.contains("#0000ff"), "{source}");
-    // (Of a shape that is keyed: the shapes as they are, said.)
+    // Of a shape that is keyed (the first, from 0 to 5 across in a second): the outline at each
+    // frame. The first less the second is 90 to 100 at the start, 95 to 100 at the end.
     let moving = json!([{ "ty": "rc", "p": keyed((0.0, json!([0, 0])), (30.0, json!([5, 0])), None), "s": v([20, 20]), "r": v(0) },
         rect([10.0, 0.0], 20.0), { "ty": "mm", "mm": 3 }, fill(RED)]);
-    let (_, notes) = imported("merge.json", json!([]), json!([layer([100.0, 100.0], moving)]));
-    let said = "merge paths of shapes that are keyed, trimmed or rounded from outside, or of groups before them (the shapes are painted as they are)";
-    assert_eq!(notes, [said]);
-    // (So too where a trim after them cuts the shapes.)
+    let (source, notes) = imported("merge.json", json!([]), json!([layer([100.0, 100.0], moving)]));
+    zuri_import::build(&source, &assets()).unwrap();
+    let red = |source: &str, seconds: f32, x: u32| pixel(&render(source, 200, 200, seconds), 200, x, 100) == [255, 0, 0, 255];
+    let at = |s: f32| [red(&source, s, 93), red(&source, s, 97), red(&source, s, 102)];
+    assert_eq!((at(0.0), at(1.0), notes.len()), ([true, true, false], [false, true, false], 0), "{source}");
+    // (So of a shape whose place is a slot's that is keyed.)
+    let slotted = json!([{ "ty": "rc", "p": { "sid": "place", "a": 0, "k": [0, 0] }, "s": v([20, 20]), "r": v(0) }, rect([10.0, 0.0], 20.0), { "ty": "mm", "mm": 3 }, fill(RED)]);
+    let file = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "layers": [layer([100.0, 100.0], slotted)],
+        "slots": { "place": { "p": keyed((0.0, json!([0, 0])), (30.0, json!([5, 0])), None) } } });
+    let (source, _) = import_bytes("slotted.json", file.to_string().as_bytes()).unwrap();
+    assert_eq!([red(&source, 0.0, 93), red(&source, 1.0, 93)], [true, false], "{source}");
+    // (So of a path keyed: the same square, as points.)
+    let square = |x: f64| json!([corners(&[[x - 10.0, -10.0], [x + 10.0, -10.0], [x + 10.0, 10.0], [x - 10.0, 10.0]])]);
+    let path = json!([{ "ty": "sh", "ks": keyed((0.0, square(0.0)), (30.0, square(5.0)), None) }, rect([10.0, 0.0], 20.0), { "ty": "mm", "mm": 3 }, fill(RED)]);
+    let (source, _) = imported("merge.json", json!([]), json!([layer([100.0, 100.0], path)]));
+    assert_eq!([red(&source, 0.0, 93), red(&source, 1.0, 93), red(&source, 1.0, 97)], [true, false, true], "{source}");
+    let said = "merge paths of shapes that are trimmed, rounded or offset from outside, or of groups before them (the shapes are painted as they are)";
+    // (Where a trim after them cuts the shapes: the shapes as they are, said.)
     let trimmed =
         json!([rect([0.0, 0.0], 20.0), rect([10.0, 0.0], 20.0), { "ty": "mm", "mm": 3 }, { "ty": "tm", "s": v(0), "e": v(50), "o": v(0) }, fill(RED)]);
     let (_, notes) = imported("merge.json", json!([]), json!([layer([100.0, 100.0], trimmed)]));

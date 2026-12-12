@@ -217,8 +217,9 @@ What is imported:
   Merge (the first mode) leaves the outlines as they are, together. This is Skottie's
   (Skia's) way, which lottie-android's matches for two shapes; lottie-web draws merge
   paths as if they were not there. Curves come out as short straight lines (within a
-  twentieth of a unit). Shapes that are keyed, trimmed or rounded from outside, or a group
-  before the merge, are painted as they are, said.
+  twentieth of a unit). Where a shape is keyed, the outline is taken at each frame the keys
+  span (since 2026-12-12), within the file's budget of outlines. Shapes trimmed, rounded or
+  offset from outside, or a group before the merge, are painted as they are, said.
 - Offset paths (since 2026-12-12): each still closed shape before them grows by their
   amount (shrinks below 0), as lottie-web's OffsetPathModifier: which way is by the way its
   points go (clockwise on screen grows; a rectangle, ellipse or star drawn the other way
@@ -310,7 +311,7 @@ What is not imported: the command says which of these a file has ("not imported:
   group paints, and the group's scale on such a stroke's width: lottie-web gives those
   the group's place and nothing else, and here they are in the group with the rest.
 - Modifiers other than trims, rounded corners, repeaters, merge paths and offset paths
-  (puckers, twists, zig-zags); merge paths of keyed, trimmed or rounded shapes, or of groups;
+  (puckers, twists, zig-zags); merge paths of trimmed, rounded or offset shapes, or of groups;
   offset paths of keyed or open shapes, or keyed themselves;
   keys on how many copies a repeater makes (as many as at the first key); a repeater that sizes its copies unevenly
   and turns them (each is turned after it is sized); copies beyond 1,000 a repeater,
