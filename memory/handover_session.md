@@ -5,6 +5,24 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-12 17:48:34 - Session 5 (continued): drawn Lottie mattes that come and go
+
+**Done.** `lottie.rs`: a matte cut by its drawing (a picture or a stroke alone) that comes and goes
+holds what it cuts as one cut by its outline does: its opacity at each in and out, nothing while the
+matte is not there (at no opacity where the matte has none), or inverted its Clip's `clip`. A keyed
+fade with it is held at its first value and said, as in the outline branch. `MATTES` is now only for
+layers that draw nothing and for a gradient's or gray's brightness coming and going. Test: the ring
+cases (coming in, inverted, at no opacity over two things). Mutations fail it. Also in the todo:
+f715bd9's CI (a curl reset fetching Flutter, then the iOS debug-connection hang; passed on the third
+run); Flutter is not on this Mac.
+
+**Reviews.** Ponytail: the keyed fade guarded once (`one && there.len() <= 1`); the hoist of the two
+`there` blocks into one place after both branches left (it would restructure the outline branch for a
+few lines). Code review (high), 2 important: a keyed fade with coming and going (already fixed by
+that guard), and a matte at no opacity held at full over several things (fixed, tested). `verify.sh`.
+
+---
+
 ## 2026-12-12 15:47:32 - Session 5 (continued): Clips by what their source draws (alpha, brightness), out of the lite
 
 **Owner's choices (2026-12-12, asked):** engine masks by a matte's drawing; then, asked for the

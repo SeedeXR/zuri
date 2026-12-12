@@ -792,7 +792,7 @@ fn slotted<'x>(root: &'x J, prop: &'x J) -> &'x J {
     }
 }
 
-const MATTES: &str = "track mattes of layers that draw nothing of their own (a null, a sound), or that come and go where they cut by what they draw (what they cut is drawn whole)";
+const MATTES: &str = "track mattes of layers that draw nothing of their own (a null, a sound), or that come and go where they cut by what they draw but could by their outline (what they cut is drawn whole)";
 
 struct Lottie<'a> {
     /// The file: its fonts and the shapes of their letters, for text layers.
@@ -2668,11 +2668,8 @@ impl Lottie<'_> {
             // alpha or its brightness, and its masks' outlines. Its layer's opacity, which the
             // drawing of the matte does not take, is what it cuts'.)
             let outlined = how.zip(matted.map(|m| &m.0)).filter(|((invert, _), cuts)| !invert || cuts.len() == 1);
-            let drawn = matted.filter(|m| (m.6 || outlined.is_none()) && there.len() <= 1 && !m.0.is_empty());
-            // (One only its drawing cuts by that comes and goes: what it cuts is drawn whole.)
-            if matted.is_some_and(|m| m.6 && there.len() > 1) {
-                self.notes.insert(MATTES);
-            } else if let Some(m) = drawn {
+            let drawn = matted.filter(|m| (m.6 || outlined.is_none() && there.len() <= 1) && !m.0.is_empty());
+            if let Some(m) = drawn {
                 let (by, invert, one) = (if tt >= 3 { "brightness" } else { "alpha" }, tt % 2 == 0, draws(&nodes) == 1);
                 if invert && (m.2 < 0.999 || m.4.is_some()) {
                     self.notes.insert("inverted mattes drawn by their alpha or brightness, of an opacity of their own (taken as whole)");
@@ -2685,13 +2682,27 @@ impl Lottie<'_> {
                 if !invert && none {
                     cut["opacity"] = num(0.0);
                 } else if let Some(fade) = m.4.as_ref().filter(|_| !invert) {
-                    if one {
+                    if one && there.len() <= 1 {
                         self.set(cut.as_object_mut()?, hint, "opacity", fade, 0, 1.0, time, 0.01);
                     } else {
                         self.notes.insert("a matte's keyed opacity (it cuts as if whole)");
                     }
                 } else if !invert && one && m.2 < 0.999 {
                     cut["opacity"] = num(m.2);
+                }
+                // (While it is not there its layer shows nothing (inside it), or all of it (outside
+                // it: its Clip off), as one cut by its outline.)
+                if there.len() > 1 {
+                    let shows = if none {
+                        0.0
+                    } else if one {
+                        m.2
+                    } else {
+                        1.0
+                    };
+                    let values = there.iter().map(|&(frame, is)| (frame, if invert { json!(is) } else { num(if is { shows } else { 0.0 }) })).collect();
+                    let (o, name, property) = if invert { (&mut cut["children"][0], "matte", "clip") } else { (&mut cut, hint, "opacity") };
+                    self.held(o.as_object_mut()?, name, property, values);
                 }
                 nodes = vec![cut];
             } else if let Some(((invert, shows), cuts)) = outlined {

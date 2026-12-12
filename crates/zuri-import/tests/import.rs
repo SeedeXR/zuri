@@ -5859,8 +5859,15 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     };
     assert_eq!(on_ring(ring(json!({})), whole(1), 0.0), (255, vec![]));
     assert_eq!(on_ring(ring(json!({ "ip": 70, "op": 80 })), whole(1), 0.0).0, 0, "never there");
-    let (shown, notes) = on_ring(ring(json!({ "ip": 10, "op": 60 })), whole(1), 0.0);
-    assert_eq!((shown, notes.len()), (255, 1), "coming and going: whole, said");
+    // (Coming in at a third of a second: nothing of what it cuts before, the ring after;
+    // inverted, all before, all but the ring after.)
+    let late = ring(json!({ "ip": 10, "op": 60 }));
+    assert_eq!([on_ring(late.clone(), whole(1), 0.0), on_ring(late.clone(), whole(1), 0.5)], [(0, vec![]), (255, vec![])], "coming in");
+    assert_eq!([on_ring(late.clone(), whole(2), 0.0).0, on_ring(late, whole(2), 0.5).0], [255, 0], "coming in, inverted");
+    // (At no opacity, coming in, over a layer of two things: nothing, then or after.)
+    let unseen = ring(json!({ "ip": 10, "op": 60, "ks": { "p": v([100, 60]), "a": v([0, 0]), "s": v([100, 100]), "r": v(0), "o": v(0) } }));
+    let pair = || with(layer([0.0, 0.0], json!([rect([90.0, 60.0], 10.0), fill(RED), rect([92.0, 60.0], 10.0), fill(RED)])), "tt", json!(1));
+    assert_eq!([on_ring(unseen.clone(), pair(), 0.0).0, on_ring(unseen, pair(), 0.5).0], [0, 0], "at no opacity");
     let fading =
         ring(json!({ "ks": { "p": v([100, 60]), "a": v([0, 0]), "s": v([100, 100]), "r": v(0), "o": keyed((0.0, json!([0])), (30.0, json!([100])), None) } }));
     assert_eq!([on_ring(fading.clone(), whole(1), 0.0).0, on_ring(fading, whole(1), 1.0).0], [0, 255], "keyed opacity");
