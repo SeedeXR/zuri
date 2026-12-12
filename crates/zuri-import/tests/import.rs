@@ -5735,14 +5735,10 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     assert_eq!(exact(json!([mask("a", small.clone()), inverted(&middle)])), [red, red, red], "an inverted add beside an add");
     assert_eq!(exact(json!([mask("s", small.clone()), inverted(&middle)])), [red, none, red], "an inverted add after a subtract");
     assert_eq!(exact(json!([inverted(&small), inverted(&middle)])), [red, none, red], "an inverted add after an inverted add");
-    // (Keyed, they are taken as if those that add came first: said. Not where order does
-    // not matter: those that add first, or one inverted alone.)
-    let ordered =
-        "keyed masks that add after one that subtracts or intersects, or that add inverted beside one that adds (taken as if those that add came first)";
-    let said = |masks: Value| cut(masks, 0.0).1.contains(&ordered.to_string());
-    assert!(said(json!([mask("s", middle.clone()), grows[0].clone()])), "a keyed add after a subtract");
-    assert!(!said(json!([mask("a", small.clone()), mask("a", large.clone()), mask("s", middle.clone()), mask("i", large.clone())])), "adds first");
-    assert!(!said(json!([with(mask("a", middle.clone()), "inv", json!(true)), mask("s", small.clone())])), "an inverted add alone");
+    // (Keyed, at each frame: all but the middle, and the growing one, which covers the middle
+    // at the end.)
+    let keyed_order = json!([mask("s", middle.clone()), grows[0].clone()]);
+    assert_eq!([cut(keyed_order.clone(), 0.0), cut(keyed_order, 40.0)], [([red, none, red], vec![]), ([red, red, red], vec![])]);
 
     // A matte: a white solid with a mask, 50 along, is not drawn, and the red solid under it shows where it would be.
     let matted = |layers: Value| {

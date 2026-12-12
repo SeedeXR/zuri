@@ -5,6 +5,22 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-12 10:44:34 - Session 5 (continued): Lottie keyed masks whose order matters, frame by frame
+
+**Done.** `lottie.rs: in_order` now takes keyed masks (their own keys or a slot's) too: at each frame
+their keys span (`sampled_at`, weighed by the outline at frame 0), each frame's outline by
+`masks_at` (the mask's path at that frame through `keys_as`/`path`), the Clip's Shape a held Path
+(`held_path`). The old approximation for keyed masks in such an order and its note are gone (the
+note remains only for a mask with no path). `charge`: the post-charge of the outline budget, one
+method for `merge`, `offset` and `in_order`. Test: the masks part of
+`a_lottie_animation_keeps_its_masks_mattes_and_time` (a keyed add after a subtract at frames 0 and
+40). Mutation of the frame fails it.
+
+**Reviews.** Ponytail: `charge` folded the three copies (a `sample` closure helper for the loops left
+until a third caller). Code review (high): nothing found. `verify.sh`.
+
+---
+
 ## 2026-12-12 10:01:58 - Session 5 (continued): Lottie offset paths of keyed shapes, frame by frame
 
 **Done.** `lottie.rs: offset`: where the shape or the offset (`a`, `ml`) is keyed (its own keys or a

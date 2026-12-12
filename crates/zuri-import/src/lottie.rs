@@ -1005,6 +1005,15 @@ impl Lottie<'_> {
         at_frames
     }
 
+    /// What `outlines` (taken at several frames, each weighed `each` numbers by `sampled_at`) came
+    /// to past what was weighed for them, taken off the file's budget of outlines.
+    fn charge(&mut self, outlines: &Merged, each: usize) {
+        if outlines.len() > 1 {
+            let written: usize = outlines.iter().map(|(_, outline)| numbers(outline)).sum();
+            self.outlined = self.outlined.saturating_sub(written.saturating_sub(outlines.len() * each));
+        }
+    }
+
     /// A Rectangle, Ellipse, Star, Polygon or Path for a Lottie shape.
     fn geometry(&mut self, item: &J, round: Option<&J>, time: &Time) -> J {
         let (ty, hint) = (item["ty"].as_str().unwrap_or(""), item["nm"].as_str().unwrap_or("path"));
@@ -1433,10 +1442,8 @@ impl Lottie<'_> {
         for t in at {
             out.push((t, self.merged_at(first, shapes, &still, op, t)?));
         }
-        // (What the outlines came to past what was weighed for them.)
         if weighed > 0 {
-            let written: usize = out.iter().map(|(_, outline)| numbers(outline)).sum();
-            self.outlined = self.outlined.saturating_sub(written.saturating_sub(out.len() * weighed));
+            self.charge(&out, weighed);
         }
         Some(Some(out))
     }
@@ -1566,11 +1573,7 @@ impl Lottie<'_> {
             outline = boolean::offset(&outline, if clockwise { a } else { -a }, join);
             outlines.push((t, outline));
         }
-        // (What the outlines came to past what was weighed for them.)
-        let written: usize = outlines.iter().map(|(_, outline)| numbers(outline)).sum();
-        if outlines.len() > 1 {
-            self.outlined = self.outlined.saturating_sub(written.saturating_sub(outlines.len() * each));
-        }
+        self.charge(&outlines, each);
         Some(self.held_path(&outlines, "offset", time))
     }
 
@@ -1778,15 +1781,11 @@ impl Lottie<'_> {
 
     /// `content` cut by a layer's masks: in a Node with a Clip for each cut and the
     /// Shapes the Clips name. Also what it was cut to.
-    // (Where their order matters and none is keyed: one outline, `in_order`.)
-    // ponytail: keyed, the masks are taken as they most often are. Those that add are one
-    // Shape (with those that take the difference, by the even-odd rule: right while the
-    // added ones do not overlap each other); then each that subtracts or intersects
-    // cuts that, wherever it is in the list: one that adds after one that subtracts adds
-    // back in Lottie, and not here (said). A mask that is inverted and adds is taken as one
-    // that subtracts, which it is when none adds as it stands (said otherwise). Zuri's
-    // Clips cut by outlines, each whole or inverted, one after another: a union after a cut
-    // would want paths added and taken away within one outline.
+    // Where their order matters, they are one outline (`in_order`), keyed ones at each frame.
+    // Otherwise those that add are one Shape (with those that take the difference, by the
+    // even-odd rule: right while the added ones do not overlap each other); then each that
+    // subtracts or intersects cuts that, as a Clip of its own (a keyed one morphs). A mask
+    // that is inverted and adds is taken as one that subtracts, which it is when none adds.
     fn masks(&mut self, layer: &J, time: &Time, content: Vec<J>) -> (Vec<J>, Cuts) {
         let (mut adds, mut rest): (Vec<&J>, Vec<(&J, bool)>) = (Vec::new(), Vec::new());
         let (mut cut, mut inverted_add, mut late) = (false, false, false);
@@ -1821,15 +1820,15 @@ impl Lottie<'_> {
         let (mut cuts, mut shapes) = (Cuts::new(), Vec::new());
         if late || inverted_add && !adds.is_empty() {
             match self.in_order(&ordered, time) {
-                Some(outline) => {
+                Some(outlines) => {
                     let mut shape = obj("Shape");
                     cuts.push((self.name(&mut shape, "mask"), false));
-                    shape.insert("children".into(), json!([{ "type": "Path", "d": boolean::path_data(&outline) }]));
+                    shape.insert("children".into(), json!([self.held_path(&outlines, "mask", time)]));
                     let children: Vec<J> = [clip(&cuts[0], false), J::Object(shape)].into_iter().chain(content).collect();
                     return (vec![json!({ "type": "Node", "children": children })], cuts);
                 }
                 None => drop(self.notes.insert(
-                    "keyed masks that add after one that subtracts or intersects, or that add inverted beside one that adds (taken as if those that add came first)",
+                    "masks that add after one that subtracts or intersects, or that add inverted beside one that adds, of no path (taken as if those that add came first)",
                 )),
             }
         }
@@ -1856,22 +1855,30 @@ impl Lottie<'_> {
         (vec![json!({ "type": "Node", "children": children })], cuts)
     }
 
-    /// The outline of still `masks`, made in their order as After Effects does: each (inverted,
-    /// all but it) added to what the ones before it left, taken from it, intersected with it,
-    /// or either but not both (difference); the first that takes away or intersects takes from
-    /// all of the layer. None where one is keyed.
-    fn in_order(&mut self, masks: &[&J], time: &Time) -> Option<boolean::Polygons> {
+    /// The outline of `masks`, made in their order as After Effects does: each (inverted, all but
+    /// it) added to what the ones before it left, taken from it, intersected with it, or either but
+    /// not both (difference); the first that takes away or intersects takes from all of the layer.
+    /// Where one is keyed (its own keys or a slot's), at each frame the keys span, within the
+    /// file's budget of outlines.
+    fn in_order(&mut self, masks: &[&J], time: &Time) -> Option<Merged> {
+        let keyed: Vec<&J> = keyed_props(self.root, masks.iter().map(|mask| &mask["pt"])).collect();
+        let each = self.masks_at(masks, 0.0).as_ref().map_or(0, numbers).max(64);
+        let note = "masks whose order matters keyed over more frames than a file may hold the outlines of (taken every so many frames)";
+        let mut out = Vec::new();
+        for t in self.sampled_at(&keyed, time, each as f64, note) {
+            out.push((t, self.masks_at(masks, t)?));
+        }
+        self.charge(&out, each);
+        Some(out)
+    }
+
+    /// The outline of `masks` at the frame `t`, made in their order: see `in_order`.
+    fn masks_at(&mut self, masks: &[&J], t: f64) -> Option<boolean::Polygons> {
         let all = boolean::polygons(&zuri_core::geom::rect(200_000.0, 200_000.0, [0.0; 4]), &Mat::IDENTITY, 1.0);
         let mut outline = if matches!(masks.first()?["mode"].as_str(), Some("s" | "i")) { all.clone() } else { Vec::new() };
         for mask in masks {
-            let mark = self.tracks.len();
-            let mut path = obj("Path");
-            self.bezier(&mut path, "mask", &mask["pt"], true, false, None, time);
-            self.tracks.truncate(mark);
-            if path.contains_key("name") || path.contains_key("children") {
-                return None;
-            }
-            let mut these = boolean::polygons(&zuri_core::geom::parse_svg_path(path.get("d")?.as_str()?).ok()?, &Mat::IDENTITY, 0.05);
+            let points = at(&keys_as(slotted(self.root, &mask["pt"]), &flat), t, t).s;
+            let mut these = boolean::polygons(&zuri_core::geom::parse_svg_path(&path(&points, true, false)).ok()?, &Mat::IDENTITY, 0.05);
             if mask["inv"] == true {
                 these = boolean::apply(&all, &these, boolean::Op::Difference);
             }
