@@ -5723,8 +5723,8 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         let found: Vec<usize> = keyed
             .chain(switched)
             .chain(moved_paths)
-            // (A nested artboard's Plays, which their keys key.)
-            .chain(r.also.values().flatten().map(|play| play.0))
+            // (This artboard's nested artboards' Plays, which their keys key.)
+            .chain(places.iter().filter_map(|at| r.also.get(at)).flatten().map(|play| play.0))
             .chain(steering)
             .chain(bars.values().copied())
             .chain(faded.flatten())

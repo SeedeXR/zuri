@@ -578,6 +578,10 @@ test('a Play plays one more animation of its nested artboard\'s artboard, and fo
   assert.equal(find(gone, play.id), undefined);
   assert.equal([...walk(gone)].some((n) => n.type === 'Track' && n.props.target === 'popping'), false);
   assert.ok(compiles(gone).length > 0);
+  // (A Play made in the editor plays the first animation and has a name: it compiles.)
+  const made = makeChild('Play', roots, meter, schema);
+  assert.equal(made.props.play, 'pop');
+  assert.ok(typeof made.props.name === 'string' && compiles(insert(roots, meter.id, 0, made)).length > 0);
   // (Pointed at another artboard that has not its animation, the Play goes; one that has it stays.)
   const other = retarget(added, meter.id, 'Dashboard', schema);
   assert.equal(find(other, play.id), undefined);

@@ -376,6 +376,7 @@ fn mapped(prop: &J, rest: J, to: &dyn Fn(f64, usize) -> f64) -> J {
 struct Mods<'a> {
     trim: Option<&'a J>,
     round: Option<&'a J>,
+    offset: Option<&'a J>,
 }
 
 /// How the frames of a composition are those of the one around it: a precomposition
@@ -694,6 +695,25 @@ fn outlines_only(nodes: &mut Vec<J>, keyed: &BTreeSet<String>) {
     for children in nodes.iter_mut().filter_map(|n| n.get_mut("children").and_then(J::as_array_mut)) {
         outlines_only(children, keyed);
     }
+}
+
+/// The outline of a still Rectangle, Ellipse, Polygon, Star or Path that the importer wrote,
+/// where it stands, as polygons (its curves flattened to a twentieth of a unit). None where it is
+/// keyed or bound (it has a name or binds) or is none of those.
+fn outline_of(o: &J) -> Option<boolean::Polygons> {
+    let f = |key: &str, rest: f32| o.get(key).and_then(J::as_f64).map_or(rest, |v| v as f32);
+    let path = match o["type"].as_str() {
+        _ if o.get("name").is_some() || o.get("children").is_some() => return None,
+        Some("Rectangle") => zuri_core::geom::rect(f("width", 0.0), f("height", 0.0), [f("radius", 0.0); 4]),
+        Some("Ellipse") => zuri_core::geom::ellipse(f("width", 0.0), f("height", 0.0)),
+        Some(kind @ ("Polygon" | "Star")) => {
+            zuri_core::geom::star(o["points"].as_u64().unwrap_or(5) as u32, f("width", 0.0), f("height", 0.0), f("innerRadius", 0.5), kind == "Star")
+        }
+        Some("Path") => zuri_core::geom::parse_svg_path(o["d"].as_str()?).ok()?,
+        _ => return None,
+    };
+    let place = Mat::trs(f("x", 0.0), f("y", 0.0), f("rotation", 0.0), f("scaleX", 1.0), f("scaleY", 1.0));
+    Some(boolean::polygons(&path, &place, 0.05))
 }
 
 /// `shape` with the outline `merged` (merge paths') as its first geometry, a Path, where there is one.
@@ -1332,7 +1352,14 @@ impl Lottie<'_> {
         if shapes.iter().any(|s| s.1.trim.is_none()) && trim.is_some() {
             self.notes.insert("a trim on some of the shapes a stroke paints (all of them are trimmed)");
         }
-        let mut children: Vec<J> = shapes.iter().map(|s| self.geometry(s.0, s.1.round, time)).collect();
+        // (Offset paths after them: each its outline grown, still ones.)
+        let mut children: Vec<J> = shapes
+            .iter()
+            .map(|(item, mods)| {
+                let geometry = self.geometry(item, mods.round, time);
+                mods.offset.and_then(|by| self.offset(&geometry, item, by)).unwrap_or(geometry)
+            })
+            .collect();
         children.extend(styles.iter().rev().map(|style| self.paint(style, trim, time)));
         json!({ "type": "Shape", "children": children })
     }
@@ -1352,7 +1379,7 @@ impl Lottie<'_> {
         };
         let mut outline = first.cloned();
         for (item, mods) in shapes {
-            if mods.trim.is_some() || mods.round.is_some() {
+            if mods.trim.is_some() || mods.round.is_some() || mods.offset.is_some() {
                 return None;
             }
             // (Its geometry as one written here: one that is keyed, or bound, has a name. What
@@ -1360,24 +1387,45 @@ impl Lottie<'_> {
             let mark = self.tracks.len();
             let o = self.geometry(item, None, time);
             self.tracks.truncate(mark);
-            let f = |key: &str, rest: f32| o.get(key).and_then(J::as_f64).map_or(rest, |v| v as f32);
-            let path = match o["type"].as_str() {
-                _ if o.get("name").is_some() || o.get("children").is_some() => return None,
-                Some("Rectangle") => zuri_core::geom::rect(f("width", 0.0), f("height", 0.0), [f("radius", 0.0); 4]),
-                Some("Ellipse") => zuri_core::geom::ellipse(f("width", 0.0), f("height", 0.0)),
-                Some(kind @ ("Polygon" | "Star")) => {
-                    zuri_core::geom::star(o["points"].as_u64().unwrap_or(5) as u32, f("width", 0.0), f("height", 0.0), f("innerRadius", 0.5), kind == "Star")
-                }
-                _ => zuri_core::geom::parse_svg_path(o["d"].as_str()?).ok()?,
-            };
-            let place = Mat::trs(f("x", 0.0), f("y", 0.0), f("rotation", 0.0), f("scaleX", 1.0), f("scaleY", 1.0));
-            let these = boolean::polygons(&path, &place, 0.05);
+            let these = outline_of(&o)?;
             outline = Some(match outline {
                 None => these,
                 Some(before) => boolean::apply(&before, &these, op),
             });
         }
         Some(outline)
+    }
+
+    /// The still `geometry` of the Lottie shape `item` grown by the offset paths `by` after it
+    /// (shrunk below 0), as lottie-web's OffsetPathModifier: which way is by the way its points go
+    /// (clockwise on screen grows), its corners joined by `lj` (1 mitred while the tip is within
+    /// `ml` of the corner, 2 round, 3 bevelled). A Path; None where it is left as it is (said where
+    /// it is keyed or open, or the offset keyed).
+    // ponytail: of a flattened outline, where lottie-web offsets the curves themselves; an open
+    // path, which lottie-web makes the outline of both its sides, is left.
+    fn offset(&mut self, geometry: &J, item: &J, op: &J) -> Option<J> {
+        let (amount, limit) = (self.keys(&op["a"]), self.keys(&op["ml"]));
+        let a = amount[0].s.first().copied().unwrap_or(0.0);
+        let open = geometry["d"].as_str().is_some_and(|d| !d.trim_end().ends_with(['Z', 'z']));
+        let Some(outline) = outline_of(geometry).filter(|_| amount.len() == 1 && limit.len() == 1 && !open && a != 0.0) else {
+            if a != 0.0 || amount.len() > 1 {
+                self.notes.insert("offset paths of shapes that are keyed or open, or that are keyed themselves (the shapes are as they are)");
+            }
+            return None;
+        };
+        // (Which way its points go: a rectangle's, ellipse's or star's by its `d`, 3 the other
+        // way; a path's by its points, clockwise on screen where its area counts up.)
+        let clockwise = if item["ty"] == "sh" { boolean::signed_area(&outline) > 0.0 } else { item["d"].as_f64() != Some(3.0) };
+        let grow = if clockwise { a } else { -a };
+        // (lottie-web's mitre is kept while its tip is within `ml` of the corner: while the turn
+        // is under 2 atan(ml / a), the corner's inside angle over pi less that.)
+        let ml = limit[0].s.first().copied().unwrap_or(0.0);
+        let join = match op["lj"].as_f64() {
+            Some(2.0) => boolean::LineJoin::Round(0.1),
+            Some(3.0) => boolean::LineJoin::Bevel,
+            _ => boolean::LineJoin::Miter(std::f64::consts::PI - 2.0 * (ml / a.abs()).atan()),
+        };
+        Some(json!({ "type": "Path", "d": boolean::path_data(&boolean::offset(&outline, grow, join)) }))
     }
 
     /// The copies a Lottie repeater makes of `items`, the shapes before it in its list:
@@ -1503,18 +1551,21 @@ impl Lottie<'_> {
         let items: Vec<&J> = items.iter().filter(|item| item["hd"] != true).collect();
         let style = |item: &J| matches!(item["ty"].as_str(), Some("fl" | "st" | "gf" | "gs"));
         let after = |n: usize, ty: &str| items[n + 1..].iter().copied().find(|item| item["ty"] == ty);
-        let mods = |n: usize| Mods { trim: after(n, "tm").or(from.trim), round: after(n, "rd").or(from.round) };
+        let mods = |n: usize| Mods { trim: after(n, "tm").or(from.trim), round: after(n, "rd").or(from.round), offset: after(n, "op").or(from.offset) };
         // As Lottie has them, the first on top.
         let mut out: Vec<J> = Vec::new();
         let mut shapes: Vec<(&J, Mods)> = Vec::new();
         // (What merge paths made of the shapes before them: the first of the Shapes after.)
         let mut merged: Option<boolean::Polygons> = None;
+        // (Whether a group came before, which merge paths do not take here.)
+        let mut grouped = false;
         let mut n = 0;
         while n < items.len() {
             let item = items[n];
             match item["ty"].as_str() {
                 Some("rc" | "el" | "sr" | "sh") => shapes.push((item, mods(n))),
                 Some("gr") => {
+                    grouped = true;
                     let later: Vec<&J> = items[n + 1..].iter().copied().filter(|after| style(after)).chain(outer.iter().copied()).collect();
                     let it = item["it"].as_array().map_or(&[][..], Vec::as_slice);
                     let inside = self.scope(it, &later, mods(n), time);
@@ -1552,7 +1603,7 @@ impl Lottie<'_> {
                         self.notes.insert("merge paths of a mode Lottie has not (the shapes are painted as they are)");
                     }
                     mode => match self.merge(merged.as_ref(), &shapes, mode as u64, time) {
-                        Some(outline) if out.iter().all(|o| o["type"] == "Shape") => {
+                        Some(outline) if !grouped => {
                             // (What painted them before goes, and the keys of it.)
                             let mut gone = BTreeSet::new();
                             names_in(&out, &mut gone);
@@ -1567,8 +1618,8 @@ impl Lottie<'_> {
                         )),
                     },
                 },
-                Some("tm" | "tr" | "rd") | None => {}
-                Some(_) => drop(self.notes.insert("shape modifiers other than trims, rounded corners, repeaters and merge paths (offsets and the like)")),
+                Some("tm" | "tr" | "rd" | "op") | None => {}
+                Some(_) => drop(self.notes.insert("shape modifiers other than trims, rounded corners, repeaters, merge paths and offsets (puckers and the like)")),
             }
             n += 1;
         }

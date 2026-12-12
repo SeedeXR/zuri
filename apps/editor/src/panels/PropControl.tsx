@@ -99,7 +99,7 @@ export function PropControl({ node, prop, shown }: { node: Node; prop: string; s
   }
   // (A Play's: one more Animation of its NestedArtboard's artboard.)
   if (node.type === 'Play' && def.name === 'play') {
-    return <SelectField label={def.name} value={text} options={playChoices(doc, node)} placeholder="An animation" onChange={(v) => set(v || undefined)} />;
+    return <SelectField label={def.name} value={text} options={playChoices(doc, node)} placeholder="An animation" onChange={(v) => v && set(v)} />;
   }
   switch (def.kind) {
     case 'number':

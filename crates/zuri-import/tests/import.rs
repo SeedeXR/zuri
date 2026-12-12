@@ -813,10 +813,46 @@ fn a_lottie_merge_paths_make_one_outline() {
     let px = render(&source, 200, 200, 0.0);
     let red = |x| pixel(&px, 200, x, 100) == [255, 0, 0, 255];
     assert_eq!([red(95), red(105), red(140)], [true, false, true], "{source}");
+    // (A group before them, whose transform does nothing: drawn as it is, said.)
+    let grouped = json!([{ "ty": "gr", "it": [rect([40.0, 0.0], 10.0), fill(RED), with(ks([0.0, 0.0]), "ty", json!("tr"))] }, rect([0.0, 0.0], 20.0), { "ty": "mm", "mm": 2 }, fill(RED)]);
+    let (source, notes) = imported("merge.json", json!([]), json!([layer([100.0, 100.0], grouped)]));
+    assert_eq!((pixel(&render(&source, 200, 200, 0.0), 200, 140, 100), notes), ([255, 0, 0, 255], vec![said.to_string()]), "{source}");
     // (A mode Lottie has not: the shapes as they are, said.)
     let odd = json!([rect([0.0, 0.0], 20.0), rect([10.0, 0.0], 20.0), { "ty": "mm", "mm": 7 }, fill(RED)]);
     let (_, notes) = imported("merge.json", json!([]), json!([layer([100.0, 100.0], odd)]));
     assert_eq!(notes, ["merge paths of a mode Lottie has not (the shapes are painted as they are)"]);
+}
+
+#[test]
+fn a_lottie_offset_grows_its_shapes() {
+    use lot::*;
+    // A square of 20 at 100, offset by `op`: what is red at 112 (in one grown by 5), at 97 and
+    // 107 (in one shrunk by 5), and at the grown one's corner (114, 114).
+    let offset = |square: Value, op: Value| {
+        let (source, notes) = imported("offset.json", json!([]), json!([layer([100.0, 100.0], json!([square, op, fill(RED)]))]));
+        let px = render(&source, 200, 200, 0.0);
+        let red = |x, y| pixel(&px, 200, x, y) == [255, 0, 0, 255];
+        ([red(112, 100), red(97, 100), red(107, 100), red(114, 114)], notes)
+    };
+    let op = |a: f64, lj: u64| json!({ "ty": "op", "a": v(a), "lj": lj, "ml": v(4) });
+    let square = rect([0.0, 0.0], 20.0);
+    // Grown by 5, mitred (its tip within 4 of the corner? 5 at a right angle is not: bevelled,
+    // as lottie-web's); a limit of 10 keeps the mitre.
+    assert_eq!(offset(square.clone(), op(5.0, 1)), ([true, true, true, false], vec![]));
+    assert_eq!(offset(square.clone(), with(op(5.0, 1), "ml", v(10))).0, [true, true, true, true]);
+    // Round and bevelled corners cut the corner.
+    assert_eq!(offset(square.clone(), op(5.0, 2)).0, [true, true, true, false]);
+    // Shrunk by 5: 95 to 105.
+    assert_eq!(offset(square.clone(), op(-5.0, 1)).0, [false, true, false, false]);
+    // Which way is by the way its points go: a rectangle drawn the other way (`d` 3), or a path
+    // drawn anticlockwise on screen, shrinks where it would grow.
+    assert_eq!(offset(with(square.clone(), "d", json!(3)), op(5.0, 1)).0, [false, true, false, false]);
+    let anticlockwise = json!({ "ty": "sh", "ks": v(corners(&[[-10.0, -10.0], [-10.0, 10.0], [10.0, 10.0], [10.0, -10.0]])) });
+    assert_eq!(offset(anticlockwise, op(5.0, 1)).0, [false, true, false, false]);
+    // (Its amount keyed: as it is, said.)
+    let keyed_by = with(op(5.0, 1), "a", keyed((0.0, json!([0])), (30.0, json!([5])), None));
+    let said = "offset paths of shapes that are keyed or open, or that are keyed themselves (the shapes are as they are)";
+    assert_eq!(offset(square, keyed_by), ([false, true, true, false], vec![said.to_string()]));
 }
 
 #[test]
@@ -3463,6 +3499,27 @@ fn a_rive_file_comes_in_with_its_nested_artboards() {
     assert_eq!((&play["type"], &play["play"], &play["speed"]), (&json!("Play"), &json!("spin"), &json!(-0.5)));
     let track = all(&source, "Track").remove(0);
     assert_eq!((&track["target"], &track["property"], notes.len()), (&play["name"], &json!("speed"), 0), "{notes:?} {source}");
+    // (A Play is named among its own artboard's names, wherever that artboard is in the file:
+    // here after the one it nests, beside a keyed group of the name a Play would take first.)
+    let late = vec![
+        nest(0, vec![]),
+        (96, vec![(parent, U(1)), (198, U(0)), (201, B(true))]),
+        (96, vec![(parent, U(1)), (198, U(0)), (201, B(true))]),
+        (2, vec![(parent, U(0)), (4, S("NestedSimpleAnimation"))]),
+        (31, vec![(55, S("run")), (56, U(10)), (57, U(10))]),
+        (25, vec![(51, U(4))]),
+        (26, vec![(53, U(13))]),
+        (30, vec![(67, U(0)), (70, F(5.0))]),
+    ];
+    let (_, notes, source) = import(vec![leaf(0.0), host("Main", late)]);
+    let document: Value = serde_json::from_str(&source).unwrap();
+    let main = document["children"].as_array().unwrap().iter().find(|a| a["name"] == "Main").unwrap();
+    let mut names: Vec<String> =
+        all(&main.to_string(), "Play").iter().chain(all(&main.to_string(), "Node").iter()).filter_map(|o| o["name"].as_str().map(String::from)).collect();
+    let count = names.len();
+    names.sort();
+    names.dedup();
+    assert_eq!((names.len(), notes.len()), (count, 0), "{names:?} {notes:?} {source}");
     // An animation and a state machine after it: the machine is played (it has no speed), the
     // animation a Play over it, where Rive's is under it: said.
     let both = vec![nest(1, vec![]), (96, vec![(parent, U(1)), (198, U(0)), (201, B(true)), (199, F(2.0))]), (95, vec![(parent, U(1)), (198, U(0))])];

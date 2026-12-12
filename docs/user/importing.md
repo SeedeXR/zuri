@@ -219,6 +219,12 @@ What is imported:
   paths as if they were not there. Curves come out as short straight lines (within a
   twentieth of a unit). Shapes that are keyed, trimmed or rounded from outside, or a group
   before the merge, are painted as they are, said.
+- Offset paths (since 2026-12-12): each still closed shape before them grows by their
+  amount (shrinks below 0), as lottie-web's OffsetPathModifier: which way is by the way its
+  points go (clockwise on screen grows; a rectangle, ellipse or star drawn the other way
+  shrinks), its corners mitred while the mitre's tip is within the miter limit of the
+  corner (else bevelled), round, or bevelled. Curves come out as short straight lines.
+  Keyed or open shapes, or a keyed offset, are as they are, said.
 - Fills and strokes: color and opacity (as the color's alpha), fill rule (Rive's
   clockwise rule as Rive's own renderer draws it, measured on 2026-12-01 against its
   WebGL2 renderer: a path wound the other way is a hole, or alone nothing; Rive's
@@ -303,8 +309,9 @@ What is not imported: the command says which of these a file has ("not imported:
 - A group's opacity, and a repeater's fade, on shapes that a fill or stroke after the
   group paints, and the group's scale on such a stroke's width: lottie-web gives those
   the group's place and nothing else, and here they are in the group with the rest.
-- Modifiers other than trims, rounded corners, repeaters and merge paths (offsets, puckers);
-  merge paths of keyed, trimmed or rounded shapes, or of groups;
+- Modifiers other than trims, rounded corners, repeaters, merge paths and offset paths
+  (puckers, twists, zig-zags); merge paths of keyed, trimmed or rounded shapes, or of groups;
+  offset paths of keyed or open shapes, or keyed themselves;
   keys on how many copies a repeater makes (as many as at the first key); a repeater that sizes its copies unevenly
   and turns them (each is turned after it is sized); copies beyond 1,000 a repeater,
   or 20,000 copies or 16 MB of shapes written again a file, and repeaters more than 16

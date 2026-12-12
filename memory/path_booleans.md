@@ -38,4 +38,10 @@ where a fill says so.
   keyed shapes, groups before it, trims and roundings said)
 - [x] 2. masks in order, still ones (2026-12-12: `lottie.rs: in_order`; keyed ones keep the old
   approximation, said)
-- [ ] 3. outside a matte with masks
+- [ ] 3. outside a matte with masks: deferred (2026-12-12). Exact would need the matte layer's
+  geometry evaluated through its layer and group transforms (and keys) into polygons, and no
+  sample has one. Drawing the content twice (outside A, then inside A and outside B) would
+  duplicate the names Tracks target. Take it up when a file wants it.
+- [x] 4. offset paths (`op`), still closed shapes (2026-12-12: `lottie.rs: offset`, `outline_of`;
+  which way by the points' order, the mitre limit as lottie-web's distance; open paths and
+  keys said)

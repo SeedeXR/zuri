@@ -5,6 +5,43 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-12 03:33:57 - Session 5 (continued): Lottie offset paths; three earlier gaps fixed
+
+**Done.** `lottie.rs: offset`, after lottie-web's OffsetPathModifier (read through a web-fetch
+agent the same day):
+- each still closed shape before an `op` grows by its amount, shrinking below 0;
+- which way is by the order of its points: clockwise on screen grows, and a rectangle, ellipse
+  or star whose `d` is 3, or an anticlockwise path, shrinks;
+- `lj` 1 mitres while the tip is within `ml` of the corner (i_overlay's minimum inside angle,
+  pi − 2·atan(ml/|a|)), 2 rounds, 3 bevels;
+- keyed or open shapes, or a keyed offset, are said.
+
+New pieces:
+- `outline_of`, a still geometry as polygons, now shared with `merge`;
+- `boolean::offset` (i_overlay's outline, after a union to orient the polygons);
+- `boolean::signed_area`.
+
+Test: `a_lottie_offset_grows_its_shapes`; the boolean unit test covers offsets too. Stage 3 of
+`memory/path_booleans.md` (outside a matte with masks) is deferred there, with the reason.
+
+**Reviews.** Ponytail:
+- the offset runs in `shape`'s geometry map;
+- one filter instead of two;
+- `signed_area` is shared;
+- the test builds `op` variants with `with(...)`.
+
+Code review (high), 3 important, all from earlier units, fixed and tested:
+- a group with an identity transform came out as bare Shapes, so it passed the merge's
+  group check and was cleared (the flag `grouped`);
+- a Play made in the editor had no `play` or name and did not compile (`makeChild` gives it
+  the first animation and a name; the inspector cannot clear it);
+- the Rive naming chain named every artboard's Plays in the first artboard's pass, so a Play
+  could take a name its own artboard used (it now chains only this artboard's nests).
+
+Mutations of each fail their tests. `verify.sh`.
+
+---
+
 ## 2026-12-12 03:15:22 - Session 5 (continued): Lottie masks whose order matters, made in their order
 
 **Done.** `lottie.rs: in_order`. Where a layer's masks' order matters (one that adds after one

@@ -5,7 +5,7 @@
 import { valuePatch } from './autokey.ts';
 import { type Node, append, clone, find, insert, node, parentOf, pathTo, remove, rootOf } from './model.ts';
 import { uniqueName, uniquifyNames } from './refs.ts';
-import { type Schema, canParent, isAsset, refCandidates, resolveRef } from './schema.ts';
+import { type Schema, canParent, isAsset, playChoices, refCandidates, resolveRef } from './schema.ts';
 
 export type Geometry = 'Rectangle' | 'Ellipse' | 'Polygon' | 'Star';
 
@@ -129,6 +129,11 @@ export function makeChild(type: string, roots: readonly Node[], parent: Node, sc
       return node(type, { position: 1, color: '#ffffff' });
     case 'Property':
       return node(type, { name: named('property'), valueType: 'number', value: 0 });
+    // (A Play plays the first animation of its nested artboard's artboard, and has a name for keys.)
+    case 'Play': {
+      const probe = node(type);
+      return node(type, { name: named('play'), play: playChoices(append(roots, parent.id, probe), probe)[0] });
+    }
     case 'Condition': {
       // A string or a color is compared with a value of its kind.
       const made = withRef({ op: 'eq' }, 'input');

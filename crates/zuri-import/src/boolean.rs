@@ -4,6 +4,8 @@
 use i_overlay::core::fill_rule::FillRule;
 pub use i_overlay::core::overlay_rule::OverlayRule as Op;
 use i_overlay::float::single::SingleFloatOverlay;
+pub use i_overlay::mesh::float::style::LineJoin;
+use i_overlay::mesh::float::{outline::offset::OutlineOffset, style::OutlineStyle};
 use zuri_core::geom::{self, Mat};
 
 /// Polygons: each a closed run of points.
@@ -20,6 +22,19 @@ pub fn polygons(path: &[geom::El], m: &Mat, tol: f32) -> Polygons {
 /// `subject` `op` `clip`, each filled by the nonzero rule.
 pub fn apply(subject: &Polygons, clip: &Polygons, op: Op) -> Polygons {
     subject.overlay(clip, op, FillRule::NonZero).into_iter().flatten().collect()
+}
+
+/// The area inside `polygons`: more than nothing where they go clockwise on screen (y down).
+pub fn signed_area(polygons: &Polygons) -> f64 {
+    let twice: f32 = polygons.iter().map(|p| geom::area(&p.iter().map(|&[x, y]| geom::pt(x as f32, y as f32)).collect::<Vec<_>>())).sum();
+    f64::from(twice) / 2.0
+}
+
+/// `polygons` grown outward by `by` (inward below 0), their corners joined by `join`.
+pub fn offset(polygons: &Polygons, by: f64, join: LineJoin<f64>) -> Polygons {
+    // (Offsetting wants outlines one way round and holes the other: as a union leaves them.)
+    let clean = apply(polygons, &Vec::new(), Op::Union);
+    clean.outline(&OutlineStyle::new(by).line_join(join)).into_iter().flatten().collect()
 }
 
 /// `polygons` as path data: outlines one way round, holes the other, so that they fill by
@@ -42,8 +57,7 @@ mod tests {
 
     /// The area inside polygons with holes the other way round.
     fn area(polygons: &Polygons) -> f64 {
-        let twice: f32 = polygons.iter().map(|p| geom::area(&p.iter().map(|&[x, y]| geom::pt(x as f32, y as f32)).collect::<Vec<_>>())).sum();
-        f64::from(twice.abs() / 2.0)
+        signed_area(polygons).abs()
     }
 
     #[test]
@@ -58,5 +72,8 @@ mod tests {
         // (Written back, it reads as it was.)
         let d = path_data(&apply(&a, &b, Op::Intersect));
         assert_eq!(area(&read(&d)), 25.0, "{d}");
+        // (Grown by 1 with mitred corners a square of 10 is one of 12; shrunk, one of 8.)
+        assert!((area(&offset(&a, 1.0, LineJoin::Miter(0.5))) - 144.0).abs() < 0.01);
+        assert!((area(&offset(&a, -1.0, LineJoin::Miter(0.5))) - 64.0).abs() < 0.01);
     }
 }
