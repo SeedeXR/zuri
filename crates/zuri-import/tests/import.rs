@@ -5576,7 +5576,7 @@ fn a_lottie_text_layer_draws_the_shapes_of_its_letters() {
     let (source, notes) = animate(json!([{ "s": { "t": 1, "xe": v(0) }, "a": { "p": v([0, -50]) } }]));
     assert!(red(&render(&source, 200, 200, 0.0), 27, 80) && notes == ["text animators by an expression selector"], "{notes:?}");
     let (_, notes) = animate(json!([{ "s": { "t": 0, "s": v(0), "e": v(100), "r": 1, "b": 1, "sh": 1, "a": v(100) }, "a": { "fo": v(0), "bl": v(0) } }]));
-    assert_eq!(notes, ["text animators' anchor, skew, 3D turns, stroke, tracking, or hue, saturation and brightness, or the like"]);
+    assert_eq!(notes, ["text animators' anchor, skew, 3D turns, stroke, or the like"]);
     let partial = |props: Value| json!([{ "s": { "t": 0, "s": v(0), "e": v(87.5), "o": v(0), "r": 1, "b": 1, "sh": 1, "a": v(100) }, "a": props }]);
     let (source, _) = animate(partial(json!({ "fc": v([0, 0, 255]) })));
     let purple = pixel(&render(&source, 200, 200, 0.0), 200, 100, 80);
@@ -5608,13 +5608,54 @@ fn a_lottie_text_layer_draws_the_shapes_of_its_letters() {
         run(&[l], &chars).1,
         ["text animators grouped by words, lines or all, or turned about another point (by letters, about each one's middle on its baseline)"]
     );
-    let tinted = json!([{ "s": { "t": 0, "s": v(0), "e": v(100), "r": 1, "b": 1, "sh": 1, "a": v(100) }, "a": { "fs": v(100), "fb": v(100) } }]);
-    let (source, notes) = animate(tinted);
-    assert!(
-        red(&render(&source, 200, 200, 0.0), 27, 80)
-            && notes == ["text animators' anchor, skew, 3D turns, stroke, tracking, or hue, saturation and brightness, or the like"],
-        "{notes:?}"
-    );
+    // Hue, saturation and brightness, as lottie-web's: red turned 120 degrees is green, at half
+    // its brightness dark green.
+    let (source, notes) = animate(json!([whole(json!({ "fh": v(120), "fb": v(-50) }))]));
+    let green = pixel(&render(&source, 200, 200, 0.0), 200, 27, 80);
+    assert!(green[0] < 4 && green[1].abs_diff(128) < 4 && green[2] < 4 && notes.is_empty(), "{green:?} {notes:?}");
+    // (In a file of LottieFiles' Creator, whose 100 is none, a saturation and brightness of 100
+    // leave black text black, unsaid; another is left out, said.)
+    let creator = |fb: f64| {
+        let mut l = layer_of([20.0, 100.0], json!({ "fc": [0, 0, 0] }));
+        l["t"]["a"] = json!([whole(json!({ "fs": v(100), "fb": v(fb) }))]);
+        let fonts = json!({ "list": [{ "fName": "F", "fFamily": "Fam", "fStyle": "Regular", "ascent": 70 }] });
+        let lottie = json!({ "v": "5.7.0", "meta": { "g": "@lottiefiles/creator@1.94.0" }, "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "fonts": fonts, "chars": chars, "layers": [l] });
+        let (source, notes) = import_bytes("text.json", lottie.to_string().as_bytes()).unwrap();
+        (pixel(&render(&source, 200, 200, 0.0), 200, 27, 80), notes)
+    };
+    assert_eq!(creator(100.0), ([0, 0, 0, 255], vec![]));
+    assert_eq!(creator(50.0).1, ["text animators' saturation and brightness in a file of LottieFiles' Creator (left out: it writes 100 for none)"]);
+    // Tracking: 20 more after each letter but the first of its line (the O 20 on, the last I 60).
+    let (source, notes) = animate(json!([whole(json!({ "t": v(20) }))]));
+    let px = render(&source, 200, 200, 0.0);
+    assert!(red(&px, 27, 80) && none(&px, 100, 80) && red(&px, 160, 80) && notes.is_empty(), "{notes:?}");
+    // Text on a path: down a mask's line from (100, 20), each letter turned to it, as lottie-web
+    // lays it: the I's bar across at 25, the O with its hole about 60, the last I's bar at 100.
+    let mut on = layer_of([0.0, 0.0], json!({}));
+    on["masksProperties"] =
+        json!([{ "mode": "n", "pt": v(json!({ "c": false, "v": [[100, 20], [100, 180]], "i": [[0, 0], [0, 0]], "o": [[0, 0], [0, 0]] })) }]);
+    on["t"]["p"] = json!({ "m": 0, "f": v(0), "p": v(1) });
+    let (px, notes) = run(std::slice::from_ref(&on), &chars);
+    assert!(red(&px, 117, 25) && red(&px, 130, 45) && none(&px, 117, 60) && red(&px, 117, 100) && none(&px, 27, 80) && notes.is_empty(), "{notes:?}");
+    // (A second line starts again, its height and 1 (61) across: its I's bar at x 39 to 74.)
+    on["t"]["d"]["k"][0]["s"]["t"] = json!("I\rI");
+    let (px, _) = run(std::slice::from_ref(&on), &chars);
+    assert!(red(&px, 117, 25) && red(&px, 56, 25) && none(&px, 117, 60));
+    // (Not turned with it, a line further on is lower, not across: the second I at y 56 to 91.)
+    on["t"]["p"]["p"] = v(0);
+    let (px, _) = run(std::slice::from_ref(&on), &chars);
+    assert!(red(&px, 97, 20) && red(&px, 97, 70) && none(&px, 56, 25));
+    // (A margin of no number is none; one of 1.234e23 round a closed path, which no turn skipped lands on, ends.)
+    on["t"]["p"]["f"] = json!({ "a": 0 });
+    assert!(red(&run(std::slice::from_ref(&on), &chars).0, 97, 20));
+    on["t"]["p"]["f"] = v(1.234e23);
+    on["masksProperties"][0]["pt"]["k"]["c"] = json!(true);
+    run(std::slice::from_ref(&on), &chars);
+    // (One of no mask is laid as it would be, said.)
+    on["t"]["p"]["m"] = json!(3);
+    on["ks"] = ks([20.0, 100.0]);
+    let (px, notes) = run(&[on], &chars);
+    assert!(red(&px, 27, 80) && notes == ["text on a path that has no length, or that is not a mask's"], "{notes:?}");
     // A font by name with its file beside (no `chars`): its letters' own outlines, each on by its
     // advance. "HI" in Outfit at 150 from (20, 180): the middles of the H's left stem and of the
     // I's (the H's stem as wide as the I, both by their bounding boxes).

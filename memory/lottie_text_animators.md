@@ -27,12 +27,27 @@ After lottie-web 5.13.0 (`TextSelectorProperty.getMult`, `TextAnimatorProperty.g
   scaleX, scaleY, rotation, opacity and the Fill's color keyed where they change.
 - Keyed selector or properties: sampled at each frame of the layer (`at`), the samples on a
   straight line between their neighbours dropped; through `self.track` (so retimed).
-- Said: anchor, skew, 3D turns, stroke color / width, hue / saturation / brightness,
-  tracking animators; randomize; selectors other than range (expression selectors); grouping
-  other than letters; text on a path with animators.
+- Hue / saturation / brightness (2026-12-12): after the fill color, in that order, each by
+  RGB to HSV and back (`rgb_to_hsv`, `hsv_to_rgb`, as lottie-web's: black's saturation is lost
+  on the way, so `fs` and `fb` 100 make black white, not red). In a file whose `meta.g` is
+  LottieFiles' Creator, `fs` / `fb` are dropped: its defaults are 100 (as `s` and `o`), so it
+  means 100 as none; the sample's title stays black (lottie-web would draw it white, unseen).
+- Tracking `t` (2026-12-12): cumulative, from the second letter of each line where `j` is 0,
+  from the first otherwise; centred / right lines moved back by half / all of their tracking,
+  centred ones by each line's first letter's too (lottie-web's `animatorJustifyOffset`).
+- Text on a path (2026-12-12, `Along`, `samples`, `walk`): lottie-web's walk over the mask path
+  in 150 samples a piece (2 where straight), margin `f` (keyed), `r` reversed, `a` spread, `p`
+  turned; animators' x and tracking go along it, y across it (turned with it); `l` is not read
+  (nor is it by lottie-web). Only the first shape of a keyed path.
+- Said: anchor, skew, 3D turns, stroke color / width; randomize; selectors other than range
+  (expression selectors); grouping other than letters.
 
 ## Status
 
 - Done 2026-12-11 (`lottie.rs: letters`, `share`, `animated`; the text test's typewriter, move,
-  color, half a letter). Not compared with lottie-web in pixels; grouping by words, lines or all
+  color, half a letter). Compared with lottie-web in pixels on 2026-12-12 (`target/scratch/ref/cmp.mjs`,
+  its SVG drawn into a canvas, as its canvas draws no `chars` text): fill color, hue, saturation,
+  brightness, tracking left / right / centred / on two lines / by a ramp: no pixel apart; on a
+  path (line, arc, flat, reversed, spread, moved, centred, keyed margin): none on the line, 250
+  to 360 on curves, the edges of turned letters (turned ones off a path: 600); grouping by words, lines or all
   (`m.g`) is taken as by letters, said.

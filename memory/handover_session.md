@@ -5,6 +5,44 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-12 23:49:55 - Session 5 (continued): Lottie text against lottie-web: hue, saturation, brightness, tracking, text on a path
+
+**Done:**
+1. A comparison harness against lottie-web (`target/scratch/ref/cmp.mjs`, not kept): lottie-web's
+   canvas renderer draws no `chars` text (its `fill` is never set there), so its SVG is drawn into
+   a canvas from an Image. Plain text and fill-color animators: no pixel apart.
+2. `lottie.rs: letters`: `fh` / `fs` / `fb` (each by way of HSV, `rgb_to_hsv` / `hsv_to_rgb`, as
+   lottie-web: black with `fs` and `fb` 100 turns white, not red as `memory/lottie_text_animators.md`
+   said before) and tracking `t` (cumulative, the first letter of a line left out where `j` is 0;
+   centred / right lines moved back, as `animatorJustifyOffset`), worked out per frame by line in
+   one pass (`tracking`). 14 cases: no pixel apart.
+3. Text on a path (`Along`, `samples`, `walk`, `Lottie::along`): lottie-web's getMeasures path walk
+   over buildBezierData's samples (150 a curved piece, 2 straight); margin keyed, reversed, spread,
+   turned, justified; animators' x and tracking along it, y across (turned only where `p` is set).
+   8 cases plus two-line ones: none apart on a line, 230 to 360 pixels on curves, the edges of turned
+   letters (turned letters off a path already differ by 600). At most 30000 samples (said); the walk
+   goes at most twice round (a margin of 1.234e23 on a closed path would never end).
+4. LottieFiles' Creator files (`meta.g` `@lottiefiles/creator...`): `fs` / `fb` dropped, as it
+   writes 100 for none (inferred from its defaults: every property of its animator at a
+   multiplicative rest). `sample_files/sample_animation`'s title stays black; lottie-web would draw it
+   white on white. Its notes lose the text-animator line (re-recorded).
+
+**Reviews.** code-review (high): five, all fixed: offsets across a path turned when `p` is 0; O(n^2)
+to O(n^3) tracking (now per frame by line); a margin of no number panicked; an endless walk on huge
+margins; unbounded samples. Ponytail: `samples` on `flat`, `justified`, `keyed_or`, `along` with
+fewer arguments, `hypot`, a shorter loop; all taken.
+
+**Verified:** `cargo test -p zuri-import` (the text test: hue, Creator, tracking, path turned and
+not, two lines, margin of nothing, huge margin); mutations caught: hue sign, first-letter tracking,
+path turn, across offset (turned and not), half-letter step, tracking prefix rule, margin index, walk
+cap (hung); lottie-web cases re-run after the fixes, unchanged; 8800 letters centred with tracking
+import in 0.1 s.
+
+**Open:** in the same working tree, not yet reviewed or committed: pointer hits on a Clip by drawing
+weighed by the pixel (`Instance::weigh`), and the Flutter iOS simulator step's hardening (`ci.yml`).
+
+---
+
 ## 2026-12-12 20:06:18 - Session 5 (continued): three trivial items (the owner: "finish all trivial items remaining")
 
 **Done:**

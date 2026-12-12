@@ -251,7 +251,13 @@ What is imported:
   of them, ease and smoothness, amount: as lottie-web's), each letter is a Node at its middle
   on its baseline, keyed through each frame of the layer where anything of them is keyed (a
   frame on the straight way between its neighbours left out; a million letters' frames in a
-  file at the most, past that every so many, said).
+  file at the most, past that every so many, said). Their hue, saturation and brightness
+  (each step by way of HSV, as lottie-web) and tracking (more after each letter but the
+  first of its line, its line moved back by it where centred or to the right) too; in a
+  file of LottieFiles' Creator, which writes a saturation and brightness of 100 for none,
+  those two are left. **Text on a path**: along one of the layer's masks, its first margin
+  keyed or not, reversed, its letters spread over it or turned with it, left, right or
+  centred, each letter a Node where lottie-web lays it (from the path in its samples).
 - Masks, as `Clip`s to Shapes that hold the masks' paths (keyed ones morph): those that
   add, subtract, intersect and take the difference, and inverted ones. Where their order
   matters (one that adds after one that subtracts or intersects, or one inverted that adds
@@ -301,9 +307,9 @@ What is not imported: the command says which of these a file has ("not imported:
 
 - Text set in a font by name alone (no shapes of its letters in the file, nor its font
   file beside it; the layer is left out), keyed text (the first is kept), text animators'
-  anchor, skew, 3D turns, stroke, tracking, hue, saturation and brightness, or the like (a
-  fill's opacity, a blur), their random order, expression selectors and grouping by words or
-  lines or about another point, text on a path, capitals set by the layer (as written),
+  anchor, skew, 3D turns, stroke, or the like (a fill's opacity, a blur), their random order,
+  expression selectors and grouping by words or lines or about another point, a text's path
+  that is keyed (its first shape), not a mask's or of more than 30000 samples (200 curves), capitals set by the layer (as written),
   letters drawn as compositions, a text's letters past 10000 (and past 20000 or 16 MB of their shapes in a file). Effects, expressions (the keys under them are kept), the blend
   mode of a layer as one where it draws more than one thing, auto-orient, 3D layers (the turn about z is kept).
 - Track mattes of layers that draw nothing of their own (a null, a sound): what they cut is

@@ -654,12 +654,14 @@ fn animated<'a>(animators: &[&'a J], fill: [f64; 3], notes: &mut BTreeSet<&'stat
             "sc" => None,
             _ => Some(0.0),
         };
-        if props.filter(|(k, _)| !["p", "s", "r", "o", "fc"].contains(&k.as_str())).any(|(k, v)| rest(k).is_none_or(|r| !at_rest(v, r))) {
-            notes.insert("text animators' anchor, skew, 3D turns, stroke, tracking, or hue, saturation and brightness, or the like");
+        let taken = ["p", "s", "r", "o", "fc", "fh", "fs", "fb", "t"];
+        if props.filter(|(k, _)| !taken.contains(&k.as_str())).any(|(k, v)| rest(k).is_none_or(|r| !at_rest(v, r))) {
+            notes.insert("text animators' anchor, skew, 3D turns, stroke, or the like");
         }
         let p = &a["a"];
-        let colored = !p["fc"].is_null() && (!frames(&p["fc"]).is_empty() || text_color(&p["fc"]["k"]) != fill);
-        if !at_rest(&p["p"], 0.0) || !at_rest(&p["s"], 100.0) || !at_rest(&p["r"], 0.0) || !at_rest(&p["o"], 100.0) || colored {
+        let colored = !p["fc"].is_null() && (!frames(&p["fc"]).is_empty() || text_color(&p["fc"]["k"]) != fill)
+            || ["fh", "fs", "fb"].iter().any(|k| !at_rest(&p[*k], 0.0));
+        if !at_rest(&p["p"], 0.0) || !at_rest(&p["s"], 100.0) || !at_rest(&p["r"], 0.0) || !at_rest(&p["o"], 100.0) || !at_rest(&p["t"], 0.0) || colored {
             kept.push(a);
         }
     }
@@ -737,6 +739,192 @@ fn halved(at: &dyn Fn(f64) -> [f64; 2], from: f64, to: f64, depth: u32, out: &mu
     halved(at, from, (from + to) / 2.0, depth - 1, out);
     out.push((from + to) / 2.0);
     halved(at, (from + to) / 2.0, to, depth - 1, out);
+}
+
+/// How far along a line a text is moved back where it is to the right (1) or centred (2): all
+/// of what is left of the room, or half.
+fn justified(j: i64) -> f64 {
+    match j {
+        1 => 1.0,
+        2 => 0.5,
+        _ => 0.0,
+    }
+}
+
+/// A piece of a path in samples: each point, and how far it is from the one before.
+type Piece = Vec<([f64; 2], f64)>;
+
+/// A text laid along a mask's path, as lottie-web's: the path in pieces of points, each with
+/// how far it is from the one before; whether it is closed, and how long; the first margin's
+/// keys; whether the letters are spread over it and turned with it; each letter's width (by its
+/// place in the text), each line's, and the tracking.
+struct Along {
+    pieces: Vec<Piece>,
+    samples: usize,
+    closed: bool,
+    total: f64,
+    margin: Vec<Kf>,
+    spread: bool,
+    turned: bool,
+    widths: Vec<f64>,
+    lines: Vec<f64>,
+    tracking: f64,
+}
+
+impl Along {
+    /// Where each letter (`order`, by its place in the text, `line_of` its line) stands on the
+    /// path, and its turn in degrees, as lottie-web's walk goes: from the first margin `from`,
+    /// each line justified by `justify`, each letter moved along by `across` and those after it
+    /// by `tracked`.
+    fn walk(&self, order: &[usize], line_of: &[usize], justify: i64, from: f64, across: &[f64], tracked: &[f64]) -> Vec<([f64; 2], f64)> {
+        let pieces = &self.pieces;
+        let point = |(s, k): (usize, usize)| pieces[s][k];
+        // (Before the start of a closed path: back from its end, as lottie-web's.)
+        let (mut start, mut first) = (from, (0, 1));
+        if from < 0.0 && self.closed {
+            if self.total < -from {
+                start = -(-from % self.total);
+            }
+            let (mut s, mut k) = (pieces.len() - 1, pieces[pieces.len() - 1].len() - 1);
+            while start < 0.0 {
+                start += pieces[s][k].1;
+                if k == 0 {
+                    s = s.checked_sub(1).unwrap_or(pieces.len() - 1);
+                    k = pieces[s].len() - 1;
+                } else {
+                    k -= 1;
+                }
+            }
+            first = (s, k.max(1));
+        }
+        let (mut length, mut at, mut gone, mut line) = (start, first, 0.0, None);
+        let (mut prev, mut cur, mut ended) = (point((at.0, at.1 - 1)), point(at), false);
+        let mut out = Vec::new();
+        for (l, &i) in order.iter().enumerate() {
+            if line != Some(line_of[i]) {
+                if line.is_some() {
+                    (length, at, gone, ended) = (start, first, 0.0, false);
+                    (prev, cur) = (point((at.0, at.1 - 1)), point(at));
+                }
+                line = Some(line_of[i]);
+                length += (self.total - self.lines[line_of[i]]) * justified(justify);
+            }
+            let w = self.widths[i];
+            length += w / 2.0;
+            if self.spread {
+                let (head, tail) = (self.widths[0] / 2.0, self.widths[self.widths.len() - 1] / 2.0);
+                let share = if self.widths.len() > 1 { i as f64 / (self.widths.len() - 1) as f64 } else { 0.0 };
+                length = head + (self.total - from - head - tail) * share + from;
+            }
+            let to = length + across[l];
+            // (Whole turns of a closed path skipped; a length that is no number stays put, and
+            // the walk goes no more than twice round: where a length is so large that adding a
+            // piece to it changes nothing, it stops.)
+            if self.closed && to - gone > self.total {
+                gone += ((to - gone) / self.total).floor() * self.total;
+            }
+            let mut steps = 2 * self.samples + 2;
+            while to.is_finite() && !ended && gone + cur.1 < to && steps > 0 {
+                steps -= 1;
+                gone += cur.1;
+                at.1 += 1;
+                if at.1 >= pieces[at.0].len() {
+                    at = (at.0 + 1, 0);
+                    if at.0 >= pieces.len() {
+                        if self.closed {
+                            at.0 = 0;
+                        } else {
+                            gone -= cur.1;
+                            ended = true;
+                            continue;
+                        }
+                    }
+                }
+                (prev, cur) = (cur, point(at));
+            }
+            let part = if cur.1 > 0.0 && to.is_finite() { (to - gone) / cur.1 } else { 0.0 };
+            let (a, b) = (prev.0, cur.0);
+            let place = [a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part];
+            out.push((place, (b[1] - a[1]).atan2(b[0] - a[0]).to_degrees()));
+            if i + 1 < self.widths.len() {
+                length += w / 2.0 + self.tracking;
+            }
+            length += tracked[l];
+        }
+        out
+    }
+}
+
+/// A Lottie path `shape` (reversed, as lottie-web reverses one) in lottie-web's samples: each
+/// piece 150 points (2 where it is straight), each with how far it is from the one before; and
+/// whether it is closed.
+fn samples(shape: &J, reversed: bool) -> (Vec<Piece>, bool) {
+    let closed = shape["c"].as_bool().unwrap_or(false);
+    let mut points: Vec<[f64; 6]> = flat(shape).as_chunks::<6>().0.to_vec();
+    if reversed {
+        // (A closed one keeps its first point first; each point's handles change places.)
+        let from = usize::from(closed).min(points.len());
+        points[from..].reverse();
+        points.iter_mut().for_each(|p| *p = [p[0], p[1], p[4], p[5], p[2], p[3]]);
+    }
+    let n = points.len();
+    let on_line = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| {
+        let det = a[0] * b[1] + a[1] * c[0] + b[0] * c[1] - c[0] * b[1] - c[1] * a[0] - b[0] * a[1];
+        det.abs() < 0.001
+    };
+    let piece = |k: usize, j: usize| {
+        let ([x1, y1, _, _, o1, o2], [x2, y2, i1, i2, _, _]) = (points[k], points[j]);
+        let (p1, p2, c1, c2) = ([x1, y1], [x2, y2], [x1 + o1, y1 + o2], [x2 + i1, y2 + i2]);
+        let count = if p1 != p2 && on_line(p1, p2, c1) && on_line(p1, p2, c2) { 2 } else { 150 };
+        let mut last: Option<[f64; 2]> = None;
+        (0..count)
+            .map(|q| {
+                let t = q as f64 / (count - 1) as f64;
+                let u = 1.0 - t;
+                let p: [f64; 2] = std::array::from_fn(|d| u * u * u * p1[d] + 3.0 * u * u * t * c1[d] + 3.0 * u * t * t * c2[d] + t * t * t * p2[d]);
+                let far = last.map_or(0.0, |l: [f64; 2]| (p[0] - l[0]).hypot(p[1] - l[1]));
+                last = Some(p);
+                (p, far)
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut pieces: Vec<_> = (1..n).map(|k| piece(k - 1, k)).collect();
+    if closed && n > 0 {
+        pieces.push(piece(n - 1, 0));
+    }
+    (pieces, closed)
+}
+
+/// A color (0 to 1 each) as hue, saturation and value, each 0 to 1: lottie-web's RGBtoHSV.
+fn rgb_to_hsv(c: [f64; 3]) -> [f64; 3] {
+    let [r, g, b] = c.map(|v| v * 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let d = max - min;
+    let h = if max == min {
+        0.0
+    } else if max == r {
+        (g - b + d * if g < b { 6.0 } else { 0.0 }) / (6.0 * d)
+    } else if max == g {
+        (b - r + d * 2.0) / (6.0 * d)
+    } else {
+        (r - g + d * 4.0) / (6.0 * d)
+    };
+    [h, if max == 0.0 { 0.0 } else { d / max }, max / 255.0]
+}
+
+/// Hue, saturation and value as a color: lottie-web's HSVtoRGB.
+fn hsv_to_rgb([h, s, v]: [f64; 3]) -> [f64; 3] {
+    let i = (h * 6.0).floor();
+    let f = h * 6.0 - i;
+    let (p, q, t) = (v * (1.0 - s), v * (1.0 - f * s), v * (1.0 - (1.0 - f) * s));
+    match (i as i64).rem_euclid(6) {
+        0 => [v, t, p],
+        1 => [q, v, p],
+        2 => [p, v, t],
+        3 => [p, q, v],
+        4 => [t, p, v],
+        _ => [v, p, q],
+    }
 }
 
 /// The properties of a Lottie shape `item`: its own, and its place's x and y where it is split.
@@ -1959,7 +2147,6 @@ impl Lottie<'_> {
         for (gone, note) in [
             (t["d"]["x"].is_string(), "expressions (the keys under them are kept)"),
             (docs.len() > 1, "a text layer's text keyed (the first is kept)"),
-            (!t["p"]["m"].is_null(), "text on a path"),
             (doc["ca"].as_i64().is_some_and(|ca| ca != 0), "text set in capitals or small capitals (it is as written)"),
         ] {
             if gone {
@@ -2029,11 +2216,7 @@ impl Lottie<'_> {
         // height lower (and the second 1 more); its justification by its width, within the box
         // or about the start; a box's top its ascent above the first baseline.
         let across = boxed.unwrap_or(0.0);
-        let start = |line: f64| match doc["j"].as_i64() {
-            Some(1) => across - line,
-            Some(2) => (across - line) / 2.0,
-            _ => 0.0,
-        };
+        let start = |line: f64| (across - line) * justified(doc["j"].as_i64().unwrap_or(0));
         let ascent = font["ascent"].as_f64().unwrap_or(0.0) * scale;
         // (Where the box is: as lottie-web, its ascent down from `ps`, and none without one.)
         let ps = nums(&doc["ps"]);
@@ -2041,9 +2224,32 @@ impl Lottie<'_> {
         let height = doc["lh"].as_f64().filter(|lh| *lh != 0.0).unwrap_or(size * 1.2);
         // (With animators that move its letters, each letter is drawn about its middle on its
         // baseline, where its Node stands, as lottie-web turns and sizes it there.)
-        let all: Vec<&J> = t["a"].as_array().into_iter().flatten().collect();
+        // (LottieFiles' Creator writes a saturation and brightness of 100 for none, by its own
+        // defaults, where lottie-web's 100 is all: in its files those are left, said where not 100.)
+        let creator = self.root["meta"]["g"].as_str().is_some_and(|g| g.starts_with("@lottiefiles/creator"));
+        let mut owned: Vec<J> = t["a"].as_array().cloned().unwrap_or_default();
+        if creator {
+            for p in owned.iter_mut().filter_map(|a| a["a"].as_object_mut()) {
+                for k in ["fs", "fb"] {
+                    if p.remove(k).is_some_and(|v| !frames(&v).is_empty() || nums(&v["k"]).iter().any(|n| *n != 100.0)) {
+                        self.notes.insert("text animators' saturation and brightness in a file of LottieFiles' Creator (left out: it writes 100 for none)");
+                    }
+                }
+            }
+        }
+        let all: Vec<&J> = owned.iter().collect();
         let animators = animated(&all, text_color(&doc["fc"]), &mut self.notes);
-        let moving = !animators.is_empty();
+        // (Along a mask's path: each letter a Node of its own, where lottie-web lays it.)
+        let along = t["p"]["m"].as_u64().and_then(|m| self.along(layer, &t["p"], m as usize)).map(|a| Along {
+            widths: text.iter().map(|c| width(c)).collect(),
+            lines: lines.clone(),
+            tracking,
+            ..a
+        });
+        if !t["p"]["m"].is_null() && along.is_none() && !self.notes.iter().any(|n| n.starts_with("text on a path of more")) {
+            self.notes.insert("text on a path that has no length, or that is not a mask's");
+        }
+        let moving = !animators.is_empty() || along.is_some();
         if moving && (t["m"]["g"].as_i64().is_some_and(|g| g != 1) || nums(&t["m"]["a"]["k"]).iter().any(|v| *v != 0.0)) {
             self.notes
                 .insert("text animators grouped by words, lines or all, or turned about another point (by letters, about each one's middle on its baseline)");
@@ -2056,7 +2262,8 @@ impl Lottie<'_> {
                 continue;
             }
             let origin = (dx + x + start(lines[line]), dy + y);
-            let middle = (origin.0 + width(c) / 2.0, origin.1);
+            // (On a path, only how far down its line is, and that across the path.)
+            let middle = if along.is_some() { (0.0, y) } else { (origin.0 + width(c) / 2.0, origin.1) };
             let at = if moving { (-width(c) / 2.0, 0.0) } else { origin };
             if moving {
                 letters.push((i, middle, items.len()));
@@ -2110,7 +2317,9 @@ impl Lottie<'_> {
             let letters: Vec<(usize, (f64, f64), Vec<J>)> =
                 letters.iter().zip(ends).map(|(&(i, middle, from), to)| (i, middle, items[from..to].to_vec())).collect();
             let fill = text_color(&doc["fc"]);
-            return Some(self.letters(layer, &animators, &text, letters, &paints, fill, time)).filter(|drawn| !(dropped && drawn.is_empty()));
+            let justify = doc["j"].as_i64().unwrap_or(0);
+            return Some(self.letters(layer, &animators, &text, letters, &paints, fill, justify, along.as_ref(), time))
+                .filter(|drawn| !(dropped && drawn.is_empty()));
         }
         items.extend(paints);
         // (One that drew nothing because its letters were left out is no text: as a matte, not taken
@@ -2131,6 +2340,8 @@ impl Lottie<'_> {
         letters: Vec<(usize, (f64, f64), Vec<J>)>,
         paints: &[J],
         fill: [f64; 3],
+        justify: i64,
+        along: Option<&Along>,
         time: &Time,
     ) -> Vec<J> {
         if letters.is_empty() {
@@ -2166,22 +2377,25 @@ impl Lottie<'_> {
         let read: Vec<(Read, Read)> = animators
             .iter()
             .map(|a| {
-                let keyed = |l: &mut Self, prop: &J, rest: &[f64]| {
-                    if prop.is_null() {
-                        vec![Kf { t: 0.0, s: rest.to_vec(), hold: true, ease: None }]
-                    } else {
-                        l.keys(prop)
-                    }
-                };
-                let sel = names.iter().map(|(k, rest)| keyed(self, &a["s"][*k], &[*rest])).collect();
-                let props = [("p", &[0.0, 0.0][..]), ("s", &[100.0, 100.0]), ("r", &[0.0]), ("o", &[100.0]), ("fc", &fill[..])]
-                    .iter()
-                    .map(|(k, rest)| keyed(self, &a["a"][*k], rest))
-                    .collect();
+                let sel = names.iter().map(|(k, rest)| self.keyed_or(&a["s"][*k], &[*rest])).collect();
+                let props = [
+                    ("p", &[0.0, 0.0][..]),
+                    ("s", &[100.0, 100.0]),
+                    ("r", &[0.0]),
+                    ("o", &[100.0]),
+                    ("fc", &fill[..]),
+                    ("fh", &[0.0]),
+                    ("fs", &[0.0]),
+                    ("fb", &[0.0]),
+                    ("t", &[0.0]),
+                ]
+                .iter()
+                .map(|(k, rest)| self.keyed_or(&a["a"][*k], rest))
+                .collect();
                 (sel, props)
             })
             .collect();
-        let keyed = read.iter().any(|(sel, props)| sel.iter().chain(props).any(|k| k.len() > 1));
+        let keyed = read.iter().any(|(sel, props)| sel.iter().chain(props).any(|k| k.len() > 1)) || along.is_some_and(|a| a.margin.len() > 1);
         // (Each animator's fill color 0 to 1, or 0 to 255 in old files: by all its keys at once.)
         let units: Vec<f64> =
             read.iter().map(|(_, props)| if props[4].iter().flat_map(|k| k.s.iter().take(3)).any(|v| *v > 1.0) { 255.0 } else { 1.0 }).collect();
@@ -2204,31 +2418,105 @@ impl Lottie<'_> {
         }
         let frames_at: Vec<f64> = (0..).map(|n| from + n as f64 * step).take_while(|f| *f < to || *f == from).collect();
         self.sampled = self.sampled.saturating_sub(frames_at.len() * letters.len());
+        // (Each letter's line, and the first letter of each: tracking moves a letter by its own
+        // and those before it on its line but the first, as lottie-web's pen goes.)
+        let mut line = 0;
+        let line_of: Vec<usize> = text
+            .iter()
+            .map(|c| {
+                let at = line;
+                line += usize::from(c == "\r" || c == "\u{3}");
+                at
+            })
+            .collect();
+        let order: Vec<usize> = letters.iter().map(|l| l.0).collect();
+        // (Each animator's selector at a frame: a value written as no number is its rest.)
+        let select = |n: usize, f: f64| {
+            let sel = |k: usize| self::at(&read[n].0[k], f, f).s.first().copied().unwrap_or(names[k].1);
+            Sel {
+                s: sel(0),
+                e: sel(1),
+                o: sel(2),
+                a: sel(3) / 100.0,
+                sm: sel(4),
+                xe: sel(5),
+                ne: sel(6),
+                index: animators[n]["s"]["r"].as_i64() == Some(2),
+                shape: animators[n]["s"]["sh"].as_i64().unwrap_or(1),
+            }
+        };
+        // (On a path, where each letter stands on it at each frame, and its turn: the animators'
+        // places across and their tracking go along it.)
+        let placed: Vec<Vec<([f64; 2], f64)>> = along.map_or_else(Vec::new, |along| {
+            frames_at
+                .iter()
+                .map(|&f| {
+                    let by = |k: usize, prop: usize| -> f64 {
+                        (0..animators.len())
+                            .map(|n| {
+                                let v = self::at(&read[n].1[prop], f, f).s.first().copied().unwrap_or(0.0);
+                                v * share(&select(n, f), counts[n].0[k], counts[n].1)
+                            })
+                            .sum()
+                    };
+                    let across: Vec<f64> = order.iter().map(|k| by(*k, 0)).collect();
+                    let tracked: Vec<f64> = order.iter().map(|k| if justify == 0 { 0.0 } else { by(*k, 8) }).collect();
+                    along.walk(&order, &line_of, justify, self::at(&along.margin, f, f).s.first().copied().unwrap_or(0.0), &across, &tracked)
+                })
+                .collect()
+        });
+        // (Off a path, each letter's tracking at each frame: by the shares of it and those before
+        // it on its line, but the first where the text is to the left. Centred or to the right,
+        // the line is moved back by half or all of what its letters' tracking comes to, and
+        // centred by the tracking of the first letter of each line so far, as lottie-web has it.)
+        let tracking: Vec<Vec<f64>> = if along.is_some() || animators.iter().all(|a| a["a"]["t"].is_null()) {
+            Vec::new()
+        } else {
+            let back = -justified(justify);
+            frames_at
+                .iter()
+                .map(|&f| {
+                    let mut out = vec![0.0; order.len()];
+                    for n in (0..animators.len()).filter(|n| !animators[*n]["a"]["t"].is_null()) {
+                        let (by, sel) = (self::at(&read[n].1[8], f, f).s.first().copied().unwrap_or(0.0), select(n, f));
+                        let (mut from, mut lines) = (0, 0.0);
+                        while from < order.len() {
+                            let line = line_of[order[from]];
+                            let to = from + order[from..].iter().take_while(|k| line_of[**k] == line).count();
+                            lines += 1.0;
+                            let of: Vec<f64> = order[from..to].iter().map(|k| by * share(&sel, counts[n].0[*k], counts[n].1)).collect();
+                            let moved = of.iter().sum::<f64>() * back;
+                            let moved = if moved == 0.0 { 0.0 } else { moved + if justify == 2 { lines * by * back } else { 0.0 } };
+                            let mut run = 0.0;
+                            for (q, v) in of.iter().enumerate() {
+                                if justify != 0 || q > 0 {
+                                    run += v;
+                                }
+                                out[from + q] += run + moved;
+                            }
+                            from = to;
+                        }
+                    }
+                    out
+                })
+                .collect()
+        };
         let mut out = Vec::new();
-        for (i, middle, paths) in letters {
+        for (l, (i, middle, paths)) in letters.into_iter().enumerate() {
             // Per frame: x, y, scale x, scale y, turn, opacity, and the fill's color.
             let mut channels: Vec<Vec<Kf>> = vec![Vec::new(); 7];
-            for &f in &frames_at {
+            for (q, &f) in frames_at.iter().enumerate() {
                 let (mut v, mut c) = ([middle.0, middle.1, 1.0, 1.0, 0.0, 1.0], fill);
-                for (((a, (sel, props)), (at, total)), unit) in animators.iter().zip(&read).zip(&counts).zip(&units) {
+                for (n, ((a, (_, props)), (at, total))) in animators.iter().zip(&read).zip(&counts).enumerate() {
+                    let unit = &units[n];
                     let now = |keys: &[Kf]| self::at(keys, f, f).s;
-                    // (A selector's value written as no number is its rest.)
-                    let sel = |n: usize| now(&sel[n]).first().copied().unwrap_or(names[n].1);
-                    let selector = Sel {
-                        s: sel(0),
-                        e: sel(1),
-                        o: sel(2),
-                        a: sel(3) / 100.0,
-                        sm: sel(4),
-                        xe: sel(5),
-                        ne: sel(6),
-                        index: a["s"]["r"].as_i64() == Some(2),
-                        shape: a["s"]["sh"].as_i64().unwrap_or(1),
-                    };
+                    let selector = select(n, f);
                     let m = share(&selector, at[i], *total);
                     let (p, sc, r, o) = (now(&props[0]), now(&props[1]), now(&props[2]), now(&props[3]));
                     let d = |v: &[f64], n: usize, rest: f64| v.get(n).copied().unwrap_or(rest);
-                    v[0] += d(&p, 0, 0.0) * m;
+                    if along.is_none() {
+                        v[0] += d(&p, 0, 0.0) * m;
+                    }
                     v[1] += d(&p, 1, 0.0) * m;
                     v[2] *= 1.0 + (d(&sc, 0, 100.0) / 100.0 - 1.0) * m;
                     v[3] *= 1.0 + (d(&sc, 1, 100.0) / 100.0 - 1.0) * m;
@@ -2240,6 +2528,37 @@ impl Lottie<'_> {
                     if !a["a"]["fc"].is_null() {
                         let to = now(&props[4]);
                         c = std::array::from_fn(|n| c[n] + (d(&to, n, c[n] * unit) / unit - c[n]) * m);
+                    }
+                    // (Then its hue (degrees), saturation and brightness (hundredths) added, as
+                    // lottie-web's addHueToRGB and the rest: each by way of HSV, in that order.)
+                    for (at, key, by) in [(0, "fh", 1.0 / 360.0), (1, "fs", 0.01), (2, "fb", 0.01)] {
+                        if !a["a"][key].is_null() {
+                            let mut hsv = rgb_to_hsv(c);
+                            hsv[at] += d(&now(&props[at + 5]), 0, 0.0) * by * m;
+                            // (A hue past a turn goes round once; the others stay within 0 and 1.)
+                            hsv[at] = match at {
+                                0 if hsv[0] > 1.0 => hsv[0] - 1.0,
+                                0 if hsv[0] < 0.0 => hsv[0] + 1.0,
+                                0 => hsv[0],
+                                _ => hsv[at].clamp(0.0, 1.0),
+                            };
+                            c = hsv_to_rgb(hsv);
+                        }
+                    }
+                }
+                if let Some(row) = tracking.get(q) {
+                    v[0] += row[l];
+                }
+                // (On a path: at its place on it, what is across its line turned with it where
+                // its letters are, as lottie-web's.)
+                if let Some(along) = along {
+                    let ([x, y], turn) = placed[q][l];
+                    if along.turned {
+                        let (sin, cos) = turn.to_radians().sin_cos();
+                        (v[0], v[1]) = (x - v[1] * sin, y + v[1] * cos);
+                        v[4] += turn;
+                    } else {
+                        (v[0], v[1]) = (x, y + v[1]);
                     }
                 }
                 for (n, x) in v.into_iter().enumerate() {
@@ -2276,6 +2595,59 @@ impl Lottie<'_> {
             out.push(J::Object(node));
         }
         out
+    }
+
+    /// A text's path, the `m`th mask of `layer`, as `p` (a text's `p`) lays its letters on it
+    /// (its letters' and lines' widths and tracking left for the caller): none where the mask
+    /// has no length or more than 30000 samples, said. (Its first shape where it is keyed, said.)
+    fn along(&mut self, layer: &J, p: &J, m: usize) -> Option<Along> {
+        let pt = &layer["masksProperties"][m]["pt"];
+        let shape = if pt["a"] == 1 {
+            self.notes.insert("text on a keyed path (on its first shape)");
+            &pt["k"][0]["s"][0]
+        } else {
+            &pt["k"]
+        };
+        let still = |l: &mut Self, key: &str| {
+            let keys = l.keys(&p[key]);
+            if keys.len() > 1 {
+                l.notes.insert("a text's path reversed, its letters spread or turned by keys (as at the first)");
+            }
+            keys.first().and_then(|k| k.s.first()).is_some_and(|v| *v != 0.0)
+        };
+        let (reversed, spread, turned) = (still(self, "r"), still(self, "a"), still(self, "p"));
+        let margin = self.keyed_or(&p["f"], &[0.0]);
+        // (Each piece of a path 150 samples where it curves, and walked again at each frame.)
+        // ponytail: 30000 samples, 200 curved pieces; a text's path is a few.
+        let curved = shape["v"].as_array().map_or(0, Vec::len).saturating_mul(150);
+        if curved > 30_000 {
+            self.notes.insert("text on a path of more than 30000 samples (200 curves; laid as it would be)");
+            return None;
+        }
+        let (pieces, closed) = samples(shape, reversed);
+        let total: f64 = pieces.iter().flatten().map(|q| q.1).sum();
+        let samples = pieces.iter().map(Vec::len).sum();
+        (total > 0.0 && total.is_finite()).then_some(Along {
+            pieces,
+            samples,
+            closed,
+            total,
+            margin,
+            spread,
+            turned,
+            widths: Vec::new(),
+            lines: Vec::new(),
+            tracking: 0.0,
+        })
+    }
+
+    /// The keys of `prop`, or one held at `rest` where it is none.
+    fn keyed_or(&mut self, prop: &J, rest: &[f64]) -> Vec<Kf> {
+        if prop.is_null() {
+            vec![Kf { t: 0.0, s: rest.to_vec(), hold: true, ease: None }]
+        } else {
+            self.keys(prop)
+        }
     }
 
     /// A font file for a font a text names: where its `fPath` names one, or by its name or its
