@@ -5,6 +5,35 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-12 03:15:22 - Session 5 (continued): Lottie masks whose order matters, made in their order
+
+**Done.** `lottie.rs: in_order`. Where a layer's masks' order matters (one that adds after one
+that subtracts or intersects, or one inverted that adds beside one that adds) and none is keyed,
+they become one outline, folded in their order as After Effects does. An inverted mask is all
+but it. A first mask that subtracts or intersects does so from all of the layer. Difference is
+xor. The result is one Clip, made with `boolean.rs`. Keyed masks keep the old approximation,
+said ("keyed masks that add after..."). Test: the masks part of
+`a_lottie_animation_keeps_its_masks_mattes_and_time`, worked out by hand for five orders.
+Mutations of the inversion, the start and the keyed guard fail the test.
+
+**Reviews.** Ponytail:
+- `ordered` is pushed after the match (the filter repeated it);
+- one comment;
+- the fold starts from the first mask's mode;
+- the test's `grows` reused.
+
+Code review (high), 2 important, both in the editor from fefd6aa (Plays), fixed and tested:
+- deleting an Animation removed its Play but left the Tracks keying the Play's speed
+  (`removeWithDependents` runs again for the removed Plays);
+- pointing a nest at another artboard left its Plays naming the old one's animations
+  (`refs.ts: retarget`, the action `retargetNest`, the inspector's artboard choice).
+
+Mutations fail the editor test. `verify.sh`.
+
+**Open.** Stage 3 of `memory/path_booleans.md`: outside a matte with masks.
+
+---
+
 ## 2026-12-12 03:01:11 - Session 5 (continued): Lottie merge paths, by path booleans (i_overlay)
 
 **Done.** The owner's choice of 2026-12-11: a path-boolean crate in zuri-import only.

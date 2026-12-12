@@ -9,7 +9,7 @@ import { formatHex, parseHex } from './color.ts';
 import { locatePath } from './jsonpath.ts';
 import { type Node, append, atIndex, clone, find, fromSource, indexOf, insert, move, node, parentOf, remove, setProps, toSource, walk } from './model.ts';
 import { addTarget, conditionInput, defaultDocument, duplicate, group, inputKind, makeChild, makePenShape, makeShape, makeState, mergeImport, penPath } from './ops.ts';
-import { ensureName, removeWithDependents, rename, uniqueName } from './refs.ts';
+import { ensureName, removeWithDependents, rename, retarget, uniqueName } from './refs.ts';
 import { GEOMETRY_TYPES, canParent, classOf, isAsset, isGlobal, makeSchema, playChoices, propDef, refCandidates, resolveRef } from './schema.ts';
 
 const runtime = await loadRuntime(new URL(import.meta.resolve('@seedexr/zuri/zuri-editor.wasm')));
@@ -570,7 +570,16 @@ test('a Play plays one more animation of its nested artboard\'s artboard, and fo
   const renamed = rename(added, byName(added, 'pop').id, 'burst', schema);
   assert.equal(find(renamed, play.id)?.props.play, 'burst');
   assert.ok(compiles(renamed).length > 0);
-  const gone = removeWithDependents(renamed, new Set([byName(renamed, 'burst').id]), schema);
+  // (Its speed keyed by the host goes with it.)
+  const dashboard = roots.find((a) => a.props.name === 'Dashboard')!;
+  const keyed = append(renamed, dashboard.id, node('Animation', { name: 'fading', duration: 10 }, [node('Track', { target: 'popping', property: 'speed' }, [node('Key', { frame: 0, value: 0 })])]));
+  assert.ok(compiles(keyed).length > 0);
+  const gone = removeWithDependents(keyed, new Set([byName(keyed, 'burst').id]), schema);
   assert.equal(find(gone, play.id), undefined);
+  assert.equal([...walk(gone)].some((n) => n.type === 'Track' && n.props.target === 'popping'), false);
   assert.ok(compiles(gone).length > 0);
+  // (Pointed at another artboard that has not its animation, the Play goes; one that has it stays.)
+  const other = retarget(added, meter.id, 'Dashboard', schema);
+  assert.equal(find(other, play.id), undefined);
+  assert.equal(find(retarget(added, meter.id, 'Meter', schema), play.id)?.props.play, 'pop');
 });

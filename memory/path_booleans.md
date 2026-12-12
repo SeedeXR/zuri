@@ -36,5 +36,6 @@ where a fill says so.
 - [x] dependency + `boolean.rs` helper (flatten, op, write), with a unit test
 - [x] 1. merge paths, still shapes in the list (2026-12-12: `lottie.rs: merge`, Skottie's left fold;
   keyed shapes, groups before it, trims and roundings said)
-- [ ] 2. masks in order
+- [x] 2. masks in order, still ones (2026-12-12: `lottie.rs: in_order`; keyed ones keep the old
+  approximation, said)
 - [ ] 3. outside a matte with masks

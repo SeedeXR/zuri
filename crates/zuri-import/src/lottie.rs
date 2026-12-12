@@ -1581,7 +1581,8 @@ impl Lottie<'_> {
 
     /// `content` cut by a layer's masks: in a Node with a Clip for each cut and the
     /// Shapes the Clips name. Also what it was cut to.
-    // ponytail: the masks are taken as they most often are. Those that add are one
+    // (Where their order matters and none is keyed: one outline, `in_order`.)
+    // ponytail: keyed, the masks are taken as they most often are. Those that add are one
     // Shape (with those that take the difference, by the even-odd rule: right while the
     // added ones do not overlap each other); then each that subtracts or intersects
     // cuts that, wherever it is in the list: one that adds after one that subtracts adds
@@ -1592,6 +1593,7 @@ impl Lottie<'_> {
     fn masks(&mut self, layer: &J, time: &Time, content: Vec<J>) -> (Vec<J>, Cuts) {
         let (mut adds, mut rest): (Vec<&J>, Vec<(&J, bool)>) = (Vec::new(), Vec::new());
         let (mut cut, mut inverted_add, mut late) = (false, false, false);
+        let mut ordered: Vec<&J> = Vec::new();
         for mask in layer["masksProperties"].as_array().into_iter().flatten() {
             // (One with no path is no mask.)
             if keys_as(&mask["pt"], &flat)[0].s.is_empty() {
@@ -1613,17 +1615,27 @@ impl Lottie<'_> {
                     continue;
                 }
             }
+            ordered.push(mask);
             let mut off = |prop: &J, rest: f64| self.keys(prop).iter().any(|k| k.s.iter().any(|v| *v != rest));
             if off(&mask["o"], 100.0) || off(&mask["x"], 0.0) || off(&mask["f"], 0.0) {
                 self.notes.insert("a mask's opacity, feather and expansion");
             }
         }
-        if late || inverted_add && !adds.is_empty() {
-            self.notes.insert(
-                "masks that add after one that subtracts or intersects, or that add inverted beside one that adds (taken as if those that add came first)",
-            );
-        }
         let (mut cuts, mut shapes) = (Cuts::new(), Vec::new());
+        if late || inverted_add && !adds.is_empty() {
+            match self.in_order(&ordered, time) {
+                Some(outline) => {
+                    let mut shape = obj("Shape");
+                    cuts.push((self.name(&mut shape, "mask"), false));
+                    shape.insert("children".into(), json!([{ "type": "Path", "d": boolean::path_data(&outline) }]));
+                    let children: Vec<J> = [clip(&cuts[0], false), J::Object(shape)].into_iter().chain(content).collect();
+                    return (vec![json!({ "type": "Node", "children": children })], cuts);
+                }
+                None => drop(self.notes.insert(
+                    "keyed masks that add after one that subtracts or intersects, or that add inverted beside one that adds (taken as if those that add came first)",
+                )),
+            }
+        }
         let odd = adds.iter().any(|mask| mask["mode"] == "f");
         let added = (!adds.is_empty()).then_some((adds, odd, false));
         for (masks, evenodd, hole) in added.into_iter().chain(rest.into_iter().map(|(mask, hole)| (vec![mask], hole, hole))) {
@@ -1645,6 +1657,36 @@ impl Lottie<'_> {
         }
         let children: Vec<J> = cuts.iter().map(|cut| clip(cut, false)).chain(shapes).chain(content).collect();
         (vec![json!({ "type": "Node", "children": children })], cuts)
+    }
+
+    /// The outline of still `masks`, made in their order as After Effects does: each (inverted,
+    /// all but it) added to what the ones before it left, taken from it, intersected with it,
+    /// or either but not both (difference); the first that takes away or intersects takes from
+    /// all of the layer. None where one is keyed.
+    fn in_order(&mut self, masks: &[&J], time: &Time) -> Option<boolean::Polygons> {
+        let all = boolean::polygons(&zuri_core::geom::rect(200_000.0, 200_000.0, [0.0; 4]), &Mat::IDENTITY, 1.0);
+        let mut outline = if matches!(masks.first()?["mode"].as_str(), Some("s" | "i")) { all.clone() } else { Vec::new() };
+        for mask in masks {
+            let mark = self.tracks.len();
+            let mut path = obj("Path");
+            self.bezier(&mut path, "mask", &mask["pt"], true, false, None, time);
+            self.tracks.truncate(mark);
+            if path.contains_key("name") || path.contains_key("children") {
+                return None;
+            }
+            let mut these = boolean::polygons(&zuri_core::geom::parse_svg_path(path.get("d")?.as_str()?).ok()?, &Mat::IDENTITY, 0.05);
+            if mask["inv"] == true {
+                these = boolean::apply(&all, &these, boolean::Op::Difference);
+            }
+            let op = match mask["mode"].as_str().unwrap_or("a") {
+                "s" => boolean::Op::Difference,
+                "i" => boolean::Op::Intersect,
+                "f" => boolean::Op::Xor,
+                _ => boolean::Op::Union,
+            };
+            outline = boolean::apply(&outline, &these, op);
+        }
+        Some(outline)
     }
 
     /// What a text layer draws: its first text, of the shapes of its letters that the file

@@ -5627,19 +5627,28 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     assert_eq!(cut(json!([{ "mode": "a" }]), 0.0).0, [red, red, red], "nor does one with no path");
     // A mask that is keyed grows: from the corner to nearly all.
     let grows = json!([{ "mode": "a", "pt": keyed((0.0, json!([boxed(20.0, 40.0, false)])), (40.0, json!([boxed(20.0, 180.0, false)])), None), "o": v(100) }]);
-    assert_eq!([cut(grows.clone(), 0.0).0, cut(grows, 40.0).0], [[red, none, none], [red, red, red]]);
+    assert_eq!([cut(grows.clone(), 0.0).0, cut(grows.clone(), 40.0).0], [[red, none, none], [red, red, red]]);
     assert_eq!(cut(json!([with(mask("a", small.clone()), "o", v(50))]), 0.0).1, ["a mask's opacity, feather and expansion"]);
-    // Masks taken as if those that add came first are said: one that adds after one that
-    // subtracts, or one inverted that adds beside one that adds; not those that add first,
-    // nor one inverted alone.
-    let ordered = "masks that add after one that subtracts or intersects, or that add inverted beside one that adds (taken as if those that add came first)";
-    let said = |masks: Value| cut(masks, 0.0).1.contains(&ordered.to_string());
-    assert!(said(json!([mask("a", large.clone()), mask("s", middle.clone()), mask("a", small.clone())])), "an add after a subtract");
-    assert!(said(json!([mask("i", large.clone()), mask("a", small.clone())])), "an add after an intersect");
-    assert!(said(json!([mask("a", small.clone()), with(mask("a", middle.clone()), "inv", json!(true))])), "an inverted add beside an add");
+    // Masks whose order matters (one that adds after one that subtracts or intersects, or one
+    // inverted that adds beside one that adds) are one outline made in their order, as After
+    // Effects makes it; the first that subtracts or intersects does so from all of the layer.
     let inverted = |path: &Value| with(mask("a", path.clone()), "inv", json!(true));
-    assert!(said(json!([mask("s", small.clone()), inverted(&middle)])), "an inverted add after a subtract");
-    assert!(said(json!([inverted(&small), inverted(&middle)])), "an inverted add after an inverted add");
+    let exact = |masks: Value| {
+        let (drawn, notes) = cut(masks, 0.0);
+        assert!(notes.is_empty(), "{notes:?}");
+        drawn
+    };
+    assert_eq!(exact(json!([mask("a", large.clone()), mask("s", middle.clone()), mask("a", small.clone())])), [red, red, red], "an add after a subtract");
+    assert_eq!(exact(json!([mask("i", large.clone()), mask("a", small.clone())])), [red, red, red], "an add after an intersect");
+    assert_eq!(exact(json!([mask("a", small.clone()), inverted(&middle)])), [red, red, red], "an inverted add beside an add");
+    assert_eq!(exact(json!([mask("s", small.clone()), inverted(&middle)])), [red, none, red], "an inverted add after a subtract");
+    assert_eq!(exact(json!([inverted(&small), inverted(&middle)])), [red, none, red], "an inverted add after an inverted add");
+    // (Keyed, they are taken as if those that add came first: said. Not where order does
+    // not matter: those that add first, or one inverted alone.)
+    let ordered =
+        "keyed masks that add after one that subtracts or intersects, or that add inverted beside one that adds (taken as if those that add came first)";
+    let said = |masks: Value| cut(masks, 0.0).1.contains(&ordered.to_string());
+    assert!(said(json!([mask("s", middle.clone()), grows[0].clone()])), "a keyed add after a subtract");
     assert!(!said(json!([mask("a", small.clone()), mask("a", large.clone()), mask("s", middle.clone()), mask("i", large.clone())])), "adds first");
     assert!(!said(json!([with(mask("a", middle.clone()), "inv", json!(true)), mask("s", small.clone())])), "an inverted add alone");
 

@@ -4,7 +4,7 @@
 import { isKeyed, keyAt, setKey, valueOf } from './doc/autokey.ts';
 import { type Node, append, find, insert, node, num, parentOf, pathTo, setProps } from './doc/model.ts';
 import { type Geometry, type PenPoint, duplicate, group, makeChild, makePenShape, makeShape, makeState } from './doc/ops.ts';
-import { ensureName, removeWithDependents, rename, uniqueName } from './doc/refs.ts';
+import { ensureName, removeWithDependents, rename, retarget, uniqueName } from './doc/refs.ts';
 import { canParent, defaultOf, isAnimatable, propDef } from './doc/schema.ts';
 import { schema } from './runtime.ts';
 import { preview } from './stage/preview.ts';
@@ -89,6 +89,9 @@ export function deleteNodes(ids: readonly string[]): void {
   if (doomed.length) store.edit((doc) => removeWithDependents(doc, new Set(doomed), schema));
 }
 export const deleteSelection = (): void => deleteNodes(store.get().selection);
+
+/** Point the NestedArtboard `id` at `artboard`: what it played there kept where that artboard has it. */
+export const retargetNest = (id: string, artboard: string | undefined): void => store.edit((doc) => retarget(doc, id, artboard, schema));
 
 /** Selected nodes that are not inside another selected node. */
 export function topSelection(s: State = store.get()): string[] {

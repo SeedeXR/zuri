@@ -244,7 +244,10 @@ What is imported:
   frame on the straight way between its neighbours left out; a million letters' frames in a
   file at the most, past that every so many, said).
 - Masks, as `Clip`s to Shapes that hold the masks' paths (keyed ones morph): those that
-  add, subtract, intersect and take the difference, and inverted ones.
+  add, subtract, intersect and take the difference, and inverted ones. Where their order
+  matters (one that adds after one that subtracts or intersects, or one inverted that adds
+  beside one that adds) and none is keyed, they are one outline made in their order, as
+  After Effects makes it (since 2026-12-12; curves as short straight lines).
 - Track mattes by alpha, where the matte is a solid, filled shapes or text (with its
   masks), or a precomposition of those (by what its layers draw: its own masks, mattes and box
   are not taken, nor when its layers come and go or fade, nor its pictures, which is said): what it cuts is clipped to their outlines as one, and the matte is not drawn. A layer
@@ -292,10 +295,10 @@ What is not imported: the command says which of these a file has ("not imported:
   matte that has masks; and mattes that are neither a solid, filled shapes, text nor a
   precomposition of those (a shape with a stroke alone, an image): what they cut is drawn whole. A
   matte's stroke about its fill (it cuts by the fill); several shapes of which one is
-  filled by the even-odd rule (it cuts by the usual one). A mask's opacity, feather and expansion; masks that lighten or darken; masks that add
-  (inverted or not) after one that subtracts, intersects or adds inverted, or that add
-  inverted beside one that adds (taken as if those that add came first: in Lottie the later
-  ones add back).
+  filled by the even-odd rule (it cuts by the usual one). A mask's opacity, feather and expansion; masks that lighten or darken; keyed masks
+  that add (inverted or not) after one that subtracts, intersects or adds inverted, or that
+  add inverted beside one that adds (taken as if those that add came first: in Lottie the
+  later ones add back).
 - Skew; a motion path's curve (the way from key to key is straight).
 - A group's opacity, and a repeater's fade, on shapes that a fill or stroke after the
   group paints, and the group's scale on such a stroke's width: lottie-web gives those

@@ -3,7 +3,7 @@
 // while the user edits freely. Framework-free.
 
 import { type Node, find, remove, rootOf, setProps, walk } from './model.ts';
-import { type Schema, classOf, isGlobal, playTarget, propDef, resolveRef } from './schema.ts';
+import { type Schema, classOf, isGlobal, playChoices, playTarget, propDef, resolveRef } from './schema.ts';
 
 /** Nodes whose names share a namespace with a node of `type` inside `root`: those of its class. */
 function namespace(schema: Schema, roots: readonly Node[], root: Node | undefined, type: string): Node[] {
@@ -130,5 +130,21 @@ export function removeWithDependents(roots: readonly Node[], ids: ReadonlySet<st
     if (n.type === 'Play') gone.add(n.id);
     else out = setProps(out, n.id, { play: undefined });
   }
-  return gone.size ? remove(out, gone) : out;
+  // (And what keyed or named those Plays, as for anything removed.)
+  return gone.size ? removeWithDependents(out, gone, schema) : out;
+}
+
+/** The NestedArtboard `nestId` of the artboard `artboard`: its `play` cleared where that artboard
+ *  has not what it played, and its Plays of animations that artboard has not removed. */
+export function retarget(roots: readonly Node[], nestId: string, artboard: string | undefined, schema: Schema): Node[] {
+  const nest = find(roots, nestId);
+  if (!nest) return [...roots];
+  const moved = { ...nest, props: { ...nest.props, artboard } };
+  const play = nest.props.play;
+  const kept = typeof play !== 'string' || play === '' || playChoices(roots, moved).includes(play);
+  const out = setProps(roots, nestId, kept ? { artboard } : { artboard, play: undefined });
+  const of = out.find((a) => a.type === 'Artboard' && a.props.name === artboard);
+  const animations = new Set(of?.children.filter((c) => c.type === 'Animation').map((c) => c.props.name));
+  const gone = new Set(nest.children.filter((c) => c.type === 'Play' && !animations.has(c.props.play)).map((c) => c.id));
+  return gone.size ? removeWithDependents(out, gone, schema) : out;
 }

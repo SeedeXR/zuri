@@ -1,7 +1,7 @@
 // The control for one property of one object, chosen by the property's schema kind.
 // Shared by the inspector and the compact rows of the timeline and state machine panels.
 
-import { setProp, setPropsMany } from '../actions.ts';
+import { retargetNest, setProp, setPropsMany } from '../actions.ts';
 import { valueOf, valuePatch } from '../doc/autokey.ts';
 import { type Node, parentOf, walk } from '../doc/model.ts';
 import { bindable, conditionInput, inputKind } from '../doc/ops.ts';
@@ -121,10 +121,9 @@ export function PropControl({ node, prop, shown }: { node: Node; prop: string; s
           options={withOptions(doc, node, def.name)}
           placeholder="None"
           onChange={(v) => {
-            // (A nested artboard of another artboard plays the first, unless that has what it played.)
-            const play = node.props.play;
-            const kept = typeof play !== 'string' || play === '' || playChoices(doc, { ...node, props: { ...node.props, artboard: v } }).includes(play);
-            if (node.type === 'NestedArtboard' && def.name === 'artboard' && !kept) setPropsMany([[node.id, { artboard: v || undefined, play: undefined }]]);
+            // (A nested artboard of another artboard plays the first, unless that has what it
+            // played, and its Plays of animations it has not go.)
+            if (node.type === 'NestedArtboard' && def.name === 'artboard') retargetNest(node.id, v || undefined);
             else if (node.type === 'Condition' && def.name === 'input') setPropsMany([[node.id, conditionInput(schema, doc, node, v)]]);
             // (A Condition on the focus tests no Property: what it compared goes.)
             else if (node.type === 'Condition' && def.name === 'focused' && v)
