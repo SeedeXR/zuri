@@ -483,6 +483,19 @@ fn a_clip_by_what_its_source_draws() {
     inst.pointer(zuri_core::Pointer::Down, 20.0, 50.0);
     inst.pointer(zuri_core::Pointer::Up, 20.0, 50.0);
     assert_eq!(inst.take_events().len(), 1, "the pointer touches the red where it shows");
+    // (A source that is a `solo` draws the one it shows: of a square on the left and one on the
+    // right, the left.)
+    let mut solo = play(&load(
+        r##"{ "type": "Artboard", "width": 100, "height": 100, "children": [
+          { "type": "Node", "name": "pick", "opacity": 0, "solo": 1, "children": [
+            { "type": "Shape", "x": 25, "y": 50, "children": [ { "type": "Rectangle", "width": 50, "height": 100 }, { "type": "Fill", "color": "#000000" } ] },
+            { "type": "Shape", "x": 75, "y": 50, "children": [ { "type": "Rectangle", "width": 50, "height": 100 }, { "type": "Fill", "color": "#000000" } ] } ] },
+          { "type": "Node", "children": [
+            { "type": "Clip", "source": "pick", "by": "alpha" },
+            { "type": "Shape", "x": 50, "y": 50, "children": [ { "type": "Rectangle", "width": 100, "height": 100 }, { "type": "Fill", "color": "#ff0000" } ] } ] } ] }"##,
+    ));
+    let at = pixels(&mut solo);
+    assert_eq!((at(20, 50), at(80, 50)), (RED, CLEAR));
     // (A Clip by drawing whose source holds it clips nothing inside its own drawing: drawn, not
     // a stack without end.)
     let own = play(&load(

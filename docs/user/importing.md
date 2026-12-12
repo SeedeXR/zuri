@@ -286,8 +286,9 @@ What is imported:
   and what shows outside it shows whole (as lottie-web, whose mask is then empty); the
   same for a matte that draws nothing (a text of spaces).
 - A precomposition's time: where it starts, how fast it goes (time stretch), and a time
-  remap, forwards, backwards and standing still (an eased remap goes in twelve straight
-  pieces from key to key); the keys in it are moved to where they
+  remap, forwards, backwards and standing still (an eased remap goes in straight pieces
+  from key to key, as many as keep it within half a percent of the way, since 2026-12-12);
+  the keys in it are moved to where they
   fall on the artboard's timeline, and one that falls inside an eased move has that
   part of its curve. It shows what is in its own box, as a Clip.
 - An image is an `ImageAsset` with its bytes: those in the file, or those of the

@@ -8264,6 +8264,16 @@ fn a_rive_file_comes_in_with_its_grouped_paths() {
         let (px, source, _) = scene(vec![], turn(std::f32::consts::TAU), seconds);
         assert_eq!(at(&px, x, y), red, "{seconds} {source}");
     }
+    // (Held at nothing until a quarter turn at frame 10: unturned just before it, not half way.)
+    let mut held = turn(std::f32::consts::FRAC_PI_2);
+    held[3] = (30, vec![(67, U(0)), (68, U(0)), (70, F(0.0))]);
+    let (px, source, _) = scene(vec![], held.clone(), 0.95);
+    assert_eq!(at(&px, 60, 30), red, "{source}");
+    // (Its x keyed straight beside it: nothing holds then, the x going on.)
+    held.extend([(26, vec![(53, U(13))]), (30, vec![(67, U(0)), (68, U(1)), (70, F(50.0))]), (30, vec![(67, U(10)), (68, U(1)), (70, F(150.0))])]);
+    let (_, source, _) = scene(vec![], held, 0.0);
+    let xs = all(&source, "Track").into_iter().find(|t| t["property"] == "x").expect(&source);
+    assert!(xs["children"].as_array().unwrap().iter().all(|k| k["interp"] != "hold"), "{xs}");
     // (Its place keyed beside: one Track of the path's x, of the frames.)
     let mut both = turn(std::f32::consts::FRAC_PI_2);
     both.extend([(26, vec![(53, U(13))]), (30, vec![(67, U(0)), (68, U(1)), (70, F(50.0))]), (30, vec![(67, U(10)), (68, U(1)), (70, F(150.0))])]);

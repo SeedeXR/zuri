@@ -5,6 +5,29 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-12 20:06:18 - Session 5 (continued): three trivial items (the owner: "finish all trivial items remaining")
+
+**Done:**
+1. `lottie.rs`: an eased time remap's pieces are adaptive (`halved`: each piece halved while the
+   curve at a quarter, half or three quarters of it is more than half a percent off its line, four
+   times at most). That makes 11 for an ease in and out (as the old twelve) and 13 for the hardest
+   (within half a percent, where the old were 4.8 % off). `remap` drops a key between two of its value.
+2. `riv.rs: swung`: a key that holds gives a held Key the frame before the jump. This happens only
+   where nothing else of the groups moves across that frame; otherwise it stays a frame's ramp, as before.
+3. `draw.rs: draw_under`: a `solo` source draws the child it shows (`drawn_children`).
+
+Each has a test, and mutations fail them.
+
+**Reviews.** Ponytail: `drawn_children` reused; `halved` kept (geom::flatten's even cuts would add
+knots). Code review (high), 2 important, both fixed:
+- the remap's pieces went from 11 to 25 to 39, and spent the remap budget (now capped and loosened,
+  as above);
+- a hold froze other moving tracks for a frame (now only where nothing else moves; tested).
+
+`verify.sh`; `build-luau-guest.sh --check`.
+
+---
+
 ## 2026-12-12 18:48:34 - Session 5 (continued): Lottie brightness mattes that come and go
 
 **Done.** `lottie.rs`: a gradient's or a gray's brightness matte that comes and goes is cut by its

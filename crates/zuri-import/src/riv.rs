@@ -3634,7 +3634,6 @@ impl<'a> Riv<'a> {
     /// them: Tracks of its place, turn and size (none of a path not made). Zuri goes straight
     /// from a key to the next, so a frame that going straight puts there is no key. Each frame
     /// looked at weighs 1 of `room`, each key kept 32, as `keys`.
-    // ponytail: a key that holds is a step one frame long here; mark such keys `hold` if it shows.
     fn swung(
         &self,
         i: usize,
@@ -3684,7 +3683,20 @@ impl<'a> Riv<'a> {
             }
             seen.push((at, vec![now.tx.into(), now.ty.into(), turn, sx, sy]));
         }
-        let kept: BTreeSet<usize> = thin(&seen, 1e-3).into_iter().chain([seen.len() - 1]).collect();
+        // (Where a key that holds gives way to the next: the frame before it holds, both kept, where
+        // nothing else of the groups moves across that frame; else a frame's ramp, as before.)
+        let held = |t: &(usize, u64, &[usize]), at: u64| {
+            let from = t.2.partition_point(|k| self.objects[*k].u("frame", 0) < at).saturating_sub(1);
+            t.2.get(from).is_some_and(|k| self.objects[*k].u("interpolationType", 0) == 0 && self.objects[*k].u("frame", 0) < at)
+        };
+        let still = |t: &(usize, u64, &[usize]), at: u64| self.value_at(t.2, (at - 1) as f64, places) == self.value_at(t.2, at as f64, places);
+        let jumps: BTreeSet<u64> = keyed
+            .iter()
+            .flat_map(|t| t.2.windows(2).filter(|pair| self.objects[pair[0]].u("interpolationType", 0) == 0).map(|pair| self.objects[pair[1]].u("frame", 0)))
+            .filter(|at| (first + 1..=last).contains(at) && keyed.iter().all(|t| held(t, *at) || still(t, *at)))
+            .collect();
+        let steps = jumps.iter().flat_map(|at| [(at - 1 - first) as usize, (at - first) as usize]);
+        let kept: BTreeSet<usize> = thin(&seen, 1e-3).into_iter().chain([seen.len() - 1]).chain(steps).collect();
         *room = room.checked_sub(kept.len() * 32).ok_or(GROUP_MOVES)?;
         let (turn, sx, sy) = at.parts();
         let rest = [at.tx, at.ty, turn, sx, sy].map(f64::from);
@@ -3695,8 +3707,16 @@ impl<'a> Riv<'a> {
             .enumerate()
             .filter(|(n, _)| moved(*n))
             .map(|(n, property)| {
-                let keys: Vec<J> =
-                    kept.iter().map(|k| json!({ "type": "Key", "frame": num(seen[*k].0 as f64 - start), "value": num(seen[*k].1[n]) })).collect();
+                let keys: Vec<J> = kept
+                    .iter()
+                    .map(|k| {
+                        let mut key = json!({ "type": "Key", "frame": num(seen[*k].0 as f64 - start), "value": num(seen[*k].1[n]) });
+                        if jumps.contains(&(seen[*k].0 + 1)) {
+                            key["interp"] = json!("hold");
+                        }
+                        key
+                    })
+                    .collect();
                 json!({ "type": "Track", "target": target, "property": property, "children": keys })
             })
             .collect())

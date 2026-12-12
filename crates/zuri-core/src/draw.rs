@@ -243,8 +243,8 @@ impl Instance {
     /// How much `src` and all in it draw at each pixel of the box `s` (device pixels, from
     /// `view`), a byte each, row by row: its alpha, or with `bright` its brightness (Rec. 709)
     /// times that. Drawn offscreen as itself, its own opacity taken as 1.
-    // ponytail: in the order of the tree, with no draw rules and every child of a `solo`;
-    // `painted`'s order if a mask's source has them.
+    // ponytail: in the order of the tree, with no draw rules; `painted`'s order if a mask's
+    // source has them.
     #[cfg(feature = "masks")]
     fn drawn(&mut self, ab: &Artboard, src: u32, view: &Mat, s: [i32; 4], bright: bool) -> Vec<u8> {
         let (w, h) = ((s[2] - s[0]).max(0) as u32, (s[3] - s[1]).max(0) as u32);
@@ -266,7 +266,7 @@ impl Instance {
         let mut clips = self.clip_to(ab, n, view, r);
         clips += self.paint_self(ab, n, r, &m, alpha);
         clips += self.scroll_clip(ab, n, &m, r);
-        for &c in self.children_drawn(ab, n, true).iter() {
+        for &c in self.drawn_children(ab, n).iter() {
             let a = if schema::is_drawable(ab.nodes[c as usize].ty) { alpha * self.f(c, p::OPACITY).clamp(0.0, 1.0) } else { alpha };
             if a > 0.0 {
                 self.draw_under(ab, c, r, view, a);

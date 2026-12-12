@@ -155,9 +155,13 @@ fn remap(keys: &[Kf], knots: &[(f64, f64)], (room, weight): (&mut usize, usize))
     // (Before any stretch, and where there is none: it stands at the first knot.)
     let mut out: Vec<Kf> = knots.first().map(|(t, f)| stand(*t, *f)).into_iter().collect();
     let push = |out: &mut Vec<Kf>, key: Kf| {
-        // (A key that stands where the one before it stands says nothing.)
+        // (A key that stands where the one before it stands says nothing; nor does one between two
+        // of its value.)
         if key.hold && out.last().is_some_and(|last| last.hold && last.s == key.s) {
             return;
+        }
+        if out.len() >= 2 && out[out.len() - 1].s == key.s && out[out.len() - 2].s == key.s {
+            out.pop();
         }
         // (Where one stretch ends the next begins: its key is the one that says how to go on.)
         out.pop_if(|last| last.t >= key.t);
@@ -715,6 +719,24 @@ fn outline_of(o: &J) -> Option<boolean::Polygons> {
     };
     let place = Mat::trs(f("x", 0.0), f("y", 0.0), f("rotation", 0.0), f("scaleX", 1.0), f("scaleY", 1.0));
     Some(boolean::polygons(&path, &place, 0.05))
+}
+
+/// Where to cut the curve `at` (of 0 to 1) between `from` and `to` into straight pieces, in order,
+/// into `out`: halved while the curve at a quarter, half or three quarters of a piece is more than
+/// half a percent from the piece's line (a curve that bends either way can meet it at the middle),
+/// at most `depth` times over.
+fn halved(at: &dyn Fn(f64) -> [f64; 2], from: f64, to: f64, depth: u32, out: &mut Vec<f64>) {
+    let (a, b) = (at(from), at(to));
+    let off = |part: f64| {
+        let c = at(from + (to - from) * part);
+        (0..2).map(|i| (a[i] + (b[i] - a[i]) * part - c[i]).abs()).fold(0.0, f64::max)
+    };
+    if depth == 0 || [0.25, 0.5, 0.75].iter().all(|part| off(*part) <= 5e-3) {
+        return;
+    }
+    halved(at, from, (from + to) / 2.0, depth - 1, out);
+    out.push((from + to) / 2.0);
+    halved(at, (from + to) / 2.0, to, depth - 1, out);
 }
 
 /// The properties of a Lottie shape `item`: its own, and its place's x and y where it is split.
@@ -2372,17 +2394,18 @@ impl Lottie<'_> {
                         let Some(next) = keys.get(n + 1) else { continue };
                         // (A key that holds: the same frame until the next key.)
                         knots.extend(k.hold.then_some((next.t, frame(k))));
-                        // ponytail: the time goes evenly between knots, so an eased way to
-                        // the next key is twelve straight pieces, even along the curve
-                        // itself (so that they are short where it bends). Off by 0.5 % of
-                        // the way at the most for an ease in and out, 1.1 % for a hard one
-                        // (0.9, 0, 0.1, 1), 4.8 % for the hardest there is (1, 0, 0, 1):
-                        // worked out. More pieces, or the two curves put together, if a
-                        // remap shows its corners.
+                        // The time goes evenly between knots, so an eased way to the next key is
+                        // straight pieces along the curve, each halved until it is within half a
+                        // percent of the way of the curve (short where it bends), sixteen at most:
+                        // eleven for an ease in and out, as many as twelve even ones were, and
+                        // within half a percent of the hardest curve, where those were 4.8 % off.
                         let [x1, y1, x2, y2] = curve(k, 0);
                         let along = |a: f64, b: f64, s: f64| 3.0 * (1.0 - s) * (1.0 - s) * s * a + 3.0 * (1.0 - s) * s * s * b + s * s * s;
-                        for piece in (1..12).filter(|_| eased(k)) {
-                            let s = piece as f64 / 12.0;
+                        let mut cuts = Vec::new();
+                        if eased(k) {
+                            halved(&|s| [along(x1, x2, s), along(y1, y2, s)], 0.0, 1.0, 4, &mut cuts);
+                        }
+                        for s in cuts {
                             knots.push((k.t + (next.t - k.t) * along(x1, x2, s), frame(k) + (frame(next) - frame(k)) * along(y1, y2, s)));
                         }
                     }
