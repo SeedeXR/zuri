@@ -33,3 +33,8 @@ make: an image matte, a gradient's brightness, and a matte layer with its own ma
 - [x] the lite measured: 99,818 (from 99,899: noise; the code is out of it); LITE_LIMIT untouched
 - [x] importer: image mattes, a stroke alone, gradient and uneven brightness, inverted grays, outside a matte with masks (each matte's outermost Node, masks and all, is its drawing source)
 - [x] docs: schema, format.md, parity, importing.md
+- Pointer (2026-12-12): `Instance::weigh`, at each pointer event, the wheel and the step that
+  follows a wheel, before `veil`, draws each Clip by drawing's source into the one pixel about the
+  pointer (`drawn`, the shader requests and nested views it touches put back) and `cut` takes
+  half a pixel or more as in, at that point in that step alone (the editor's picking, or a step
+  later, falls back to the outlines). Only in files that have such a Clip (`File::weighs`).

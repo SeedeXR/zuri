@@ -371,6 +371,9 @@ pub struct File {
     pub meshes: Ids<Arc<Mesh>>,
     /// Something in the file is `opaque`, or can become so (a Bind or a Track of it).
     pub veils: bool,
+    /// Something in the file is a Clip by what its source draws, or can become so (a Bind or
+    /// a Track of its `by`): the pointer is weighed against it (`Instance::weigh`).
+    pub weighs: bool,
     /// Each ScriptAsset's bytecode, by file index, compiled from its source when the file
     /// is loaded (empty in an authoring build without scripting; a player without it has
     /// no scripts).
@@ -488,6 +491,7 @@ impl File {
             }
         }
         let veils = objects.iter().any(|o| o.uint(p::OPAQUE_TARGET) == Some(1) || o.uint(p::PROPERTY) == Some(p::OPAQUE_TARGET as u64));
+        let weighs = objects.iter().any(|o| o.uint(p::BY).is_some_and(|by| by != 0) || o.uint(p::PROPERTY) == Some(p::BY as u64));
         // (An authoring build without scripting keeps a scene's scripts, and runs none: a
         // Bind's value goes on unconverted. A player without it refuses them.)
         #[cfg(not(any(scripts, feature = "json")))]
@@ -515,6 +519,7 @@ impl File {
             image_gen: AtomicU32::new(0),
             meshes,
             veils,
+            weighs,
             #[cfg(any(scripts, feature = "json"))]
             scripts,
             #[cfg(scripts)]

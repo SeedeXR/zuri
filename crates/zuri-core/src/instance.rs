@@ -324,6 +324,11 @@ pub struct Instance {
     /// its own drawing clips nothing there (it would never end).
     #[cfg(feature = "masks")]
     pub(crate) masking: Vec<u32>,
+    /// Where the pointer was last, at which `steps`, and whether each Clip by what its source
+    /// draws was there (by half or more of the pixel about it): `weigh`, read by `cut` at that
+    /// point in that step alone.
+    #[cfg(feature = "masks")]
+    weighed: (P, u32, Vec<(u32, bool)>),
     /// What the NestedArtboard's Plays play over `player` (file::Nest::also): (the Animation,
     /// its time in seconds, its speed, which the host gives it each frame).
     also: Vec<(usize, f64, f32)>,
@@ -532,6 +537,8 @@ impl Instance {
             also: Vec::new(),
             #[cfg(feature = "masks")]
             masking: Vec::new(),
+            #[cfg(feature = "masks")]
+            weighed: (pt(f32::NAN, f32::NAN), 0, Vec::new()),
             nested: ab.nests.iter().map(|nest| (nest.node, Vec::new())).collect(),
             depth,
             by: None,
@@ -927,7 +934,7 @@ impl Instance {
         // goes on with the pointer. (What moved has this advance say that there is more
         // to come, so what a Listener sets here is acted on in the next.)
         if let Some((x, y)) = self.rolled.filter(|_| self.press.is_none()) {
-            self.veil(x, y);
+            self.look(x, y);
             self.hear(Pointer::Move, x, y, false);
         }
         // (And so for what goes on by itself after it was let go of, for as long as it does.)
@@ -3946,7 +3953,7 @@ impl Instance {
             _ => None,
         };
         // What is under something opaque where the pointer is has none of it.
-        self.veil(x, y);
+        self.look(x, y);
         // Then the Layouts that scroll, here and in what is nested, go with the pointer
         // (a pointer that is not pressing holds none: nothing to walk the tree for).
         // (`torn`: a drag is open on this press too, so a Layout has to be told from it.)
@@ -4025,6 +4032,55 @@ impl Instance {
             }
         }
         (self.under, self.covers) = (under, covered);
+    }
+    /// What the pointer at surface `x`, `y` is in: the Clips by drawing there (`weigh`), then
+    /// what is under something opaque (`veil`, which the weighing tells what is cut away).
+    fn look(&mut self, x: f32, y: f32) {
+        #[cfg(feature = "masks")]
+        self.weigh(x, y);
+        self.veil(x, y);
+    }
+
+    /// How much of each Clip by what its source draws is where the pointer is, here and in
+    /// what is nested: its source drawn into the one pixel about the point, as the Clip would
+    /// draw it (`drawn`), there where it covers half or more. (What drawing it asks of the
+    /// host, and the views of what is nested in it, are as the last render left them.)
+    #[cfg(feature = "masks")]
+    fn weigh(&mut self, x: f32, y: f32) {
+        if !self.file.weighs {
+            return;
+        }
+        let (_, at) = self.seen(Pointer::Move, x, y);
+        self.each_nested(Pointer::Move, at, false, &mut |child, _| child.weigh(x, y));
+        let file = self.file.clone();
+        let ab = &file.artboards[self.ab];
+        let view = Mat { tx: 0.5 - at.x, ty: 0.5 - at.y, ..Mat::IDENTITY };
+        let (asked, mut views) = (self.requests.len(), Vec::new());
+        self.views(&mut views);
+        let mut weighed = Vec::new();
+        for c in 0..ab.nodes.len() as u32 {
+            if ab.nodes[c as usize].ty != t::CLIP_NODE || self.u(c, p::CLIP) == 0 || self.u(c, p::BY) == 0 {
+                continue;
+            }
+            let Some(src) = self.node_ref(c, p::SOURCE) else { continue };
+            let cover = self.drawn(ab, src, &view, [0, 0, 1, 1], self.u(c, p::BY) == 2);
+            weighed.push((c, cover[0] >= 128));
+        }
+        self.requests.truncate(asked);
+        self.put_views(&mut views.into_iter());
+        self.weighed = (at, self.steps, weighed);
+    }
+
+    /// The views of this instance and all nested in it, in a fixed order (`put_views` the same).
+    #[cfg(feature = "masks")]
+    fn views(&self, out: &mut Vec<Mat>) {
+        out.push(self.view);
+        self.nested.iter().flat_map(|(_, copies)| copies).for_each(|c| c.views(out));
+    }
+    #[cfg(feature = "masks")]
+    fn put_views(&mut self, from: &mut impl Iterator<Item = Mat>) {
+        self.view = from.next().unwrap_or(self.view);
+        self.nested.iter_mut().flat_map(|(_, copies)| copies).for_each(|c| c.put_views(from));
     }
     fn smother(&mut self) {
         self.under.clear();
@@ -4511,7 +4567,7 @@ impl Instance {
     /// Layout around it has what is across. True when one moved: where none did, the
     /// host lets what is around the scene scroll.
     pub fn wheel(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> bool {
-        self.veil(x, y);
+        self.look(x, y);
         let moved = self.roll(x, y, &mut (dx, dy));
         if moved {
             self.rolled = Some((x, y));
@@ -4579,10 +4635,16 @@ impl Instance {
                 ab.nodes[*c as usize].ty == t::CLIP_NODE
                     && self.u(*c, p::CLIP) != 0
                     && self.node_ref(*c, p::SOURCE).is_some_and(|source| {
-                        // (By what it draws: by all it draws, pictures and texts too.)
-                        // ponytail: what is drawn is touched wherever it is, its alpha or
-                        // brightness there not weighed; a pixel of it drawn, if it matters.
+                        // (By what it draws: as `weigh` found it where the pointer is in this
+                        // step; elsewhere, or after a step (the editor's picking, what moved under
+                        // a pointer that did not), by all it draws, pictures and texts too.)
                         let drawn = cfg!(feature = "masks") && self.u(*c, p::BY) != 0;
+                        #[cfg(feature = "masks")]
+                        if drawn && self.weighed.0 == at && self.weighed.1 == self.steps {
+                            if let Some(&(_, there)) = self.weighed.2.iter().find(|w| w.0 == *c) {
+                                return there == (self.u(*c, p::INVERT) != 0);
+                            }
+                        }
                         self.outlined_by(source, drawn).iter().any(|o| self.hits(*o, at)) == (self.u(*c, p::INVERT) != 0)
                     })
             })

@@ -463,7 +463,7 @@ fn a_clip_by_what_its_source_draws() {
     // By its outline (as before): all of it, its alpha or not.
     assert_eq!(shown(r##"{ "type": "Fill", "color": "#00000080" }"##, "outline", false), [255; 3]);
     // A picture's: its left texels opaque, its right ones clear, so the red shows on the left
-    // only; and the pointer touches what it is clipped to (by all that the source draws).
+    // only; and the pointer touches it where it shows, not where the picture is clear.
     let file = load(
         r##"{ "type": "ImageAsset", "name": "half", "bytes": "AAAA", "width": 2, "height": 2 },
         { "type": "Artboard", "width": 100, "height": 100, "children": [
@@ -483,6 +483,15 @@ fn a_clip_by_what_its_source_draws() {
     inst.pointer(zuri_core::Pointer::Down, 20.0, 50.0);
     inst.pointer(zuri_core::Pointer::Up, 20.0, 50.0);
     assert_eq!(inst.take_events().len(), 1, "the pointer touches the red where it shows");
+    inst.pointer(zuri_core::Pointer::Down, 80.0, 50.0);
+    inst.pointer(zuri_core::Pointer::Up, 80.0, 50.0);
+    assert!(inst.take_events().is_empty(), "nor where its picture is clear");
+    // (What was weighed there holds for that step alone: the picture opaque all over and a step
+    // on, the editor's picking there finds the red by its outline.)
+    assert_ne!(inst.hit_test(80.0, 50.0), Some(object(&file, "hit")));
+    file.set_image(object(&file, "half"), 2, 2, &[0, 0, 0, 255].repeat(4)).unwrap();
+    inst.advance(0.0);
+    assert_eq!(inst.hit_test(80.0, 50.0), Some(object(&file, "hit")));
     // (A source that is a `solo` draws the one it shows: of a square on the left and one on the
     // right, the left.)
     let mut solo = play(&load(

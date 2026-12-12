@@ -203,9 +203,7 @@ impl Instance {
                 #[cfg(feature = "masks")]
                 if let Some(src) = self.node_ref(c, p::SOURCE).filter(|_| self.u(c, p::BY) != 0) {
                     if !self.masking.contains(&src) {
-                        self.masking.push(src);
                         let cover = self.drawn(ab, src, view, r.scissor(), self.u(c, p::BY) == 2);
-                        self.masking.pop();
                         r.push_mask(&cover, self.u(c, p::INVERT) != 0);
                         clips += 1;
                     }
@@ -246,13 +244,16 @@ impl Instance {
     // ponytail: in the order of the tree, with no draw rules; `painted`'s order if a mask's
     // source has them.
     #[cfg(feature = "masks")]
-    fn drawn(&mut self, ab: &Artboard, src: u32, view: &Mat, s: [i32; 4], bright: bool) -> Vec<u8> {
+    pub(crate) fn drawn(&mut self, ab: &Artboard, src: u32, view: &Mat, s: [i32; 4], bright: bool) -> Vec<u8> {
         let (w, h) = ((s[2] - s[0]).max(0) as u32, (s[3] - s[1]).max(0) as u32);
         let mut px = vec![0u8; (w * h * 4) as usize];
         let mut raster = crate::raster::Raster::default();
         if let Some(mut cpu) = crate::raster::Cpu::new(&mut raster, &mut px, w, h) {
             let moved = Mat { tx: view.tx - s[0] as f32, ty: view.ty - s[1] as f32, ..*view };
+            // (A Clip by `src` met inside it clips nothing there: `masking`.)
+            self.masking.push(src);
             self.draw_under(ab, src, &mut cpu, &moved, 1.0);
+            self.masking.pop();
         }
         // (Premultiplied: the channels are already times the alpha.)
         let luma = |p: &[u8]| (0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])).round() as u8;

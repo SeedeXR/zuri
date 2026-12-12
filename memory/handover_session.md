@@ -5,6 +5,34 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-12 23:59:44 - Session 5 (continued): the pointer weighed on Clips by drawing; the iOS simulator step hardened
+
+**Done:**
+1. `instance.rs: weigh`, `look`: at each pointer event, wheel and post-wheel step, before `veil`,
+   each Clip by what its source draws has its source drawn into the pixel about the pointer
+   (`draw.rs: drawn`, now `pub(crate)`, which pushes and pops `masking` itself); `cut` reads it for
+   that point in that step (`weighed`, stamped with `steps`), else the outlines as before. Only
+   where the file has such a Clip (`File::weighs`, its `by` set or keyed / bound). The shader
+   requests and nested artboards' views that drawing touches are put back (`views`, `put_views`).
+2. `ci.yml` "Flutter on an iOS simulator": `bounded` ends a try on "Error waiting for a debug
+   connection" (exit 125) or after 15 minutes (124), gives a finished test 5 s to drain when a
+   helper keeps the pipe; three tries, the simulator erased between.
+
+**Reviews.** code-review (high): five, all fixed: weighing reused after a step (stamped now); weighed
+after `veil` (now before, `look`); no early return (`weighs`); 142 / 143 also a signal's codes
+(124 / 125); shader requests and nested views left by the offscreen draw (put back). Ponytail:
+three cuts in `weigh` (one loop, `masking` in `drawn`), taken.
+
+**Verified:** `cargo test -p zuri-core --features json,text,masks` (the clip test: a press on the
+clear half of a picture hears nothing; picking after a step goes by the outline); mutations caught:
+the weighing off, its threshold, the step stamp, the file flag. Not covered by a test: the views and
+requests put back. `bounded` tried on seven cases here (pattern, timeout, pass, fail, signal, a
+helper left, output kept), three times. `build-luau-guest.sh --check`: unchanged.
+
+**Open:** whether the iOS step now holds is for the next runs that flake.
+
+---
+
 ## 2026-12-12 23:49:55 - Session 5 (continued): Lottie text against lottie-web: hue, saturation, brightness, tracking, text on a path
 
 **Done:**

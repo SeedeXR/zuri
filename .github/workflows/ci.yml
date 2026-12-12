@@ -218,16 +218,19 @@ jobs:
         run: |
           device=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone[^(]*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')
           # The test can wait on the app without end once it is built (seen on a simulator booted
-          # all the way: 16 minutes after "Xcode build done"). So 15 minutes a try, in a process
-          # group of its own that is ended whole when they are up (exit 142), and once more on
-          # the simulator booted afresh; a test that fails, or dies of a signal, fails.
-          bounded() { perl -e '$t = shift; $p = fork; if (!$p) { setpgrp(0, 0); exec @ARGV } $SIG{ALRM} = sub { kill "TERM", -$p; sleep 5; kill "KILL", -$p; exit 142 }; alarm $t; waitpid($p, 0); exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$@"; }
-          for try in 1 2; do
+          # all the way: 16 minutes after "Xcode build done"), most often after "Error waiting for
+          # a debug connection: The log reader failed unexpectedly". So 15 minutes a try, in a
+          # process group of its own that is ended whole when they are up (exit 124) or as soon
+          # as that line is printed (exit 125: neither is 128 and a signal); then again on the simulator erased and booted
+          # afresh, three tries in all. A test that fails, or dies of a signal, fails.
+          bounded() { perl -e '$| = 1; $t = shift; pipe(R, W); $p = fork; if (!$p) { setpgrp(0, 0); open STDOUT, ">&W"; open STDERR, ">&W"; close R; exec @ARGV } close W; sub end { kill "TERM", -$p; sleep 5; kill "KILL", -$p; exit shift } sub done { kill "KILL", -$p; exit($s & 127 ? 128 + ($s & 127) : $s >> 8) } $SIG{CHLD} = sub { if (waitpid($p, 1) == $p) { ($s, $over) = ($?, 1); alarm 5 } }; $SIG{ALRM} = sub { $over ? done() : end(124) }; alarm $t; while (<R>) { print; end(125) if /Error waiting for a debug connection/ } $SIG{CHLD} = "DEFAULT"; if (!$over) { waitpid($p, 0); $s = $? } done()' "$@"; }
+          for try in 1 2 3; do
             xcrun simctl bootstatus "$device" -b
             bounded 900 flutter test integration_test -d "$device" && exit 0
             status=$?
-            [ "$status" = 142 ] && [ "$try" = 1 ] || exit "$status"
+            { [ "$status" = 124 ] || [ "$status" = 125 ]; } && [ "$try" -lt 3 ] || exit "$status"
             xcrun simctl shutdown "$device" || true
+            xcrun simctl erase "$device" || true
           done
       - name: React Native on an iOS simulator
         run: bash scripts/verify-react-native.sh ios
