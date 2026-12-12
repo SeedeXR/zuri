@@ -768,6 +768,58 @@ fn a_lottie_layer_keeps_its_blend_mode() {
 }
 
 #[test]
+fn a_lottie_merge_paths_make_one_outline() {
+    use lot::*;
+    // Two squares of 20, the second 10 to the right of the first (at 100 and 110), merged by
+    // `mode` and filled red: the first's left half (95), where they overlap (105), the second's
+    // right half (115).
+    let merged = |mode: u64, before: Value| {
+        let shapes = json!([rect([0.0, 0.0], 20.0), before, rect([10.0, 0.0], 20.0), { "ty": "mm", "mm": mode }, fill(RED)]);
+        let (source, notes) = imported("merge.json", json!([]), json!([layer([100.0, 100.0], shapes)]));
+        let px = render(&source, 200, 200, 0.0);
+        let red = |x| pixel(&px, 200, x, 100) == [255, 0, 0, 255];
+        ([red(95), red(105), red(115)], notes, source)
+    };
+    let none = json!({ "ty": "tr" });
+    // (Subtract is the first less the rest, as Skottie's; with two, as lottie-android's too.)
+    for (mode, drawn) in [(1, [true; 3]), (2, [true; 3]), (3, [true, false, false]), (4, [false, true, false]), (5, [true, false, true])] {
+        let (drawn_here, notes, source) = merged(mode, none.clone());
+        assert_eq!((drawn_here, notes.len()), (drawn, 0), "mode {mode}: {notes:?} {source}");
+    }
+    // (A fill before them paints nothing, as Skottie's.)
+    let (drawn, _, source) = merged(3, fill(BLUE));
+    assert!(drawn[0] && !source.contains("#0000ff"), "{source}");
+    // (Of a shape that is keyed: the shapes as they are, said.)
+    let moving = json!([{ "ty": "rc", "p": keyed((0.0, json!([0, 0])), (30.0, json!([5, 0])), None), "s": v([20, 20]), "r": v(0) },
+        rect([10.0, 0.0], 20.0), { "ty": "mm", "mm": 3 }, fill(RED)]);
+    let (_, notes) = imported("merge.json", json!([]), json!([layer([100.0, 100.0], moving)]));
+    let said = "merge paths of shapes that are keyed, trimmed or rounded from outside, or of groups before them (the shapes are painted as they are)";
+    assert_eq!(notes, [said]);
+    // (So too where a trim after them cuts the shapes.)
+    let trimmed =
+        json!([rect([0.0, 0.0], 20.0), rect([10.0, 0.0], 20.0), { "ty": "mm", "mm": 3 }, { "ty": "tm", "s": v(0), "e": v(50), "o": v(0) }, fill(RED)]);
+    let (_, notes) = imported("merge.json", json!([]), json!([layer([100.0, 100.0], trimmed)]));
+    assert!(notes.iter().any(|n| n == said), "{notes:?}");
+    // (A keyed fill before them goes with its keys; a mode written 3.0 is 3.)
+    let blink = json!({ "ty": "fl", "c": keyed((0.0, json!([0, 0, 1])), (30.0, json!([0, 1, 0])), None), "o": v(100) });
+    let shapes = json!([rect([0.0, 0.0], 20.0), blink, rect([10.0, 0.0], 20.0), { "ty": "mm", "mm": 3.0 }, fill(RED)]);
+    let (source, notes) = imported("merge.json", json!([]), json!([layer([100.0, 100.0], shapes)]));
+    zuri_import::build(&source, &assets()).unwrap();
+    let px = render(&source, 200, 200, 0.0);
+    assert_eq!((pixel(&px, 200, 95, 100), pixel(&px, 200, 105, 100), notes.len()), ([255, 0, 0, 255], [0; 4], 0), "{notes:?} {source}");
+    // (Merge paths after merge paths take what those made as their first: (A less B) and C.)
+    let three = json!([rect([0.0, 0.0], 20.0), rect([10.0, 0.0], 20.0), { "ty": "mm", "mm": 3 }, rect([40.0, 0.0], 10.0), { "ty": "mm", "mm": 2 }, fill(RED)]);
+    let (source, _) = imported("merge.json", json!([]), json!([layer([100.0, 100.0], three)]));
+    let px = render(&source, 200, 200, 0.0);
+    let red = |x| pixel(&px, 200, x, 100) == [255, 0, 0, 255];
+    assert_eq!([red(95), red(105), red(140)], [true, false, true], "{source}");
+    // (A mode Lottie has not: the shapes as they are, said.)
+    let odd = json!([rect([0.0, 0.0], 20.0), rect([10.0, 0.0], 20.0), { "ty": "mm", "mm": 7 }, fill(RED)]);
+    let (_, notes) = imported("merge.json", json!([]), json!([layer([100.0, 100.0], odd)]));
+    assert_eq!(notes, ["merge paths of a mode Lottie has not (the shapes are painted as they are)"]);
+}
+
+#[test]
 fn a_lottie_path_has_its_corners_rounded() {
     use lot::*;
     // A square of 40 about the middle of its layer (at 100, 100), as a path that `r` rounds the corners of.

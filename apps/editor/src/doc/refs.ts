@@ -41,9 +41,10 @@ export function rename(roots: readonly Node[], id: string, name: string, schema:
     }
   }
   // (What a nested artboard plays is a name too: of the state machine, or else the
-  // animation, of that name in its artboard. It follows the one it played.)
+  // animation, of that name in its artboard; a Play's, of the animation. It follows the
+  // one it played.)
   for (const n of walk(roots)) {
-    if (n.type === 'NestedArtboard' && playTarget(roots, n)?.id === id) out = setProps(out, n.id, { play: name });
+    if ((n.type === 'NestedArtboard' || n.type === 'Play') && playTarget(roots, n)?.id === id) out = setProps(out, n.id, { play: name });
   }
   return out;
 }
@@ -102,7 +103,7 @@ function dangling(roots: readonly Node[], schema: Schema): Set<string> {
  */
 export function removeWithDependents(roots: readonly Node[], ids: ReadonlySet<string>, schema: Schema): Node[] {
   const before = dangling(roots, schema);
-  const played = new Map([...walk(roots)].filter((n) => n.type === 'NestedArtboard').map((n) => [n.id, playTarget(roots, n)?.id]));
+  const played = new Map([...walk(roots)].filter((n) => n.type === 'NestedArtboard' || n.type === 'Play').map((n) => [n.id, playTarget(roots, n)?.id]));
   let out = remove(roots, ids);
   // Removing one object can orphan another (a State, then the Transitions to it): repeat until stable.
   for (let pass = 0; pass < 8; pass++) {
@@ -120,11 +121,14 @@ export function removeWithDependents(roots: readonly Node[], ids: ReadonlySet<st
     if (next === out) break;
     out = next;
   }
-  // (A nested artboard that played what is gone plays the first; one whose `play` named
-  // nothing before is left, as other broken references are.)
+  // (A nested artboard that played what is gone plays the first, and a Play that did goes;
+  // one whose `play` named nothing before is left, as other broken references are.)
+  const gone = new Set<string>();
   for (const n of walk(out)) {
     const was = played.get(n.id);
-    if (was !== undefined && !find(out, was)) out = setProps(out, n.id, { play: undefined });
+    if (was === undefined || find(out, was)) continue;
+    if (n.type === 'Play') gone.add(n.id);
+    else out = setProps(out, n.id, { play: undefined });
   }
-  return out;
+  return gone.size ? remove(out, gone) : out;
 }

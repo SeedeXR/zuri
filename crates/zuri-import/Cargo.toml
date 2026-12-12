@@ -20,6 +20,8 @@ rustybuzz = { workspace = true }
 unicode-script = { workspace = true }
 # Unpacks the files of a `.lottie` (already here: usvg and gltf bring it).
 miniz_oxide = "0.8"
+# Path booleans (Lottie's merge paths, masks in order): of polygons, curves flattened first.
+i_overlay = { version = "9.3", default-features = false }
 
 [dev-dependencies]
 # The font test draws text; the texture test paints a model.

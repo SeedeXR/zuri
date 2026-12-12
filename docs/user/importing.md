@@ -210,6 +210,15 @@ What is imported:
   to powers (from the third copy on, or with an offset), are taken at each frame the
   timeline shows (since 2026-12-11), within a file's budget, said past it. Which copy is on top is as lottie-web has it
   (with composite 1 the first, otherwise the last). A part of a copy is one more.
+- Merge paths (since 2026-12-12): the shapes before them in their list are one outline, a
+  Path, by their mode: add, subtract, intersect or exclude, each shape in turn with the
+  first (subtract is the first less the rest; of merge paths before them, that outline is
+  the first); a fill or stroke before them paints nothing.
+  Merge (the first mode) leaves the outlines as they are, together. This is Skottie's
+  (Skia's) way, which lottie-android's matches for two shapes; lottie-web draws merge
+  paths as if they were not there. Curves come out as short straight lines (within a
+  twentieth of a unit). Shapes that are keyed, trimmed or rounded from outside, or a group
+  before the merge, are painted as they are, said.
 - Fills and strokes: color and opacity (as the color's alpha), fill rule (Rive's
   clockwise rule as Rive's own renderer draws it, measured on 2026-12-01 against its
   WebGL2 renderer: a path wound the other way is a hole, or alone nothing; Rive's
@@ -291,7 +300,8 @@ What is not imported: the command says which of these a file has ("not imported:
 - A group's opacity, and a repeater's fade, on shapes that a fill or stroke after the
   group paints, and the group's scale on such a stroke's width: lottie-web gives those
   the group's place and nothing else, and here they are in the group with the rest.
-- Modifiers other than trims, rounded corners and repeaters (merges, offsets, puckers);
+- Modifiers other than trims, rounded corners, repeaters and merge paths (offsets, puckers);
+  merge paths of keyed, trimmed or rounded shapes, or of groups;
   keys on how many copies a repeater makes (as many as at the first key); a repeater that sizes its copies unevenly
   and turns them (each is turned after it is sized); copies beyond 1,000 a repeater,
   or 20,000 copies or 16 MB of shapes written again a file, and repeaters more than 16

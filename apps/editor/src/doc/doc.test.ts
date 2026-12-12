@@ -556,3 +556,21 @@ test('a nested artboard plays one of its artboard\'s state machines or animation
   // (A nest of no artboard has nothing to play, an artboard of no name beside it or not.)
   assert.deepEqual(playChoices([...roots, node('Artboard', {}, [node('StateMachine', { name: 'main' })])], node('NestedArtboard')), []);
 });
+
+test('a Play plays one more animation of its nested artboard\'s artboard, and follows it', () => {
+  const roots = example('components');
+  const meter = byName(roots, 'cpuMeter');
+  const play = node('Play', { name: 'popping', play: 'pop' });
+  const added = insert(roots, meter.id, meter.children.length, play);
+  // Its choices are the animations alone; it compiles.
+  assert.deepEqual(playChoices(added, find(added, play.id)!), ['pop']);
+  assert.ok(compiles(added).length > 0);
+  // Renamed, the animation is renamed in it too; removed, the Play goes (one of no animation
+  // would not load), and the document compiles.
+  const renamed = rename(added, byName(added, 'pop').id, 'burst', schema);
+  assert.equal(find(renamed, play.id)?.props.play, 'burst');
+  assert.ok(compiles(renamed).length > 0);
+  const gone = removeWithDependents(renamed, new Set([byName(renamed, 'burst').id]), schema);
+  assert.equal(find(gone, play.id), undefined);
+  assert.ok(compiles(gone).length > 0);
+});

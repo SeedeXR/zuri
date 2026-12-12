@@ -6,6 +6,7 @@
 //! for what it leaves unsaid (the first layer is the one on top; a parent hands on its
 //! transform and not its opacity), lottiefiles.github.io/lottie-docs.
 
+use crate::boolean;
 use serde_json::{json, Map, Value as J};
 use std::collections::BTreeSet;
 use zuri_core::geom::{pt, El, Mat, P};
@@ -695,6 +696,14 @@ fn outlines_only(nodes: &mut Vec<J>, keyed: &BTreeSet<String>) {
     }
 }
 
+/// `shape` with the outline `merged` (merge paths') as its first geometry, a Path, where there is one.
+fn with_merged(mut shape: J, merged: &Option<boolean::Polygons>) -> J {
+    if let (Some(merged), Some(children)) = (merged, shape["children"].as_array_mut()) {
+        children.insert(0, json!({ "type": "Path", "d": boolean::path_data(merged) }));
+    }
+    shape
+}
+
 /// `mode` as the blend mode of each Shape of `nodes` and of all in them that has none of its own:
 /// whether one had another of its own (a precomposition's layer's).
 fn blend(nodes: &mut [J], mode: &str) -> bool {
@@ -1328,6 +1337,49 @@ impl Lottie<'_> {
         json!({ "type": "Shape", "children": children })
     }
 
+    /// The outline merge paths of `mode` (1 to 5) make of `first` (what merge paths before them
+    /// made) and `shapes` (Skottie's: each in turn with the first): Some(None) for mode 1, which
+    /// leaves them as they are; None where it is not made here (a shape keyed, trimmed or
+    /// rounded from outside, or of a kind not drawn).
+    // ponytail: still shapes only; keyed ones would be the outline at each frame (`sampled_at`).
+    fn merge(&mut self, first: Option<&boolean::Polygons>, shapes: &[(&J, Mods)], mode: u64, time: &Time) -> Option<Option<boolean::Polygons>> {
+        let op = match mode {
+            1 => return Some(None),
+            2 => boolean::Op::Union,
+            3 => boolean::Op::Difference,
+            4 => boolean::Op::Intersect,
+            _ => boolean::Op::Xor,
+        };
+        let mut outline = first.cloned();
+        for (item, mods) in shapes {
+            if mods.trim.is_some() || mods.round.is_some() {
+                return None;
+            }
+            // (Its geometry as one written here: one that is keyed, or bound, has a name. What
+            // is said of it holds of the outline too.)
+            let mark = self.tracks.len();
+            let o = self.geometry(item, None, time);
+            self.tracks.truncate(mark);
+            let f = |key: &str, rest: f32| o.get(key).and_then(J::as_f64).map_or(rest, |v| v as f32);
+            let path = match o["type"].as_str() {
+                _ if o.get("name").is_some() || o.get("children").is_some() => return None,
+                Some("Rectangle") => zuri_core::geom::rect(f("width", 0.0), f("height", 0.0), [f("radius", 0.0); 4]),
+                Some("Ellipse") => zuri_core::geom::ellipse(f("width", 0.0), f("height", 0.0)),
+                Some(kind @ ("Polygon" | "Star")) => {
+                    zuri_core::geom::star(o["points"].as_u64().unwrap_or(5) as u32, f("width", 0.0), f("height", 0.0), f("innerRadius", 0.5), kind == "Star")
+                }
+                _ => zuri_core::geom::parse_svg_path(o["d"].as_str()?).ok()?,
+            };
+            let place = Mat::trs(f("x", 0.0), f("y", 0.0), f("rotation", 0.0), f("scaleX", 1.0), f("scaleY", 1.0));
+            let these = boolean::polygons(&path, &place, 0.05);
+            outline = Some(match outline {
+                None => these,
+                Some(before) => boolean::apply(&before, &these, op),
+            });
+        }
+        Some(outline)
+    }
+
     /// The copies a Lottie repeater makes of `items`, the shapes before it in its list:
     /// each a group of them with a transform of its own, the first on top. As lottie-web
     /// does it (its RepeaterModifier and SVGShapeElement.searchShapes, read 2026-11-29):
@@ -1455,6 +1507,8 @@ impl Lottie<'_> {
         // As Lottie has them, the first on top.
         let mut out: Vec<J> = Vec::new();
         let mut shapes: Vec<(&J, Mods)> = Vec::new();
+        // (What merge paths made of the shapes before them: the first of the Shapes after.)
+        let mut merged: Option<boolean::Polygons> = None;
         let mut n = 0;
         while n < items.len() {
             let item = items[n];
@@ -1483,18 +1537,43 @@ impl Lottie<'_> {
                 // Styles one after another paint the same shapes: one Shape.
                 Some(_) if style(item) => {
                     let run = items[n..].iter().take_while(|next| style(next)).count();
-                    if !shapes.is_empty() {
-                        out.push(self.shape(&shapes, &items[n..n + run], time));
+                    if !shapes.is_empty() || merged.is_some() {
+                        out.push(with_merged(self.shape(&shapes, &items[n..n + run], time), &merged));
                     }
                     n += run - 1;
                 }
+                // Merge paths: the shapes before them in the list are one outline, by its
+                // mode, as Skottie (Skia's) has it: each of them in turn with the first (the
+                // first less the rest, where it takes away), and what painted them before
+                // paints nothing. Merge (1) is the outlines as they are, together.
+                // (Of merge paths before them, that outline is the first. A mode written 3.0 is 3.)
+                Some("mm") => match item["mm"].as_f64().unwrap_or(1.0) {
+                    mode if mode.fract() != 0.0 || !(1.0..=5.0).contains(&mode) => {
+                        self.notes.insert("merge paths of a mode Lottie has not (the shapes are painted as they are)");
+                    }
+                    mode => match self.merge(merged.as_ref(), &shapes, mode as u64, time) {
+                        Some(outline) if out.iter().all(|o| o["type"] == "Shape") => {
+                            // (What painted them before goes, and the keys of it.)
+                            let mut gone = BTreeSet::new();
+                            names_in(&out, &mut gone);
+                            self.tracks.retain(|t| t["target"].as_str().is_none_or(|name| !gone.contains(name)));
+                            out.clear();
+                            if outline.is_some() {
+                                (merged, shapes) = (outline, Vec::new());
+                            }
+                        }
+                        _ => drop(self.notes.insert(
+                            "merge paths of shapes that are keyed, trimmed or rounded from outside, or of groups before them (the shapes are painted as they are)",
+                        )),
+                    },
+                },
                 Some("tm" | "tr" | "rd") | None => {}
-                Some(_) => drop(self.notes.insert("shape modifiers other than trims, rounded corners and repeaters (merges, offsets and the like)")),
+                Some(_) => drop(self.notes.insert("shape modifiers other than trims, rounded corners, repeaters and merge paths (offsets and the like)")),
             }
             n += 1;
         }
-        if !shapes.is_empty() && !outer.is_empty() {
-            out.push(self.shape(&shapes, outer, time));
+        if (!shapes.is_empty() || merged.is_some()) && !outer.is_empty() {
+            out.push(with_merged(self.shape(&shapes, outer, time), &merged));
         }
         out.reverse();
         out

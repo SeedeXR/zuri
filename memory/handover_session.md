@@ -5,6 +5,36 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-12 03:01:11 - Session 5 (continued): Lottie merge paths, by path booleans (i_overlay)
+
+**Done.** The owner's choice of 2026-12-11: a path-boolean crate in zuri-import only.
+`i_overlay` 9.3 (MIT OR Apache-2.0; i_float, i_shape, i_tree, i_key_sort with it).
+`boolean.rs`: `polygons` (zuri-core's `flatten`), `apply` (`Op` is i_overlay's `OverlayRule`,
+nonzero), and `path_data`, with a unit test of four ops on two squares and a flattened circle.
+`lottie.rs: merge`: merge paths (`mm`) make the still shapes before them in their list one Path,
+folded left in listed order as Skottie does (lottie-android, which folds the nearest against the
+rest, agrees for two shapes; lottie-web skips merge paths). A fill or stroke before them paints
+nothing, and its Tracks go too. Merge paths after merge paths start from that outline. Mode 1
+leaves the outlines as they are. A mode written 3.0 is 3, and one Lottie lacks is said. Keyed,
+trimmed or rounded shapes, or a group before the merge, are said. The plan is in
+`memory/path_booleans.md` (stages 2 and 3, masks in order and outside a matte with masks, remain).
+
+**Reviews.** Ponytail: `Op` became i_overlay's rule; dropped the `odd` that was never used, the
+number writer (lottie's one-liner) and the test's shoelace (`geom::area`); inlined the
+single-use constant. Code review (high), 5 important, all fixed and tested:
+- the Tracks of a keyed fill before the merge outlived it, and the import failed;
+- a second merge dropped the first's outline;
+- restoring the notes hid real ones (a star's roundness);
+- a float mode became merge, and an unknown one xor;
+- from 7e3301e: the editor renamed or removed an Animation without its Plays (`playTarget` and
+  `playChoices` now take a Play, which plays its nest's artboard's animations; a Play of a
+  removed animation goes; the inspector's `play` of a Play is a choice of them). Editor test
+  `a Play plays one more animation...`.
+
+Mutations of each fix fail their tests. `verify.sh`.
+
+---
+
 ## 2026-12-12 02:37:56 - Session 5 (continued): a nested artboard plays more than one thing (Play)
 
 **Owner's choices (2026-12-11, asked):** the engine plays several (over a made-up machine in the
