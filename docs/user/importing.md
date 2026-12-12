@@ -305,8 +305,8 @@ What is not imported: the command says which of these a file has ("not imported:
   lines or about another point, text on a path, capitals set by the layer (as written),
   letters drawn as compositions, a text's letters past 10000 (and past 20000 or 16 MB of their shapes in a file). Effects, expressions (the keys under them are kept), the blend
   mode of a layer as one where it draws more than one thing, auto-orient, 3D layers (the turn about z is kept).
-- Track mattes of layers that draw nothing of their own (a null, a sound), and those that
-  come and go where a gradient's or a gray's brightness cuts: what they cut is drawn whole. A matte's keyed opacity
+- Track mattes of layers that draw nothing of their own (a null, a sound): what they cut is
+  drawn whole. A matte's keyed opacity
   where it cannot key what it cuts (it cuts as if whole). An inverted matte drawn by its alpha
   or brightness with an opacity of its own (as if whole). A matte's stroke beside a fill cuts
   by the fill where the matte is cut by its outline; several shapes of which one is filled by

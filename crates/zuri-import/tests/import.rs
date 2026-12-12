@@ -5875,6 +5875,44 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     let half = ring(json!({ "ks": { "p": v([100, 60]), "a": v([0, 0]), "s": v([100, 100]), "r": v(0), "o": v(50) } }));
     let (shown, notes) = on_ring(half, with(two, "tt", json!(1)), 0.0);
     assert!(shown == 255 && notes.iter().any(|n| n.starts_with("a matte's opacity")), "{shown} {notes:?}");
+    // (A gradient's brightness coming in at a third of a second: nothing of what it cuts before.)
+    let late_shade = with(
+        with(
+            with(
+                layer(
+                    [100.0, 60.0],
+                    json!([rect([0.0, 0.0], 20.0), { "ty": "gf", "o": v(100), "s": v([-10, 0]), "e": v([10, 0]), "t": 1, "g": { "p": 2, "k": v([0, 1, 1, 1, 1, 1, 1, 1]) } }]),
+                ),
+                "td",
+                json!(1),
+            ),
+            "ind",
+            json!(7),
+        ),
+        "ip",
+        json!(10),
+    );
+    let (source, notes) = imported("luma.json", json!([]), json!([with(whole(3), "tp", json!(7)), late_shade]));
+    let shown = |seconds: f32| pixel(&render(&source, 200, 200, seconds), 200, 100, 60)[3];
+    assert_eq!((shown(0.0), shown(0.5), notes.len()), (0, 255, 0), "{notes:?}");
+    // (At half, over a layer of two things: as if whole, said.)
+    let mut half_shade = json!({ "p": v([100, 60]), "a": v([0, 0]), "s": v([100, 100]), "r": v(0), "o": v(50) });
+    let shade = with(
+        with(
+            layer(
+                [100.0, 60.0],
+                json!([rect([0.0, 0.0], 20.0), { "ty": "gf", "o": v(100), "s": v([-10, 0]), "e": v([10, 0]), "t": 1, "g": { "p": 2, "k": v([0, 1, 1, 1, 1, 1, 1, 1]) } }]),
+            ),
+            "td",
+            json!(1),
+        ),
+        "ind",
+        json!(7),
+    );
+    let shade = with(shade, "ks", half_shade.take());
+    let two = with(layer([0.0, 0.0], json!([rect([95.0, 60.0], 10.0), fill(RED), rect([97.0, 60.0], 10.0), fill(RED)])), "tt", json!(3));
+    let (_, notes) = imported("luma.json", json!([]), json!([with(two, "tp", json!(7)), shade]));
+    assert!(notes.iter().any(|n| n.starts_with("a matte's opacity")), "{notes:?}");
     // (A matte of a gradient, by brightness: by what it draws, from black at 100 on.)
     let (at_black, outside, notes) = alpha(shaded, 3);
     assert_eq!((at_black < 30, outside, notes), (true, 0, 0), "a matte of a gradient, by brightness");

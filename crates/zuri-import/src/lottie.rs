@@ -792,7 +792,7 @@ fn slotted<'x>(root: &'x J, prop: &'x J) -> &'x J {
     }
 }
 
-const MATTES: &str = "track mattes of layers that draw nothing of their own (a null, a sound), or that come and go where they cut by what they draw but could by their outline (what they cut is drawn whole)";
+const MATTES: &str = "track mattes of layers that draw nothing of their own (a null, a sound) (what they cut is drawn whole)";
 
 struct Lottie<'a> {
     /// The file: its fonts and the shapes of their letters, for text layers.
@@ -2668,7 +2668,7 @@ impl Lottie<'_> {
             // alpha or its brightness, and its masks' outlines. Its layer's opacity, which the
             // drawing of the matte does not take, is what it cuts'.)
             let outlined = how.zip(matted.map(|m| &m.0)).filter(|((invert, _), cuts)| !invert || cuts.len() == 1);
-            let drawn = matted.filter(|m| (m.6 || outlined.is_none() && there.len() <= 1) && !m.0.is_empty());
+            let drawn = matted.filter(|m| (m.6 || outlined.is_none()) && !m.0.is_empty());
             if let Some(m) = drawn {
                 let (by, invert, one) = (if tt >= 3 { "brightness" } else { "alpha" }, tt % 2 == 0, draws(&nodes) == 1);
                 if invert && (m.2 < 0.999 || m.4.is_some()) {
@@ -2689,6 +2689,8 @@ impl Lottie<'_> {
                     }
                 } else if !invert && one && m.2 < 0.999 {
                     cut["opacity"] = num(m.2);
+                } else if !invert && m.2 < 0.999 {
+                    self.notes.insert("a matte's opacity, or its brightness, over a layer that draws more than one thing or outside it (it cuts as if whole)");
                 }
                 // (While it is not there its layer shows nothing (inside it), or all of it (outside
                 // it: its Clip off), as one cut by its outline.)

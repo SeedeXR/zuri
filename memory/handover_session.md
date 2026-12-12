@@ -5,6 +5,19 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-12 18:48:34 - Session 5 (continued): Lottie brightness mattes that come and go
+
+**Done.** `lottie.rs`: a gradient's or a gray's brightness matte that comes and goes is cut by its
+drawing too, and held as the drawn branch holds a picture's (the condition `there.len() <= 1`
+gone). `MATTES` is now only for mattes of layers that draw nothing. A drawn matte's still
+opacity over a layer of several things is said, as the outline path says it. Test: a gradient
+coming in at a third of a second, and one at half over two things. Mutations fail it.
+
+**Reviews.** Ponytail: lean. Code review (high), 1 important: that note (fixed, tested).
+`verify.sh`.
+
+---
+
 ## 2026-12-12 17:48:34 - Session 5 (continued): drawn Lottie mattes that come and go
 
 **Done.** `lottie.rs`: a matte cut by its drawing (a picture or a stroke alone) that comes and goes
