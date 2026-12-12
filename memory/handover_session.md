@@ -5,6 +5,44 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-12 15:47:32 - Session 5 (continued): Clips by what their source draws (alpha, brightness), out of the lite
+
+**Owner's choices (2026-12-12, asked):** engine masks by a matte's drawing; then, asked for the
+lite's ceiling, **out of the lite** (a default feature). The plan: `memory/content_masks.md`.
+
+**Done, engine:** Clip `by` (key 239: `outline`, `alpha`, `brightness`). With `alpha` or
+`brightness`, `draw.rs: drawn` draws the source offscreen into the scissor's box (`draw_under`, its
+own opacity as 1, in tree order), and `Renderer::push_mask` clips by its alpha or Rec. 709 brightness.
+`Raster::push_mask` shares a row helper (`masked`) with `push_clip`. The Recorder passes it to the
+raster, so the frame stream's runs come clipped and the compositors need nothing. A Clip met again
+inside its own drawing clips nothing there (`Instance::masking`). The pointer hits a Clip by drawing
+against all its source draws, pictures and texts too (`outlined_by`; alpha not weighed: ponytail).
+Behind core feature `masks` (zuri-ffi default, CLI, importer); the lite is 99,801 (it clips by the
+outline). Test `a_clip_by_what_its_source_draws`.
+
+**Done, importer (lottie.rs):** a matte that no outline makes cuts by its drawing, its masks and
+all (each matte's outermost Node, at opacity 0 and named, is its drawing source, the 8th field of
+`Matte`). That covers a picture, a stroke alone, a gradient's or uneven brightness, an inverted
+gray, and outside a matte with masks (stage 3 of `path_booleans.md`, done this way). Image layers
+are taken as mattes. The matte layer's opacity goes to what it cuts where that draws one thing,
+keyed where keyed. One never there shows nothing, and one only drawing cuts by that comes and goes
+is drawn whole, said (`MATTES`, now only for those and layers that draw nothing). The `'matte`
+labeled block keeps the old order.
+
+**Reviews.** Ponytail: the shared row helper; the opacity read once; the old block order; `nodes.insert`;
+`else if let`; no `clear`; no repeated dev-dependency feature. Code review (high), 6 important,
+all fixed and tested:
+- a Clip whose source holds it recursed without end (the `masking` stack);
+- a drawn matte coming and going was clipped by an empty outline (said, whole);
+- one never there still showed;
+- the pointer ignored `by` (a picture source hit nothing);
+- a drawn matte's keyed opacity was dropped (keyed now);
+- its opacity over several things went per thing (only over one now; said otherwise).
+
+Mutations of each fail their tests. `verify.sh`; `build-luau-guest.sh --check`.
+
+---
+
 ## 2026-12-12 13:00:38 - Session 5 (continued): Lottie mattes by the brightness of a keyed color
 
 **Done.** `lottie.rs`: a track matte by brightness (`tt` 3) whose matte is one Fill with only its

@@ -400,7 +400,7 @@ type Cuts = Vec<(String, bool)>;
 /// layer's opacity where that is keyed (and nothing else of its opacity is): the third is then
 /// the rest of it; and how bright it is at each key of its color times its opacity, where it is one
 /// Fill whose color alone is keyed (Zuri's Keys).
-type Matte = (Cuts, Option<f64>, f64, Vec<(f64, bool)>, Option<J>, Option<Vec<J>>);
+type Matte = (Cuts, Option<f64>, f64, Vec<(f64, bool)>, Option<J>, Option<Vec<J>>, bool, String);
 
 /// A Clip to a cut; `invert`: to all but it.
 fn clip((source, evenodd): &(String, bool), invert: bool) -> J {
@@ -792,7 +792,7 @@ fn slotted<'x>(root: &'x J, prop: &'x J) -> &'x J {
     }
 }
 
-const MATTES: &str = "track mattes other than the alpha of a solid, of filled shapes, of text or of a precomposition of those (or their brightness, of still colors as bright), and what is outside one with masks (what they cut is drawn whole)";
+const MATTES: &str = "track mattes of layers that draw nothing of their own (a null, a sound), or that come and go where they cut by what they draw (what they cut is drawn whole)";
 
 struct Lottie<'a> {
     /// The file: its fonts and the shapes of their letters, for text layers.
@@ -2333,7 +2333,7 @@ impl Lottie<'_> {
             return None;
         }
         self.room -= 1;
-        if matte && !matches!(ty, Some(0 | 1 | 4 | 5)) {
+        if matte && !matches!(ty, Some(0 | 1 | 2 | 4 | 5)) {
             self.notes.insert(MATTES);
             return None;
         }
@@ -2453,116 +2453,125 @@ impl Lottie<'_> {
         // has to be Shapes each with a Fill: a Node about them (inside its masks), at no opacity.
         let mut whole = None;
         let content = if matte {
-            // (A precomposition's: its painted Shapes alone, as a Clip of a group takes all the
-            // Shapes in it: not its box's, its masks', its mattes'; the keys of what is left out
-            // go too. Its layers that come and go cut always; its pictures cut nothing: said.)
-            let mut content = content;
-            if ty == Some(0) {
-                let keyed: BTreeSet<String> =
-                    self.tracks[mark..].iter().filter(|t| t["property"] == "opacity").filter_map(|t| t["target"].as_str().map(String::from)).collect();
-                if format!("{content:?}").contains("\"Clip\"") {
-                    self.notes.insert("a precomposition matte's masks, mattes and box (it cuts by what its layers draw, whole)");
+            'matte: {
+                // (A precomposition's: its painted Shapes alone, as a Clip of a group takes all the
+                // Shapes in it: not its box's, its masks', its mattes'; the keys of what is left out
+                // go too. Its layers that come and go cut always; its pictures cut nothing: said.)
+                let mut content = content;
+                if ty == Some(0) {
+                    let keyed: BTreeSet<String> =
+                        self.tracks[mark..].iter().filter(|t| t["property"] == "opacity").filter_map(|t| t["target"].as_str().map(String::from)).collect();
+                    if format!("{content:?}").contains("\"Clip\"") {
+                        self.notes.insert("a precomposition matte's masks, mattes and box (it cuts by what its layers draw, whole)");
+                    }
+                    outlines_only(&mut content, &keyed);
+                    let mut kept = BTreeSet::new();
+                    names_in(&content, &mut kept);
+                    let tracks = self.tracks.split_off(mark);
+                    self.tracks.extend(tracks.into_iter().filter(|t| t["target"].as_str().is_some_and(|n| kept.contains(n))));
+                    if format!("{content:?}").contains("\"Image\"") {
+                        self.notes.insert("a precomposition matte's pictures (they cut nothing)");
+                    }
                 }
-                outlines_only(&mut content, &keyed);
-                let mut kept = BTreeSet::new();
-                names_in(&content, &mut kept);
-                let tracks = self.tracks.split_off(mark);
-                self.tracks.extend(tracks.into_iter().filter(|t| t["target"].as_str().is_some_and(|n| kept.contains(n))));
-                if format!("{content:?}").contains("\"Image\"") {
-                    self.notes.insert("a precomposition matte's pictures (they cut nothing)");
+                let (mut shapes, mut names) = (Vec::new(), Vec::new());
+                painted(&content, 1.0, &mut names, &mut shapes);
+                // (A picture, or shapes not all filled (a stroke alone): what it draws is what cuts,
+                // its alpha or its brightness, a Clip by its drawing: see `drawn`.)
+                let fade = slotted(self.root, &layer["ks"]["o"]);
+                let own = nums(&fade["k"]).first().map_or(1.0, |o| o.clamp(0.0, 100.0) / 100.0);
+                let filled = shapes.iter().all(|(shape, _)| shape["children"].as_array().is_some_and(|c| c.iter().any(|c| c["type"] == "Fill")));
+                if format!("{content:?}").contains("\"Image\"") || !shapes.is_empty() && !filled {
+                    // (Named, and kept from drawing, with its masks, below.)
+                    whole = Some((String::new(), false, None, own, (!frames(fade).is_empty()).then(|| fade.clone()), None, true));
+                    break 'matte vec![json!({ "type": "Node", "children": content })];
                 }
-            }
-            let (mut shapes, mut names) = (Vec::new(), Vec::new());
-            painted(&content, 1.0, &mut names, &mut shapes);
-            // (One that draws nothing, as a text of spaces, is lottie-web's mask of nothing: as
-            // one that is never there.)
-            if shapes.is_empty() {
-                self.tracks.truncate(mark);
-                return Some((Vec::new(), Some((Vec::new(), None, 0.0, vec![(0.0, false)], None, None))));
-            }
-            let fills: Option<Vec<(&J, f64)>> =
-                shapes.iter().map(|&(shape, groups)| Some((shape["children"].as_array()?.iter().find(|c| c["type"] == "Fill")?, groups))).collect();
-            let Some(fills) = fills.filter(|fills| !fills.is_empty()) else {
-                self.tracks.truncate(mark);
-                self.notes.insert(MATTES);
-                return None;
-            };
-            if shapes.iter().any(|(shape, _)| shape["children"].as_array().is_some_and(|c| c.iter().any(|c| c["type"] == "Stroke"))) {
-                self.notes.insert("a matte's stroke (it cuts by its fill alone)");
-            }
-            // (By the even-odd rule where it is one shape so filled: of several, the rule would
-            // be of all their outlines as one, where each is filled by its own in Lottie.)
-            let evenodd = fills.iter().map(|(fill, _)| fill["fillRule"] == "evenodd");
-            if fills.len() > 1 && evenodd.clone().any(|odd| odd) {
-                self.notes.insert("a matte of several shapes, one filled by the even-odd rule (it cuts by the usual one)");
-            }
-            let evenodd = fills.len() == 1 && evenodd.into_iter().all(|odd| odd);
-            // (How bright it is, where its colors are still and as bright: a Fill is named where its
-            // color or opacity is keyed, and a gradient's has no color. Rec. 709's weights on the
-            // color as written: SVG's luminanceToAlpha, by which lottie-web draws a matte by brightness.)
-            let argb = |fill: &J| fill["color"].as_str().and_then(zuri_core::json::parse_color);
-            let channel = |argb: u32, shift: u32| f64::from(argb >> shift & 255) / 255.0;
-            let bright = |c: u32| 0.2126 * channel(c, 16) + 0.7152 * channel(c, 8) + 0.0722 * channel(c, 0);
-            let luma = |fill: &J| argb(fill).filter(|_| fill.get("name").is_none()).map(bright);
-            let lit = fills.iter().map(|(fill, _)| luma(fill)).reduce(|a, b| a.filter(|_| a == b)).flatten();
-            // (How opaque: its layer's opacity times its groups' and its Fill's; where any of them
-            // is keyed, or a Fill's alpha with its color, it is taken as whole, which is said; and of
-            // several shapes, each as if whole where one is not, as where they overlap it adds up.)
-            names.extend(fills.iter().filter_map(|(fill, _)| fill["name"].as_str().map(String::from)));
-            let alpha = |c: &J| c.as_str().and_then(zuri_core::json::parse_color).map(|c| c >> 24);
-            let fades = |track: &J| match (track["property"].as_str(), track["children"].as_array()) {
-                (Some("opacity"), _) => true,
-                (Some("color"), Some(keys)) => keys.iter().any(|k| alpha(&k["colorValue"]) != alpha(&keys[0]["colorValue"])),
-                _ => false,
-            };
-            let each: Vec<f64> = fills.iter().map(|(fill, groups)| groups * argb(fill).map_or(1.0, |c| channel(c, 24))).collect();
-            let fade = slotted(self.root, &layer["ks"]["o"]);
-            let own = nums(&fade["k"]).first().map_or(1.0, |o| o.clamp(0.0, 100.0) / 100.0);
-            // (Its layer's opacity keyed, and nothing else of it, is keys of what it cuts: where it
-            // can be. Its groups' or its Fill's keyed, it is taken as whole, said.)
-            // (In a precomposition, any of its layers' that comes and goes or fades.)
-            let fading = |t: &J| fades(t) || t["property"] == "solo";
-            let (opacity, keyed) = if self.tracks[mark..].iter().any(|t| (ty == Some(0) || names.iter().any(|n| t["target"] == *n)) && fading(t)) {
-                self.notes.insert(if ty == Some(0) {
-                    "a precomposition matte's layers that come and go or fade (they cut always, whole)"
-                } else {
-                    "a matte's keyed opacity (it cuts as if whole)"
-                });
-                (1.0, None)
-            } else {
-                let rest = if each.len() > 1 && each.iter().any(|o| *o < 0.999) {
-                    self.notes.insert("a matte of several shapes not all opaque (it cuts as if they were)");
-                    1.0
-                } else {
-                    each[0]
+                // (One that draws nothing, as a text of spaces, is lottie-web's mask of nothing: as
+                // one that is never there.)
+                if shapes.is_empty() {
+                    self.tracks.truncate(mark);
+                    return Some((Vec::new(), Some((Vec::new(), None, 0.0, vec![(0.0, false)], None, None, false, String::new()))));
+                }
+                let fills: Option<Vec<(&J, f64)>> =
+                    shapes.iter().map(|&(shape, groups)| Some((shape["children"].as_array()?.iter().find(|c| c["type"] == "Fill")?, groups))).collect();
+                let Some(fills) = fills.filter(|fills| !fills.is_empty()) else {
+                    self.tracks.truncate(mark);
+                    self.notes.insert(MATTES);
+                    return None;
                 };
-                (own * rest, (!frames(fade).is_empty()).then(|| fade.clone()))
-            };
-            // (One Fill whose color alone is keyed, not its alpha nor anything else of its
-            // opacity: how bright it is at each of its keys, which goes between them as the color
-            // does, a sum of its channels.)
-            let lit_keys = match &fills[..] {
-                [(fill, _)] if lit.is_none() && keyed.is_none() && opacity > 0.0 => fill["name"].as_str().and_then(|name| {
-                    let mine: Vec<&J> = self.tracks[mark..].iter().filter(|t| t["target"] == name).collect();
-                    let [track] = mine[..] else { return None };
-                    let keys = track["children"].as_array().filter(|_| track["property"] == "color" && !fades(track))?;
-                    keys.iter()
-                        .map(|k| {
-                            let c = k["colorValue"].as_str().and_then(zuri_core::json::parse_color)?;
-                            let mut k = k.as_object()?.clone();
-                            k.remove("colorValue");
-                            k.insert("value".into(), num(opacity * bright(c)));
-                            Some(J::Object(k))
-                        })
-                        .collect()
-                }),
-                _ => None,
-            };
-            let mut node = obj("Node");
-            whole = Some((self.name(&mut node, "matte"), evenodd, lit, opacity, keyed, lit_keys));
-            node.insert("opacity".into(), json!(0));
-            node.insert("children".into(), J::Array(content));
-            vec![J::Object(node)]
+                if shapes.iter().any(|(shape, _)| shape["children"].as_array().is_some_and(|c| c.iter().any(|c| c["type"] == "Stroke"))) {
+                    self.notes.insert("a matte's stroke (it cuts by its fill alone)");
+                }
+                // (By the even-odd rule where it is one shape so filled: of several, the rule would
+                // be of all their outlines as one, where each is filled by its own in Lottie.)
+                let evenodd = fills.iter().map(|(fill, _)| fill["fillRule"] == "evenodd");
+                if fills.len() > 1 && evenodd.clone().any(|odd| odd) {
+                    self.notes.insert("a matte of several shapes, one filled by the even-odd rule (it cuts by the usual one)");
+                }
+                let evenodd = fills.len() == 1 && evenodd.into_iter().all(|odd| odd);
+                // (How bright it is, where its colors are still and as bright: a Fill is named where its
+                // color or opacity is keyed, and a gradient's has no color. Rec. 709's weights on the
+                // color as written: SVG's luminanceToAlpha, by which lottie-web draws a matte by brightness.)
+                let argb = |fill: &J| fill["color"].as_str().and_then(zuri_core::json::parse_color);
+                let channel = |argb: u32, shift: u32| f64::from(argb >> shift & 255) / 255.0;
+                let bright = |c: u32| 0.2126 * channel(c, 16) + 0.7152 * channel(c, 8) + 0.0722 * channel(c, 0);
+                let luma = |fill: &J| argb(fill).filter(|_| fill.get("name").is_none()).map(bright);
+                let lit = fills.iter().map(|(fill, _)| luma(fill)).reduce(|a, b| a.filter(|_| a == b)).flatten();
+                // (How opaque: its layer's opacity times its groups' and its Fill's; where any of them
+                // is keyed, or a Fill's alpha with its color, it is taken as whole, which is said; and of
+                // several shapes, each as if whole where one is not, as where they overlap it adds up.)
+                names.extend(fills.iter().filter_map(|(fill, _)| fill["name"].as_str().map(String::from)));
+                let alpha = |c: &J| c.as_str().and_then(zuri_core::json::parse_color).map(|c| c >> 24);
+                let fades = |track: &J| match (track["property"].as_str(), track["children"].as_array()) {
+                    (Some("opacity"), _) => true,
+                    (Some("color"), Some(keys)) => keys.iter().any(|k| alpha(&k["colorValue"]) != alpha(&keys[0]["colorValue"])),
+                    _ => false,
+                };
+                let each: Vec<f64> = fills.iter().map(|(fill, groups)| groups * argb(fill).map_or(1.0, |c| channel(c, 24))).collect();
+                // (Its layer's opacity keyed, and nothing else of it, is keys of what it cuts: where it
+                // can be. Its groups' or its Fill's keyed, it is taken as whole, said.)
+                // (In a precomposition, any of its layers' that comes and goes or fades.)
+                let fading = |t: &J| fades(t) || t["property"] == "solo";
+                let (opacity, keyed) = if self.tracks[mark..].iter().any(|t| (ty == Some(0) || names.iter().any(|n| t["target"] == *n)) && fading(t)) {
+                    self.notes.insert(if ty == Some(0) {
+                        "a precomposition matte's layers that come and go or fade (they cut always, whole)"
+                    } else {
+                        "a matte's keyed opacity (it cuts as if whole)"
+                    });
+                    (1.0, None)
+                } else {
+                    let rest = if each.len() > 1 && each.iter().any(|o| *o < 0.999) {
+                        self.notes.insert("a matte of several shapes not all opaque (it cuts as if they were)");
+                        1.0
+                    } else {
+                        each[0]
+                    };
+                    (own * rest, (!frames(fade).is_empty()).then(|| fade.clone()))
+                };
+                // (One Fill whose color alone is keyed, not its alpha nor anything else of its
+                // opacity: how bright it is at each of its keys, which goes between them as the color
+                // does, a sum of its channels.)
+                let lit_keys = match &fills[..] {
+                    [(fill, _)] if lit.is_none() && keyed.is_none() && opacity > 0.0 => fill["name"].as_str().and_then(|name| {
+                        let mine: Vec<&J> = self.tracks[mark..].iter().filter(|t| t["target"] == name).collect();
+                        let [track] = mine[..] else { return None };
+                        let keys = track["children"].as_array().filter(|_| track["property"] == "color" && !fades(track))?;
+                        keys.iter()
+                            .map(|k| {
+                                let c = k["colorValue"].as_str().and_then(zuri_core::json::parse_color)?;
+                                let mut k = k.as_object()?.clone();
+                                k.remove("colorValue");
+                                k.insert("value".into(), num(opacity * bright(c)));
+                                Some(J::Object(k))
+                            })
+                            .collect()
+                    }),
+                    _ => None,
+                };
+                let mut node = obj("Node");
+                whole = Some((self.name(&mut node, "matte"), evenodd, lit, opacity, keyed, lit_keys, false));
+                node.insert("children".into(), J::Array(content));
+                vec![J::Object(node)]
+            }
         } else {
             // Its blend mode is each of its Shapes': Lottie's blends the layer as one, so where it
             // draws more than one thing each blends with those under it as well (said), and a
@@ -2579,8 +2588,8 @@ impl Lottie<'_> {
                     let other = blend(&mut content, mode);
                     if other || draws(&content) > 1 || format!("{content:?}").contains("\"Image\"") {
                         self.notes.insert(
-                            "blend modes of layers that draw more than one thing, a picture, or what blends in a way of its own (each shape blends on its own, as itself; a picture as it is)",
-                        );
+                                "blend modes of layers that draw more than one thing, a picture, or what blends in a way of its own (each shape blends on its own, as itself; a picture as it is)",
+                            );
                     }
                 }
                 // (Add and Hard Mix, 16 and 17, Zuri has not.)
@@ -2589,9 +2598,19 @@ impl Lottie<'_> {
             }
             content
         };
-        let (content, cuts) = self.masks(layer, time, content);
-        let outline = whole.map(|(name, evenodd, lit, opacity, keyed, lit_keys)| {
-            ([(name, evenodd)].into_iter().chain(cuts).collect(), lit, opacity, turns.clone(), keyed, lit_keys)
+        let (mut content, mut cuts) = self.masks(layer, time, content);
+        // (A matte is not drawn: all of it, its masks too, in one Node at no opacity, which a Clip
+        // by what it draws draws, with its masks. One that only that cuts by is only that.)
+        let mut drawing = String::new();
+        if let (Some(whole), Some(o)) = (whole.as_mut(), content.first_mut().and_then(J::as_object_mut)) {
+            o.insert("opacity".into(), json!(0));
+            drawing = self.name(o, "matte");
+            if whole.6 {
+                (whole.0, cuts) = (drawing.clone(), Vec::new());
+            }
+        }
+        let outline = whole.map(|(name, evenodd, lit, opacity, keyed, lit_keys, drawn)| {
+            ([(name, evenodd)].into_iter().chain(cuts).collect(), lit, opacity, turns.clone(), keyed, lit_keys, drawn, drawing)
         });
         let mut nodes = self.transform(&layer["ks"], hint, true, time, content);
         // A parent hands on its transform and not its opacity. (Not more of them than there are layers: a ring of parents ends.)
@@ -2644,39 +2663,69 @@ impl Lottie<'_> {
             if how.is_some_and(|(_, shows)| shows >= 0.999) && between && !(tt == 4 && strength.is_some_and(|s| s <= 0.001)) {
                 self.notes.insert("a matte's opacity, or its brightness, over a layer that draws more than one thing or outside it (it cuts as if whole)");
             }
-            match how.zip(matted.map(|m| &m.0)).filter(|((invert, _), cuts)| !invert || cuts.len() == 1) {
-                Some(((invert, shows), cuts)) => {
-                    let one = draws(&nodes) == 1;
-                    let mut cut = json!({ "type": "Node", "children": cuts.iter().map(|cut| clip(cut, invert)).chain(nodes).collect::<Vec<J>>() });
-                    if shows < 1.0 {
-                        cut["opacity"] = num(shows);
-                    }
-                    if let Some(keys) = lit_keys {
-                        let o = cut.as_object_mut()?;
-                        o.insert("opacity".into(), keys[0]["value"].clone());
-                        let target = self.name(o, "matted");
-                        self.tracks.push(json!({ "type": "Track", "target": target, "property": "opacity", "children": keys.clone() }));
-                    }
-                    // (The matte's layer's opacity keyed: what it cuts keyed by it, where it shows
-                    // inside it, draws one thing (as the layer's opacity is each thing's), and is
-                    // not keyed by when the matte is there.)
-                    if let Some(fade) = matted.and_then(|m| m.4.as_ref()) {
-                        if !invert && one && there.len() <= 1 {
-                            self.set(cut.as_object_mut()?, hint, "opacity", fade, 0, 1.0, time, 0.01 * shows);
-                        } else {
-                            self.notes.insert("a matte's keyed opacity (it cuts as if whole)");
-                        }
-                    }
-                    // While the matte is not there its layer shows nothing (inside it), or all
-                    // of it (outside it: its one Clip off).
-                    if there.len() > 1 {
-                        let values = there.iter().map(|&(frame, is)| (frame, if invert { json!(is) } else { num(if is { shows } else { 0.0 }) })).collect();
-                        let (o, name, property) = if invert { (&mut cut["children"][0], "matte", "clip") } else { (&mut cut, hint, "opacity") };
-                        self.held(o.as_object_mut()?, name, property, values);
-                    }
-                    nodes = vec![cut];
+            // (One that no Clip by its outline makes, a picture, a stroke alone, a gradient's or a
+            // gray's brightness, inverted with masks of its own: a Clip by what it draws, its
+            // alpha or its brightness, and its masks' outlines. Its layer's opacity, which the
+            // drawing of the matte does not take, is what it cuts'.)
+            let outlined = how.zip(matted.map(|m| &m.0)).filter(|((invert, _), cuts)| !invert || cuts.len() == 1);
+            let drawn = matted.filter(|m| (m.6 || outlined.is_none()) && there.len() <= 1 && !m.0.is_empty());
+            // (One only its drawing cuts by that comes and goes: what it cuts is drawn whole.)
+            if matted.is_some_and(|m| m.6 && there.len() > 1) {
+                self.notes.insert(MATTES);
+            } else if let Some(m) = drawn {
+                let (by, invert, one) = (if tt >= 3 { "brightness" } else { "alpha" }, tt % 2 == 0, draws(&nodes) == 1);
+                if invert && (m.2 < 0.999 || m.4.is_some()) {
+                    self.notes.insert("inverted mattes drawn by their alpha or brightness, of an opacity of their own (taken as whole)");
                 }
-                None => drop(self.notes.insert(MATTES)),
+                nodes.insert(0, json!({ "type": "Clip", "source": m.7, "by": by, "invert": invert }));
+                let mut cut = json!({ "type": "Node", "children": nodes });
+                // (Its layer's opacity, which drawing it does not take: what it cuts', where that
+                // draws one thing (Zuri's opacity is each thing's); keyed, its keys. One that is
+                // never there shows nothing of it.)
+                if !invert && none {
+                    cut["opacity"] = num(0.0);
+                } else if let Some(fade) = m.4.as_ref().filter(|_| !invert) {
+                    if one {
+                        self.set(cut.as_object_mut()?, hint, "opacity", fade, 0, 1.0, time, 0.01);
+                    } else {
+                        self.notes.insert("a matte's keyed opacity (it cuts as if whole)");
+                    }
+                } else if !invert && one && m.2 < 0.999 {
+                    cut["opacity"] = num(m.2);
+                }
+                nodes = vec![cut];
+            } else if let Some(((invert, shows), cuts)) = outlined {
+                let one = draws(&nodes) == 1;
+                let mut cut = json!({ "type": "Node", "children": cuts.iter().map(|cut| clip(cut, invert)).chain(nodes).collect::<Vec<J>>() });
+                if shows < 1.0 {
+                    cut["opacity"] = num(shows);
+                }
+                if let Some(keys) = lit_keys {
+                    let o = cut.as_object_mut()?;
+                    o.insert("opacity".into(), keys[0]["value"].clone());
+                    let target = self.name(o, "matted");
+                    self.tracks.push(json!({ "type": "Track", "target": target, "property": "opacity", "children": keys.clone() }));
+                }
+                // (The matte's layer's opacity keyed: what it cuts keyed by it, where it shows
+                // inside it, draws one thing (as the layer's opacity is each thing's), and is
+                // not keyed by when the matte is there.)
+                if let Some(fade) = matted.and_then(|m| m.4.as_ref()) {
+                    if !invert && one && there.len() <= 1 {
+                        self.set(cut.as_object_mut()?, hint, "opacity", fade, 0, 1.0, time, 0.01 * shows);
+                    } else {
+                        self.notes.insert("a matte's keyed opacity (it cuts as if whole)");
+                    }
+                }
+                // While the matte is not there its layer shows nothing (inside it), or all
+                // of it (outside it: its one Clip off).
+                if there.len() > 1 {
+                    let values = there.iter().map(|&(frame, is)| (frame, if invert { json!(is) } else { num(if is { shows } else { 0.0 }) })).collect();
+                    let (o, name, property) = if invert { (&mut cut["children"][0], "matte", "clip") } else { (&mut cut, hint, "opacity") };
+                    self.held(o.as_object_mut()?, name, property, values);
+                }
+                nodes = vec![cut];
+            } else {
+                self.notes.insert(MATTES);
             }
         }
         // A layer a state machine listens on, by its name (the first drawn of the name, not a

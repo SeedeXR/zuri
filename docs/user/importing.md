@@ -267,7 +267,11 @@ What is imported:
   opaque colors all as bright: as bright all over, so what it cuts is clipped to its outline at
   that brightness as its opacity (Rec. 709 weights, as lottie-web's SVG filter), where
   the layer draws one thing with one paint (or the matte is white or black). By how dark
-  it is (inverted luma): of white, all but the outline; of black, no matte. A matte of one
+  it is (inverted luma): of white, all but the outline; of black, no matte. A matte that no
+  outline makes (a picture, a stroke alone, a gradient's brightness, a gray's inverted, shapes
+  not all as bright or opaque, or one outside a matte with masks of its own) cuts by what it
+  draws, its alpha or its brightness, its masks too: a Clip `by` its drawing (since
+  2026-12-12; not in the web's lite player, which cuts by the outline). A matte of one
   Fill whose color alone is keyed (since 2026-12-12) keys the opacity of what it cuts, as
   bright as the color is at each key, eased as the color is (where that layer draws one
   thing and the matte does not come and go).
@@ -301,15 +305,12 @@ What is not imported: the command says which of these a file has ("not imported:
   lines or about another point, text on a path, capitals set by the layer (as written),
   letters drawn as compositions, a text's letters past 10000 (and past 20000 or 16 MB of their shapes in a file). Effects, expressions (the keys under them are kept), the blend
   mode of a layer as one where it draws more than one thing, auto-orient, 3D layers (the turn about z is kept).
-- Track mattes by brightness of a gradient, of a keyed color over what draws more than one
-  thing or inverted, a gray one over a layer that
-  draws more than one thing (Zuri's opacity is each thing's, not the layer's as one), and
-  inverted ones of a gray between white and black; a matte's keyed opacity
-  where it cannot key what it cuts (it cuts as if whole), and of several shapes not all opaque (as if they were); what is outside a
-  matte that has masks; and mattes that are neither a solid, filled shapes, text nor a
-  precomposition of those (a shape with a stroke alone, an image): what they cut is drawn whole. A
-  matte's stroke about its fill (it cuts by the fill); several shapes of which one is
-  filled by the even-odd rule (it cuts by the usual one). A mask's opacity, feather and expansion; masks that lighten or darken.
+- Track mattes of layers that draw nothing of their own (a null, a sound), or that come and
+  go where they cut by what they draw: what they cut is drawn whole. A matte's keyed opacity
+  where it cannot key what it cuts (it cuts as if whole). An inverted matte drawn by its alpha
+  or brightness with an opacity of its own (as if whole). A matte's stroke beside a fill cuts
+  by the fill where the matte is cut by its outline; several shapes of which one is filled by
+  the even-odd rule (it cuts by the usual one). A mask's opacity, feather and expansion; masks that lighten or darken.
 - Skew; a motion path's curve (the way from key to key is straight).
 - A group's opacity, and a repeater's fade, on shapes that a fill or stroke after the
   group paints, and the group's scale on such a stroke's width: lottie-web gives those

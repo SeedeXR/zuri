@@ -243,6 +243,7 @@ Clips its parent (and everything inside it) to the outline of `source`: a Shape,
 | `fillRule` | `nonzero` `evenodd` `clockwise` | `nonzero` | Which regions of a self-overlapping path are inside: where the outline winds round them at all (`nonzero`), an odd number of times (`evenodd`), or clockwise more than the other way (`clockwise`, as Rive's: an outline wound the other way is a hole, or nothing; the way round is the path's own, so a mirror does not change it). |
 | `invert` | boolean | `false` | `ik` Constraint: the chain bends the other way. Modifier: it changes what is outside its range and leaves what is inside. Clip: it cuts to all but the outline of its `source` (a hole in the shape of it). |
 | `clip` | boolean | `true` | Artboard: clip content to its bounds. Clip: whether it clips (off, what it is in is drawn whole, and has the pointer everywhere it is drawn); keyed, a clip that comes and goes. |
+| `by` | `outline` `alpha` `brightness` | `outline` | Clip: what it clips by. `outline`: the outline of its `source`. `alpha`: as much as its source draws, pixel by pixel (its coverage times its alpha), the source drawn as itself with its own opacity taken as 1 (a source kept at opacity 0 still clips). `brightness`: as much as the source is bright there (Rec. 709) times its alpha. `invert` takes the rest. A build without masks (the web's lite) clips by the outline. |
 
 ## Image
 

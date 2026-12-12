@@ -320,6 +320,10 @@ pub struct Instance {
     pub(crate) tints: Vec<(u32, f32, Arc<Path>)>,
     vm: Vec<VmVal>,
     player: Player,
+    /// The sources of Clips by drawing being drawn now, outermost first: one met again inside
+    /// its own drawing clips nothing there (it would never end).
+    #[cfg(feature = "masks")]
+    pub(crate) masking: Vec<u32>,
     /// What the NestedArtboard's Plays play over `player` (file::Nest::also): (the Animation,
     /// its time in seconds, its speed, which the host gives it each frame).
     also: Vec<(usize, f64, f32)>,
@@ -526,6 +530,8 @@ impl Instance {
             vm: ab.vm.iter().map(|v| VmVal { num: v.num, color: v.color, text: v.text.clone(), fired: false, pending: false, touched: false }).collect(),
             player: Player::None,
             also: Vec::new(),
+            #[cfg(feature = "masks")]
+            masking: Vec::new(),
             nested: ab.nests.iter().map(|nest| (nest.node, Vec::new())).collect(),
             depth,
             by: None,
@@ -4572,9 +4578,13 @@ impl Instance {
             || node.children.iter().any(|c| {
                 ab.nodes[*c as usize].ty == t::CLIP_NODE
                     && self.u(*c, p::CLIP) != 0
-                    && self
-                        .node_ref(*c, p::SOURCE)
-                        .is_some_and(|source| self.outlined(source).iter().any(|o| self.hits(*o, at)) == (self.u(*c, p::INVERT) != 0))
+                    && self.node_ref(*c, p::SOURCE).is_some_and(|source| {
+                        // (By what it draws: by all it draws, pictures and texts too.)
+                        // ponytail: what is drawn is touched wherever it is, its alpha or
+                        // brightness there not weighed; a pixel of it drawn, if it matters.
+                        let drawn = cfg!(feature = "masks") && self.u(*c, p::BY) != 0;
+                        self.outlined_by(source, drawn).iter().any(|o| self.hits(*o, at)) == (self.u(*c, p::INVERT) != 0)
+                    })
             })
     }
 
@@ -4583,13 +4593,18 @@ impl Instance {
     /// ClippingShape by what holds several. (Not what it clips: a Layout clipped to its
     /// own box is clipped to the box alone.)
     pub(crate) fn outlined(&self, src: u32) -> Vec<u32> {
+        self.outlined_by(src, false)
+    }
+
+    /// `outlined`, or with `drawn` all that a group draws: its pictures and texts too.
+    fn outlined_by(&self, src: u32, drawn: bool) -> Vec<u32> {
         let ty = |n: u32| self.def().nodes[n as usize].ty;
         if !matches!(ty(src), t::NODE | t::BONE) {
             return vec![src];
         }
         let (mut out, mut todo) = (Vec::new(), vec![src]);
         while let Some(n) = todo.pop() {
-            if ty(n) == t::SHAPE {
+            if ty(n) == t::SHAPE || drawn && matches!(ty(n), t::IMAGE | t::TEXT_NODE) {
                 out.push(n);
             }
             todo.extend(self.drawn_children(self.def(), n).iter());

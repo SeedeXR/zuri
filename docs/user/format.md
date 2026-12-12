@@ -76,6 +76,10 @@ clockwise**; colors are `#rrggbb` or `#rrggbbaa`; later children draw **on top**
   The pointer goes by the drawn order too: what a rule draws over something is over it for
   an `opaque` one (since 2026-12-08).
 - A **Clip** child clips its parent to another shape: `{ "type": "Clip", "source": "mask" }`.
+  With `"by": "alpha"` it clips by what its source draws, pixel by pixel (its alpha), and
+  with `"by": "brightness"` by how bright that is: the source is drawn as itself, its own
+  opacity taken as 1, so one kept at opacity 0 still clips (since 2026-12-12). This is in
+  every build but the web's lite, which clips such a Clip by its source's outline.
   A `source` that is a group (a Node or Bone) clips to all the Shapes drawn in it, each
   where it stands, as one; a group with none drawn clips all away (as Rive's does).
   With `"fillRule": "evenodd"` a path of the shape that lies in another cuts a hole;

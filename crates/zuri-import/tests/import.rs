@@ -643,8 +643,7 @@ fn a_lottie_animation_comes_in_with_its_layers_and_keys() {
         [
             "a precomposition that the file does not have, or one more than 16 deep",
             "a solid's color that is not written #rrggbb (it is black)",
-            "an image that the file does not have",
-            "track mattes other than the alpha of a solid, of filled shapes, of text or of a precomposition of those (or their brightness, of still colors as bright), and what is outside one with masks (what they cut is drawn whole)"
+            "an image that the file does not have"
         ]
     );
     let dir = std::env::temp_dir().join("zuri-import-test");
@@ -671,7 +670,7 @@ fn a_lottie_animation_comes_in_with_its_layers_and_keys() {
     assert_eq!([is(&end, 170, 170), is(&end, 170, 42)], [yellow, none], "a held key waits");
     assert_eq!([is(&start, 60, 60), is(&start, 140, 60)], [[1, 1, 1, 1], none], "the stroke is trimmed to half");
     assert_eq!(is(&start, 160, 20), [1, 0, 1, 1], "a fill paints the shapes of the groups before it");
-    assert_eq!([is(&start, 130, 100), is(&start, 130, 75)], [none, [0, 1, 0, 1]], "a matte is not drawn");
+    assert_eq!([is(&start, 130, 100), is(&start, 130, 75)], [none, none], "a matte is not drawn; one of a stroke alone cuts by its stroke");
     assert_eq!(is(&start, 5, 5), [0, 0, 0, 1], "a solid whose color cannot be read is black");
     assert_eq!([is(&start, 105, 190), is(&start, 85, 190)], [[0, 1, 1, 1], none], "the anchor is what is at the position");
     assert_eq!([is(&start, 110, 20), is(&end, 110, 20)], [none, [1, 0, 0, 1]], "a keyed path morphs");
@@ -5673,7 +5672,7 @@ fn a_lottie_text_layer_draws_the_shapes_of_its_letters() {
     let mut keyed = chars.clone();
     keyed[0]["data"]["shapes"][0]["it"][0]["ks"]["a"] = json!(1);
     let (px, notes) = run(&[with(layer_of([20.0, 100.0], json!({ "t": "I" })), "td", json!(1)), blue.clone()], &keyed);
-    assert!(is_blue(&px, 27, 80) && is_blue(&px, 150, 150) && notes.iter().any(|n| n.starts_with("track mattes other than")), "{notes:?}");
+    assert!(is_blue(&px, 27, 80) && is_blue(&px, 150, 150) && notes.iter().any(|n| n.starts_with("track mattes of layers that draw nothing")), "{notes:?}");
     // Said: a text of an expression; a letter drawn as a composition; more than 10000 letters.
     let mut expressed = layer_of([20.0, 100.0], json!({}));
     expressed["t"]["d"]["x"] = json!("time");
@@ -5753,11 +5752,9 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
         matte
     };
     assert_eq!(matted(json!([matte(json!({})), whole(1)])), ([none, red, none], 0));
-    assert_eq!(
-        matted(json!([matte(json!({})), whole(2)])),
-        ([red, red, red], 1),
-        "what is outside a matte with a mask is not taken: all of what it cuts is drawn, and that is said"
-    );
+    // (Outside a matte with a mask of its own: all but what it draws, its mask too: a Clip by
+    // what it draws, inverted.)
+    assert_eq!(matted(json!([matte(json!({})), whole(2)])), ([red, none, red], 0), "outside a matte with a mask");
     // A matte that is hidden is a matte all the same; one that is not there at the time is
     // as lottie-web's mask of nothing: what shows in it shows nothing, what shows outside it
     // all. And a `tt` of 0 is no matte.
@@ -5819,7 +5816,9 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     assert_eq!(alpha(gray(0.0), 3), (0, 0, 0));
     assert_eq!(alpha(gray(1.0), 4), (0, 255, 0));
     assert_eq!(alpha(gray(0.0), 4), (255, 255, 0));
-    assert_eq!(alpha(gray(0.5), 4), (255, 255, 1));
+    // (Inverted, a gray between shows its layer as much as it is dark: half, by what it draws.)
+    let (inside, outside, notes) = alpha(gray(0.5), 4);
+    assert!((126..=129).contains(&inside) && (outside, notes) == (255, 0), "{inside} {outside} {notes}");
     // Of one color that is keyed (black to white in a second, its alpha still): what it cuts
     // shows as the color is bright at each frame, keys of its opacity.
     let blinking =
@@ -5835,7 +5834,43 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
         "ind",
         json!(9),
     );
-    assert_eq!(alpha(shaded, 3).2, 1, "a matte of a gradient, by brightness, is not taken");
+    // (A picture's: by what it draws, its alpha: a Clip by drawing of its Node, whose Image a
+    // host decodes.)
+    let picture = json!([{ "id": "pic", "w": 20, "h": 20, "p": "data:image/png;base64,AAAA" }]);
+    let image = json!({ "ty": 2, "refId": "pic", "ip": 0, "op": 60, "ks": ks([90.0, 50.0]), "td": 1, "ind": 7 });
+    let (source, notes) = imported("luma.json", picture, json!([with(whole(1), "tp", json!(7)), image]));
+    assert!(notes.is_empty() && source.contains(r#""by": "alpha""#), "{notes:?} {source}");
+    // (A stroke alone, a ring about (100, 60), cuts by what it draws: on the ring at (90, 60)
+    // the red shows. Never there, nothing shows; coming and going, it is drawn whole, said;
+    // its opacity keyed, from nothing to whole in a second, keys what it cuts; at half over a
+    // layer of two things, it cuts as if whole, said.)
+    let ring = |more: Value| {
+        let mut ring = with(
+            with(layer([100.0, 60.0], json!([rect([0.0, 0.0], 20.0), { "ty": "st", "c": v(GREEN), "o": v(100), "w": v(4) }])), "td", json!(1)),
+            "ind",
+            json!(7),
+        );
+        ring.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        ring
+    };
+    let on_ring = |matte: Value, cut: Value, seconds: f32| {
+        let (source, notes) = imported("ring.json", json!([]), json!([with(cut, "tp", json!(7)), matte]));
+        (pixel(&render(&source, 200, 200, seconds), 200, 90, 60)[3], notes)
+    };
+    assert_eq!(on_ring(ring(json!({})), whole(1), 0.0), (255, vec![]));
+    assert_eq!(on_ring(ring(json!({ "ip": 70, "op": 80 })), whole(1), 0.0).0, 0, "never there");
+    let (shown, notes) = on_ring(ring(json!({ "ip": 10, "op": 60 })), whole(1), 0.0);
+    assert_eq!((shown, notes.len()), (255, 1), "coming and going: whole, said");
+    let fading =
+        ring(json!({ "ks": { "p": v([100, 60]), "a": v([0, 0]), "s": v([100, 100]), "r": v(0), "o": keyed((0.0, json!([0])), (30.0, json!([100])), None) } }));
+    assert_eq!([on_ring(fading.clone(), whole(1), 0.0).0, on_ring(fading, whole(1), 1.0).0], [0, 255], "keyed opacity");
+    let two = layer([0.0, 0.0], json!([rect([90.0, 60.0], 10.0), fill(RED), rect([92.0, 60.0], 10.0), fill(RED)]));
+    let half = ring(json!({ "ks": { "p": v([100, 60]), "a": v([0, 0]), "s": v([100, 100]), "r": v(0), "o": v(50) } }));
+    let (shown, notes) = on_ring(half, with(two, "tt", json!(1)), 0.0);
+    assert!(shown == 255 && notes.iter().any(|n| n.starts_with("a matte's opacity")), "{shown} {notes:?}");
+    // (A matte of a gradient, by brightness: by what it draws, from black at 100 on.)
+    let (at_black, outside, notes) = alpha(shaded, 3);
+    assert_eq!((at_black < 30, outside, notes), (true, 0, 0), "a matte of a gradient, by brightness");
     // (Nor a gray one for a layer that draws two things: as its opacity, the brightness would
     // be each one's, the lower showing through the upper. It is drawn whole, and said.)
     let (source, notes) = imported(
@@ -5910,11 +5945,12 @@ fn a_lottie_animation_keeps_its_masks_mattes_and_time() {
     assert_eq!(alpha(pair(fill(GREEN)), 1), (255, 255, 0));
     assert_eq!(alpha(pair(fill(GREEN)), 2), (0, 0, 0));
     assert_eq!(alpha(pair(fill(GREEN)), 3), (green, green, 0));
-    assert_eq!(alpha(pair(fill([0.0, 0.0, 1.0])), 3), (255, 255, 1));
+    // (Not as bright, by what they draw: each as bright as it is.)
+    assert_eq!(alpha(pair(fill([0.0, 0.0, 1.0])), 3), (green, (0.0722f64 * 255.0).round() as u8, 0));
     assert_eq!(alpha(pair(json!({ "ty": "fl", "c": v(GREEN), "o": v(50) })), 1), (255, 255, 1));
     let edged = with(with(pair(json!({ "ty": "st", "c": v(GREEN), "o": v(100), "w": v(4) })), "td", json!(1)), "ind", json!(7));
     let (source, notes) = imported("matte.json", json!([]), json!([with(whole(1), "tp", json!(7)), edged]));
-    assert_eq!((pixel(&render(&source, 200, 200, 0.0), 200, 160, 150)[3], notes.len()), (255, 1), "drawn whole: a stroke alone is not taken");
+    assert_eq!((pixel(&render(&source, 200, 200, 0.0), 200, 160, 150)[3], notes.len()), (0, 0), "one with a stroke cuts by what it draws");
     assert_eq!(alpha(pair(with(fill(GREEN), "r", json!(2))), 1), (255, 255, 1), "one of several even-odd cuts by the usual rule, said");
     // (Two even-odd squares that overlap, (95, 60) to (105, 60): the overlap is in the matte, as
     // each is filled by its own rule.)

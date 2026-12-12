@@ -11,12 +11,14 @@ name = "zuri"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [features]
-default = ["text", "stream", "model3d"]
+default = ["text", "stream", "model3d", "masks"]
 # A frame as a stream of rows and paints (zuri_instance_record), for a host's GPU compositor:
 # every build but the lite wasm.
 stream = []
 # A Model painted with its texture and posed by its skeleton: every build but the lite wasm.
 model3d = ["zuri-core/model3d"]
+# A Clip by what its source draws: every build but the lite wasm.
+masks = ["zuri-core/masks"]
 text = ["zuri-core/text"]
 # Authoring entry points (JSON <-> .zur, schema). The editor build enables this; players do not.
 json = ["zuri-core/json"]

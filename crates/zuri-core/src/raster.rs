@@ -37,6 +37,10 @@ pub trait Renderer {
     /// Clip to the interior of `cs` (device pixels) by the fill rule `rule` (see
     /// `Raster::push_clip`), or with `invert` to all but it, within the clip that is on.
     fn push_clip(&mut self, cs: &[Contour], rule: u32, invert: bool);
+    /// Clip to `cover` (a byte a pixel, 255 all, of the scissor's box, row by row), or with
+    /// `invert` to the rest, within the clip that is on; `pop_clip` ends it.
+    #[cfg(feature = "masks")]
+    fn push_mask(&mut self, cover: &[u8], invert: bool);
     /// Back to the clip before the last `push_clip`.
     fn pop_clip(&mut self);
     /// Paint the interior of `cs` (see `Raster::fill`).
@@ -74,6 +78,10 @@ impl Renderer for Cpu<'_> {
     }
     fn push_clip(&mut self, cs: &[Contour], rule: u32, invert: bool) {
         self.raster.push_clip(cs, rule, invert);
+    }
+    #[cfg(feature = "masks")]
+    fn push_mask(&mut self, cover: &[u8], invert: bool) {
+        self.raster.push_mask(cover, invert);
     }
     fn pop_clip(&mut self) {
         self.raster.pop_clip();
@@ -309,6 +317,10 @@ impl Renderer for Recorder<'_> {
     fn push_clip(&mut self, cs: &[Contour], rule: u32, invert: bool) {
         self.raster.push_clip(cs, rule, invert);
     }
+    #[cfg(feature = "masks")]
+    fn push_mask(&mut self, cover: &[u8], invert: bool) {
+        self.raster.push_mask(cover, invert);
+    }
     fn pop_clip(&mut self) {
         self.raster.pop_clip();
     }
@@ -413,6 +425,16 @@ impl Mask {
     }
 }
 
+/// A row of a clip's mask: `cover` (none past its end), or with `invert` the rest of it, within
+/// the row of the clip that is on (`under`).
+fn masked(out: &mut [u8], cover: &[u8], under: Option<&[u8]>, invert: bool) {
+    for (x, o) in out.iter_mut().enumerate() {
+        let c = cover.get(x).copied().unwrap_or(0) as u32;
+        let c = if invert { 255 - c } else { c };
+        *o = under.map_or(c, |u| div255(c * u[x] as u32)) as u8;
+    }
+}
+
 /// How many rows a fill covers at a time (see `fill`).
 const BAND: usize = 64;
 /// The width of a row's tiles that coverage marks where an edge crosses (`Raster::touched`).
@@ -471,19 +493,28 @@ impl Raster {
                 let prev = self.clips.last().map(|clip| &clip.0);
                 for y in band..end {
                     let row = (y - y0) as usize * rw;
-                    let under = prev.map(|p| p.row(x0, y));
-                    for x in 0..rw {
-                        let c = self.mask[(y - band) as usize * rw + x] as u32;
-                        let c = if invert { 255 - c } else { c };
-                        m[row + x] = match under {
-                            Some(u) => div255(c * u[x] as u32) as u8,
-                            None => c as u8,
-                        };
-                    }
+                    let cover = &self.mask[(y - band) as usize * rw..][..rw];
+                    masked(&mut m[row..row + rw], cover, prev.map(|p| p.row(x0, y)), invert);
                 }
             }
         }
         self.clips.push((Mask { px: m, x0, y0, w: (x1 - x0).max(0) as usize }, o));
+    }
+
+    /// Intersect the current clip with `cover` (a byte a pixel of the scissor's box), or with
+    /// `invert` with the rest of it.
+    #[cfg(feature = "masks")]
+    pub fn push_mask(&mut self, cover: &[u8], invert: bool) {
+        let mut m = self.spare.pop().unwrap_or_default();
+        let (o, [x0, y0, x1, y1]) = (self.scissor, self.scissor);
+        let rw = (x1 - x0).max(0) as usize;
+        m.resize(rw * (y1 - y0).max(0) as usize, 0);
+        let prev = self.clips.last().map(|clip| &clip.0);
+        for y in y0..y1 {
+            let row = (y - y0) as usize * rw;
+            masked(&mut m[row..row + rw], cover.get(row..row + rw).unwrap_or(&[]), prev.map(|p| p.row(x0, y)), invert);
+        }
+        self.clips.push((Mask { px: m, x0, y0, w: rw }, o));
     }
 
     pub fn pop_clip(&mut self) {

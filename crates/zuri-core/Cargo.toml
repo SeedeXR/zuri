@@ -19,6 +19,9 @@ shaping = ["text", "dep:rustybuzz", "dep:unicode-bidi", "dep:unicode-script"]
 # A Model painted with its texture (`texture`) and posed by its skeleton (`take`, `takeTime`):
 # every build but the lite wasm, whose models show their colors, at rest.
 model3d = []
+# A Clip by what its source draws (`by`: alpha or brightness), drawn offscreen: every build but
+# the lite wasm, whose such Clips clip by their source's outline.
+masks = []
 # Luau scripts (docs/dev/scripting.md): C++, so never in the lite build.
 scripting = ["dep:mlua", "dep:ed25519-compact"]
 # The same scripts, with Luau inside a WebAssembly sandbox (Pulley, wasmtime's interpreter)

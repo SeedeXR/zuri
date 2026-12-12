@@ -47,6 +47,11 @@ fn a_host_draws_through_a_renderer_of_its_own() {
             self.1.push("clip");
             self.0.push_clip(cs, rule, invert);
         }
+        #[cfg(feature = "masks")]
+        fn push_mask(&mut self, cover: &[u8], invert: bool) {
+            self.1.push("mask");
+            self.0.push_mask(cover, invert);
+        }
         fn pop_clip(&mut self) {
             self.1.push("unclip");
             self.0.pop_clip();
@@ -427,6 +432,67 @@ fn a_nested_artboard_plays_more_than_one_thing() {
     let objects = json::compile(&src, &|_| unreachable!()).unwrap();
     let err = File::load(&format::write(&objects, 0).unwrap()).err().unwrap().0;
     assert!(err.contains("artboard 'Child' has no Animation named 'nope'"), "{err}");
+}
+
+#[test]
+#[cfg(feature = "masks")]
+fn a_clip_by_what_its_source_draws() {
+    // A red square of 100 clipped by `matte`, kept at opacity 0: a square of 100 painted with
+    // `paint`, by `by`, inverted or not. (The red's alpha at x 5, 50 and 95, y 50.)
+    let shown = |paint: &str, by: &str, invert: bool| {
+        let mut inst = play(&load(&format!(
+            r##"{{ "type": "Artboard", "width": 100, "height": 100, "children": [
+              {{ "type": "Shape", "name": "matte", "x": 50, "y": 50, "opacity": 0, "children": [ {{ "type": "Rectangle", "width": 100, "height": 100 }}, {paint} ] }},
+              {{ "type": "Node", "children": [
+                {{ "type": "Clip", "source": "matte", "by": "{by}", "invert": {invert} }},
+                {{ "type": "Shape", "x": 50, "y": 50, "children": [ {{ "type": "Rectangle", "width": 100, "height": 100 }}, {{ "type": "Fill", "color": "#ff0000" }} ] }} ] }} ] }}"##
+        )));
+        let at = pixels(&mut inst);
+        [5, 50, 95].map(|x| at(x, 50)[3])
+    };
+    // By brightness: a gradient from black to white across, so the red shows from nothing to whole.
+    let ramp = r##"{ "type": "Fill", "children": [ { "type": "LinearGradient", "x0": -50, "y0": 0, "x1": 50, "y1": 0, "children": [ { "type": "GradientStop", "position": 0, "color": "#000000" }, { "type": "GradientStop", "position": 1, "color": "#ffffff" } ] } ] }"##;
+    let [left, middle, right] = shown(ramp, "brightness", false);
+    assert!(left < 20 && (100..160).contains(&middle) && right > 235, "{left} {middle} {right}");
+    // Inverted, the rest.
+    let [left, _, right] = shown(ramp, "brightness", true);
+    assert!(left > 235 && right < 20, "{left} {right}");
+    // By alpha: a source half transparent shows it at half, whatever its color.
+    let half = shown(r##"{ "type": "Fill", "color": "#00000080" }"##, "alpha", false);
+    assert!(half.iter().all(|a| (125..=130).contains(a)), "{half:?}");
+    // By its outline (as before): all of it, its alpha or not.
+    assert_eq!(shown(r##"{ "type": "Fill", "color": "#00000080" }"##, "outline", false), [255; 3]);
+    // A picture's: its left texels opaque, its right ones clear, so the red shows on the left
+    // only; and the pointer touches what it is clipped to (by all that the source draws).
+    let file = load(
+        r##"{ "type": "ImageAsset", "name": "half", "bytes": "AAAA", "width": 2, "height": 2 },
+        { "type": "Artboard", "width": 100, "height": 100, "children": [
+          { "type": "Node", "name": "picture", "opacity": 0, "children": [ { "type": "Image", "asset": "half", "x": 50, "y": 50, "width": 100, "height": 100 } ] },
+          { "type": "Node", "children": [
+            { "type": "Clip", "source": "picture", "by": "alpha" },
+            { "type": "Shape", "name": "hit", "x": 50, "y": 50, "children": [ { "type": "Rectangle", "width": 100, "height": 100 }, { "type": "Fill", "color": "#ff0000" } ] } ] },
+          { "type": "Event", "name": "tapped" },
+          { "type": "StateMachine", "children": [
+            { "type": "Layer", "children": [ { "type": "State", "kind": "entry" } ] },
+            { "type": "Listener", "target": "hit", "event": "down", "emit": "tapped" } ] } ] }"##,
+    );
+    file.set_image(object(&file, "half"), 2, 2, &[0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 0]).unwrap();
+    let mut inst = play(&file);
+    let at = pixels(&mut inst);
+    assert_eq!((at(20, 50), at(80, 50)), (RED, CLEAR));
+    inst.pointer(zuri_core::Pointer::Down, 20.0, 50.0);
+    inst.pointer(zuri_core::Pointer::Up, 20.0, 50.0);
+    assert_eq!(inst.take_events().len(), 1, "the pointer touches the red where it shows");
+    // (A Clip by drawing whose source holds it clips nothing inside its own drawing: drawn, not
+    // a stack without end.)
+    let own = play(&load(
+        r##"{ "type": "Artboard", "width": 100, "height": 100, "children": [
+          { "type": "Node", "name": "g", "children": [
+            { "type": "Clip", "source": "g", "by": "alpha" },
+            { "type": "Shape", "x": 50, "y": 50, "children": [ { "type": "Rectangle", "width": 100, "height": 100 }, { "type": "Fill", "color": "#ff0000" } ] } ] } ] }"##,
+    ));
+    let mut own = own;
+    assert_eq!(pixels(&mut own)(50, 50), RED);
 }
 
 #[test]

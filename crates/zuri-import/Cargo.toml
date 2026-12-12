@@ -8,7 +8,7 @@ repository.workspace = true
 
 [dependencies]
 # (Scripting, so a scene's scripts are compiled, and checked, as it is built.)
-zuri-core = { workspace = true, features = ["json", "text", "scripting", "model3d"] }
+zuri-core = { workspace = true, features = ["json", "text", "scripting", "model3d", "masks"] }
 serde_json = "1"
 naga = { version = "30", default-features = false, features = ["wgsl-in", "glsl-out", "hlsl-out"] }
 gltf = { version = "1.4", default-features = false, features = ["utils", "names", "extras"] }

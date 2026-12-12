@@ -198,6 +198,19 @@ impl Instance {
         for &c in &ab.nodes[n as usize].children {
             // (One whose `clip` is off clips nothing.)
             if ab.nodes[c as usize].ty == t::CLIP_NODE && self.u(c, p::CLIP) != 0 {
+                // (By what its source draws, its alpha or its brightness: drawn offscreen.)
+                // (One met again inside its own drawing clips nothing there.)
+                #[cfg(feature = "masks")]
+                if let Some(src) = self.node_ref(c, p::SOURCE).filter(|_| self.u(c, p::BY) != 0) {
+                    if !self.masking.contains(&src) {
+                        self.masking.push(src);
+                        let cover = self.drawn(ab, src, view, r.scissor(), self.u(c, p::BY) == 2);
+                        self.masking.pop();
+                        r.push_mask(&cover, self.u(c, p::INVERT) != 0);
+                        clips += 1;
+                    }
+                    continue;
+                }
                 if let Some(src) = self.node_ref(c, p::SOURCE) {
                     let mut cs = Vec::new();
                     let rule = self.rule(c, &view.mul(&self.world[src as usize]));
@@ -225,6 +238,43 @@ impl Instance {
         }
 
         clips
+    }
+
+    /// How much `src` and all in it draw at each pixel of the box `s` (device pixels, from
+    /// `view`), a byte each, row by row: its alpha, or with `bright` its brightness (Rec. 709)
+    /// times that. Drawn offscreen as itself, its own opacity taken as 1.
+    // ponytail: in the order of the tree, with no draw rules and every child of a `solo`;
+    // `painted`'s order if a mask's source has them.
+    #[cfg(feature = "masks")]
+    fn drawn(&mut self, ab: &Artboard, src: u32, view: &Mat, s: [i32; 4], bright: bool) -> Vec<u8> {
+        let (w, h) = ((s[2] - s[0]).max(0) as u32, (s[3] - s[1]).max(0) as u32);
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        let mut raster = crate::raster::Raster::default();
+        if let Some(mut cpu) = crate::raster::Cpu::new(&mut raster, &mut px, w, h) {
+            let moved = Mat { tx: view.tx - s[0] as f32, ty: view.ty - s[1] as f32, ..*view };
+            self.draw_under(ab, src, &mut cpu, &moved, 1.0);
+        }
+        // (Premultiplied: the channels are already times the alpha.)
+        let luma = |p: &[u8]| (0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])).round() as u8;
+        px.chunks(4).map(|p| if bright { luma(p) } else { p[3] }).collect()
+    }
+
+    /// Draws `n` and all in it, at `alpha`, each under its Clips.
+    #[cfg(feature = "masks")]
+    fn draw_under(&mut self, ab: &Artboard, n: u32, r: &mut impl Renderer, view: &Mat, alpha: f32) {
+        let m = view.mul(&self.world[n as usize]);
+        let mut clips = self.clip_to(ab, n, view, r);
+        clips += self.paint_self(ab, n, r, &m, alpha);
+        clips += self.scroll_clip(ab, n, &m, r);
+        for &c in self.children_drawn(ab, n, true).iter() {
+            let a = if schema::is_drawable(ab.nodes[c as usize].ty) { alpha * self.f(c, p::OPACITY).clamp(0.0, 1.0) } else { alpha };
+            if a > 0.0 {
+                self.draw_under(ab, c, r, view, a);
+            }
+        }
+        for _ in 0..clips {
+            r.pop_clip();
+        }
     }
 
     /// A Layout that scrolls shows its children inside its box only: pushes that clip (1),
