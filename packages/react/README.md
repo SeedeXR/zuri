@@ -22,7 +22,8 @@ return <canvas ref={canvasRef} style={{ width: 320, height: 160 }} />;
 ```
 
 The player is created once per `src` / `artboard` / `play` / `fit` / `align` / `background`,
-and `player` is null while another one is loading.
+and `player` is null while another one is loading. `<Zuri>` passes `id`, `role`, `tabIndex`
+(0 for a scene with key Listeners), `title`, `aria-*` and `data-*` to its canvas.
 Client-only: in Next.js put it in a `"use client"` file.
 
 Status: builds against React 19; run in headless Chrome under StrictMode (`node test/browser.mjs`).

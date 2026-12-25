@@ -11,8 +11,11 @@
  *
  * Client-only: a canvas cannot render on the server. In Next.js put it in a "use client" file.
  */
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefCallback } from 'react';
+import { useEffect, useMemo, useRef, useState, type AriaAttributes, type CanvasHTMLAttributes, type CSSProperties, type RefCallback } from 'react';
 import { ZuriPlayer, type PlayerOptions } from '@seedexr/zuri';
+
+/** (`signal` is the hook's own: a load that another overtakes, or an unmount, is given up.) */
+type Options = Omit<PlayerOptions, 'signal'>;
 
 export interface UseZuri {
   /** Give this to the canvas: `<canvas ref={canvasRef} />`. The canvas may appear later. */
@@ -29,7 +32,7 @@ export interface UseZuri {
  * address, bytes by identity: keep the same array between renders); changing `onEvent`
  * or `openUrls` does not recreate it, and is what holds from then on.
  */
-export function useZuri(options: PlayerOptions): UseZuri {
+export function useZuri(options: Options): UseZuri {
   const [canvas, canvasRef] = useState<HTMLCanvasElement | null>(null);
   const [made, setMade] = useState<{ player?: ZuriPlayer; error?: Error; of: object } | null>(null);
   const latest = useRef(options);
@@ -41,20 +44,20 @@ export function useZuri(options: PlayerOptions): UseZuri {
 
   useEffect(() => {
     if (!canvas) return;
-    let cancelled = false;
+    const abort = new AbortController();
     let created: ZuriPlayer | undefined;
-    ZuriPlayer.create(canvas, { ...latest.current, onEvent: (name, event) => latest.current.onEvent?.(name, event), get openUrls() { return latest.current.openUrls; } }).then(
+    ZuriPlayer.create(canvas, { ...latest.current, signal: abort.signal, onEvent: (name, event) => latest.current.onEvent?.(name, event), get openUrls() { return latest.current.openUrls; } }).then(
       (player) => {
-        if (cancelled) return player.destroy();
+        if (abort.signal.aborted) return player.destroy();
         created = player;
         setMade({ player, of });
       },
       (e) => {
-        if (!cancelled) setMade({ error: e instanceof Error ? e : new Error(String(e)), of });
+        if (!abort.signal.aborted) setMade({ error: e instanceof Error ? e : new Error(String(e)), of });
       },
     );
     return () => {
-      cancelled = true;
+      abort.abort();
       created?.destroy();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `of` changes exactly when the canvas or an option the player is made from does
@@ -64,7 +67,11 @@ export function useZuri(options: PlayerOptions): UseZuri {
   return { canvasRef, player: current?.player ?? null, error: current?.error ?? null };
 }
 
-export interface ZuriProps extends PlayerOptions {
+/** What of the canvas's own a `<Zuri>` takes: its place in the Tab order (0 for a scene that listens for keys), its name for a screen reader (`aria-label`). */
+type OfTheCanvas = Pick<CanvasHTMLAttributes<HTMLCanvasElement>, 'id' | 'role' | 'tabIndex' | 'title'> & AriaAttributes;
+const ofTheCanvas = /^(id|role|tabIndex|title|aria-.*|data-.*)$/;
+
+export interface ZuriProps extends Options, OfTheCanvas {
   className?: string;
   style?: CSSProperties;
   /** Called once the file is loaded and playing. */
@@ -83,5 +90,6 @@ export function Zuri({ className, style, onLoad, onError, ...options }: ZuriProp
   useEffect(() => {
     if (error) callbacks.current.onError?.(error);
   }, [error]);
-  return <canvas ref={canvasRef} className={className} style={{ touchAction: 'none', ...style }} />;
+  const own = Object.fromEntries(Object.entries(options).filter(([name]) => ofTheCanvas.test(name)));
+  return <canvas {...own} ref={canvasRef} className={className} style={{ touchAction: 'none', ...style }} />;
 }

@@ -56,6 +56,8 @@ function App() {
           fit={fit}
           maxPixelRatio={1}
           autoplay={false}
+          tabIndex={0}
+          aria-label="A button"
           style={{ display: 'block', width: 320, height: 160 }}
           onLoad={(player) => loads.push(player)}
           onEvent={(name) => heard.push(`${label}:${name}`)}
@@ -96,7 +98,7 @@ try {
   await frames(loads[0], 3);
   for (let i = 0; i < 20; i++) await step();
   const canvas = loads[0].canvas;
-  out.mounted = { loads: loads.length, players: players(), size: [canvas.width, canvas.height], idle: pixel(canvas, 100, 80) };
+  out.mounted = { loads: loads.length, players: players(), size: [canvas.width, canvas.height], own: [canvas.tabIndex, canvas.ariaLabel], idle: pixel(canvas, 100, 80) };
   click(canvas);
   await frames(loads[0], 4);
   // A re-render with a new onEvent keeps the player and uses the new callback. (The
@@ -118,12 +120,12 @@ try {
   const late = document.querySelector<HTMLCanvasElement>('#late')!;
   out.hook = { drawn: pixel(late, 200, 150)[3], error: hook.error, players: players() };
   // Another file for the hook, and another before the first has loaded: the old player
-  // goes, the one that was overtaken is destroyed when it arrives, and no effect is
+  // goes, the one that was overtaken is never made, and no effect is
   // handed a player that is gone.
   // (Committed one after the other, with no time between them for a file to arrive.)
   flushSync(() => set.hookSrc('/button.zur'));
   flushSync(() => set.hookSrc('/text.zur'));
-  await until(() => made.length >= 4 && hook.player !== null, 'the hook reloading');
+  await until(() => made.length >= 3 && hook.player !== null, 'the hook reloading');
   for (let i = 0; i < 20; i++) await step();
   out.hookReloaded = { players: players(), current: hook.player === made.filter((player) => !dead.has(player) && player.canvas === late).at(-1), handedDead };
 
@@ -144,7 +146,7 @@ try {
   const opened: unknown[][] = [];
   window.open = (...args) => (opened.push(args), null);
   set.hookSrc('/link.zur');
-  await until(() => made.length >= 6 && hook.player !== null && !dead.has(hook.player), 'the hook loading the link');
+  await until(() => made.length >= 5 && hook.player !== null && !dead.has(hook.player), 'the hook loading the link');
   const linked = hook.player!;
   await frames(linked, 3);
   click(linked.canvas, 100, 150);

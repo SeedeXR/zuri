@@ -11,13 +11,18 @@
  */
 import { type Alignment, type Fit, ZuriPlayer } from './index.js';
 
-export class ZuriPlayerElement extends HTMLElement {
+// (On a server there are no elements: there the module only has to load.)
+const Base = globalThis.HTMLElement ?? (class {} as typeof HTMLElement);
+
+export class ZuriPlayerElement extends Base {
   static observedAttributes = ['src', 'artboard', 'play', 'fit', 'align', 'background', 'open-urls'];
   player?: ZuriPlayer;
   private canvas = document.createElement('canvas');
   /** Who draws, from the first load on: a canvas keeps the kind of drawing it began with. */
   private renderer?: 'cpu' | 'webgl2';
-  private generation = 0;
+  /** The load under way or done, and its end. */
+  private loading?: AbortController;
+  private asked = false;
 
   constructor() {
     super();
@@ -27,26 +32,41 @@ export class ZuriPlayerElement extends HTMLElement {
   }
 
   connectedCallback(): void {
-    void this.load();
+    this.ask();
   }
   disconnectedCallback(): void {
-    this.generation++;
-    this.player?.destroy();
-    this.player = undefined;
+    this.unload();
   }
   attributeChangedCallback(): void {
-    if (this.isConnected) void this.load();
+    this.ask();
+  }
+
+  /** Load once for all the attributes set together (each is told of by itself). */
+  private ask(): void {
+    if (this.asked) return;
+    this.asked = true;
+    queueMicrotask(() => {
+      this.asked = false;
+      if (this.isConnected) void this.load();
+    });
+  }
+
+  private unload(): void {
+    this.loading?.abort();
+    this.player?.destroy();
+    this.player = undefined;
   }
 
   private async load(): Promise<void> {
     const src = this.getAttribute('src');
-    const generation = ++this.generation;
-    this.player?.destroy();
-    this.player = undefined;
+    this.unload();
     if (!src) return;
+    // (Aborted when an attribute changes, or the element leaves the page, while this is loading.)
+    const { signal } = (this.loading = new AbortController());
     try {
       const player = await ZuriPlayer.create(this.canvas, {
         src,
+        signal,
         artboard: this.getAttribute('artboard') ?? undefined,
         play: this.getAttribute('play') ?? undefined,
         fit: (this.getAttribute('fit') as Fit | null) ?? undefined,
@@ -57,17 +77,17 @@ export class ZuriPlayerElement extends HTMLElement {
         // (`detail` is the name, as it was; the whole report, with where it came from, is beside it.)
         onEvent: (name, report) => this.dispatchEvent(Object.assign(new CustomEvent('zuri-event', { detail: name, bubbles: true }), { report })),
       });
-      // An attribute changed (or the element left the page) while this was loading.
-      if (generation !== this.generation) return player.destroy();
+      if (signal.aborted) return player.destroy();
       this.player = player;
       this.dispatchEvent(new Event('load'));
     } catch (error) {
+      if (signal.aborted) return;
       this.dispatchEvent(new CustomEvent('error', { detail: error }));
     }
   }
 }
 
-if (!customElements.get('zuri-player')) customElements.define('zuri-player', ZuriPlayerElement);
+if (globalThis.customElements && !customElements.get('zuri-player')) customElements.define('zuri-player', ZuriPlayerElement);
 
 declare global {
   interface HTMLElementTagNameMap {

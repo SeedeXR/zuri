@@ -61,7 +61,23 @@ check(same(r.soundBeforeTouch, [1, 0]), 'before anyone has touched the page an e
 check(same(r.sounds.heard, ['tapped', 'tapped', 'tapped', 'tapped']), 'each tap reports the event');
 check(same(r.ownSound, [[5000, 0.5]]) && same(r.ownStopped, [1, 1, 1]), '`Sounds` on its own plays a sound asked for while it is decoding (and none for an unknown id), and `stop` cuts it off once');
 check(same(r.sounds.started, [[60, 0.8], [60, 0.8]]), 'the player plays the event\'s sound at its volume, once per tap (nothing held over), and not while muted');
-check(same(r.typist, ['textarea', true]), `a press on a TextInput gives the page's focus to a text box: ${JSON.stringify(r.typist)}`);
+check(same(r.typist, ['textarea', true, null, 'true']), `a press on a TextInput gives the page's focus to a text box, which a screen reader finds only then: ${JSON.stringify(r.typist)}`);
+check(same(r.pausedInEvent, [1, false, 0]), `pause() called from onEvent ends the frame loop (${JSON.stringify(r.pausedInEvent)}: ticks before, playing, ticks after)`);
+check(same(r.pausedResize, [0x4f, 0x7c, 0xff, 255]), `a paused player resized draws its picture again (${r.pausedResize})`);
+check(same(r.overtaken, ['AbortError', 'AbortError', [0x4f, 0x7c, 0xff, 255]]), `a load given up rejects, and draws nothing on the canvas (${JSON.stringify(r.overtaken)})`);
+check(r.oneContext === true, 'the shaders of all players the CPU draws share one WebGL context');
+check(
+  same(r.sharedShader, [[255, 255, 255, 255, 255, 255, 255, 255], [255, 255, 255, 255, 0, 0, 0, 0], true]),
+  `there, what a shader discards is clear, not what another drew; and a context refused once is asked for again (${JSON.stringify(r.sharedShader)})`,
+);
+check(
+  !same(r.pausedShader[0], [0x5b, 0x3d, 0xf5, 255]) && !same(r.pausedShader[1], r.pausedShader[0]) && !same(r.pausedShader[2], r.pausedShader[1]),
+  `a paused player shows its shader at once, and one whose context was lost goes on (${JSON.stringify(r.pausedShader)})`,
+);
+check(same(r.letGo, [true, false, true, false]), `a key let go of with Shift or Ctrl down is let go of in the scene (${r.letGo})`);
+check(same(r.bare, [600, 300, 300, 1]), `a canvas with no CSS size stays the size it was on a dense screen, and it is said once (${r.bare})`);
+check(r.refused[0].includes('nowhere') && r.refused[1].includes('is not a color') && r.refused[2] === 1, `a player that cannot be made says why and frees its file (${JSON.stringify(r.refused)})`);
+check(same(r.elementLoads, [1, ['load', 'load']]), `<zuri-player> loads once for its attributes, and says nothing of a load it gave up (${JSON.stringify(r.elementLoads)})`);
 check(same(r.atCaret, [true, true]), `the text box is at the caret, and follows it: ${JSON.stringify(r.atCaret)}`);
 check(r.typed === 'hé日', `what is typed in it (and composed) is the field's: ${JSON.stringify(r.typed)}`);
 check(same(r.tabbed, ['send', true]), `Tab from the field moves the scene's focus on, and it stays: ${JSON.stringify(r.tabbed)}`);

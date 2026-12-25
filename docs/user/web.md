@@ -58,6 +58,7 @@ moved; `inst.canScroll` says whether it is worth listening.
 | `sandbox` | Where `luau-guest.wasm` is, for a file with scripts, where it is not beside the module (a bundler's or a CDN's address: "Scripts") |
 | `onEvent` | Called with each emitted event's name and its report (`{ name, from, sound, volume, url, target }`). `from` is which nested artboard reported it, as a path the setters take: `rows/2` is the third copy of the list `rows`, `''` the artboard's own. A row that was clicked is answered with `instance.setString(event.from + '/title', ...)` (a path may begin with `/`, so the same line serves the artboard's own events) |
 | `openUrls` | Open the address of an event that has a `url` (`http` and `https` only), where its `urlTarget` says. Default `false`. Set it for files you trust: an event can be reported without a click. On `<zuri-player>` it is the attribute `open-urls` |
+| `signal` | An `AbortSignal`: aborted while the file loads, `create` rejects and nothing is drawn on the canvas (once there is a player, `destroy()` it) |
 
 Methods: `play()`, `pause()`, `resize()`, `destroy()`; fields: `instance`, `file`, `playing`,
 `muted`.
@@ -117,7 +118,11 @@ useEffect(() => player?.instance.setColor('accent', color), [player, color]);
 return <canvas ref={canvasRef} style={{ width: 320, height: 160 }} />;
 ```
 
+`<Zuri>` gives its canvas what is a canvas's own to say: `id`, `role`, `tabIndex` (0 for a scene
+with key Listeners), `title`, `aria-*` and `data-*`.
+
 Client-only (a canvas cannot render on the server): in Next.js use a `"use client"` file.
+(`@seedexr/zuri/element` may be imported on a server: there it only loads.)
 Status: built against React 19 and run in headless Chrome under StrictMode (`packages/react/test/browser.mjs`).
 
 ## Low-level API
@@ -274,7 +279,8 @@ each one asked for into a texture (`textures`, by paint) and tells the instance
 id (`images[i].shader`), and `draw(stream, background, host.textures)` paints it from its
 texture (a CPU frame paints its own color). `update` gives `true` when a paint's texture is made
 anew (its first, or at another size): the stream recorded before has it in its color or at its
-old size, so record again before `draw`.
+old size, so record again before `draw`. (Hosts without a compositor's context share one between
+them: a browser keeps only so many.)
 
 3D Models are drawn by the GPU there too: the runtime places and lights their triangles (as for
 the CPU), and `ModelHost` draws them with a depth buffer into textures the compositor lays down

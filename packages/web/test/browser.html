@@ -21,7 +21,7 @@
 <zuri-player src="../../../examples/dist/hello.zur" style="width: 400px; height: 300px"></zuri-player>
 <pre id="result"></pre>
 <script type="module">
-  import { Sounds, ZuriPlayer, wheelPixels, loadRuntime, StreamCompositor, ShaderHost } from '../dist/index.js';
+  import { Sounds, ZuriPlayer, ZuriFile, wheelPixels, loadRuntime, StreamCompositor, ShaderHost } from '../dist/index.js';
   import '../dist/element.js';
 
   const dist = '../../../examples/dist/';
@@ -349,7 +349,7 @@
       touch('pointerup', 100, 40);
       await frames(2);
       const box = field.canvas.nextElementSibling;
-      out.typist = [box?.localName, document.activeElement === box];
+      out.typist = [box?.localName, document.activeElement === box, box.ariaHidden];
       const left = () => parseFloat(box.style.left) - r.left;
       const before = left();
       const input = (data, inputType, isComposing = false) => box.dispatchEvent(new InputEvent('input', { data, inputType, isComposing, bubbles: true }));
@@ -387,6 +387,7 @@
       field.instance.focus('field');
       await frames(2);
       out.kept = [document.activeElement === other, field.instance.typing()];
+      out.typist.push(box.ariaHidden);
       // (Nor later, the page's field let go of: the scene's was let go then.)
       other.blur();
       await new Promise((done) => setTimeout(done, 700));
@@ -640,6 +641,138 @@
       out.gpuModel = [inst.modelRequests().length, apart, most, w * h];
       player.destroy();
       canvas.remove();
+    }
+
+    // What a page does to a player at an awkward time.
+    reach('a player paused, resized, overtaken, its context lost');
+    {
+      const made = (css) => {
+        const canvas = document.body.appendChild(document.createElement('canvas'));
+        canvas.style.cssText = css;
+        return canvas;
+      };
+      const options = { maxPixelRatio: 1, autoplay: false };
+      // `pause` from `onEvent` ends the loop (the frames it asks for are called from here).
+      const [ask, cancel] = [window.requestAnimationFrame, window.cancelAnimationFrame];
+      let asked = new Map();
+      let next = 0;
+      window.requestAnimationFrame = (f) => (asked.set(++next, f), next);
+      window.cancelAnimationFrame = (id) => asked.delete(id);
+      const looping = await ZuriPlayer.create(made('width: 320px; height: 160px'), { ...options, src: `${dist}button.zur`, autoplay: true, onEvent: () => looping.pause() });
+      const turn = () => {
+        const now = asked;
+        asked = new Map();
+        for (const f of now.values()) f(performance.now());
+      };
+      let ticks = 0;
+      const tick = looping.tick;
+      looping.tick = (seconds) => (ticks++, tick.call(looping, seconds));
+      turn();
+      const before = ticks;
+      const r = looping.canvas.getBoundingClientRect();
+      for (const type of ['pointermove', 'pointerdown', 'pointerup']) looping.canvas.dispatchEvent(new PointerEvent(type, { clientX: r.left + 160, clientY: r.top + 80, bubbles: true }));
+      while (looping.playing && ticks < 50) turn();
+      ticks = 0;
+      for (let i = 0; i < 4; i++) turn();
+      out.pausedInEvent = [before, looping.playing, ticks];
+      [window.requestAnimationFrame, window.cancelAnimationFrame] = [ask, cancel];
+      looping.tick = tick;
+      for (const f of asked.values()) ask(f); // (The other players' own.)
+      // Resized while paused, it draws again (a canvas is blank once its size is set).
+      looping.canvas.style.width = '400px';
+      await settle('the canvas to be resized', () => looping.canvas.width === 400);
+      out.pausedResize = pixel(looping.canvas, 120, 80);
+      // A load given up draws nothing over what is there, and says why.
+      const stop = new AbortController();
+      // (Given up as it is fetched, or, its bytes here, as it is made.)
+      const hello = await (await fetch(`${dist}hello.zur`)).arrayBuffer();
+      const overtaken = [`${dist}hello.zur`, hello].map((src) => ZuriPlayer.create(looping.canvas, { ...options, src, signal: stop.signal }).then(() => 'made', (e) => e.name));
+      stop.abort();
+      out.overtaken = [...(await Promise.all(overtaken)), pixel(looping.canvas, 120, 80)];
+      looping.destroy();
+      looping.canvas.remove();
+
+      // A shader is in the one frame a paused player draws; and its context lost, in the next.
+      const shader = await ZuriPlayer.create(made('width: 400px; height: 240px'), { ...options, src: `${dist}shader.zur` });
+      const fresh = pixel(shader.canvas, 80, 120);
+      const { gl } = ShaderHost.shared;
+      out.oneContext = new ShaderHost(shader.file).gl === gl;
+      gl.getExtension('WEBGL_lose_context').loseContext();
+      await settle('the context to be lost', () => gl.isContextLost());
+      shader.tick(0.7);
+      const later = pixel(shader.canvas, 80, 120);
+      shader.tick(0.7);
+      out.pausedShader = [fresh, later, pixel(shader.canvas, 80, 120)];
+      shader.destroy();
+      shader.canvas.remove();
+
+      // What a shader discards is clear, whoever drew in the shared context before it.
+      const drawn = [];
+      for (const main of ['color = vec4(1.0);', 'if (gl_FragCoord.x > 1.0) discard; color = vec4(1.0);']) {
+        const host = new ShaderHost({ shaderSource: () => `#version 300 es\nprecision highp float; out vec4 color; void main() { ${main} }` });
+        host.update({ shaderRequests: () => [{ asset: 0, paint: 0, width: 2, height: 1, time: 0, params: [0, 0, 0, 0] }], setShaderTexture: (...given) => drawn.push([...given[3]]) });
+        host.dispose();
+      }
+      // A context the browser refused once is asked for again.
+      ShaderHost.shared = { canvas: ShaderHost.shared.canvas, gl: null };
+      out.sharedShader = [...drawn, !!new ShaderHost(shader.file).gl];
+
+      // A key let go of with Shift or Ctrl down is let go of in the scene.
+      const run = editor.compile(`{ "zuri": 1, "children": [ { "type": "Artboard", "width": 10, "height": 10, "children": [
+        { "type": "ViewModel", "children": [ { "type": "Property", "name": "run", "valueType": "bool" } ] },
+        { "type": "StateMachine", "children": [ { "type": "Listener", "event": "keyDown", "key": "d", "input": "run", "action": "set", "value": 1 }, { "type": "Listener", "event": "keyUp", "key": "d", "input": "run", "action": "set", "value": 0 } ] } ] } ] }`);
+      const runner = await ZuriPlayer.create(made('width: 10px; height: 10px'), { ...options, src: run });
+      const key = (type, init) => {
+        runner.canvas.dispatchEvent(new KeyboardEvent(type, { key: 'd', code: 'KeyD', bubbles: true, cancelable: true, ...init }));
+        runner.tick(0);
+        return runner.instance.getBoolean('run');
+      };
+      out.letGo = [key('keydown'), key('keyup', { key: 'D', shiftKey: true }), key('keydown'), key('keyup', { ctrlKey: true })];
+      runner.destroy();
+      runner.canvas.remove();
+
+      // A canvas with no size in CSS, on a dense screen, keeps the size it has on the page.
+      Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });
+      const [warn, warned] = [console.warn, []];
+      console.warn = (text) => warned.push(text);
+      const bare = await ZuriPlayer.create(made(''), { src: `${dist}button.zur`, autoplay: false });
+      for (let i = 0; i < 5; i++) await fetch('/wait');
+      out.bare = [bare.canvas.width, bare.canvas.height, bare.canvas.getBoundingClientRect().width, warned.length];
+      console.warn = warn;
+      Object.defineProperty(window, 'devicePixelRatio', ratio ?? { value: 1, configurable: true });
+      bare.destroy();
+      bare.canvas.remove();
+
+      // What cannot be played is said, and its file let go of.
+      const free = ZuriFile.prototype.free;
+      let freed = 0;
+      ZuriFile.prototype.free = function () {
+        freed++;
+        free.call(this);
+      };
+      const refused = (more) => ZuriPlayer.create(made(''), { ...options, src: `${dist}button.zur`, ...more }).then(() => 'made', (e) => e.message);
+      out.refused = [await refused({ artboard: 'nowhere' }), await refused({ background: 'white', autoplay: true }), freed];
+      ZuriFile.prototype.free = free;
+
+      // <zuri-player> loads once for all its attributes; of a load another took the place of, nothing is heard.
+      const fetched = [];
+      const { fetch: get } = window;
+      window.fetch = (url, ...rest) => (fetched.push(String(url)), get(url, ...rest));
+      const box = document.body.appendChild(document.createElement('div'));
+      box.innerHTML = `<zuri-player src="${dist}button.zur" fit="cover" background="#000000"></zuri-player>`;
+      const tag = box.firstChild;
+      const told = [];
+      for (const type of ['load', 'error']) tag.addEventListener(type, () => told.push(type));
+      await new Promise((done) => tag.addEventListener('load', done, { once: true }));
+      const once = fetched.filter((url) => url.endsWith('.zur')).length;
+      tag.setAttribute('src', '/nope.zur');
+      await Promise.resolve();
+      tag.setAttribute('src', `${dist}hello.zur`);
+      await new Promise((done) => tag.addEventListener('load', done, { once: true }));
+      for (let i = 0; i < 3; i++) await get('/wait');
+      window.fetch = get;
+      out.elementLoads = [once, told];
+      box.remove();
     }
 
     // destroy() releases cleanly and stops the loop.

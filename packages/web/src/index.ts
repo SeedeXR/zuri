@@ -1103,6 +1103,9 @@ export class Instance {
  * The GLSL comes from the file (`zuri build` translates each shader's WGSL).
  */
 export class ShaderHost {
+  /** The context the hosts without a compositor's share: a browser keeps few (16 in Chrome), and takes the oldest away. */
+  // ponytail: kept once made, as large as the largest paint; let it go with its last host if a page minds.
+  private static shared?: { canvas: OffscreenCanvas | HTMLCanvasElement; gl: WebGL2RenderingContext | null };
   private canvas?: OffscreenCanvas | HTMLCanvasElement;
   private gl: WebGL2RenderingContext | null;
   private programs = new Map<number, WebGLProgram | null>();
@@ -1119,8 +1122,17 @@ export class ShaderHost {
       this.gl = gl;
       return;
     }
-    this.canvas = typeof OffscreenCanvas === 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(1, 1);
-    this.gl = this.canvas.getContext('webgl2', { premultipliedAlpha: false, alpha: true, antialias: false }) as WebGL2RenderingContext | null;
+    // (One the browser refused is asked for again.)
+    if (!ShaderHost.shared?.gl || ShaderHost.shared.gl.isContextLost()) {
+      const canvas = typeof OffscreenCanvas === 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(1, 1);
+      ShaderHost.shared = { canvas, gl: canvas.getContext('webgl2', { premultipliedAlpha: false, alpha: true, antialias: false }) as WebGL2RenderingContext | null };
+    }
+    ({ canvas: this.canvas, gl: this.gl } = ShaderHost.shared);
+  }
+
+  /** Whether the context is gone, and with it all that was made in it: a new host draws again. */
+  get lost(): boolean {
+    return !!this.gl?.isContextLost();
   }
 
   private program(asset: number): WebGLProgram | null {
@@ -1187,10 +1199,13 @@ export class ShaderHost {
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
         gl.enable(gl.BLEND);
         gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ZERO, gl.ONE, gl.ZERO);
-      } else if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width;
-        canvas.height = height;
+      } else if (canvas.width < width || canvas.height < height) {
+        canvas.width = Math.max(canvas.width, width);
+        canvas.height = Math.max(canvas.height, height);
       }
+      // (What the shader discards is clear, not what was drawn here before.)
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
       gl.viewport(0, 0, width, height);
       gl.useProgram(program);
       // struct Zuri { resolution: vec2f, time: f32, _pad: f32, params: vec4f } in std140.
@@ -1224,8 +1239,6 @@ export class ShaderHost {
     gl.deleteBuffer(this.uniforms);
     this.textures.clear();
     this.programs.clear();
-    // (A context of its own, not a compositor's, is let go with it: a page holds few.)
-    if (this.canvas) (gl.getExtension('WEBGL_lose_context') as { loseContext(): void } | null)?.loseContext();
   }
 }
 
@@ -1305,6 +1318,8 @@ export interface PlayerOptions {
    * says otherwise). Only `http:` and `https:` addresses. Default false.
    */
   openUrls?: boolean;
+  /** Give up loading: `create` rejects with the signal's reason, and draws nothing on the canvas. (Once there is a player, `destroy` it.) */
+  signal?: AbortSignal;
 }
 
 // Sound goes out through one AudioContext for the page, shared by every player and
@@ -1511,18 +1526,31 @@ export class ZuriPlayer {
 
   static async create(canvas: HTMLCanvasElement, options: PlayerOptions): Promise<ZuriPlayer> {
     const runtime = loadRuntime(options.wasm, options.sandbox);
-    const { src } = options;
+    const { src, signal } = options;
+    // (Said now, not at the first frame drawn.)
+    if (options.background !== undefined) parseColor(options.background);
     const bytes = typeof src === 'string' || src instanceof URL
-      ? fetch(src).then((r) => {
+      ? fetch(src, { signal }).then((r) => {
           if (!r.ok) throw new Error(`Zuri: could not fetch ${r.url} (${r.status})`);
           return r.arrayBuffer();
         })
       : src;
-    const file = await (await runtime).open(await bytes);
-    await file.decodeImages();
-    const instance = file.instantiate(options.artboard);
-    instance.play(options.play);
-    const player = new ZuriPlayer(canvas, file, instance, options);
+    // (Together: one that fails while the other is awaited would be an unhandled rejection.)
+    const [ready, data] = await Promise.all([runtime, bytes]);
+    const file = await ready.open(data);
+    let player: ZuriPlayer;
+    let instance: Instance | undefined;
+    try {
+      await file.decodeImages();
+      signal?.throwIfAborted();
+      instance = file.instantiate(options.artboard);
+      instance.play(options.play);
+      player = new ZuriPlayer(canvas, file, instance, options);
+    } catch (error) {
+      instance?.free();
+      file.free();
+      throw error;
+    }
     player.attach();
     if (options.autoplay !== false) player.play();
     else player.tick(0);
@@ -1591,7 +1619,8 @@ export class ZuriPlayer {
     // The keys the scene reacted to and that are still down. Those are the scene's: they
     // do not also scroll the page. Tab moves the focus on (the scene's first, see below),
     // and keys held with Ctrl / Cmd / Alt stay the browser's shortcuts.
-    const held = new Set<string>();
+    // (By the key on the keyboard: let go of with Shift down, `d` is released as `D`.)
+    const held = new Map<string, string>();
     // (The system's key: Cmd on Apple's, Ctrl elsewhere.)
     const system = /Mac|iPhone|iPad/.test(navigator.platform) ? 8 : 2;
     // A TextInput that has the scene's focus has the page's in a hidden text box over the canvas,
@@ -1604,6 +1633,9 @@ export class ZuriPlayer {
     // (Of 16px: Safari on a phone zooms the page to a field of a smaller font as it is focused.)
     Object.assign(typist.style, { position: 'fixed', width: '1px', height: '1px', opacity: '0', fontSize: '16px', pointerEvents: 'none' });
     typist.tabIndex = -1; // (not Tab's: the scene's focus is)
+    // (Nor a screen reader's, but while a TextInput has the focus.)
+    typist.ariaHidden = 'true';
+    typist.addEventListener('blur', () => (typist.ariaHidden = 'true'));
     canvas.after(typist);
     // (A tap on a phone ends in a mouse press, which would take the page's focus from the box and
     // close the keyboard.)
@@ -1645,6 +1677,7 @@ export class ZuriPlayer {
       const [on, here] = [instance.typing(), typist.matches(':focus')];
       if (on && !here && into) {
         place();
+        typist.ariaHidden = null;
         typist.focus({ preventScroll: true });
       } else if (!on && here) {
         // (Back to the element, where it can have the page's focus: from one without `tabindex`,
@@ -1688,6 +1721,7 @@ export class ZuriPlayer {
     );
     const keys = (e: Event) => {
       const { key, type, repeat, ctrlKey, metaKey, altKey, shiftKey } = e as KeyboardEvent;
+      const code = (e as KeyboardEvent).code || key;
       // (What an input method is composing is its own, until the composition ends. Inside
       // <zuri-player> the box is in the element: the element's own hears its keys after it.)
       if ((e as KeyboardEvent).isComposing || key === 'Process') return;
@@ -1701,17 +1735,23 @@ export class ZuriPlayer {
       if (type === 'keydown' && instance.typing()) {
         const letter = [...key].length === 1 && ((!ctrlKey && !metaKey) || (e as KeyboardEvent).getModifierState('AltGraph'));
         if (letter ? instance.typeText(key) : instance.editKey(key, (shiftKey ? 1 : 0) | (ctrlKey ? 2 : 0) | (altKey ? 4 : 0) | (metaKey ? 8 : 0), system)) {
-          if (letter && !repeat && instance.key(key, true)) held.add(key);
+          if (letter && !repeat && instance.key(key, true)) held.set(code, key);
           e.preventDefault();
           return;
         }
       }
+      // A key the scene has down is let go of as it went down, whatever is held with it by now.
+      const down = held.get(code);
+      if (type === 'keyup' && down !== undefined) {
+        held.delete(code);
+        instance.key(down, false);
+        return sync();
+      }
       if (ctrlKey || metaKey || altKey) return;
-      if (type === 'keyup') held.delete(key);
       // A key that is held down repeats; the scene hears it once. (No redraw to ask for:
       // a key the scene reacts to makes its next advance report a change.)
-      if (!repeat && instance.key(key, type === 'keydown') && type === 'keydown') held.add(key);
-      if (held.has(key) && key !== 'Tab') e.preventDefault();
+      if (!repeat && instance.key(key, type === 'keydown') && type === 'keydown') held.set(code, key);
+      if (held.has(code) && key !== 'Tab') e.preventDefault();
       // Tab moves the scene's focus while it has somewhere to go (objects with a Focus); past
       // the last (or with Shift the first) it leaves the scene, and the page's focus moves on.
       if (key === 'Tab' && type === 'keydown' && instance.focusNext(shiftKey)) e.preventDefault();
@@ -1740,7 +1780,7 @@ export class ZuriPlayer {
     // does when the window has only gone to the back.)
     // (From the element to its text box and back the focus is still the scene's.)
     const release = (e: Event) => {
-      for (const key of held) instance.key(key, false);
+      for (const key of held.values()) instance.key(key, false);
       held.clear();
       const to = (e as FocusEvent).relatedTarget;
       if (document.hasFocus() && to !== typist && to !== focused && !leaving) instance.focus(null);
@@ -1758,7 +1798,11 @@ export class ZuriPlayer {
     };
     focused.addEventListener('focus', enter, { signal });
 
-    const resize = new ResizeObserver(() => this.resize());
+    // (A canvas is blank once its size is set: a player that is paused draws its frame again.)
+    const resize = new ResizeObserver(() => {
+      this.resize();
+      if (!this.running) this.tick(0);
+    });
     resize.observe(canvas);
     // Off-screen players stop ticking entirely.
     const seen = new IntersectionObserver(([entry]) => (this.visible = entry.isIntersecting));
@@ -1777,8 +1821,16 @@ export class ZuriPlayer {
     const width = Math.max(1, Math.round(rect.width * k));
     const height = Math.max(1, Math.round(rect.height * k));
     if (this.canvas.width !== width || this.canvas.height !== height) {
+      const css = getComputedStyle(this.canvas);
+      const size = [css.width, css.height];
       this.canvas.width = width;
       this.canvas.height = height;
+      // A canvas with no size in CSS is as large on the page as its pixels: on a dense screen each
+      // resize would ask for the next, larger. It keeps the size it had.
+      if (Math.abs(this.canvas.getBoundingClientRect().width - rect.width) > 1 + rect.width / 100) {
+        [this.canvas.style.width, this.canvas.style.height] = size;
+        console.warn('Zuri: the canvas has no size in CSS; it is kept as large as it was');
+      }
     }
     this.stale = true;
   }
@@ -1815,15 +1867,21 @@ export class ZuriPlayer {
         console.warn('Zuri: a frame could not be drawn with WebGL2 (its context lost, or the canvas past what the GPU holds)');
       }
     } else {
-      const pixels = instance.render(width, height, { ...view, background: options.background });
-      this.ctx?.putImageData(new ImageData(pixels as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
+      const paint = () => {
+        const pixels = instance.render(width, height, { ...view, background: options.background });
+        this.ctx?.putImageData(new ImageData(pixels as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
+      };
+      paint();
+      if (instance.shaderRequests().length) {
+        if (this.shaders?.lost) this.shaders = undefined;
+        this.shaders ??= new ShaderHost(this.file);
+        this.shaders.update(instance);
+        // (What a shader draws is in the next frame: with no loop to draw one, in this one.)
+        if (!this.running) paint();
+      }
     }
     // (The hidden text box follows the caret as it is drawn.)
     this.atCaret?.();
-    if (!this.gpu && instance.shaderRequests().length) {
-      this.shaders ??= new ShaderHost(this.file);
-      this.shaders.update(instance);
-    }
     // Always drain, so events do not pile up in the runtime when nobody listens.
     for (const event of instance.reports()) {
       if (event.sound !== null) {
@@ -1895,8 +1953,9 @@ export class ZuriPlayer {
       // Clamp so a background tab does not resume with one enormous step.
       const seconds = this.last ? Math.min((now - this.last) / 1000, 0.1) : 0;
       this.last = now;
-      if (this.visible) this.tick(seconds);
+      // (Asked for first: what `onEvent` does in a tick, `pause` or `destroy`, takes it back.)
       this.frame = requestAnimationFrame(tick);
+      if (this.visible) this.tick(seconds);
     };
     this.frame = requestAnimationFrame(tick);
   }

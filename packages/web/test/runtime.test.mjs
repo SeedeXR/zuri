@@ -548,3 +548,7 @@ test('a frame recorded as a stream: solid fills laid over in order are what rend
   const lite = await loadRuntime(new URL('../dist/zuri-lite.wasm', import.meta.url));
   assert.throws(() => lite.load(zur).instantiate().record(w, h), /records no stream/);
 });
+
+test('the custom element module loads where there are no elements (a server)', async () => {
+  assert.equal(typeof (await import('../dist/element.js')).ZuriPlayerElement, 'function');
+});
