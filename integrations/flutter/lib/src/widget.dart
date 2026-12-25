@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -116,8 +117,11 @@ class _ZuriWidgetState extends State<ZuriWidget> with SingleTickerProviderStateM
       }
       return Listener(
         onPointerDown: (event) {
-          if (_pressing != null) return;
+          // (A mouse's other buttons are not the scene's.)
+          if (_pressing != null || event.buttons & kPrimaryButton == 0) return;
           _pressing = event.pointer;
+          // (A finger wanders more than a mouse, before it scrolls.)
+          widget.instance.setDragThreshold((event.kind == ui.PointerDeviceKind.mouse ? 4 : 10) * _ratio);
           _pointer(ZuriPointer.down, event.localPosition);
         },
         onPointerMove: (event) {
@@ -127,15 +131,19 @@ class _ZuriWidgetState extends State<ZuriWidget> with SingleTickerProviderStateM
           if (event.pointer != _pressing) return;
           _pressing = null;
           _pointer(ZuriPointer.up, event.localPosition);
-          // (A finger does not hover: gone when it lifts, the scene's hovers left.)
-          if (event.kind != ui.PointerDeviceKind.mouse) _pointer(ZuriPointer.exit, event.localPosition);
+          // (A finger does not hover: gone when it lifts, the scene's hovers left; so is a mouse
+          // let go outside.)
+          if (event.kind != ui.PointerDeviceKind.mouse || !_size.contains(event.localPosition)) _pointer(ZuriPointer.exit, event.localPosition);
         },
         onPointerCancel: (event) {
           if (event.pointer == _pressing) _leave(widget.instance);
         },
         onPointerHover: (event) => _pointer(ZuriPointer.move, event.localPosition),
         child: MouseRegion(
-          onExit: (event) => _leave(widget.instance),
+          // (A mouse that is pressed drags on outside, as a finger does.)
+          onExit: (event) {
+            if (_pressing == null) _leave(widget.instance);
+          },
           child: RawImage(image: _image, width: size.width, height: size.height, fit: BoxFit.fill),
         ),
       );

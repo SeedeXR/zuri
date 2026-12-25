@@ -49,20 +49,12 @@ namespace Zuri
         // The importer's shader of each shader asset, in the file's order (ZuriFile.ShaderId): null where none was made.
         [SerializeField, HideInInspector] internal Shader[] shaders = Array.Empty<Shader>();
 
-        [SerializeField, Tooltip("Which of the file's scripts run: none, those from source, or only those signed by a trusted key.")]
-        ZuriScripts scripts = ZuriScripts.Source;
-
-        [SerializeField, Tooltip("Public keys (64 hex digits each, as zuri keygen prints them) whose signed scripts run.")]
-        string[] trustedScriptKeys = Array.Empty<string>();
-
-        [SerializeField, Min(1), Tooltip("How long one call of a script may run, in milliseconds.")]
-        int scriptCallMs = 200;
-
-        [SerializeField, Min(0), Tooltip("How long an instance's scripts may run in all in one frame, in milliseconds; 0 for no such limit.")]
-        int scriptFrameMs;
-
-        [SerializeField, Min(1), Tooltip("How many megabytes all the file's instances' scripts may hold.")]
-        int scriptMemoryMb = 64;
+        // Which of the file's scripts run, and for how long: the importer's settings (ZurImporter).
+        [SerializeField, HideInInspector] internal ZuriScripts scripts = ZuriScripts.Source;
+        [SerializeField, HideInInspector] internal string[] trustedScriptKeys = Array.Empty<string>();
+        [SerializeField, HideInInspector] internal int scriptCallMs = 200;
+        [SerializeField, HideInInspector] internal int scriptFrameMs;
+        [SerializeField, HideInInspector] internal int scriptMemoryMb = 64;
 
         ZuriFile _file;
         byte[] _fileBytes;

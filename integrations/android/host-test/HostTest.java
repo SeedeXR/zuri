@@ -72,6 +72,19 @@ public final class HostTest {
         check(Arrays.equals(pixel(px, 320, 100, 80), new int[] { 0xff, 0x33, 0x66, 0xff }), "the body in the accent");
         check(button.playAnimation("tick") && !button.playAnimation("nothing"), "plays by name");
 
+        // A press that goes 6 pixels up a list: a tap within the 8 it has, a scroll by the 4 past 2.
+        ZuriInstance scroll = instance("scroll");
+        for (float past : new float[] { 0, 4 }) {
+            scroll.advance(0);
+            scroll.pointer(ZuriInstance.POINTER_DOWN, 40, 40);
+            scroll.pointer(ZuriInstance.POINTER_MOVE, 40, 34);
+            scroll.advance(0);
+            scroll.pointer(ZuriInstance.POINTER_UP, 40, 34);
+            check(Float.valueOf(past).equals(scroll.number("scrolled")), "a drag scrolls past its threshold: " + scroll.number("scrolled"));
+            scroll.setDragThreshold(2);
+        }
+        scroll.close();
+
         // A 2 x 2 image, red over blue, handed back decoded (straight): stretched over 64 x 64.
         ZuriInstance image = instance("image");
         int[] ids = image.file.imageIds();

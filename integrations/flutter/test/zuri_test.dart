@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' show kPrimaryButton, kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zuri/zuri.dart';
@@ -111,5 +112,29 @@ void main() {
     await tester.pump(const Duration(milliseconds: 16));
     expect(heard, ['clicked']);
     expect(button.number('clicks'), 1);
+  });
+
+  testWidgets('a finger wanders further than a mouse before it scrolls, a mouse drags on outside', (tester) async {
+    late ZuriInstance list;
+    await tester.runAsync(() async => list = await instance('scroll'));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const ui.Size(80, 120);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(Directionality(textDirection: TextDirection.ltr, child: ZuriWidget(list)));
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 16));
+    Future<double?> drag(ui.PointerDeviceKind kind, double to, {int buttons = kPrimaryButton}) async {
+      final gesture = await tester.startGesture(const Offset(40, 40), kind: kind, buttons: buttons);
+      await gesture.moveTo(Offset(40, to));
+      await tester.pump(const Duration(milliseconds: 16));
+      await gesture.up();
+      await tester.pump(const Duration(milliseconds: 16));
+      return list.number('scrolled');
+    }
+
+    expect(await drag(ui.PointerDeviceKind.touch, 33), 0, reason: '7 of a finger\'s 10');
+    expect(await drag(ui.PointerDeviceKind.mouse, 33, buttons: kSecondaryButton), 0, reason: 'not the primary button');
+    expect(await drag(ui.PointerDeviceKind.mouse, 33), 3, reason: 'past a mouse\'s 4');
+    expect(await drag(ui.PointerDeviceKind.mouse, -10), 49, reason: '46 more, let go outside');
   });
 }

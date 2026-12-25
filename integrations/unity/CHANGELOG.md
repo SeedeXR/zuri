@@ -15,6 +15,11 @@ All notable changes to this package are documented here. The format follows
 - FLAC sounds, decoded at once by Zuri's library (`ZuriFile.TryDecodeFlac`).
 - Sounds in MP3 and Ogg Vorbis, decoded by Unity in the background (`ZuriAsset.PrepareSounds`, which a player calls as it starts in play mode; `ZuriWav.Compressed`). The package now depends on `com.unity.modules.unitywebrequestaudio`.
 
+### Fixed
+
+- The script settings (**Scripts**, **Trusted Script Keys** and the limits) are the importer's, kept in the `.zur.meta`: on the imported asset they could not be changed, and an import would have lost them.
+- `ZuriInstance.SetShaderTexture` refuses a size whose bytes do not fit 32 bits, and `TypeText` no longer keeps every text typed.
+
 ### Changed
 
 - `ZuriPlayer.Texture` is a `Texture` (a `Texture2D` the CPU renders, or a `RenderTexture` the GPU draws), and `ZuriPointerSurface.ShowTexture` takes one: code that took it as a `Texture2D` casts it.

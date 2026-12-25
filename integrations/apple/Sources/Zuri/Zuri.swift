@@ -154,6 +154,11 @@ public final class ZuriInstance {
         zuri_instance_pointer(handle, kind.rawValue, Float(x), Float(y), 0, 0)
     }
 
+    /// How far, in pixels of the last render, a press goes before it scrolls a Layout and is no tap: 8 until set.
+    public func setDragThreshold(_ pixels: Double) {
+        zuri_instance_set_drag_threshold(handle, Float(pixels))
+    }
+
     /// The events fired since the last poll, by name.
     public func pollEvents() -> [String] {
         (0..<zuri_instance_poll_events(handle)).map { index in text { zuri_instance_event_name(handle, index, $0, $1) } }

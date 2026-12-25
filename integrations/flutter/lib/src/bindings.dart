@@ -45,6 +45,7 @@ final setString = library.lookupFunction<Bool Function(Handle, Pointer<Uint8>, S
 final getString = library.lookupFunction<Size Function(Handle, Pointer<Uint8>, Size, Pointer<Uint8>, Size), int Function(Handle, Pointer<Uint8>, int, Pointer<Uint8>, int)>('zuri_instance_get_string');
 final fire = library.lookupFunction<Bool Function(Handle, Pointer<Uint8>, Size), bool Function(Handle, Pointer<Uint8>, int)>('zuri_instance_fire');
 final pointer = library.lookupFunction<Bool Function(Handle, Uint32, Float, Float, Uint32, Uint32), bool Function(Handle, int, double, double, int, int)>('zuri_instance_pointer');
+final setDragThreshold = library.lookupFunction<Void Function(Handle, Float), void Function(Handle, double)>('zuri_instance_set_drag_threshold');
 final pollEvents = library.lookupFunction<Uint32 Function(Handle), int Function(Handle)>('zuri_instance_poll_events');
 final eventName = library.lookupFunction<Size Function(Handle, Uint32, Pointer<Uint8>, Size), int Function(Handle, int, Pointer<Uint8>, int)>('zuri_instance_event_name');
 final render = library.lookupFunction<Bool Function(Handle, Pointer<Uint8>, Uint32, Uint32, Uint32, Uint32, Bool), bool Function(Handle, Pointer<Uint8>, int, int, int, int, bool)>('zuri_instance_render');

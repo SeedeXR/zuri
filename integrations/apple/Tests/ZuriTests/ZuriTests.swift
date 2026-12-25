@@ -80,6 +80,20 @@ final class ZuriTests: XCTestCase {
         XCTAssertEqual(button.pollEvents(), [], "polled once")
     }
 
+    /// A press that goes 6 pixels up a list: a tap within the 8 it has, a scroll by the 4 past 2.
+    func testADragScrollsPastItsThreshold() throws {
+        let list = try instance("scroll")
+        for past: Float in [0, 4] {
+            list.advance(0)
+            list.pointer(.down, x: 40, y: 40)
+            list.pointer(.move, x: 40, y: 34)
+            list.advance(0)
+            list.pointer(.up, x: 40, y: 34)
+            XCTAssertEqual(list.number("scrolled"), past)
+            list.setDragThreshold(2)
+        }
+    }
+
     func testAPropertySetChangesThePicture() throws {
         let button = try instance("button")
         XCTAssertTrue(button.set("accent", color: 0xffff3366))

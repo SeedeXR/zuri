@@ -45,6 +45,11 @@ void SZuriWidget::Tick(const FGeometry& AllottedGeometry, const double InCurrent
 	}
 
 	Instance->Advance(InDeltaTime);
+	// (What hears an event may have taken the instance away.)
+	if (!Instance)
+	{
+		return;
+	}
 	const FVector2f PixelSize = FVector2f(AllottedGeometry.GetLocalSize()) * AllottedGeometry.Scale;
 	if (Instance->Render(FMath::RoundToInt32(PixelSize.X), FMath::RoundToInt32(PixelSize.Y)))
 	{

@@ -689,6 +689,33 @@ namespace Zuri.Tests
             }
         }
 
+        [Test]
+        public void TheImportersScriptSettingsAreTheAssets()
+        {
+            const string Path = "Assets/ZuriScriptSettings.zur";
+            Assert.IsTrue(AssetDatabase.CopyAsset(Fixtures + "script.zur", Path));
+            try
+            {
+                var importer = AssetImporter.GetAtPath(Path);
+                var settings = new SerializedObject(importer);
+                settings.FindProperty("scripts").intValue = (int)ZuriScripts.Off;
+                settings.FindProperty("scriptCallMs").intValue = 7;
+                settings.ApplyModifiedPropertiesWithoutUndo();
+                importer.SaveAndReimport();
+                var asset = AssetDatabase.LoadAssetAtPath<ZuriAsset>(Path);
+                Assert.AreEqual(7, new SerializedObject(asset).FindProperty("scriptCallMs").intValue);
+                using ZuriInstance instance = asset.File.CreateInstance();
+                instance.Advance(0f);
+                var messages = new List<string>();
+                instance.PollScriptMessages(messages);
+                Assert.IsTrue(messages.Exists(m => m.Contains("scripts are off")), string.Join("; ", messages));
+            }
+            finally
+            {
+                AssetDatabase.DeleteAsset(Path);
+            }
+        }
+
         static ZuriAsset Load(string file)
         {
             var asset = AssetDatabase.LoadAssetAtPath<ZuriAsset>(Fixtures + file);

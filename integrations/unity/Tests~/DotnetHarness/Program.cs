@@ -202,6 +202,8 @@ namespace Zuri.Harness
                 };
                 float tap = drag();
                 Check(tap == 0f, "scroll: a press that goes 6 pixels is a tap while the threshold is 8: scrolled " + tap);
+                // (A size whose 32-bit product wraps to the 4 bytes there are: refused, not read past them.)
+                Check(!instance.SetShaderTexture(0, 3, 715827883, new byte[4]), "shader texture: a size that wraps is refused");
                 instance.SetDragThreshold(2f);
                 float scrolled = drag();
                 Check(scrolled == 4f, "scroll: with a threshold of 2 it scrolls by the 4 beyond: " + scrolled);

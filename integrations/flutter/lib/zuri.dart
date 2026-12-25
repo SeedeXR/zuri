@@ -170,6 +170,9 @@ class ZuriInstance implements Finalizable {
   /// A pointer's event at ([x], [y]), in pixels of the last render, y down; whether it was the scene's.
   bool pointer(ZuriPointer kind, double x, double y) => c.pointer(_handle, kind.index, x, y, 0, 0);
 
+  /// How far, in pixels of the last render, a press goes before it scrolls a Layout and is no tap: 8 until set.
+  void setDragThreshold(double pixels) => c.setDragThreshold(_handle, pixels);
+
   /// The events fired since the last poll, by name.
   List<String> pollEvents() {
     final count = c.pollEvents(_handle);

@@ -89,6 +89,11 @@ void UZuriWidget::SynchronizeProperties()
 void UZuriWidget::ReleaseSlateResources(bool bReleaseChildren)
 {
 	Super::ReleaseSlateResources(bReleaseChildren);
+	if (MyWidget)
+	{
+		// (A press still open leaves: no release will come through this widget.)
+		MyWidget->SetInstance(nullptr);
+	}
 	MyWidget.Reset();
 	// (Off the screen, what it plays over and over stops: shown again, its next Advance plays it again.)
 	if (Instance)

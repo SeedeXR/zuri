@@ -57,7 +57,8 @@ while it plays reach `onEvent` after the frame is drawn.
 - View-model properties by name or path (`"card/title"`): `set(_:number:)`, `set(_:bool:)`,
   `set(_:string:)`, `set(_:color:)` (0xAARRGGBB), `fire(_:)`, `number(_:)`, `string(_:)`. Each
   setter returns false where there is no such property of that type.
-- `pointer(_:x:y:)`, in pixels of the last render (y down); `pollEvents()`.
+- `pointer(_:x:y:)`, in pixels of the last render (y down); `setDragThreshold(_:)`, how far a
+  press goes before it scrolls a Layout (the view sets it at each press); `pollEvents()`.
 - `render(width:height:fit:alignment:)` returns the picture as a `CGImage` (premultiplied sRGB).
 
 An instance is not thread-safe: use it from one thread (the main one, with a view).

@@ -57,7 +57,8 @@ pointer's press (one at a time) and a mouse's hover to its state machine.
 - View-model properties by name or path (`"card/title"`): `setNumber`, `setBool`, `setString`,
   `setColor` (a `Color.value`), `fire`, `number` (null where there is none), `string`. Each
   setter returns false where there is no such property of that type.
-- `pointer(kind, x, y)`, in pixels of the last render (y down); `pollEvents()`.
+- `pointer(kind, x, y)`, in pixels of the last render (y down); `setDragThreshold(pixels)`, how far
+  a press goes before it scrolls a Layout (the widget sets it at each press); `pollEvents()`.
 - `render(width, height, fit:, alignment:)`: premultiplied RGBA bytes.
 
 Files and instances are freed when nothing reaches them, or at once with `dispose()`.

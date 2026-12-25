@@ -154,6 +154,11 @@ JNIEXPORT jboolean JNICALL FN(pointer)(JNIEnv *env, jclass c, jlong inst, jint k
     return zuri_instance_pointer(INST(inst), (uint32_t)kind, x, y, 0, 0);
 }
 
+JNIEXPORT void JNICALL FN(setDragThreshold)(JNIEnv *env, jclass c, jlong inst, jfloat pixels) {
+    (void)env; (void)c;
+    zuri_instance_set_drag_threshold(INST(inst), pixels);
+}
+
 JNIEXPORT jint JNICALL FN(pollEvents)(JNIEnv *env, jclass c, jlong inst) { (void)env; (void)c; return (jint)zuri_instance_poll_events(INST(inst)); }
 JNIEXPORT jbyteArray JNICALL FN(eventName)(JNIEnv *env, jclass c, jlong inst, jint i) { (void)c; return read_text(env, event_name, INST(inst), (uint32_t)i); }
 

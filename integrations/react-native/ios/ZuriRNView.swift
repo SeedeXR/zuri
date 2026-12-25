@@ -17,7 +17,7 @@ public final class ZuriRNView: UIView {
         let made = data != self.data || artboard != self.artboard
         (self.data, self.artboard, self.layout) = (data, artboard, layout)
         if made {
-            instance = Data(base64Encoded: data).flatMap { try? ZuriFile(data: $0) }.flatMap { try? ZuriInstance(file: $0, artboard: artboard) }
+            instance = Data(base64Encoded: data, options: .ignoreUnknownCharacters).flatMap { try? ZuriFile(data: $0) }.flatMap { try? ZuriInstance(file: $0, artboard: artboard) }
         }
         show()
     }

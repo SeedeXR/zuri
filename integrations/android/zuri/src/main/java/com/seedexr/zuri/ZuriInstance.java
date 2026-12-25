@@ -97,6 +97,11 @@ public final class ZuriInstance implements AutoCloseable {
         return Native.pointer(handle, kind, x, y);
     }
 
+    /** How far, in pixels of the last render, a press goes before it scrolls a Layout and is no tap: 8 until set. */
+    public void setDragThreshold(float pixels) {
+        Native.setDragThreshold(handle, pixels);
+    }
+
     /** The events fired since the last poll, by name. */
     public List<String> pollEvents() {
         return ZuriFile.names(Native.pollEvents(handle), i -> Native.eventName(handle, i));

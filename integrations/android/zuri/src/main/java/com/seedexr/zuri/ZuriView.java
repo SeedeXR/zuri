@@ -7,6 +7,7 @@ import android.util.AttributeSet;
 import android.view.Choreographer;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import java.nio.ByteBuffer;
 import java.util.function.Consumer;
 
@@ -103,6 +104,8 @@ public class ZuriView extends View implements Choreographer.FrameCallback {
             }
         }
         if (ticking) {
+            // (Once: a listener that took the instance away and gave another has asked already.)
+            Choreographer.getInstance().removeFrameCallback(this);
             Choreographer.getInstance().postFrameCallback(this);
         }
     }
@@ -135,6 +138,8 @@ public class ZuriView extends View implements Choreographer.FrameCallback {
         // The press follows the finger that began it; another finger is not the scene's.
         if (action == MotionEvent.ACTION_DOWN) {
             pressing = event.getPointerId(0);
+            // (As far as Android lets a touch wander before it scrolls, at this screen's density.)
+            instance.setDragThreshold(ViewConfiguration.get(getContext()).getScaledTouchSlop());
             instance.pointer(ZuriInstance.POINTER_DOWN, event.getX(), event.getY());
         } else if (action == MotionEvent.ACTION_CANCEL) {
             leave();

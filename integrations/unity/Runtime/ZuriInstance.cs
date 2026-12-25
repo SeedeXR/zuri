@@ -571,9 +571,11 @@ namespace Zuri
         public bool TypeText(string text)
         {
             bool typed;
-            fixed (byte* utf8 = Utf8(text, out nuint length))
+            // (Not by Utf8, which keeps each name it is given.)
+            byte[] encoded = Encoding.UTF8.GetBytes(text);
+            fixed (byte* utf8 = encoded)
             {
-                typed = ZuriNative.zuri_instance_type_text(Ptr, utf8, length);
+                typed = ZuriNative.zuri_instance_type_text(Ptr, utf8, (nuint)encoded.Length);
             }
             GC.KeepAlive(this);
             return typed;
@@ -874,7 +876,7 @@ namespace Zuri
         /// </summary>
         public bool SetShaderTexture(uint paint, int width, int height, ReadOnlySpan<byte> rgba)
         {
-            if (width <= 0 || height <= 0 || rgba.Length != width * height * 4)
+            if (width <= 0 || height <= 0 || rgba.Length != (long)width * height * 4)
             {
                 return false;
             }

@@ -51,7 +51,8 @@ scene. Keep the instance (and its file) for as long as the view shows it, and cl
 - View-model properties by name or path (`"card/title"`): `setNumber`, `setBool`, `setString`,
   `setColor` (an Android color int), `fire`, `number` (null where there is none), `string`.
   Each setter returns false where there is no such property of that type.
-- `pointer(kind, x, y)`, in pixels of the last render (y down); `pollEvents()`.
+- `pointer(kind, x, y)`, in pixels of the last render (y down); `setDragThreshold(pixels)`, how far
+  a press goes before it scrolls a Layout (the view sets it at each press); `pollEvents()`.
 - `render(byte[] rgba, width, height, fit)`: premultiplied RGBA, an ARGB_8888 Bitmap's bytes.
 
 An instance is not thread-safe: use it from one thread (the UI one, with a view).

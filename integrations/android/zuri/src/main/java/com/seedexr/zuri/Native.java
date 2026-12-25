@@ -37,6 +37,7 @@ final class Native {
     static native boolean getNumber(long inst, byte[] name, float[] out);
     static native byte[] getString(long inst, byte[] name);
     static native boolean pointer(long inst, int kind, float x, float y);
+    static native void setDragThreshold(long inst, float pixels);
     static native int pollEvents(long inst);
     static native byte[] eventName(long inst, int index);
     static native boolean render(long inst, byte[] rgba, int width, int height, int fit);

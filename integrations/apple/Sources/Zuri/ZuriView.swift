@@ -39,6 +39,12 @@ public struct ZuriView: View {
                 if !pressing {
                     pressing = true
                     frame.pressed = true
+                    // (A finger wanders more than a mouse, before it scrolls.)
+                    #if os(macOS)
+                    instance.setDragThreshold(4 * scale)
+                    #else
+                    instance.setDragThreshold(10 * scale)
+                    #endif
                     pointer(.down, at: touch.location)
                 } else {
                     pointer(.move, at: touch.location)
