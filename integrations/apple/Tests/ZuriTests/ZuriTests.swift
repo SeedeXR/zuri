@@ -94,6 +94,24 @@ final class ZuriTests: XCTestCase {
         }
     }
 
+    func testAViewDrawsAgainOnlyWhatChanged() throws {
+        let (button, other, frame) = (try instance("button"), try instance("button"), ZuriView.Frame())
+        // (Moved on until its machine rests: then nothing changes by itself.)
+        for _ in 0..<120 { button.advance(1.0 / 60) }
+        func draw(_ instance: ZuriInstance, width: Int = 320, fit: ZuriFit = .contain) throws -> CGImage {
+            frame.changed = instance.advance(1.0 / 60) || frame.changed
+            return try XCTUnwrap(frame.picture(of: instance, width: width, height: 160, fit: fit, alignment: .center))
+        }
+        let first = try draw(button)
+        XCTAssertTrue(try draw(button) === first, "nothing changed: the same picture")
+        button.set("accent", color: 0xffff3366)
+        let red = try draw(button)
+        XCTAssertEqual(pixel(red, 100, 80), [0xff, 0x33, 0x66, 0xff], "what the host sets is drawn")
+        XCTAssertFalse(try draw(button, width: 640) === red, "another size")
+        XCTAssertFalse(try draw(button, width: 640, fit: .fill) === red)
+        XCTAssertEqual(pixel(try draw(other), 100, 80), Self.blue, "another instance")
+    }
+
     func testAPropertySetChangesThePicture() throws {
         let button = try instance("button")
         XCTAssertTrue(button.set("accent", color: 0xffff3366))

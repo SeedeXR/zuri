@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Plays an instance in SwiftUI, on iOS and macOS: advanced each display frame, drawn at the
-/// screen's pixels; touches and the mouse go to its state machine; `onEvent` hears its events.
+/// Plays an instance in SwiftUI, on iOS and macOS: advanced each display frame, drawn, where
+/// something changed, at the screen's pixels; touches and the mouse go to its state machine; `onEvent` hears its events.
 public struct ZuriView: View {
     let instance: ZuriInstance
     let fit: ZuriFit
@@ -23,13 +23,13 @@ public struct ZuriView: View {
         TimelineView(.animation) { timeline in
             Canvas { context, size in
                 let (width, height) = (Int((size.width * scale).rounded()), Int((size.height * scale).rounded()))
-                instance.advance(frame.since(timeline.date))
+                frame.changed = instance.advance(frame.since(timeline.date)) || frame.changed
                 let events = instance.pollEvents()
                 if !events.isEmpty {
                     // (Told after this frame is drawn: a handler may change what a view shows.)
                     DispatchQueue.main.async { events.forEach(onEvent) }
                 }
-                if let picture = instance.render(width: width, height: height, fit: fit, alignment: alignment) {
+                if let picture = frame.picture(of: instance, width: width, height: height, fit: fit, alignment: alignment) {
                     context.draw(Image(decorative: picture, scale: scale), in: CGRect(origin: .zero, size: size))
                 }
             }
@@ -87,13 +87,28 @@ public struct ZuriView: View {
     /// (In pixels of the last render, as the runtime takes them: the view's points times its scale.)
     private func pointer(_ kind: ZuriPointer, at point: CGPoint) {
         instance.pointer(kind, x: point.x * scale, y: point.y * scale)
+        frame.changed = true
     }
 
-    /// The time between frames, and whether a press is open: a reference, so writing it in a frame
-    /// does not make SwiftUI draw again.
+    /// The time between frames, whether a press is open, and the last picture: a reference, so
+    /// writing it in a frame does not make SwiftUI draw again.
     final class Frame {
         var last: Date?
         var pressed = false
+        /// Something of the scene has changed since the last picture.
+        var changed = true
+        private var drawn: (picture: CGImage, of: ZuriInstance, width: Int, height: Int, fit: ZuriFit, alignment: ZuriAlignment)?
+
+        /// The scene's picture: the last one, where nothing changed since.
+        func picture(of instance: ZuriInstance, width: Int, height: Int, fit: ZuriFit, alignment: ZuriAlignment) -> CGImage? {
+            if !changed, let drawn, drawn.of === instance, (drawn.width, drawn.height, drawn.fit, drawn.alignment) == (width, height, fit, alignment) {
+                return drawn.picture
+            }
+            guard let picture = instance.render(width: width, height: height, fit: fit, alignment: alignment) else { return nil }
+            drawn = (picture, instance, width, height, fit, alignment)
+            changed = false
+            return picture
+        }
 
         func since(_ now: Date) -> Double {
             defer { last = now }

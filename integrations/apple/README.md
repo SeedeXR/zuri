@@ -42,8 +42,8 @@ struct ButtonView: View {
 }
 ```
 
-`ZuriView` advances the instance every display frame, draws it at the screen's pixels, and
-passes touches (and on macOS the mouse, hover included) to its state machine. A touch that
+`ZuriView` advances the instance every display frame, draws it at the screen's pixels where
+something changed (so leave `advance` to the view: it says so once), and passes touches (and on macOS the mouse, hover included) to its state machine. A touch that
 ends, or that the system takes away (a scroll view around it), leaves the scene. Events fired
 while it plays reach `onEvent` after the frame is drawn.
 

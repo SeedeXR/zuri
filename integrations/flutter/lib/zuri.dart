@@ -173,6 +173,9 @@ class ZuriInstance implements Finalizable {
   /// How far, in pixels of the last render, a press goes before it scrolls a Layout and is no tap: 8 until set.
   void setDragThreshold(double pixels) => c.setDragThreshold(_handle, pixels);
 
+  /// Whether it has a Layout that scrolls, in it or nested in it.
+  bool get canScroll => c.canScroll(_handle);
+
   /// The events fired since the last poll, by name.
   List<String> pollEvents() {
     final count = c.pollEvents(_handle);

@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/gestures.dart' show kPrimaryButton;
+import 'package:flutter/gestures.dart' show GestureDisposition, OneSequenceGestureRecognizer, kPrimaryButton;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -9,7 +9,8 @@ import '../zuri.dart';
 
 /// Plays an instance: advanced each frame (a Ticker: muted where the route is not seen), drawn at
 /// the screen's pixels; a pointer's press and a mouse's hover go to its state machine; [onEvent]
-/// hears its events.
+/// hears its events. In a list that scrolls, a drag is the scene's where the scene scrolls itself,
+/// and else the list's: the press is then taken from the scene.
 class ZuriWidget extends StatefulWidget {
   const ZuriWidget(this.instance, {super.key, this.fit = ZuriFit.contain, this.alignment = ZuriAlignment.center, this.onEvent});
 
@@ -32,6 +33,10 @@ class _ZuriWidgetState extends State<ZuriWidget> with SingleTickerProviderStateM
 
   /// The pointer of the open press, or null: the scene has one pointer.
   int? _pressing;
+
+  /// Where it went down, and how far it goes before it is a drag, in points.
+  Offset _from = Offset.zero;
+  double _slop = 10;
 
   @override
   void initState() {
@@ -104,9 +109,16 @@ class _ZuriWidgetState extends State<ZuriWidget> with SingleTickerProviderStateM
     _dirty = true;
   }
 
+  /// Whether the open press is a drag that scrolls the scene, and no list around it.
+  // ponytail: whichever way it goes; by the Layout's axis, if a scene that scrolls down is wanted
+  // in pages that turn sideways (the C ABI would have to say it).
+  bool _claims(PointerEvent event) => event.pointer == _pressing && (event.position - _from).distance > _slop && widget.instance.canScroll;
+
   @override
   Widget build(BuildContext context) {
     final ratio = MediaQuery.devicePixelRatioOf(context);
+    // (No further than a list around it lets a finger go: at the same move, it is asked first.)
+    final slop = math.min(10.0, MediaQuery.maybeGestureSettingsOf(context)?.touchSlop ?? 10.0);
     return LayoutBuilder(builder: (context, constraints) {
       // (Unbounded, in a scroll view say: the artboard's own size, as far as it may be.)
       final size = constraints.hasBoundedWidth && constraints.hasBoundedHeight ? constraints.biggest : constraints.constrain(widget.instance.size);
@@ -115,13 +127,15 @@ class _ZuriWidgetState extends State<ZuriWidget> with SingleTickerProviderStateM
         _ratio = ratio;
         _dirty = true;
       }
-      return Listener(
+      final scene = Listener(
         onPointerDown: (event) {
           // (A mouse's other buttons are not the scene's.)
           if (_pressing != null || event.buttons & kPrimaryButton == 0) return;
           _pressing = event.pointer;
           // (A finger wanders more than a mouse, before it scrolls.)
-          widget.instance.setDragThreshold((event.kind == ui.PointerDeviceKind.mouse ? 4 : 10) * _ratio);
+          _from = event.position;
+          _slop = event.kind == ui.PointerDeviceKind.mouse ? 4 : slop;
+          widget.instance.setDragThreshold(_slop * _ratio);
           _pointer(ZuriPointer.down, event.localPosition);
         },
         onPointerMove: (event) {
@@ -147,6 +161,45 @@ class _ZuriWidgetState extends State<ZuriWidget> with SingleTickerProviderStateM
           child: RawImage(image: _image, width: size.width, height: size.height, fit: BoxFit.fill),
         ),
       );
+      return RawGestureDetector(
+        excludeFromSemantics: true,
+        gestures: {
+          _Drag: GestureRecognizerFactoryWithHandlers<_Drag>(
+            () => _Drag(_claims, (pointer) {
+              if (pointer == _pressing) _leave(widget.instance);
+            }),
+            (_) {},
+          ),
+        },
+        child: scene,
+      );
     });
   }
+}
+
+/// The scene's part in who a press belongs to (Flutter's gesture arena): it takes one that
+/// [claims] says is its own, and hears of one that another took. A tap it leaves to who is
+/// around it, who hears it with the scene.
+class _Drag extends OneSequenceGestureRecognizer {
+  _Drag(this.claims, this.lost);
+
+  final bool Function(PointerEvent event) claims;
+  final void Function(int pointer) lost;
+
+  @override
+  void handleEvent(PointerEvent event) {
+    // (Of that pointer alone: another finger's is another press.)
+    if (event is PointerMoveEvent && claims(event)) resolvePointer(event.pointer, GestureDisposition.accepted);
+    if (event is PointerUpEvent || event is PointerCancelEvent) resolvePointer(event.pointer, GestureDisposition.rejected);
+    stopTrackingIfPointerNoLongerDown(event);
+  }
+
+  @override
+  void rejectGesture(int pointer) => lost(pointer);
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {}
+
+  @override
+  String get debugDescription => 'zuri drag';
 }

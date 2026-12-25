@@ -45,7 +45,9 @@ Make the instance once and keep it (in a `State`, say): one made again when a wi
 starts over. `example/lib/main.dart` is a whole app.
 
 `ZuriWidget` advances the instance every frame, draws it at the screen's pixels, and passes a
-pointer's press (one at a time) and a mouse's hover to its state machine.
+pointer's press (one at a time) and a mouse's hover to its state machine. In a list that scrolls, a
+drag over a scene that scrolls itself (`canScroll`) is the scene's; over any other it is the
+list's, and the scene's press is taken back, so nothing in it is clicked.
 
 ## API overview
 

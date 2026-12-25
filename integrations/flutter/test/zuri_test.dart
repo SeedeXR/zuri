@@ -6,7 +6,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/gestures.dart' show kPrimaryButton, kSecondaryButton;
+import 'package:flutter/gestures.dart' show DeviceGestureSettings, kPrimaryButton, kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zuri/zuri.dart';
@@ -136,5 +136,67 @@ void main() {
     expect(await drag(ui.PointerDeviceKind.mouse, 33, buttons: kSecondaryButton), 0, reason: 'not the primary button');
     expect(await drag(ui.PointerDeviceKind.mouse, 33), 3, reason: 'past a mouse\'s 4');
     expect(await drag(ui.PointerDeviceKind.mouse, -10), 49, reason: '46 more, let go outside');
+  });
+
+  testWidgets('in a list, a drag is the scene\'s where it scrolls, and else the list\'s', (tester) async {
+    final heard = <String>[];
+    var taps = 0;
+    late ZuriInstance button, list;
+    await tester.runAsync(() async => button = await instance('button'));
+    await tester.runAsync(() async => list = await instance('scroll'));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const ui.Size(320, 300);
+    addTearDown(tester.view.reset);
+    final around = ScrollController();
+    addTearDown(around.dispose);
+    await tester.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      // (An Android phone's: 8, where Flutter's own is 18.)
+      child: MediaQuery(
+        data: const MediaQueryData(gestureSettings: DeviceGestureSettings(touchSlop: 8)),
+        child: ListView(controller: around, children: [
+          GestureDetector(onTap: () => taps++, child: SizedBox(height: 160, child: ZuriWidget(button, onEvent: heard.add))),
+          SizedBox(height: 120, child: ZuriWidget(list)),
+          const SizedBox(height: 1000),
+        ]),
+      ),
+    ));
+    Future<void> frames() async {
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+
+    Future<void> drag(Offset from, double by) async {
+      final gesture = await tester.startGesture(from);
+      // (Slowly: a point a move.)
+      for (var step = 0; step < by.abs(); step++) {
+        await gesture.moveBy(Offset(0, by.sign));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.up();
+      await frames();
+    }
+
+    await frames();
+    // A tap is the scene's, and of who is around it too.
+    await tester.tapAt(const Offset(160, 80));
+    await frames();
+    expect((heard.length, taps), (1, 1));
+    // Another finger's tap beside it takes nothing from a press.
+    final press = await tester.startGesture(const Offset(160, 80));
+    await tester.tapAt(const Offset(200, 80));
+    await press.up();
+    await frames();
+    expect(heard.length, 2);
+    heard.clear();
+    taps = 0;
+    // A Layout that scrolls takes the drag: the list stays. (In a scene 80 wide, in the middle.)
+    await drag(const Offset(160, 260), -40);
+    expect(list.number('scrolled'), greaterThan(20));
+    expect(around.offset, 0);
+    // A button's is the list's, and no click where it is let go (over the button still).
+    await drag(const Offset(160, 80), -40);
+    expect(around.offset, greaterThan(10));
+    expect((heard.length, taps), (0, 0));
   });
 }
