@@ -8312,6 +8312,11 @@ fn a_host_sets_how_long_and_how_much_scripts_may_take() {
     assert!(!file.set_script_limits(0, 0, 64) && !file.set_script_limits(200, 0, 0));
 }
 
+/// How many turns of a loop take a script over a millisecond: far fewer in the sandbox, where the
+/// 300,000 took a third of a second, and past a call's limit on a busy machine.
+#[cfg(scripts)]
+const OVER_A_MS: u32 = if cfg!(feature = "scripting-isolated") { 30_000 } else { 300_000 };
+
 /// A list's copies, each with a script, share one VM: what each keeps is its own, it is let go
 /// with them, and a frame's time for scripts is all of theirs.
 #[cfg(scripts)]
@@ -8352,7 +8357,7 @@ fn a_list_of_scripted_copies_shares_a_vm() {
     let few = held(rows(&mut inst, 2.0));
     assert!(few - one < 200.0, "{one} KB with one, {few} KB with two again");
     // Three that each take all of a frame's time: one a frame, not three.
-    let file = scene("local t = 0 for i = 1, 300000 do t += i end print('ran')");
+    let file = scene(&format!("local t = 0 for i = 1, {OVER_A_MS} do t += i end print('ran')"));
     assert!(file.set_script_limits(10_000, 1, 64));
     let mut inst = Instance::new(&file, 1).unwrap();
     inst.autoplay();
@@ -9913,8 +9918,10 @@ fn a_property_a_script_turned_back_is_heard_by_the_artboard_around() {
 #[cfg(scripts)]
 #[test]
 fn a_scripted_node_put_off_is_given_the_time_it_missed() {
-    let code = "return function() local t = 0 return { advance = function(self, s) t += s for i = 1, 300000 do end end,
-      draw = function(self, r) print(string.format('%s %.1f', self.who, t)) end } end";
+    let code = &format!(
+        "return function() local t = 0 return {{ advance = function(self, s) t += s for i = 1, {OVER_A_MS} do end end,
+      draw = function(self, r) print(string.format('%s %.1f', self.who, t)) end }} end"
+    );
     let node =
         |who: &str| format!(r#"{{ "type": "ScriptedNode", "script": "f", "children": [ {{ "type": "ScriptInput", "name": "who", "textValue": "{who}" }} ] }}"#);
     let file = load(&format!(
@@ -9924,7 +9931,7 @@ fn a_scripted_node_put_off_is_given_the_time_it_missed() {
         node("B")
     ));
     // (A frame's time for scripts that the first node spends: the second goes every other frame.)
-    file.set_script_limits(2000, 1, 64);
+    file.set_script_limits(10_000, 1, 64);
     let mut inst = play(&file);
     inst.script_errors();
     let said: Vec<String> = (0..11)
@@ -9944,7 +9951,7 @@ fn a_scripted_node_put_off_is_given_the_time_it_missed() {
         serde_json::to_string(code).unwrap(),
         node("A")
     ));
-    nested.set_script_limits(2000, 1, 64);
+    nested.set_script_limits(10_000, 1, 64);
     let mut inst = Instance::new(&nested, 1).unwrap();
     assert!(inst.play_animation(0));
     inst.advance(0.1);

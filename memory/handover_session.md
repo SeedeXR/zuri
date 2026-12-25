@@ -35,7 +35,10 @@ runtime fixes and the glTF colors, are each caught by a test; the desktop app's 
 never counts fewer steps than ttf-parser on 735,536 damaged fonts, and refuses all 721 it panics on.
 Flutter's change and the Chrome driver on Linux and Windows run only in CI: its first run (51844019800) passed
 the three gates and failed one step of the new Flutter test, which counted `clicked` where the button, a check
-box, says it each other time (it counts `clicks` now).
+box, says it each other time (it counts `clicks` now). The second (51848314808) failed two tests, both the tests'
+fault: Flutter's pressed beside the Layout that scrolls; and `a_scripted_node_put_off...` counted 300,000 turns,
+a third of a second a call in the sandbox, past its 2 s limit on a busy machine (`OVER_A_MS` now: 240 runs, up
+to 40 at once, none failed). Its macOS gate got no machine.
 
 **Open:** `todo.md`: the Dock's Quit and logging out on macOS end the editor without asking; closing with unsaved
 work not tried on Windows or Linux; Android's and Swift's views in a list; `rustybuzz` / `ttf-parser` unmaintained.

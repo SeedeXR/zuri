@@ -110,8 +110,8 @@ class _ZuriWidgetState extends State<ZuriWidget> with SingleTickerProviderStateM
   }
 
   /// Whether the open press is a drag that scrolls the scene, and no list around it.
-  // ponytail: whichever way it goes; by the Layout's axis, if a scene that scrolls down is wanted
-  // in pages that turn sideways (the C ABI would have to say it).
+  // ponytail: wherever on the scene, and whichever way it goes; by the Layout and its axis, if a
+  // scene that scrolls down is wanted in pages that turn sideways (the C ABI would have to say it).
   bool _claims(PointerEvent event) => event.pointer == _pressing && (event.position - _from).distance > _slop && widget.instance.canScroll;
 
   @override

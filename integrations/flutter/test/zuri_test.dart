@@ -190,8 +190,9 @@ void main() {
     await frames();
     expect(button.number('clicks'), 2);
     taps = 0;
-    // A Layout that scrolls takes the drag: the list stays. (In a scene 80 wide, in the middle.)
-    await drag(const Offset(160, 260), -40);
+    // A Layout that scrolls takes the drag: the list stays. (In a scene 80 wide, in the middle, whose
+    // Layout is from 10 to 60 down it.)
+    await drag(const Offset(160, 215), -40);
     expect(list.number('scrolled'), greaterThan(20));
     expect(around.offset, 0);
     // A button's is the list's, and no click where it is let go (over the button still).
