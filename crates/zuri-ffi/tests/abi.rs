@@ -198,3 +198,29 @@ fn text_is_typed_into_a_text_input_through_the_c_abi() {
         zuri::zuri_file_free(file);
     }
 }
+
+#[test]
+fn what_is_refused_is_refused_whole_and_says_why() {
+    use zuri::*;
+    let src = r#"{ "zuri": 1, "children": [ { "type": "Artboard", "width": 8, "height": 8, "children": [
+        { "type": "ViewModel", "children": [ { "type": "Property", "name": "title", "valueType": "string", "value": "hello" } ] } ] } ] }"#;
+    let bytes = zuri_core::format::write(&zuri_core::json::compile(src, &|_| unreachable!()).unwrap(), 0).unwrap();
+    let said = || unsafe {
+        let mut text = vec![0; zuri_last_error(std::ptr::null_mut(), 0)];
+        zuri_last_error(text.as_mut_ptr(), text.len());
+        String::from_utf8(text).unwrap()
+    };
+    unsafe {
+        let file = zuri_file_load(bytes.as_ptr(), bytes.len());
+        let inst = zuri_instance_new(file, 0);
+        // (A value that is not UTF-8 emptied the property, and was `true`.)
+        let latin1 = b"caf\xe9";
+        assert!(!zuri_instance_set_string(inst, b"title".as_ptr(), 5, latin1.as_ptr(), 4) && said().contains("UTF-8"), "{}", said());
+        assert_eq!(zuri_instance_get_string(inst, b"title".as_ptr(), 5, std::ptr::null_mut(), 0), 5);
+        // (These two left what an earlier call had said.)
+        assert!(!zuri_instance_set_shader_texture(inst, 0, 0, 0, latin1.as_ptr()) && said().contains("shader paint"), "{}", said());
+        assert!(!zuri_instance_world_matrix(inst, 999, [0f32; 6].as_mut_ptr()) && said().contains("no such object"), "{}", said());
+        zuri_instance_free(inst);
+        zuri_file_free(file);
+    }
+}

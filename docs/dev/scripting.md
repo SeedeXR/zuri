@@ -183,7 +183,10 @@ Each instance's VM, before Luau runs, sets its memory limit to what the file's b
 leaves (what the other instances' VMs hold is counted after each call, and given back
 when an instance is dropped), and no more than 16 MB; and counts the time its calls take
 in the frame; and, grown by more than a megabyte in a call, lets its garbage go before it
-counts (no test separates it: Luau's own collector had let it go in the case tried). A
+counts (no test separates it: Luau's own collector had let it go in the case tried). What a VM
+takes to be there at all is not held to the budget: about half a megabyte for each nested copy that
+runs a script (measured 2026-12-25: 4,000 copies in a list, 2 GB), so give a list's scripts to the
+artboard around it, or keep such a list short. A
 frame budget is for a host that would rather a script's result came a
 frame late than a frame be late (a game at 60 fps might give scripts 4 ms).
 

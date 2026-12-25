@@ -38,6 +38,14 @@ fn box_to_pixels(w: f32, h: f32, iw: f32, ih: f32) -> Mat {
     Mat { a: sx, b: 0.0, c: 0.0, d: sy, tx: w * 0.5 * sx, ty: h * 0.5 * sy }
 }
 
+/// How deep Clips by drawing go inside one another's sources, and how many are drawn inside
+/// one's in all: each is a drawing of its own, and a small file could ask for them without end
+/// (two in each source are twice as many a level). Those past it clip nothing.
+#[cfg(feature = "masks")]
+const MASK_LEVELS: u32 = 8;
+#[cfg(feature = "masks")]
+const MASKS: u32 = 256;
+
 impl Instance {
     pub(crate) fn draw(&mut self, r: &mut impl Renderer, view: Mat, opacity: f32) {
         self.view = view;
@@ -111,15 +119,21 @@ impl Instance {
                 rules.push((owner, target, over));
             }
         }
+        // (Whose rule is still to come.)
+        let mut waits = vec![false; ab.nodes.len()];
+        for rule in &rules {
+            waits[rule.0 as usize] = true;
+        }
         while !rules.is_empty() {
             let mut next = 0;
             for (k, rule) in rules.iter().enumerate() {
-                if !rules.iter().any(|other| ab.ruled[rule.1 as usize] == other.0) {
+                if waits.get(ab.ruled[rule.1 as usize] as usize) != Some(&true) {
                     next = k;
                     break;
                 }
             }
             let (owner, target, over) = rules.remove(next);
+            waits[owner as usize] = false;
             let (mut moved, mut rest) = (Vec::new(), Vec::new());
             for &n in &list {
                 if ab.ruled[n as usize] == owner { &mut moved } else { &mut rest }.push(n);
@@ -199,10 +213,12 @@ impl Instance {
             // (One whose `clip` is off clips nothing.)
             if ab.nodes[c as usize].ty == t::CLIP_NODE && self.u(c, p::CLIP) != 0 {
                 // (By what its source draws, its alpha or its brightness: drawn offscreen.)
-                // (One met again inside its own drawing clips nothing there.)
+                // (One met again inside its own drawing clips nothing there, nor one past the
+                // most there may be inside another's.)
                 #[cfg(feature = "masks")]
                 if let Some(src) = self.node_ref(c, p::SOURCE).filter(|_| self.u(c, p::BY) != 0) {
-                    if !self.masking.contains(&src) {
+                    let room = self.masks.0 == 0 || self.masks.0 < MASK_LEVELS && self.masks.1 < MASKS;
+                    if room && !self.masking.contains(&src) {
                         let cover = self.drawn(ab, src, view, r.scissor(), self.u(c, p::BY) == 2);
                         r.push_mask(&cover, self.u(c, p::INVERT) != 0);
                         clips += 1;
@@ -252,7 +268,9 @@ impl Instance {
             let moved = Mat { tx: view.tx - s[0] as f32, ty: view.ty - s[1] as f32, ..*view };
             // (A Clip by `src` met inside it clips nothing there: `masking`.)
             self.masking.push(src);
+            self.masks = (self.masks.0 + 1, if self.masks.0 == 0 { 0 } else { self.masks.1 + 1 });
             self.draw_under(ab, src, &mut cpu, &moved, 1.0);
+            self.masks.0 -= 1;
             self.masking.pop();
         }
         // (Premultiplied: the channels are already times the alpha.)
@@ -465,7 +483,16 @@ impl Instance {
                         std::mem::swap(&mut child.textures, &mut self.textures);
                         std::mem::swap(&mut child.model_requests, &mut self.model_requests);
                         child.models_drawn = self.models_drawn;
+                        #[cfg(feature = "masks")]
+                        {
+                            child.masks = self.masks;
+                        }
                         child.draw(r, m.mul(&at), opacity);
+                        #[cfg(feature = "masks")]
+                        {
+                            self.masks.1 = child.masks.1;
+                            child.masks.0 = 0;
+                        }
                         std::mem::swap(&mut child.textures, &mut self.textures);
                         std::mem::swap(&mut child.model_requests, &mut self.model_requests);
                         for req in child.requests.drain(..) {

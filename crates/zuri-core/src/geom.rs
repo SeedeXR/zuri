@@ -459,9 +459,11 @@ pub enum Join {
 }
 
 /// Twice the signed area of a polygon: positive where it winds the way the y axis turns from x.
+/// (Measured from its first point: far from the origin a small one's products would round to
+/// the wrong sign.)
 pub fn area(pts: &[P]) -> f32 {
-    let n = pts.len();
-    (0..n).map(|i| pts[i].x * pts[(i + 1) % n].y - pts[(i + 1) % n].x * pts[i].y).sum()
+    let from = |i: usize| pt(pts[i].x - pts[0].x, pts[i].y - pts[0].y);
+    (1..pts.len()).map(|i| (from(i - 1), from(i))).map(|(a, b)| a.x * b.y - b.x * a.y).sum()
 }
 
 /// Push a polygon, oriented so its signed area is positive. Every piece of a stroke must
@@ -502,7 +504,9 @@ pub fn stroke(cs: &[Contour], width: f32, cap: Cap, join: Join, tol: f32, out: &
                 pts.push(*p);
             }
         }
-        if c.closed && pts.len() > 2 && pts[0] == pts[pts.len() - 1] {
+        // (Nor has the way from the last back to the first, where they are one but for rounding.)
+        let same = |a: P, b: P| (a.x - b.x).abs() + (a.y - b.y).abs() <= 1e-6 * (a.x.abs() + a.y.abs()).max(1.0);
+        while c.closed && pts.len() > 2 && same(pts[0], pts[pts.len() - 1]) {
             pts.pop();
         }
         let n = pts.len();

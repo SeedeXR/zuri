@@ -32,3 +32,19 @@ fn a_flac_sound_decodes_to_the_samples_it_was_made_from() {
         zuri_file_free(file);
     }
 }
+
+#[test]
+fn a_flac_that_claims_more_than_it_has_is_counted() {
+    // "fLaC" and a STREAMINFO: 44100 Hz, 8 channels, 16 bits, 2^36 - 1 frames; and no audio. A
+    // host that believed it would ask for 2 TB.
+    let mut flac = b"fLaC\x80\0\0\x22\x10\0\x10\0\0\0\0\0\0\0".to_vec();
+    flac.extend((44100u64 << 44 | 7 << 41 | 15 << 36 | ((1 << 36) - 1)).to_be_bytes());
+    flac.extend([0; 16]);
+    let src = format!(r#"{{ "zuri": 1, "children": [ {{ "type": "AudioAsset", "name": "a", "bytes": "{}" }} ] }}"#, json::base64_encode(&flac));
+    let bytes = format::write(&json::compile(&src, &|_| unreachable!()).unwrap(), 0).unwrap();
+    unsafe {
+        let file = zuri_file_load(bytes.as_ptr(), bytes.len());
+        assert_eq!(zuri_file_sound_flac(file, zuri_file_sound_id(file, 0), std::ptr::null_mut(), 0, std::ptr::null_mut(), std::ptr::null_mut()), 0);
+        zuri_file_free(file);
+    }
+}

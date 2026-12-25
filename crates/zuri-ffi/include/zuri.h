@@ -1,5 +1,5 @@
 /*
- * Zuri runtime - C API (ABI version 1).
+ * Zuri runtime - C API (ABI version 3).
  *
  * One surface for every host: Unity (P/Invoke), Unreal (C++), the web (wasm exports).
  *

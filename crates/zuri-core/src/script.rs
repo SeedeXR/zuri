@@ -65,6 +65,27 @@ pub struct Drawn {
 pub const DRAWN: usize = 4096;
 pub(crate) const VERBS: usize = 1 << 18;
 
+/// The Luau that keeps `string.find` and `string.split` to searches that end: each looks for a
+/// text at every place of another in one call, which the time limit does not see (Luau
+/// interrupts its patterns, not this), and long ones would take minutes.
+#[cfg(feature = "scripting")]
+const SEARCHING: &str = r##"
+local find, split = string.find, string.split
+local function ends(s, what)
+  if type(s) == "string" and type(what) == "string" and (#s - #what) * #what > 2e9 then
+    error("the texts are too long to look for one in the other", 3)
+  end
+end
+string.find = function(s, what, ...)
+  ends(s, what)
+  return find(s, what, ...)
+end
+string.split = function(s, by, ...)
+  ends(s, by)
+  return split(s, by, ...)
+end
+"##;
+
 /// The Luau that gives scripts `Vector`, `Path` and `Paint` (Rive's shape: `Vector.xy(x, y)`;
 /// `Path.new()`, its `moveTo`, `lineTo`, `quadTo`, `cubicTo`, `close` and `reset`; `Paint.new()`
 /// and `Paint.with{ style, color, thickness, cap, join }`), and a renderer that keeps what is
@@ -204,8 +225,9 @@ impl Default for Limits {
         Limits { call: AtomicU64::new(call), frame: AtomicU64::new(0), memory: AtomicUsize::new(FILE_MEMORY), held: AtomicUsize::new(0) }
     }
 }
-/// How many messages are kept for the host to read.
+/// How many messages are kept for the host to read, and how much of each, in bytes.
 const KEPT: usize = 32;
+const SAID: usize = 4096;
 
 /// The VM of one instance: each user of a script (a Bind) has a `self` of its own.
 #[cfg(feature = "scripting")]
@@ -257,8 +279,21 @@ impl Vm {
         // (Neither fails on a fresh Luau state.)
         let printed = said.clone();
         let print = lua.create_function(move |_, said: mlua::Variadic<mlua::Value>| {
-            let words: Vec<String> = said.iter().map(|value| value.to_string().unwrap_or_default()).collect();
-            keep(&printed, format!("print: {}", words.join("\t")));
+            // (No more of it than is kept: what is copied out is not the script's memory.)
+            let mut line = String::from("print: ");
+            for (at, value) in said.iter().enumerate() {
+                if line.len() >= SAID {
+                    break;
+                }
+                if at > 0 {
+                    line.push('\t');
+                }
+                match value {
+                    mlua::Value::String(text) => line.push_str(&String::from_utf8_lossy(&text.as_bytes()[..text.as_bytes().len().min(SAID)])),
+                    value => line.push_str(&value.to_string().unwrap_or_default()),
+                }
+            }
+            keep(&printed, line);
             Ok(())
         });
         let count = lua.create_function(|lua, what: Option<String>| match what.as_deref().unwrap_or("count") {
@@ -277,6 +312,7 @@ impl Vm {
         }
         // (Drawing's globals, before the sandbox makes the globals read-only.)
         deadline.store(u64::MAX, Ordering::Relaxed);
+        lua.load(SEARCHING).set_name("searching").exec().expect("the search's Luau runs");
         let drawing = lua.load(DRAWING).set_name("drawing").eval::<Function>().and_then(|make| make.call::<(Table, Table, Table, Function)>(()));
         let (vector, path, paint, renderer) = drawing.expect("drawing's Luau runs");
         for (name, table) in [("Vector", vector), ("Path", path), ("Paint", paint)] {
@@ -449,6 +485,20 @@ impl Vm {
         })
     }
 
+    /// A number a script's table holds. (Or a text of one, as Luau takes it; but no long one,
+    /// read again for each place it is in, with no time limit on it.)
+    fn number(&self, given: mlua::Value) -> mlua::Result<f64> {
+        match &given {
+            mlua::Value::String(text) if text.as_bytes().len() > 64 => Err(mlua::Error::runtime("a text where a number goes")),
+            _ => mlua::FromLua::from_lua(given, &self.lua),
+        }
+    }
+
+    /// The numbers of a path a script made, no more than `VERBS`.
+    fn verbs(&self, cmds: Table) -> mlua::Result<Vec<f32>> {
+        cmds.sequence_values::<mlua::Value>().take(VERBS).map(|n| Ok(self.number(n?)? as f32)).collect()
+    }
+
     /// What Luau gave back, as a Value: none where it is not one.
     fn value(given: mlua::Value) -> Option<Value> {
         match given {
@@ -553,17 +603,23 @@ impl Vm {
             let mut drawn = Vec::new();
             for item in list.sequence_values::<Table>().take(DRAWN) {
                 let item = item?;
-                let verbs: Vec<f32> =
-                    item.get::<Table>("cmds")?.sequence_values::<f64>().take(VERBS).map(|n| n.map(|n| n as f32)).collect::<mlua::Result<_>>()?;
-                let word = |field: &str| item.get::<Option<String>>(field).map(|word| word.unwrap_or_default());
-                let at = |word: String, names: [&str; 3]| names.iter().position(|name| *name == word).unwrap_or(0) as u8;
+                let verbs = self.verbs(item.get("cmds")?)?;
+                // (Compared where they are: a text is copied for no path it is given to.)
+                let word = |field: &str, names: [&str; 3]| -> mlua::Result<u8> {
+                    let word = item.get::<Option<mlua::LuaString>>(field)?;
+                    Ok(names.iter().position(|name| word.as_ref().is_some_and(|word| *word.as_bytes() == *name.as_bytes())).unwrap_or(0) as u8)
+                };
+                let number = |field: &str| match item.get(field)? {
+                    mlua::Value::Nil => Ok(None),
+                    given => self.number(given).map(|n| Some(n).filter(|n| n.is_finite())),
+                };
                 drawn.push(Drawn {
                     verbs,
-                    stroke: word("style")? == "stroke",
-                    color: item.get::<Option<f64>>("color")?.filter(|c| c.is_finite()).map_or(0xff00_0000, |c| c as i64 as u32),
-                    thickness: item.get::<Option<f64>>("thickness")?.filter(|t| t.is_finite()).map_or(1.0, |t| t as f32),
-                    cap: at(word("cap")?, ["butt", "round", "square"]),
-                    join: at(word("join")?, ["miter", "round", "bevel"]),
+                    stroke: word("style", ["fill", "stroke", ""])? == 1,
+                    color: number("color")?.map_or(0xff00_0000, |c| c as i64 as u32),
+                    thickness: number("thickness")?.map_or(1.0, |t| t as f32),
+                    cap: word("cap", ["butt", "round", "square"])?,
+                    join: word("join", ["miter", "round", "bevel"])?,
                 });
             }
             Ok(drawn)
@@ -601,8 +657,7 @@ impl Vm {
             path.set("cmds", self.lua.create_sequence_from(verbs.iter().map(|n| f64::from(*n)))?)?;
             path.set_metatable(self.lua.globals().get::<Option<Table>>("Path")?)?;
             let Some(back) = update.call::<Option<Table>>((this, path))? else { return Ok(None) };
-            let cmds = back.get::<Table>("cmds")?;
-            Ok(Some(cmds.sequence_values::<f64>().take(VERBS).map(|n| n.map(|n| n as f32)).collect::<mlua::Result<Vec<f32>>>()?))
+            self.verbs(back.get("cmds")?).map(Some)
         })();
         self.counted();
         out.unwrap_or_else(|e: mlua::Error| {
@@ -671,7 +726,11 @@ impl Vm {
 }
 
 /// Keeps `what` for the host, up to `KEPT` messages.
-fn keep(said: &Mutex<Vec<String>>, what: String) {
+fn keep(said: &Mutex<Vec<String>>, mut what: String) {
+    if what.len() > SAID {
+        what.truncate(what.floor_char_boundary(SAID));
+        what.push_str("...");
+    }
     let mut said = said.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if said.len() < KEPT {
         said.push(what);

@@ -133,7 +133,10 @@ mkdirSync(dist, { recursive: true });
 // Raised to 100,200 for a nested artboard's Plays (2026-12-11: what it plays past its first thing,
 // each at a speed of its own, with its Cues): 99,899 on macOS, from 99,226; about 100,033 on
 // Linux. The owner allowed the lite past 100 KB for it the same day (to about 100,100).
-const LITE_LIMIT = 100_200; // bytes, brotli: a tripwire
+// Raised to 100,600 for the audit's fixes (2026-12-25: a seek starts what is nested again at every
+// level; a file of many artboards is read in time): 100,376 on macOS, from 99,973; about
+// 100,510 on Linux. The owner allowed it the same day.
+const LITE_LIMIT = 100_600; // bytes, brotli: a tripwire
 // Every build but the lite runs scripts in the page's sandbox (`scripting-hosted`:
 // luau-guest.wasm, copied beside them, fetched when a file first has a script).
 const variants = [

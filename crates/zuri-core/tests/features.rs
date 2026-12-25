@@ -9221,3 +9221,487 @@ fn a_gamepad_listener_sets_a_property_from_the_gamepad() {
     };
     assert!(refused(r#""action": "set", "padValue": "axis""#) && refused(r#""action": "set", "padIndex": 1"#));
 }
+
+/// How many pixels of two pictures differ by more than 40 in alpha.
+fn apart(a: &mut Instance, b: &mut Instance) -> usize {
+    let (w, h) = (a.width() as u32, a.height() as u32);
+    let (a, b) = (pixels(a), pixels(b));
+    (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| a(x, y)[3].abs_diff(b(x, y)[3]) > 40).count()
+}
+
+#[cfg(feature = "masks")]
+#[test]
+fn clips_by_drawing_inside_one_another_end() {
+    // Group k is `fan` shapes, each clipped by what group k + 1 draws: without a limit 2^k
+    // drawings (18 levels took a second, 40 would take days), or, one shape each, a stack as
+    // deep as the file is long (3000 ended the process).
+    let scene = |levels: usize, fan: usize| {
+        let rect = r##"{ "type": "Rectangle", "width": 8, "height": 8 }, { "type": "Fill", "color": "#ffffff" }"##;
+        let group = |k: usize| {
+            let clip = if k + 1 < levels { format!(r#", {{ "type": "Clip", "source": "g{}", "by": "alpha" }}"#, k + 1) } else { String::new() };
+            let shape = format!(r#"{{ "type": "Shape", "x": 4, "y": 4, "children": [ {rect} {clip} ] }}"#);
+            format!(r#"{{ "type": "Node", "name": "g{k}", "opacity": {}, "children": [ {} ] }}"#, u32::from(k == 0), vec![shape; fan].join(","))
+        };
+        load(&format!(r#"{{ "type": "Artboard", "width": 8, "height": 8, "children": [ {} ] }}"#, (0..levels).map(group).collect::<Vec<_>>().join(",")))
+    };
+    for (levels, fan) in [(3, 2), (40, 2), (3000, 1)] {
+        let mut inst = play(&scene(levels, fan));
+        assert_eq!(pixels(&mut inst)(4, 4), [255; 4], "{levels} levels of {fan}");
+        // (And where the pointer is, which is weighed by the same drawings.)
+        inst.pointer(Pointer::Move, 4.0, 4.0);
+    }
+}
+
+#[cfg(feature = "masks")]
+#[test]
+fn a_clip_far_off_leaves_nothing_to_draw() {
+    // (Its right edge came to the left of the surface by more than an i32 holds: 5 GB were
+    // asked for, and the renderer panicked.)
+    let shape = |name: &str, x: &str| {
+        format!(
+            r##"{{ "type": "Shape", "name": "{name}", "x": {x}, "y": 4, "opacity": 0, "children": [
+              {{ "type": "Rectangle", "width": 4, "height": 4 }}, {{ "type": "Fill", "color": "#ffffff" }} ] }}"##
+        )
+    };
+    let file = load(&format!(
+        r##"{{ "type": "Artboard", "width": 8, "height": 8, "children": [ {}, {}, {{ "type": "Node", "children": [
+          {{ "type": "Clip", "source": "far" }}, {{ "type": "Node", "children": [ {{ "type": "Clip", "source": "near", "by": "alpha" }},
+            {{ "type": "Shape", "x": 4, "y": 4, "children": [ {{ "type": "Rectangle", "width": 8, "height": 8 }}, {{ "type": "Fill", "color": "#ffffff" }} ] }} ] }} ] }} ] }}"##,
+        shape("far", "-1e30"),
+        shape("near", "4")
+    ));
+    let mut inst = play(&file);
+    // (Letterboxed: the scissor begins past the surface's left edge.)
+    let (mut px, view) = (vec![0u8; 16 * 8 * 4], inst.fit(Fit::Contain, 0.5, 0.5, 16.0, 8.0));
+    inst.render(&mut Raster::default(), &mut px, 16, 8, view);
+    assert!(px.iter().all(|c| *c == 0));
+}
+
+#[test]
+fn outlines_keep_their_shape_scaled_far_off_and_closed_by_a_hair() {
+    let scene = |at: f32, inside: &str| {
+        play(&load(&format!(
+            r##"{{ "type": "Artboard", "width": 100, "height": 100, "children": [ {{ "type": "Shape", "x": {at}, "y": {at}, "children": [ {inside} ] }} ] }}"##
+        )))
+    };
+    // A large ellipse scaled down is as round as a small one.
+    let fill = r##", { "type": "Fill", "color": "#ffffff" }"##;
+    let mut round = scene(50.0, &format!(r#"{{ "type": "Ellipse", "width": 80, "height": 80 }}{fill}"#));
+    let mut scaled = scene(50.0, &format!(r#"{{ "type": "Ellipse", "width": 8000, "height": 8000, "scaleX": 0.01, "scaleY": 0.01 }}{fill}"#));
+    assert_eq!(apart(&mut round, &mut scaled), 0);
+    // A stroke of many short lines is the same wherever its path's own origin is.
+    let ring = |off: f32| {
+        let part = |i: u32| {
+            let a = i as f32 / 1000.0 * std::f32::consts::TAU;
+            let near = |v: f32| off + (v * 256.0).round() / 256.0;
+            format!("{}{} {}", if i == 0 { "M" } else { "L" }, near(50.0 + 40.0 * a.cos()), near(50.0 + 40.0 * a.sin()))
+        };
+        let d: String = (0..1000).map(part).collect();
+        scene(-off, &format!(r##"{{ "type": "Path", "d": "{d}Z" }}, {{ "type": "Stroke", "color": "#ffffff", "thickness": 2, "join": "round" }}"##))
+    };
+    assert_eq!(apart(&mut ring(0.0), &mut ring(4096.0)), 0);
+    // A path whose last point is its first but for rounding has its closing corner.
+    let square = |last: &str| {
+        scene(
+            0.0,
+            &format!(
+                r##"{{ "type": "Path", "d": "M20 20 L80 20 L80 80 L20 80 {last} Z" }}, {{ "type": "Stroke", "color": "#ffffff", "thickness": 20, "join": "miter" }}"##
+            ),
+        )
+    };
+    assert_eq!(apart(&mut square(""), &mut square("L20.00001 19.99999")), 0);
+}
+
+#[test]
+fn a_corner_very_far_off_leaves_no_streak() {
+    use geom::pt;
+    let (mut r, mut px) = (Raster::default(), vec![0u8; 64 * 64 * 4]);
+    let closed = |pts: Vec<geom::P>| geom::Contour { pts, closed: true };
+    // (The square at the right makes the fill's box reach there.)
+    let cs = [closed(vec![pt(-1e7, -1e7), pt(20.4, 20.4), pt(-1e7, 20.4)]), closed(vec![pt(60.0, 40.0), pt(64.0, 40.0), pt(64.0, 44.0), pt(60.0, 44.0)])];
+    r.begin(64, 64);
+    r.fill(&mut px, &cs, 0, &raster::Paint::Solid(0xffff_ffff), 1.0, 0, 0.0, None);
+    let alpha = |x: usize, y: usize| px[(y * 64 + x) * 4 + 3];
+    assert!((24..64).all(|x| (0..40).all(|y| alpha(x, y) == 0)), "row 20: {:?}", (24..64).map(|x| alpha(x, 20)).collect::<Vec<_>>());
+    assert_eq!((alpha(2, 10), alpha(62, 42)), (255, 255));
+}
+
+#[test]
+fn many_artboards_and_many_draw_rules_do_not_hang() {
+    use zuri_core::format::{RawObject, Value};
+    use zuri_core::schema::t;
+    // 80 KB of empty artboards took a second to load, and four times that at twice as many.
+    let begun = std::time::Instant::now();
+    let many = vec![RawObject { type_key: t::ARTBOARD, props: vec![] }; 150_000];
+    assert!(File::load(&format::write(&many, 0).unwrap()).is_ok());
+    // Draw rules in a ring, each over the next one's: the cube of how many there are.
+    let (up, n) = (|i| (format::PARENT, Value::Uint(i)), 2000);
+    let mut ring = vec![RawObject { type_key: t::ARTBOARD, props: vec![(p::WIDTH, Value::Float(8.0)), (p::HEIGHT, Value::Float(8.0))] }];
+    ring.extend((0..n).map(|_| RawObject { type_key: t::NODE, props: vec![up(0), (p::DRAW_AT, Value::Uint(1))] }));
+    ring.extend((0..n).map(|i| RawObject { type_key: t::DRAW_TARGET, props: vec![up(1 + i), (p::TARGET, Value::Uint(1 + (i + 1) % n))] }));
+    let mut inst = play(&File::from_objects(ring).unwrap());
+    for _ in 0..5 {
+        let _ = pixels(&mut inst);
+    }
+    assert!(begun.elapsed().as_secs() < 30, "{:?}", begun.elapsed());
+}
+
+#[test]
+fn a_dump_compiles_to_what_it_was_made_of() {
+    use zuri_core::format::{RawObject, Value};
+    use zuri_core::schema::t;
+    let name = |s: &str| (p::NAME, Value::Bytes(s.as_bytes().to_vec()));
+    // Two assets of one name, the second used, and the name a dump would make for it taken.
+    let asset = |s: &str| RawObject { type_key: t::IMAGE_ASSET, props: vec![name(s)] };
+    let image = |ab, asset| RawObject { type_key: t::IMAGE, props: vec![(format::PARENT, Value::Uint(ab)), (p::ASSET, Value::Uint(asset))] };
+    let objects = vec![asset("img"), asset("img"), asset("ImageAsset1"), RawObject { type_key: t::ARTBOARD, props: vec![] }, image(3, 1)];
+    let again = json::compile(&json::decompile(&objects).unwrap(), &|_| unreachable!()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(again[4].uint(p::ASSET), Some(1));
+    // What JSON cannot say is refused, not written as `NaN`.
+    let nan = [RawObject { type_key: t::ARTBOARD, props: vec![(p::WIDTH, Value::Float(f32::NAN))] }];
+    assert!(json::decompile(&nan).unwrap_err().to_string().contains("\"width\" is no finite number"));
+    // One property given by two names.
+    let twice = r##"{ "zuri": 1, "children": [ { "type": "Artboard", "width": 8, "height": 8, "children": [ { "type": "ViewModel", "children": [
+      { "type": "Property", "name": "c", "valueType": "color", "value": "#ff0000", "colorValue": "#00ff00" } ] } ] } ] }"##;
+    assert!(json::compile(twice, &|_| unreachable!()).unwrap_err().to_string().contains("given twice"));
+}
+
+#[test]
+fn listeners_that_report_what_they_hear_do_not_double_it() {
+    let heard = |n: usize| {
+        let l = r#"{ "type": "Listener", "event": "event", "hears": "E", "emit": "E" }"#;
+        let file = load(&format!(
+            r##"{{ "type": "Artboard", "width": 10, "height": 10, "children": [ {{ "type": "Event", "name": "E" }},
+              {{ "type": "Animation", "name": "a", "duration": 60, "children": [ {{ "type": "Cue", "emit": "E" }} ] }},
+              {{ "type": "StateMachine", "children": [ {}, {{ "type": "Layer", "children": [
+                {{ "type": "State", "name": "entry", "kind": "entry", "children": [ {{ "type": "Transition", "to": "go" }} ] }},
+                {{ "type": "State", "name": "go", "animation": "a" }} ] }} ] }} ] }}"##,
+            vec![l; n].join(",")
+        ));
+        let mut inst = Instance::new(&file, 0).unwrap();
+        inst.autoplay();
+        inst.advance(0.1);
+        inst.take_events().len()
+    };
+    // (A few still hear one another, in the document's order; many reach the most of a step.)
+    assert_eq!((heard(1), heard(3), heard(30)), (2, 8, 1024));
+}
+
+#[test]
+fn a_pointer_that_is_nowhere_has_left() {
+    let file = load(
+        r##"{ "type": "Artboard", "width": 100, "height": 100, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "at", "valueType": "number" } ] },
+          { "type": "Layout", "flow": "column", "width": 100, "height": 100, "scroll": true, "children": [
+            { "type": "Bind", "source": "at", "property": "scrolled", "direction": "toSource" },
+            { "type": "Layout", "width": 100, "height": 400, "children": [ { "type": "Fill", "color": "#ff0000" } ] } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    let _ = pixels(&mut inst);
+    inst.pointer(Pointer::Down, 50.0, 50.0);
+    inst.pointer(Pointer::Move, f32::NAN, f32::INFINITY);
+    inst.advance(0.016);
+    assert_eq!((inst.number("at"), pixels(&mut inst)(50, 50)), (Some(0.0), [255, 0, 0, 255]));
+    // (The press is over: the next is a new one, and scrolls.)
+    inst.pointer(Pointer::Down, 50.0, 80.0);
+    inst.pointer(Pointer::Move, 50.0, 60.0);
+    inst.pointer(Pointer::Move, 50.0, 40.0);
+    inst.advance(0.016);
+    assert!(inst.number("at").is_some_and(|at| at > 0.0), "{:?}", inst.number("at"));
+}
+
+#[test]
+fn a_constraint_keyed_to_ik_off_a_bone_does_nothing() {
+    let src = r##"{ "zuri": 1, "children": [ { "type": "Artboard", "width": 100, "height": 100, "children": [
+      { "type": "Node", "name": "g", "children": [ { "type": "Constraint", "name": "c", "constrain": "translation", "target": "s" } ] },
+      { "type": "Shape", "name": "s", "x": 5, "y": 10 },
+      { "type": "Animation", "name": "a", "fps": 10, "duration": 10, "children": [
+        { "type": "Track", "target": "c", "property": "constrain", "children": [ { "type": "Key", "frame": 0, "value": 6 } ] } ] } ] } ] }"##;
+    let mut objects = json::compile(src, &|_| unreachable!()).unwrap();
+    // (In the Artboard itself, where JSON does not let one be but a file may have it.)
+    for (key, value) in &mut objects[2].props {
+        if *key == format::PARENT {
+            *value = format::Value::Uint(0);
+        }
+    }
+    play(&File::from_objects(objects).unwrap()).advance(0.1);
+}
+
+#[test]
+fn a_seek_restarts_what_is_nested_at_every_level() {
+    let file = load(
+        r##"{ "type": "Artboard", "width": 100, "height": 20, "children": [ { "type": "NestedArtboard", "name": "mid", "artboard": "Mid" },
+          { "type": "Animation", "name": "t", "fps": 10, "duration": 100 } ] },
+        { "type": "Artboard", "name": "Mid", "width": 100, "height": 20, "children": [ { "type": "NestedArtboard", "name": "leaf", "artboard": "Leaf" } ] },
+        { "type": "Artboard", "name": "Leaf", "width": 100, "height": 20, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "x", "valueType": "number" }, { "type": "Property", "name": "kept", "valueType": "number" } ] },
+          { "type": "Node", "name": "dot", "children": [ { "type": "Bind", "source": "x", "property": "x", "direction": "toSource" } ] },
+          { "type": "Animation", "name": "slide", "fps": 10, "duration": 100, "children": [ { "type": "Track", "target": "dot", "property": "x", "children": [
+            { "type": "Key", "frame": 0, "value": 0 }, { "type": "Key", "frame": 100, "value": 100 } ] } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    assert!(inst.set_number("mid/leaf/kept", 7.0));
+    for _ in 0..3 {
+        assert!(inst.seek(2.0));
+        inst.advance(0.0);
+        assert_eq!((inst.number("mid/leaf/x"), inst.number("mid/leaf/kept")), (Some(20.0), Some(7.0)));
+    }
+}
+
+#[test]
+fn a_count_is_never_smooth() {
+    let bind = |smooth: &str| {
+        format!(
+            r##"{{ "zuri": 1, "children": [ {{ "type": "Artboard", "width": 100, "height": 100, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", "valueType": "number" }} ] }},
+              {{ "type": "NestedArtboard", "name": "rows", "artboard": "Row", "children": [ {{ "type": "Bind", "source": "n", "property": "count"{smooth} }} ] }} ] }},
+              {{ "type": "Artboard", "name": "Row", "width": 10, "height": 10, "children": [
+                {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "title", "valueType": "string", "value": "-" }} ] }} ] }} ] }}"##
+        )
+    };
+    assert!(json::compile(&bind(r#", "smooth": 0.5"#), &|_| unreachable!()).unwrap_err().to_string().contains("but not a `count`"));
+    // (A file that has it: the copies the host wrote to stay.)
+    let mut objects = json::compile(&bind(""), &|_| unreachable!()).unwrap();
+    let at = objects.iter().position(|o| o.uint(p::PROPERTY) == Some(u64::from(p::COUNT))).unwrap();
+    objects[at].props.push((p::SMOOTH, format::Value::Float(0.5)));
+    objects[at].props.sort_by_key(|(k, _)| *k);
+    let mut inst = play(&File::from_objects(objects).unwrap());
+    inst.set_number("n", 3.0);
+    assert!(inst.set_string("rows/2/title", "third"));
+    for _ in 0..3 {
+        inst.advance(0.1);
+        assert_eq!(inst.string("rows/2/title"), Some("third"));
+    }
+}
+
+#[test]
+fn a_bound_path_is_read_again_only_when_it_changes() {
+    let file = load(
+        r##"{ "type": "Artboard", "width": 20, "height": 20, "children": [
+          { "type": "ViewModel", "children": [ { "type": "Property", "name": "d", "valueType": "string", "value": "M0 0H10V10H0Z" } ] },
+          { "type": "Shape", "children": [ { "type": "Path", "children": [ { "type": "Bind", "source": "d", "property": "d" } ] }, { "type": "Fill", "color": "#ff0000" } ] } ] }"##,
+    );
+    let mut inst = play(&file);
+    let drawn = |inst: &mut Instance| [5, 15].map(|at| pixels(inst)(at, at)[3]);
+    assert_eq!(drawn(&mut inst), [255, 0]);
+    inst.set_string("d", "M10 10H20V20H10Z");
+    inst.advance(0.1);
+    assert_eq!(drawn(&mut inst), [0, 255]);
+    inst.advance(0.1);
+    assert!(!inst.advance(0.1), "nothing changed");
+    // A long one costs an idle frame nothing: it was parsed at each. (Against the frame that does
+    // parse it, so that a slow or a busy machine is no failure.)
+    let long: String = (0..50_000).map(|i| format!("{}{} {}", if i == 0 { "M" } else { "L" }, i % 97, i % 89)).collect();
+    inst.set_string("d", &long);
+    let mut took = |frames: u32| {
+        let begun = std::time::Instant::now();
+        (0..frames).for_each(|_| {
+            inst.advance(0.1);
+        });
+        begun.elapsed()
+    };
+    let (parsed, idle) = (took(1), took(40));
+    assert!(idle < parsed * 10, "{idle:?} for 40 idle frames, {parsed:?} for the one that parses");
+}
+
+/// A TrueType font whose glyph for `a` is two of the next glyph, each two of the one after it,
+/// and so on, `levels` deep.
+#[cfg(feature = "text")]
+fn doubling(levels: u16) -> Vec<u8> {
+    let be = |v: u16| v.to_be_bytes();
+    let (mut glyf, mut loca) = (Vec::new(), vec![0u8, 0]);
+    for g in 0..levels + 2 {
+        if (1..=levels).contains(&g) {
+            glyf.extend([0xff, 0xff, 0, 0, 0, 0, 0, 100, 0, 100]);
+            for more in [0x20, 0] {
+                glyf.extend([be(2 | more), be(g + 1), [0, 0]].concat());
+            }
+        } else if g > levels {
+            glyf.extend([0, 1, 0, 0, 0, 0, 0, 100, 0, 100, 0, 2, 0, 0, 0x37, 0x37, 0x37, 0, 100, 100, 0, 0, 100]);
+        }
+        glyf.resize(glyf.len().next_multiple_of(2), 0);
+        loca.extend(be((glyf.len() / 2) as u16));
+    }
+    let sized = |len: usize, at: &[(usize, &[u8])]| {
+        let mut table = vec![0u8; len];
+        at.iter().for_each(|(at, bytes)| table[*at..at + bytes.len()].copy_from_slice(bytes));
+        table
+    };
+    let mut cmap = vec![0u8, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 12, 0, 0, 1, 6, 0, 0];
+    cmap.extend(sized(256, &[(b'a' as usize, &[1])]));
+    let tables: [(&[u8; 4], Vec<u8>); 7] = [
+        (b"cmap", cmap),
+        (b"glyf", glyf),
+        (b"head", sized(54, &[(0, &[0, 1, 0, 0]), (12, &0x5F0F_3CF5u32.to_be_bytes()), (18, &be(1000))])),
+        (b"hhea", sized(36, &[(0, &[0, 1, 0, 0]), (4, &be(800)), (34, &be(1))])),
+        (b"hmtx", sized(4 + 2 * (levels as usize + 1), &[(0, &[1, 0xf4])])),
+        (b"loca", loca),
+        (b"maxp", sized(32, &[(0, &[0, 1, 0, 0]), (4, &be(levels + 2))])),
+    ];
+    let (mut out, mut body) = (vec![0, 1, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0], Vec::new());
+    for (tag, data) in &tables {
+        let at = (12 + 16 * tables.len() + body.len()) as u32;
+        out.extend([tag.as_slice(), &[0; 4], &at.to_be_bytes(), &(data.len() as u32).to_be_bytes()].concat());
+        body.extend(data);
+        body.resize(body.len().next_multiple_of(4), 0);
+    }
+    [out, body].concat()
+}
+
+#[cfg(feature = "text")]
+#[test]
+fn a_font_whose_glyphs_double_does_not_hang() {
+    let outline = |levels: u16| {
+        let file = load(&format!(
+            r##"{{ "type": "FontAsset", "name": "f", "bytes": "{}" }}, {{ "type": "Artboard", "width": 100, "height": 100, "children": [
+              {{ "type": "Text", "asset": "f", "text": "a", "size": 100, "children": [ {{ "type": "Fill", "color": "#ffffff" }} ] }} ] }}"##,
+            json::base64_encode(&doubling(levels))
+        ));
+        let mut inst = play(&file);
+        let at = pixels(&mut inst);
+        (0..10_000).any(|i| at(i % 100, i / 100)[3] > 0)
+    };
+    // 32 of the last glyph are drawn; 2^30 (minutes: 26 levels took one) are not.
+    assert_eq!((outline(5), outline(30)), (true, false));
+}
+
+#[cfg(feature = "text")]
+#[test]
+fn long_text_is_set_in_a_time_that_grows_with_it() {
+    use zuri_core::text::{layout, Span};
+    let font = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/assets/Outfit.ttf")).unwrap();
+    let set = |text: &str, width: f32, overflow: u32, nowrap: bool| {
+        let span = Span { font: &font, text, size: 16.0, weight: 400.0, axes: ["", ""], spacing: 0.0 };
+        let frame = zuri_core::text::Frame { width, height: 0.0, align: 0, vertical: 0, line_height: 1.2, paragraph: 0.0, overflow, nowrap };
+        layout(&[span], frame, &[], None).0[0].len()
+    };
+    // An ellipsis on one long line, and many words on one line: each measured the line anew
+    // for every letter, or word (half a second for 32,000 letters; four times that for twice as many).
+    // (Four times the text in about four times the time, not sixteen: the least of three goes, so
+    // that a slow or a busy machine is no failure.)
+    let took = |words: usize, width: f32, overflow: u32, nowrap: bool| {
+        let long = "lorem ip ".repeat(words);
+        let go = || {
+            let begun = std::time::Instant::now();
+            assert!(set(&long, width, overflow, nowrap) > 0);
+            begun.elapsed()
+        };
+        (0..3).map(|_| go()).min().unwrap()
+    };
+    for (width, overflow, nowrap) in [(200.0, 3, true), (1e9, 0, false)] {
+        let (short, long) = (took(700, width, overflow, nowrap), took(2_800, width, overflow, nowrap));
+        assert!(long < short * 9, "{short:?}, and {long:?} for four times as much");
+    }
+    assert!(set(&"lorem ip ".repeat(700), 200.0, 3, true) < set("lorem ip lorem ip lorem ip lorem ip lorem", 0.0, 0, true));
+}
+
+/// An instance whose one Bind, of a number onto a Node's `x`, goes through a script's `convert`.
+#[cfg(scripts)]
+fn converting(body: &str) -> Instance {
+    let code = serde_json::to_string(&format!("return function() return {{ convert = function(self, n) {body} end }} end")).unwrap();
+    play(&load(&format!(
+        r#"{{ "type": "ScriptAsset", "name": "f", "code": {code} }}, {{ "type": "Artboard", "width": 10, "height": 10, "children": [
+          {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", "valueType": "number", "value": 3 }} ] }},
+          {{ "type": "Node", "children": [ {{ "type": "Bind", "source": "n", "property": "x", "script": "f" }} ] }} ] }}"#
+    )))
+}
+
+#[cfg(scripts)]
+#[test]
+fn what_a_script_says_is_cut_short() {
+    // (A print of one long text many times was copied out whole, past the script's memory
+    // limit: gigabytes in one call.)
+    let mut inst = converting("local s = string.rep('é', 1000000) print(1, nil, 'two', s, s, s) print(table.unpack(table.create(100, s))) error(s)");
+    let said = inst.script_errors();
+    assert_eq!(said.len(), 3, "{said:?}");
+    assert!(said[0].starts_with("print: 1\tnil\ttwo\té") && said.iter().all(|s| s.len() < 4200), "{:?}", said.iter().map(String::len).collect::<Vec<_>>());
+}
+
+#[cfg(scripts)]
+#[test]
+fn a_script_searches_a_long_text_only_where_it_ends_soon() {
+    // Each of these looked at every place of one text for the other in one call to C, which
+    // the time limit does not see: seconds, and minutes for longer ones.
+    for search in ["string.find(a .. a, a .. 'b', 1, true)", "(a .. a):find(a .. 'b', 1, true)", "string.split(a .. a, a .. 'b')"] {
+        let mut inst = converting(&format!("local a = string.rep('a', 1000000) local at = {search} return n"));
+        let said = inst.script_errors();
+        assert!(said.len() == 1 && said[0].contains("too long to look for"), "{search}: {said:?}");
+    }
+    // (They are as they were otherwise, by a pattern too.)
+    let mut inst =
+        converting("local i, j, c = ('key=value'):find('(%w+)$', 2) print(i, j, c, ('a,b'):split(',')[2], ('a b'):split(' ')[1], ('x'):find('y')) return n");
+    assert_eq!(inst.script_errors(), ["print: 5\t9\tvalue\tb\ta\tnil"]);
+}
+
+#[cfg(scripts)]
+#[test]
+fn what_a_script_draws_is_read_back_within_its_time() {
+    let drawing = |draw: &str| {
+        let code = serde_json::to_string(&format!("return function() return {{ draw = function(self, r) {draw} end }} end")).unwrap();
+        play(&load(&format!(
+            r#"{{ "type": "ScriptAsset", "name": "f", "code": {code} }}, {{ "type": "Artboard", "width": 20, "height": 20, "children": [ {{ "type": "ScriptedNode", "script": "f" }} ] }}"#
+        )))
+    };
+    // A long text where a number goes was parsed anew for each number of the path (18 minutes at the most).
+    let mut inst = drawing("local p = Path.new() p.cmds = table.create(100000, string.rep('1', 4000000)) r:drawPath(p, Paint.new())");
+    let said = inst.script_errors();
+    assert!(said.len() == 1 && said[0].contains("a text where a number goes"), "{said:?}");
+    // (A short text of a number is one, as Luau has it, and a paint's words are as they were.)
+    let mut inst = drawing(
+        "local p = Path.new() p:moveTo({ x = '0', y = 10 }) p:lineTo(Vector.xy(20, 10)) local long = string.rep('x', 4000000)
+         for i = 1, 100 do r:drawPath(p, { style = long, cap = long, join = long, color = 0, thickness = 1 }) end
+         r:drawPath(p, Paint.with({ style = 'stroke', color = 0xffff0000, thickness = '6' }))",
+    );
+    assert_eq!((inst.script_errors(), [8, 11, 15].map(|y| pixels(&mut inst)(10, y))), (vec![], [[255, 0, 0, 255], [255, 0, 0, 255], [0; 4]]));
+}
+
+#[cfg(scripts)]
+#[test]
+fn a_property_a_script_turned_back_is_heard_by_the_artboard_around() {
+    let up = |script: &str| {
+        let file = load(&format!(
+            r#"{{ "type": "ScriptAsset", "name": "f", "code": "return function() return {{ reverseConvert = function(self, x) return x end }} end" }},
+              {{ "type": "Artboard", "width": 10, "height": 10, "children": [
+                {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "up", "valueType": "number" }} ] }},
+                {{ "type": "NestedArtboard", "name": "c", "artboard": "Child", "children": [ {{ "type": "Bind", "source": "up", "into": "n", "direction": "toSource" }} ] }} ] }},
+              {{ "type": "Artboard", "name": "Child", "width": 10, "height": 10, "children": [
+                {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", "valueType": "number" }} ] }},
+                {{ "type": "Node", "name": "s", "children": [ {{ "type": "Bind", "source": "n", "property": "x", "direction": "toSource"{script} }} ] }},
+                {{ "type": "Animation", "name": "a", "fps": 10, "duration": 10, "children": [ {{ "type": "Track", "target": "s", "property": "x", "children": [
+                  {{ "type": "Key", "frame": 0, "value": 0 }}, {{ "type": "Key", "frame": 10, "value": 100 }} ] }} ] }} ] }}"#
+        ));
+        let mut inst = play(&file);
+        (0..5).for_each(|_| {
+            inst.advance(0.1);
+        });
+        inst.number("up")
+    };
+    assert_eq!((up(""), up(r#", "script": "f""#)), (Some(40.0), Some(40.0)));
+}
+
+#[cfg(scripts)]
+#[test]
+fn a_scripted_node_put_off_is_given_the_time_it_missed() {
+    let code = "return function() local t = 0 return { advance = function(self, s) t += s for i = 1, 300000 do end end,
+      draw = function(self, r) print(string.format('%s %.1f', self.who, t)) end } end";
+    let node =
+        |who: &str| format!(r#"{{ "type": "ScriptedNode", "script": "f", "children": [ {{ "type": "ScriptInput", "name": "who", "textValue": "{who}" }} ] }}"#);
+    let file = load(&format!(
+        r#"{{ "type": "ScriptAsset", "name": "f", "code": {} }}, {{ "type": "Artboard", "width": 10, "height": 10, "children": [ {}, {} ] }}"#,
+        serde_json::to_string(code).unwrap(),
+        node("A"),
+        node("B")
+    ));
+    // (A frame's time for scripts that the first node spends: the second goes every other frame.)
+    file.set_script_limits(2000, 1, 64);
+    let mut inst = play(&file);
+    inst.script_errors();
+    let said: Vec<String> = (0..11)
+        .flat_map(|_| {
+            inst.advance(0.1);
+            inst.script_errors()
+        })
+        .collect();
+    let last = |who: &str| said.iter().rfind(|s| s.contains(who)).and_then(|s| s.rsplit(' ').next()?.parse::<f32>().ok()).unwrap_or(0.0);
+    assert!((last("A") - 1.1).abs() < 0.01 && last("B") > 0.95, "{said:?}");
+}

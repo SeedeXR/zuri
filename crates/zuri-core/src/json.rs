@@ -127,6 +127,10 @@ impl Compiler<'_> {
                     None => bail!("{here}: {ty_name} has no property \"{k}\". Its properties: {}", props_of(ty)),
                 },
             };
+            // (`value` is another's name for a color or a text.)
+            if props.iter().any(|(key, _)| *key == def.key) {
+                bail!("{here}: \"{}\" is given twice, as itself and as \"value\"", def.name);
+            }
             let wrong = |want: &str| Error(format!("{here}: expected {want}, got {v}"));
             let value = match def.kind {
                 Kind::Float => match v {
@@ -203,8 +207,8 @@ impl Compiler<'_> {
             if let Some(onto) = onto {
                 let text = [p::PAD, p::PAD_WITH, p::PAD_END, p::TRIM, p::COMMAS, p::TRIM_ZEROS, p::DECIMALS, p::FORMAT];
                 let misplaced = text.iter().find(|key| set(**key) && onto.kind != Kind::Str).map(|key| (*key, "a Bind onto a string property"));
-                let slow = (set(p::SMOOTH) && (set(p::DIRECTION) || !matches!(onto.kind, Kind::Float | Kind::Color)))
-                    .then_some((p::SMOOTH, "a Bind of a number or a color to the object"));
+                let slow = (set(p::SMOOTH) && (set(p::DIRECTION) || onto.key == p::COUNT || !matches!(onto.kind, Kind::Float | Kind::Color)))
+                    .then_some((p::SMOOTH, "a Bind of a number or a color to the object, but not a `count`"));
                 if let Some((key, of)) = misplaced.or(slow) {
                     bail!(
                         "{path}: \"{}\" is for {of}; this one writes \"{}\"{}",
@@ -475,11 +479,19 @@ fn undriven(ty: &TypeDef, prop: &PropDef, verb: &str) -> Option<String> {
 /// format version) are dropped.
 pub fn decompile(objects: &[RawObject]) -> Result<String> {
     let (children, root) = crate::format::tree(objects)?;
-    // Every referenced object needs a name that is unique in its scope.
+    // Every referenced object needs a name that is unique in its scope: its artboard, or, at the
+    // top level (an asset, an artboard), the file.
+    let scope = |i: usize| if objects[i].parent().is_none() { GLOBAL } else { root[i] };
     let mut count: HashMap<(u32, u8, &str), u32> = HashMap::new();
+    let mut names: HashSet<&str> = HashSet::new();
     for (i, o) in objects.iter().enumerate() {
         if let Some(name) = o.str(p::NAME) {
-            *count.entry((root[i], schema::ref_class(o.type_key), name)).or_default() += 1;
+            *count.entry((scope(i), schema::ref_class(o.type_key), name)).or_default() += 1;
+            names.insert(name);
+        }
+        // (JSON has no way to write one, and no scene a use for it.)
+        if let Some((k, _)) = o.props.iter().find(|(_, v)| matches!(v, Value::Float(f) if !f.is_finite())) {
+            bail!("object {i}: \"{}\" is no finite number, which JSON cannot say", schema::prop(*k).map_or("?", |d| d.name));
         }
     }
     let mut label: Vec<Option<String>> = objects.iter().map(|o| o.str(p::NAME).map(String::from)).collect();
@@ -488,9 +500,13 @@ pub fn decompile(objects: &[RawObject]) -> Result<String> {
             let (Some(Kind::Ref), Value::Uint(target)) = (schema::prop(*k).map(|d| d.kind), v) else { continue };
             let ti = *target as usize;
             let Some(to) = objects.get(ti) else { bail!("a reference points at object {target}, which does not exist") };
-            let unique = to.str(p::NAME).is_some_and(|name| count[&(root[ti], schema::ref_class(to.type_key), name)] == 1);
+            let unique = to.str(p::NAME).is_some_and(|name| count[&(scope(ti), schema::ref_class(to.type_key), name)] == 1);
             if !unique {
-                label[ti] = Some(format!("{}{ti}", schema::type_def(to.type_key).map_or("Object", |t| t.name)));
+                let mut made = format!("{}{ti}", schema::type_def(to.type_key).map_or("Object", |t| t.name));
+                while names.contains(made.as_str()) {
+                    made.push('_');
+                }
+                label[ti] = Some(made);
             }
         }
     }

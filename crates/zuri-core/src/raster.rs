@@ -478,7 +478,9 @@ impl Raster {
         // The scissor is narrowed to the clip's box while it lasts.
         let o = self.scissor;
         if let Some(b) = bounds(cs).filter(|_| !invert) {
-            self.scissor = [o[0].max(b[0].floor() as i32), o[1].max(b[1].floor() as i32), o[2].min(b[2].ceil() as i32), o[3].min(b[3].ceil() as i32)];
+            let (x, y) = (o[0].max(b[0].floor() as i32), o[1].max(b[1].floor() as i32));
+            // (Never turned about: from a clip far off, right less left would wrap round.)
+            self.scissor = [x, y, o[2].min(b[2].ceil() as i32).max(x), o[3].min(b[3].ceil() as i32).max(y)];
         }
         let [x0, y0, x1, y1] = self.scissor;
         // The mask is of the clip's box (the scissor, narrowed): what is drawn under it, and
@@ -821,7 +823,9 @@ fn edge(acc: &mut [f32], touched: &mut [u8], w: usize, h: usize, a: P, b: P) {
     }
     ts[n] = 1.0;
     for i in 0..n {
-        let at = |t: f32| P { x: within(a.x + (b.x - a.x) * t, 0.0, wf), y: a.y + (b.y - a.y) * t };
+        // (Its end is `b` itself: from a corner very far off the sum would miss it, and the row
+        // with it, a streak to the end of the fill.)
+        let at = |t: f32| P { x: within(a.x + (b.x - a.x) * t, 0.0, wf), y: if t < 1.0 { a.y + (b.y - a.y) * t } else { b.y } };
         let (p, q) = (at(ts[i]), at(ts[i + 1]));
         // A piece wholly outside collapses to a vertical edge on the boundary.
         let mid = a.x + (b.x - a.x) * (ts[i] + ts[i + 1]) * 0.5;

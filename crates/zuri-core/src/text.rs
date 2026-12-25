@@ -265,8 +265,50 @@ impl OutlineBuilder for Builder<'_> {
 /// The outline of `glyph`, placed by `to` (from the font's units, y up).
 pub fn outline(face: &Face, glyph: GlyphId, to: Mat) -> Path {
     let mut out = Path::new();
-    face.outline_glyph(glyph, &mut Builder { out: &mut out, to, cur: P::default() });
+    draw_glyph(face, glyph, to, &mut out);
     out
+}
+
+/// Adds the outline of `glyph` to `out`; nothing for one made of too many others.
+fn draw_glyph(face: &Face, glyph: GlyphId, to: Mat, out: &mut Path) {
+    if few_parts(face, glyph).unwrap_or(true) {
+        face.outline_glyph(glyph, &mut Builder { out, to, cur: P::default() });
+    }
+}
+
+/// Whether a TrueType glyph is made of no more than 1000 others, counted through those they are
+/// made of: ttf-parser follows them 32 deep, however many that comes to, and in a small font
+/// each may name the next one twice. `None` in a font that has no such glyphs.
+// ponytail: a CFF font's subroutines call one another 10 deep, uncounted here (it takes reading
+// its charstrings): count those too if fonts come from where they may be made to hang a host.
+fn few_parts(face: &Face, glyph: GlyphId) -> Option<bool> {
+    let (tables, table) = (face.tables(), |tag| face.raw_face().table(ttf_parser::Tag::from_bytes(tag)));
+    let glyf = table(b"glyf")?;
+    let loca = ttf_parser::loca::Table::parse(tables.maxp.number_of_glyphs, tables.head.index_to_location_format, table(b"loca")?)?;
+    let (mut parts, mut todo) = (0, vec![(glyph, 0)]);
+    while let Some((glyph, deep)) = todo.pop() {
+        let Some(data) = loca.glyph_range(glyph).and_then(|range| glyf.get(range)) else { continue };
+        let word = |at: usize| data.get(at..at + 2).map(|b| u16::from_be_bytes([b[0], b[1]]));
+        // (One made of others says -1 for its number of contours; each part says whether
+        // another comes after it, and how long it is.)
+        if deep == 32 || word(0).is_none_or(|contours| contours < 0x8000) {
+            continue;
+        }
+        let mut at = 10;
+        while let (Some(flags), Some(part)) = (word(at), word(at + 2)) {
+            parts += 1;
+            if parts > 1000 {
+                return Some(false);
+            }
+            todo.push((GlyphId(part), deep + 1));
+            if flags & 0x20 == 0 {
+                break;
+            }
+            let scale = [(8, 2), (0x40, 4), (0x80, 8)].iter().find(|(bit, _)| flags & bit != 0).map_or(0, |(_, size)| *size);
+            at += if flags & 1 != 0 { 8 } else { 6 } + scale;
+        }
+    }
+    Some(true)
 }
 
 /// A stretch of text in one font, size and weight, with `spacing` more after each letter.
@@ -613,6 +655,8 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
     // before that word is dropped.
     let wraps = width > 0.0 && !frame.nowrap;
     let (mut lines, mut word, mut gap): (Vec<(Vec<usize>, bool)>, _, _) = (vec![(Vec::new(), false)], Vec::new(), None);
+    // (How wide the last line is so far, as `measure` adds it.)
+    let mut full = 0.0f32;
     for i in 0..=glyphs.len() {
         let ch = glyphs.get(i).map(|g| g.1);
         if !matches!(ch, None | Some('\n')) && (!wraps || ch != Some(' ')) {
@@ -623,18 +667,24 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
         // it fits, with the space before it.
         let space = gap.map_or(0.0, |g: usize| glyphs[g].3 + glyphs[g].4);
         let wide = measure(&glyphs, &word) + word.first().map_or(0.0, |g| glyphs[*g].4);
-        if lines.last().is_some_and(|(line, _)| !line.is_empty() && measure(&glyphs, line) + space + wide > width) {
+        if lines.last().is_some_and(|(line, _)| !line.is_empty() && full + space + wide > width) {
             lines.push((Vec::new(), false));
+            full = 0.0;
         }
         let line = &mut lines.last_mut().unwrap().0;
+        let from = line.len();
         if !line.is_empty() {
             line.extend(gap);
         }
         line.append(&mut word);
+        for at in from..line.len() {
+            full += glyphs[line[at]].3 + if at > 0 { glyphs[line[at]].4 } else { 0.0 };
+        }
         gap = (ch == Some(' ')).then_some(i);
         if ch == Some('\n') {
             lines.last_mut().unwrap().1 = true;
             lines.push((Vec::new(), false));
+            full = 0.0;
         }
     }
 
@@ -664,6 +714,11 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
             continue;
         }
         let first = line.first().map_or(0, |g| glyphs[*g].0);
+        // How wide the line is up to each of its glyphs, as `measure` adds it.
+        let mut wide = vec![0.0f32];
+        for (at, g) in line.iter().enumerate() {
+            wide.push(wide[at] + glyphs[*g].3 + if at > 0 { glyphs[*g].4 } else { 0.0 });
+        }
         // (Dots left in `glyphs` from a try that did not fit are on no line.)
         for on in (0..=line.len()).rev() {
             // (Not between a ligature and what it joined: the dots kerned against the ligature
@@ -678,13 +733,15 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
             // In the font of what it follows: its ellipsis, or three full stops where it has none.
             let i = line.last().map_or(first, |g| glyphs[*g].0);
             let dots = if faces[i].as_ref().is_some_and(|(face, _, _)| face.glyph_index('\u{2026}').is_some()) { "\u{2026}" } else { "..." };
+            let mut wide = wide[on];
             for ch in dots.chars() {
                 let dot = glyph_of(i, ch, line.last().map(|g| &glyphs[*g]));
+                wide += dot.3 + dot.4;
                 glyphs.push(dot);
                 line.push(glyphs.len() - 1);
             }
             // (With nothing left before them, the dots stay whatever they take.)
-            if on == 0 || width <= 0.0 || measure(&glyphs, line) <= width + SLACK {
+            if on == 0 || width <= 0.0 || wide <= width + SLACK {
                 break;
             }
         }
@@ -884,7 +941,7 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
                 }
                 Some(_) => continue,
             };
-            face.outline_glyph(glyph, &mut Builder { out: &mut out[i], to, cur: P::default() });
+            draw_glyph(face, glyph, to, &mut out[i]);
         }
         match tints.last_mut() {
             _ if modifiers.is_empty() => {}

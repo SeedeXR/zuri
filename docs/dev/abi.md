@@ -15,7 +15,7 @@ web wrapper, the Unity bindings and the Unreal plugin are all thin layers over i
 | Colors | `0xAARRGGBB`. |
 | Pixels | RGBA8, rows top to bottom, straight or premultiplied alpha as requested. |
 | Threads | One thread at a time per handle. Different handles may be used concurrently. |
-| Panics | Never cross the boundary: every entry point catches them and reports an error. |
+| Panics | Entry points that load, advance, draw, or take the host's values and input catch them (`guard`) and report an error. The plain getters do not: a panic there, which would be a bug, ends the process and does not unwind into the host. |
 | Versions | `zuri_abi_version()` is 3 and the header defines `ZURI_ABI_VERSION`; compare them at startup. It changes only for incompatible changes (a changed signature, a removed function). Nothing has been released yet: wrappers and the runtime are built together, and additions made before the first release (new calls, new `fit` values, the alignment bits) do not bump it. From the first release on, a value an older runtime would misread is an incompatible change. |
 
 ## The frame loop

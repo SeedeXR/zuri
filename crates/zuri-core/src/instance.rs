@@ -210,6 +210,8 @@ pub const MAX_NESTED: u32 = 4096;
 /// How many levels deep nested artboards are made (an artboard that nests itself stops
 /// there); a file's nesting is counted through as many (`file::deepest`).
 pub const NEST_LEVELS: u32 = 8;
+/// How many events an artboard's `event` Listeners go on reporting in one step.
+const EVENTS: usize = 1024;
 
 // An instance can go to another thread, with its scripts too: a host may play it there.
 const _: fn() = || {
@@ -324,6 +326,10 @@ pub struct Instance {
     /// its own drawing clips nothing there (it would never end).
     #[cfg(feature = "masks")]
     pub(crate) masking: Vec<u32>,
+    /// How many such drawings this is inside (here and in what this is nested in), and how many
+    /// were made in the outermost so far: `MASK_LEVELS`, `MASKS`.
+    #[cfg(feature = "masks")]
+    pub(crate) masks: (u32, u32),
     /// Where the pointer was last, at which `steps`, and whether each Clip by what its source
     /// draws was there (by half or more of the pixel about it): `weigh`, read by `cut` at that
     /// point in that step alone.
@@ -376,8 +382,9 @@ pub struct Instance {
     /// Per Bind that is `smooth`: where its value set off from, where it is going, and
     /// for how many seconds it has been.
     eased: Vec<Option<(PVal, PVal, f32)>>,
-    /// The text each Bind onto a string property last built, and the value it was built from.
-    texts: Vec<Option<(Held, Arc<str>)>>,
+    /// The text (or a Path's outline) each Bind onto a string property last built, and the value
+    /// it was built from.
+    texts: Vec<Option<(Held, PVal)>>,
     /// The VM this instance's scripts run in, made when one is first called.
     /// ponytail: a VM per instance that runs scripts; one a file's instances share if
     /// lists of many scripted copies come up.
@@ -400,6 +407,10 @@ pub struct Instance {
     /// call was put off in, a frame's time for scripts spent (0: none; see `put_off`).
     #[cfg(scripts)]
     judged: std::collections::HashMap<usize, (crate::script::Inputs, bool, u64)>,
+    /// By ScriptedNode's script use: the seconds of the frames it was put off, which its next
+    /// `advance` is given too.
+    #[cfg(scripts)]
+    late: std::collections::HashMap<usize, f32>,
     /// The frames advanced: when a script's call was put off (`put_off`).
     #[cfg(scripts)]
     frame: u64,
@@ -538,6 +549,8 @@ impl Instance {
             #[cfg(feature = "masks")]
             masking: Vec::new(),
             #[cfg(feature = "masks")]
+            masks: (0, 0),
+            #[cfg(feature = "masks")]
             weighed: (pt(f32::NAN, f32::NAN), 0, Vec::new()),
             nested: ab.nests.iter().map(|nest| (nest.node, Vec::new())).collect(),
             depth,
@@ -570,6 +583,8 @@ impl Instance {
             fed: ab.binds.iter().map(|_| None).collect(),
             #[cfg(scripts)]
             judged: std::collections::HashMap::new(),
+            #[cfg(scripts)]
+            late: std::collections::HashMap::new(),
             #[cfg(scripts)]
             frame: 0,
             #[cfg(scripts)]
@@ -838,6 +853,14 @@ impl Instance {
             Play::Machine(idx) => drop(self.play_state_machine(idx)),
             Play::Anim(idx) => drop(self.play_animation(idx)),
         }
+        self.restart();
+    }
+
+    /// Start what is nested in this again, at every level.
+    fn restart(&mut self) {
+        for (nest, (_, copies)) in self.file.artboards[self.ab].nests.iter().zip(&mut self.nested) {
+            copies.iter_mut().for_each(|child| child.start(nest));
+        }
     }
 
     /// Give the copies of the nest `i` the `speed` each of its Plays has here now.
@@ -878,10 +901,12 @@ impl Instance {
         // along the way is not followed (run them a frame at a time if one must match).
         // ponytail: a `count` that the animation keys is followed at the next advance, and
         // the copies made then start from their beginning.
+        // ponytail: their view models keep what they hold (a host may have set it): a machine
+        // whose Transitions add to a Property adds again at each seek.
+        self.restart();
         let mut room = self.room;
         for (i, nest) in file.artboards[self.ab].nests.iter().enumerate() {
             let pace = self.f(nest.node, p::SPEED);
-            self.nested[i].1.iter_mut().for_each(|child| child.start(nest));
             self.pace_plays(i, nest);
             for child in &mut self.nested[i].1 {
                 child.step(played * pace, &mut room);
@@ -1141,7 +1166,9 @@ impl Instance {
                         times += copies.iter().map(fresh).sum::<usize>();
                     }
                 }
-                for _ in 0..times {
+                // (No more of them than leaves a step `EVENTS`: Listeners that report again what
+                // they hear would double them, each what those before it reported.)
+                for _ in 0..times.min(EVENTS.saturating_sub(self.events.len() - self.reported)) {
                     self.react(l);
                 }
             }
@@ -1756,6 +1783,7 @@ impl Instance {
         };
         if let Some((num, color, text)) = out {
             let slot = &mut self.vm[b.slot];
+            slot.touched |= (slot.num, slot.color, &slot.text) != (num, color, &text);
             (slot.num, slot.color, slot.text) = (num, color, text);
         }
         true
@@ -1836,10 +1864,12 @@ impl Instance {
             // the next frame whatever is spent: none is starved.)
             if let Some((.., waited)) = self.judged.get_mut(&user).filter(|_| vm.out_of_frame()) {
                 if put_off(waited, self.frame) {
+                    *self.late.entry(user).or_default() += dt;
                     any = true;
                     continue;
                 }
             }
+            let dt = dt + self.late.remove(&user).unwrap_or(0.0);
             if self.judged.get(&user).is_some_and(|(seen, ..)| *seen != inputs) {
                 vm.feed(user, name, &inputs);
             }
@@ -2098,10 +2128,14 @@ impl Instance {
                 // (A color's alpha times `mul`, on its way to the object: a stop of a faded gradient.)
                 Kind::Color if b.dir == 0 => PVal::C((src.color & 0x00ff_ffff) | (((src.color >> 24) as f32 * b.mul).round().clamp(0.0, 255.0) as u32) << 24),
                 Kind::Color => PVal::C(src.color),
-                Kind::Str if b.prop == p::D => PVal::P(Arc::new(parse_svg_path(&src.text).unwrap_or_default())),
                 // The text is built when the Property changes, not every frame.
                 Kind::Str => match &self.texts[i] {
-                    Some((of, text)) if *of == src.value() => PVal::S(text.clone()),
+                    Some((of, made)) if *of == src.value() => made.clone(),
+                    _ if b.prop == p::D => {
+                        let made = PVal::P(Arc::new(parse_svg_path(&src.text).unwrap_or_default()));
+                        self.texts[i] = Some((src.value(), made.clone()));
+                        made
+                    }
                     _ => {
                         let text: Arc<str> = match ty {
                             0 | 1 => fixed(number, b.decimals).into(),
@@ -2120,7 +2154,7 @@ impl Instance {
                         }
                         .unwrap_or_default()
                         .into();
-                        self.texts[i] = Some((src.value(), text.clone()));
+                        self.texts[i] = Some((src.value(), PVal::S(text.clone())));
                         PVal::S(text)
                     }
                 },
@@ -2131,7 +2165,8 @@ impl Instance {
             // from where it is when the Property changes (at first it is simply there).
             // ponytail: evenly; give the Bind an `interp` and its handles, as a Key has, if
             // an eased way there is wanted.
-            if b.smooth > 0.0 && b.dir == 0 && matches!(v, PVal::F(_) | PVal::C(_)) {
+            // (Not a `count`: a list is as long as its Property says at once, `Instance::count`.)
+            if b.smooth > 0.0 && b.dir == 0 && b.prop != p::COUNT && matches!(v, PVal::F(_) | PVal::C(_)) {
                 // (Mixed from where it set off, by the time gone: a color that went a part
                 // of what is left at each step would be made whole each time, and stand. It
                 // sets off from what the object holds: what it wrote, or what keys wrote over
@@ -2832,7 +2867,8 @@ impl Instance {
     /// the same pose and target always give the same answer.
     fn reach(&mut self, ab: &Artboard, c: u32, tip: usize, turned: &mut [[f32; 2]]) {
         let strength = self.f(c, p::STRENGTH).clamp(0.0, 1.0);
-        let Some(target) = self.node_ref(c, p::TARGET).filter(|_| strength > 0.0) else { return };
+        // (On a Bone, as the file was checked to have it; but a key may make any Constraint an `ik`.)
+        let Some(target) = self.node_ref(c, p::TARGET).filter(|_| strength > 0.0 && ab.nodes[tip].ty == t::BONE) else { return };
         let start = |w: Mat| pt(w.tx, w.ty);
         let goal = start(self.world[target as usize]);
         // The chain, first bone first: the bone the Constraint is on and its parent bones.
@@ -3927,6 +3963,8 @@ impl Instance {
     /// The host has to report one of the two for every `Down`: until it does, the press
     /// is open, and the Layouts it holds follow every `Move`.
     pub fn pointer_of(&mut self, pointer: u32, button: u32, kind: Pointer, x: f32, y: f32) -> bool {
+        // (Nowhere, by numbers that are none: it has left.)
+        let (kind, x, y) = if (x - y).is_finite() { (kind, x, y) } else { (Pointer::Exit, 0.0, 0.0) };
         if button != 0 && matches!(kind, Pointer::Down | Pointer::Up) {
             return false;
         }
@@ -5012,8 +5050,7 @@ impl Instance {
             _ => {
                 for &g in &ab.nodes[n as usize].children {
                     if schema::is_geometry(ab.nodes[g as usize].ty) {
-                        let m = self.local_matrix(g);
-                        geom::flatten(&self.geometry(g), &m, tol / m.max_scale().max(1e-6), &mut out);
+                        geom::flatten(&self.geometry(g), &self.local_matrix(g), tol, &mut out);
                     }
                 }
             }

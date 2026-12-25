@@ -224,9 +224,11 @@ pub unsafe extern "C" fn zuri_file_sound_flac(file: *const ZuriFile, id: u32, ou
         if !out_channels.is_null() {
             *out_channels = info.channels;
         }
-        // (Asked how many, where its header says: nothing decoded.)
-        if let Some(frames) = info.samples.filter(|_| out.is_null()) {
-            return usize::try_from(frames.saturating_mul(u64::from(info.channels))).unwrap_or(0);
+        // (Asked how many, where its header says: nothing decoded. FLAC packs silence to about a
+        // four-thousandth: a header that claims more than that is counted.)
+        let most = (len as u64).saturating_mul(4096);
+        if let Some(n) = info.samples.map(|frames| frames.saturating_mul(u64::from(info.channels))).filter(|n| out.is_null() && *n <= most) {
+            return usize::try_from(n).unwrap_or(0);
         }
         // (Each is a whole number of its bits: a sample of 16 bits is over 32768.)
         let (scale, mut n) = (1.0 / (1u64 << (info.bits_per_sample - 1)) as f32, 0);
@@ -518,7 +520,8 @@ pub unsafe extern "C" fn zuri_instance_get_color(inst: *const ZuriInstance, name
 #[no_mangle]
 pub unsafe extern "C" fn zuri_instance_set_string(inst: *mut ZuriInstance, name: *const u8, name_len: usize, value: *const u8, value_len: usize) -> bool {
     guard(false, || {
-        or_fail(inst.as_mut().is_some_and(|i| i.inst.set_string(str_in(name, name_len), str_in(value, value_len))), || {
+        let Ok(value) = std::str::from_utf8(bytes_in(value, value_len)) else { return fail("the value is not UTF-8", false) };
+        or_fail(inst.as_mut().is_some_and(|i| i.inst.set_string(str_in(name, name_len), value)), || {
             format!("no string property \"{}\" for the host to set, and no enum of that name with that Option (one that the artboard around it binds `into` is set through the outer property)", str_in(name, name_len))
         })
     })
@@ -926,10 +929,8 @@ pub unsafe extern "C" fn zuri_instance_shader_request(inst: *const ZuriInstance,
 pub unsafe extern "C" fn zuri_instance_set_shader_texture(inst: *mut ZuriInstance, paint: u32, width: u32, height: u32, rgba: *const u8) -> bool {
     guard(false, || {
         let len = (width as usize).saturating_mul(height as usize).saturating_mul(4);
-        match inst.as_mut() {
-            Some(i) if !rgba.is_null() => i.inst.set_shader_texture(paint, width, height, bytes_in(rgba, len)),
-            _ => false,
-        }
+        let set = inst.as_mut().is_some_and(|i| !rgba.is_null() && i.inst.set_shader_texture(paint, width, height, bytes_in(rgba, len)));
+        set || fail("no pixels for a shader paint, or a size of 0", false)
     })
 }
 
@@ -1042,6 +1043,7 @@ pub unsafe extern "C" fn zuri_instance_bounds(inst: *const ZuriInstance, object:
 #[no_mangle]
 pub unsafe extern "C" fn zuri_instance_world_matrix(inst: *const ZuriInstance, object: u32, out: *mut f32) -> bool {
     put(inst.as_ref().and_then(|i| i.inst.world_matrix(object)).map(|m| [m.a, m.b, m.c, m.d, m.tx, m.ty]), out.cast())
+        || fail("no such object in the scene", false)
 }
 
 // ---- authoring (feature "json") ------------------------------------------------------

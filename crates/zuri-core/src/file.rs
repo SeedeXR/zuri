@@ -473,10 +473,15 @@ impl File {
                 meshes.insert(i as u32, Arc::new(mesh.map_err(|e| Error(format!("{}: {e}", describe(&objects, i))))?));
             }
         }
+        // (Where each ends: an artboard's objects are together, but for a file that mixes them.)
+        let mut ends = vec![0; objects.len()];
+        for (i, ab) in root.iter().enumerate() {
+            ends[*ab as usize] = i + 1;
+        }
         let mut artboards = Vec::new();
         for (i, o) in objects.iter().enumerate() {
             if o.type_key == t::ARTBOARD && o.parent().is_none() {
-                artboards.push(build_artboard(&objects, &children, &root, i as u32)?);
+                artboards.push(build_artboard(&objects, &children, &root[..ends[i]], i as u32)?);
             }
         }
         // Nested artboards refer to artboards that may come later in the file.
@@ -733,7 +738,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
     // A font's other axes: four-letter tags, each with a number. (Only where text is set:
     // a player without text has no use for them.)
     #[cfg(feature = "text")]
-    for i in (ab..objects.len() as u32).filter(|i| root[*i as usize] == ab) {
+    for i in (ab..root.len() as u32).filter(|i| root[*i as usize] == ab) {
         if let Some(axes) = o(i).str(p::AXES) {
             let words: Vec<&str> = axes.split_whitespace().collect();
             let tagged = |pair: &[&str]| pair[0].len() == 4 && pair[0].bytes().all(|b| b.is_ascii_graphic()) && pair[1].parse::<f32>().is_ok();
@@ -744,7 +749,7 @@ fn build_artboard(objects: &[RawObject], children: &[Vec<u32>], root: &[u32], ab
     }
 
     // Scene nodes: file order guarantees parents come first.
-    for i in ab..objects.len() as u32 {
+    for i in ab..root.len() as u32 {
         if root[i as usize] != ab || !schema::is_scene(o(i).type_key) {
             continue;
         }
