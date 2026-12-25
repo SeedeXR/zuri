@@ -50,7 +50,7 @@ const RIVE_BLEND =
 
 /** Nothing unsaved, or the person lets it go. (Awaited: in the desktop app the dialog plugin's
  * `confirm` answers with a promise, which is true whatever the answer.) */
-async function mayDiscard(): Promise<boolean> {
+export async function mayDiscard(): Promise<boolean> {
   commitField();
   return !unsaved(store.get()) || (await confirm('Discard the unsaved changes to this document?'));
 }

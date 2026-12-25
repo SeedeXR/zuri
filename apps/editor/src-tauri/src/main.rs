@@ -8,6 +8,8 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use tauri::ipc::Response;
+#[cfg(target_os = "macos")]
+use tauri::Manager;
 
 /// What the open dialogs offer (`src/io/files.ts`, `src/io/assets.ts`). SVG, 3D, Lottie and Rive files go through `import_file`.
 const READABLE: &[&str] = &["json", "zur", "lottie", "riv", "png", "jpg", "jpeg", "webp", "ttf", "otf", "wav", "mp3", "ogg", "m4a"];
@@ -157,8 +159,30 @@ fn read_font(path: String, index: u32) -> Result<Response, String> {
     zuri_import::font::single_face(&bytes, index).map(Response::new).ok_or(format!("{path} is not a font file this can read"))
 }
 
+/// The usual menu, but Quit closes the window, which asks about unsaved work (`src/io/files.ts`):
+/// macOS's own ends the app there and then.
+// ponytail: Quit in the Dock's menu and logging out still do: tao has no `applicationShouldTerminate`.
+#[cfg(target_os = "macos")]
+fn menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, MenuItemKind};
+    let menu = Menu::default(app)?;
+    if let Some(MenuItemKind::Submenu(first)) = menu.items()?.first() {
+        // (Quit is its last.)
+        first.remove_at(first.items()?.len() - 1)?;
+        first.append(&MenuItem::with_id(app, "quit", "Quit Zuri", true, Some("Cmd+Q"))?)?;
+    }
+    Ok(menu)
+}
+
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu).on_menu_event(|app, event| {
+        if event.id() == "quit" {
+            app.webview_windows().values().for_each(|window| drop(window.close()));
+        }
+    });
+    builder
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![read_file, write_text, import_file, translate_shader, export_zur, system_fonts, read_font])
         .run(tauri::generate_context!())

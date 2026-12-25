@@ -5,7 +5,8 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import './styles.css';
 import { defaultDocument } from './doc/ops.ts';
-import { openExample } from './io/files.ts';
+import { mayDiscard, openExample } from './io/files.ts';
+import { isTauri, onClose } from './io/tauri.ts';
 import { initRuntime } from './runtime.ts';
 import { installShortcuts } from './shortcuts.ts';
 import { commitField, store, unsaved } from './store.ts';
@@ -22,7 +23,8 @@ try {
   // A press anywhere else commits the field being typed in before it does anything: the press may
   // select another object, whose fields take the place of these before they lose the focus.
   window.addEventListener('pointerdown', (e) => e.target !== document.activeElement && commitField(), { capture: true });
-  // Leaving with unsaved changes asks first.
+  // Leaving with unsaved changes asks first (the desktop window's closing is no unload).
+  if (isTauri) await onClose(mayDiscard);
   window.addEventListener('beforeunload', (e) => {
     if (unsaved(store.get())) e.preventDefault();
   });

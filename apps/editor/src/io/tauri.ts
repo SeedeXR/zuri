@@ -2,6 +2,7 @@
 // src-tauri/src/main.rs. Everything here is only called when `isTauri` is true.
 
 import { invoke } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { type DialogFilter, open, save } from '@tauri-apps/plugin-dialog';
 
 /** True inside the Tauri window; false in a plain browser tab. */
@@ -10,6 +11,21 @@ export const isTauri: boolean = '__TAURI_INTERNALS__' in window;
 // The extensions here are also the ones `read_file` / `write_text` / `export_zur` accept (src-tauri/src/main.rs).
 export const pickOpenPath = (filters: DialogFilter[]): Promise<string | null> => open({ multiple: false, directory: false, filters });
 export const pickSavePath = (defaultPath: string, filters: DialogFilter[]): Promise<string | null> => save({ defaultPath, filters });
+
+/** The window closes (its button, Quit) only where `may` says so. */
+export function onClose(may: () => Promise<boolean>): Promise<unknown> {
+  let asking = false;
+  return getCurrentWindow().onCloseRequested(async (event) => {
+    // (Asked to close again while the question is open: one question.)
+    if (asking) return event.preventDefault();
+    asking = true;
+    try {
+      if (!(await may())) event.preventDefault();
+    } finally {
+      asking = false;
+    }
+  });
+}
 
 export const readFile = async (path: string): Promise<Uint8Array> => new Uint8Array(await invoke<ArrayBuffer>('read_file', { path }));
 export const writeText = (path: string, text: string): Promise<void> => invoke('write_text', { path, text });
