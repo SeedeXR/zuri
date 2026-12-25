@@ -182,13 +182,13 @@ void main() {
     await tester.tapAt(const Offset(160, 80));
     await frames();
     expect((heard.length, taps), (1, 1));
-    // Another finger's tap beside it takes nothing from a press.
+    // Another finger's tap beside it takes nothing from a press. (Counted by the scene: its button
+    // is a check box, which says `clicked` where it is turned on, each other time.)
     final press = await tester.startGesture(const Offset(160, 80));
     await tester.tapAt(const Offset(200, 80));
     await press.up();
     await frames();
-    expect(heard.length, 2);
-    heard.clear();
+    expect(button.number('clicks'), 2);
     taps = 0;
     // A Layout that scrolls takes the drag: the list stays. (In a scene 80 wide, in the middle.)
     await drag(const Offset(160, 260), -40);
@@ -197,6 +197,6 @@ void main() {
     // A button's is the list's, and no click where it is let go (over the button still).
     await drag(const Offset(160, 80), -40);
     expect(around.offset, greaterThan(10));
-    expect((heard.length, taps), (0, 0));
+    expect((button.number('clicks'), taps), (2, 0));
   });
 }

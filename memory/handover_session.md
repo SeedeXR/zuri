@@ -33,7 +33,9 @@ the fixes (5, two of them made by those fixes, and a gap): all fixed. Declined: 
 **Verified:** `verify.sh`, `verify-engines.sh` and `verify-apple.sh` pass on the Mac. 17 mutations, of the
 runtime fixes and the glTF colors, are each caught by a test; the desktop app's questions were tried by hand. `cff.rs`
 never counts fewer steps than ttf-parser on 735,536 damaged fonts, and refuses all 721 it panics on.
-Flutter's change and the Chrome driver on Linux and Windows run only in CI.
+Flutter's change and the Chrome driver on Linux and Windows run only in CI: its first run (51844019800) passed
+the three gates and failed one step of the new Flutter test, which counted `clicked` where the button, a check
+box, says it each other time (it counts `clicks` now).
 
 **Open:** `todo.md`: the Dock's Quit and logging out on macOS end the editor without asking; closing with unsaved
 work not tried on Windows or Linux; Android's and Swift's views in a list; `rustybuzz` / `ttf-parser` unmaintained.
