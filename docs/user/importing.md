@@ -11,6 +11,15 @@ zuri import robot.glb -o robot.json     # a MeshAsset + an Artboard showing it, 
 zuri build robot.json                   # -> robot.zur
 ```
 
+Without `-o` the source goes beside the file, and one that is there already (edited since, maybe)
+is not written over: name it with `-o` to have it made anew.
+
+**Files from anyone.** An import opens no file but what the format puts beside the one it reads (a
+`.mtl`, a texture, a glTF's buffers from its own folder), and nothing over the network. A small
+file whose parts multiply (fills that each paint all before them, states that each copy a long
+timeline, a glTF's nodes in themselves) comes in up to a bound, and the import says what it left
+out; a file that is broken is an error.
+
 ## 3D models: OBJ, glTF / GLB, FBX
 
 A model becomes a `MeshAsset` (Zuri's packed mesh) shown by a `Model` node:
@@ -79,8 +88,8 @@ importers produce the same 1,646 triangles and the same picture
 
 | Format | Parser | Notes |
 |---|---|---|
-| `.obj` | built in | Colors and texture from the `.mtl` next to it (`Kd`, `d`, `map_Kd`) |
-| `.gltf`, `.glb` | `gltf` crate | Embedded, base64 and external buffers and images |
+| `.obj` | built in | Colors and texture from the `.mtl` next to it (`Kd`, `d`, `map_Kd`); names with spaces, lines that go on (`\`) |
+| `.gltf`, `.glb` | `gltf` crate | Embedded, base64 and external buffers and images (from its own folder); an alpha counts where the material's `alphaMode` is not `OPAQUE` |
 | `.fbx` | `ufbx` | Binary and ASCII; converted to right-handed, Y up, metres; embedded textures or files beside it (not yet tried on a file) |
 
 ## SVG
@@ -103,10 +112,11 @@ element with a transform of its own, and what a `use` places, is one Shape that 
 What is imported: all basic shapes and paths (SVG's own rectangles, circles and so on
 arrive as paths), transforms, fills and strokes with opacity, fill rules, caps and joins,
 linear and radial gradients (their stops mixed as a browser mixes them, as they are:
-`straight`), group opacity, paint order.
+`straight`), group opacity, paint order. A round gradient that comes to an oval, one that begins
+away from its middle and one that repeats come in as the nearest Zuri has, and the import says so.
 
-What is not imported yet: clip paths, masks, filters, patterns (drawn grey), embedded
-images, dashes, and text that has not been converted to outlines. A Node cannot skew: a
+What is not imported yet: clip paths, masks, filters, patterns (drawn grey), images
+(a picture file it names is not opened either), dashes, and text that has not been converted to outlines. A Node cannot skew: a
 group with `skewX` / `skewY` (or a matrix that leans) keeps its name and opacity, and its
 lean is put into the points of what it holds, groups included, which then have no
 transform of their own to key.
@@ -319,6 +329,10 @@ What is not imported: the command says which of these a file has ("not imported:
   by the fill where the matte is cut by its outline; several shapes of which one is filled by
   the even-odd rule (it cuts by the usual one). A mask's opacity, feather and expansion; masks that lighten or darken.
 - Skew; a motion path's curve (the way from key to key is straight).
+- A round gradient's highlight (it begins at its middle); a rectangle or ellipse drawn backwards
+  (`d` 3: the hole it leaves) whose size or place is keyed (one that stands still is a Path the
+  other way round); parents more than 50 up, or in a ring; shapes painted again by more fills and
+  strokes than a file of 262,144 objects may have.
 - A group's opacity, and a repeater's fade, on shapes that a fill or stroke after the
   group paints, and the group's scale on such a stroke's width: lottie-web gives those
   the group's place and nothing else, and here they are in the group with the rest.

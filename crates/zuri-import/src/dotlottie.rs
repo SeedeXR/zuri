@@ -9,7 +9,8 @@ use std::collections::BTreeSet;
 /// `machine`, called `called`, into `artboard`: the one `lottie::lottie` made of `lottie`,
 /// the animation of the archive whose id is `id`. What of it is not taken goes to `notes`.
 /// `renamed`: the inputs of the machines before it made their own (by name and kind), which
-/// this one's of that name and kind are.
+/// this one's of that name and kind are. `room`: how many keys its states' Animations may yet
+/// have (each has the timeline's again).
 #[allow(clippy::too_many_arguments)]
 pub fn state_machine(
     artboard: &mut J,
@@ -19,6 +20,7 @@ pub fn state_machine(
     machine: &J,
     theming: Option<&Theming>,
     renamed: &mut std::collections::HashMap<(String, &'static str), String>,
+    room: &mut usize,
     notes: &mut BTreeSet<&'static str>,
 ) {
     // (The timeline the importer made is the Animation named as the artboard is.)
@@ -43,10 +45,11 @@ pub fn state_machine(
     }
     let mut named: BTreeSet<String> = children.iter().filter(|c| c["type"] == "StateMachine").flat_map(state_names).collect();
     let mut zuri: std::collections::HashMap<&str, String> = std::collections::HashMap::new();
-    for name in std::iter::once("entry").chain(kept.iter().copied()) {
+    // (Zuri's entry first, apart: a state of the file may be called that too.)
+    let entry = claim(&mut named, "entry".into());
+    for name in kept.iter().copied() {
         zuri.insert(name, claim(&mut named, name.to_string()));
     }
-    let entry = zuri["entry"].clone();
     let to_zuri = |name: &str| zuri.get(name).cloned().unwrap_or_default();
 
     // Its inputs: the view model's Properties (one view model for all the machines; a `/`,
@@ -155,8 +158,18 @@ pub fn state_machine(
             let speed =
                 if state["autoplay"] == false { 0.0 } else { state["speed"].as_f64().unwrap_or(1.0) * if mode.starts_with("Reverse") { -1.0 } else { 1.0 } };
             let animation = free(format!("{called} {name}"), |n| taken(children, "Animation", n) || made.iter().any(|m| m["name"] == n));
-            made.push(json!({ "type": "Animation", "name": animation, "fps": fps, "duration": length, "loop": looping,
-                "children": tracks.clone().map(|t| stretch(t, from, length)).collect::<Vec<J>>() }));
+            let mut stretched = Vec::new();
+            for track in tracks.clone() {
+                // (None past the room there is: a small archive may have a thousand states of one long timeline.)
+                let Some(left) = room.checked_sub(track["children"].as_array().map_or(0, Vec::len) + 1) else {
+                    notes.insert("a state machine's states past what an archive may have of its timeline (they stand still)");
+                    *room = 0;
+                    break;
+                };
+                stretched.push(stretch(track, from, length));
+                *room = left;
+            }
+            made.push(json!({ "type": "Animation", "name": animation, "fps": fps, "duration": length, "loop": looping, "children": stretched }));
             lengths.insert(name, (animation.clone(), length, looping, speed < 0.0));
             o["animation"] = json!(animation);
             if speed != 1.0 {

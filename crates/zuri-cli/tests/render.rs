@@ -27,6 +27,7 @@ fn a_lottie_file_is_imported_beside_itself_and_what_is_left_out_is_said() {
     std::fs::create_dir_all(dir).unwrap();
     let lottie = r#"{ "fr": 30, "ip": 0, "op": 30, "w": 10, "h": 10, "layers": [ { "ty": 5, "ip": 0, "op": 30 } ] }"#;
     std::fs::write(format!("{dir}/words.json"), lottie).unwrap();
+    let _ = std::fs::remove_file(format!("{dir}/words.zuri.json"));
     let out = Command::new(env!("CARGO_BIN_EXE_zuri")).args(["import", &format!("{dir}/words.json"), "--json"]).output().unwrap();
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!((report["ok"].as_bool(), report["notes"][0].as_str()), (Some(true), Some("a text layer with no text")), "{report}");
@@ -58,6 +59,48 @@ fn a_lottie_file_is_imported_beside_itself_and_what_is_left_out_is_said() {
     std::fs::remove_file(format!("{dir}/words.zuri.json")).unwrap();
     let flagged = Command::new(env!("CARGO_BIN_EXE_zuri")).args(["import", "--rive-blend", &format!("{dir}/words.lottie"), "--json"]).output().unwrap();
     assert!(flagged.status.success() && std::path::Path::new(&format!("{dir}/words.zuri.json")).exists(), "{}", String::from_utf8_lossy(&flagged.stderr));
+}
+
+#[test]
+fn a_command_does_what_it_was_asked_or_says_so() {
+    let dir = concat!(env!("CARGO_TARGET_TMPDIR"), "/asked");
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).unwrap();
+    let zuri = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_zuri")).args(args).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let (svg, json, png) = (format!("{dir}/box.svg"), format!("{dir}/box.json"), format!("{dir}/box.png"));
+    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4"/></svg>"#).unwrap();
+    // A source that is there already, edited since maybe, is not imported over; named, it is.
+    assert!(zuri(&["import", &svg]).0);
+    std::fs::write(&json, "edited").unwrap();
+    let (ok, why) = zuri(&["import", &svg]);
+    assert!(!ok && why.contains("is there already") && std::fs::read_to_string(&json).unwrap() == "edited", "{why}");
+    assert!(zuri(&["import", &svg, "-o", &json]).0);
+    // A picture is drawn anew each time.
+    assert!(zuri(&["render", &json]).0 && zuri(&["render", &json, "--scale", "2"]).0);
+    // An option it has not, and a second file, were passed over in silence.
+    for (args, said) in [(vec!["render", &json, "--widht", "8"], "unknown option --widht"), (vec!["validate", &json, &png], "one file at a time")] {
+        let (ok, why) = zuri(&args);
+        assert!(!ok && why.contains(said), "{why}");
+    }
+    // Its output's reader gone (`| head`): no panic. (More than a pipe holds.)
+    let many = r##"{ "type": "Shape", "children": [ { "type": "Rectangle", "width": 1, "height": 1 } ] },"##.repeat(5000);
+    std::fs::write(
+        &json,
+        format!(r#"{{ "zuri": 1, "children": [ {{ "type": "Artboard", "width": 4, "height": 4, "children": [ {} ] }} ] }}"#, many.trim_end_matches(',')),
+    )
+    .unwrap();
+    let mut dump = Command::new(env!("CARGO_BIN_EXE_zuri"))
+        .args(["dump", &json])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(dump.stdout.take());
+    let said = dump.wait_with_output().unwrap();
+    assert!(said.stderr.is_empty(), "{}", String::from_utf8_lossy(&said.stderr));
 }
 
 #[test]

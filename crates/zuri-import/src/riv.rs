@@ -239,6 +239,8 @@ struct Riv<'a> {
     placed: BTreeSet<usize>,
     /// How many shares may yet be written: see `SHARES`.
     shares: usize,
+    /// How many objects may yet be written over again: see `COPIES`.
+    copies: usize,
     /// The name of a bone that stands still, where the artboard in hand has points that
     /// no bone holds, or holds in part: Zuri's share of a point is among its bones.
     still: Option<String>,
@@ -569,6 +571,12 @@ const OPS: [&str; 6] = ["eq", "ne", "le", "ge", "lt", "gt"];
 // that named the points it holds, in the file, would have no such number.
 const SHARES: usize = 4 << 20;
 
+/// How many objects may be written over again in one file, past those it has itself: the
+/// events of a state for each way out of it, the values of a list's items, the paints of a
+/// style for each run in it, the properties of a view model in others. Each is a product of
+/// two numbers the file has, so a small one could come to gigabytes.
+const COPIES: usize = 1 << 18;
+
 const SPENT: &str = "paths keyed past what a file may have of outlines (they stand still)";
 
 /// How many frames apart two keys of a path's points may be for the outlines between
@@ -636,6 +644,23 @@ impl<'a> Riv<'a> {
         *self.left.entry(what.to_string()).or_default() += 1;
     }
 
+    /// Whether `n` more objects may be written over again (see `COPIES`); said where not.
+    fn copy(&mut self, n: usize) -> bool {
+        let left = self.copies.checked_sub(n);
+        match left {
+            Some(left) => self.copies = left,
+            None => self.leave("what one thing in the file makes many times over, past what a file may have of it"),
+        }
+        left.is_some()
+    }
+
+    /// Whether the object `at` is of a kind with a place of its own, which a Joystick's handle
+    /// follows and a DrawTarget is over or under (not a path, a paint or a joystick).
+    fn placed_thing(&self, at: usize) -> bool {
+        ["Node", "Shape", "Image", "Text", "NestedArtboard", "ArtboardComponentList", "Bone", "RootBone", "Solo", "LayoutComponent"]
+            .contains(&self.objects[at].name())
+    }
+
     /// Leaves the object `i` out, and says so by the name of its class.
     fn pass(&mut self, i: usize) {
         match self.objects[i].name() {
@@ -689,7 +714,8 @@ impl<'a> Riv<'a> {
         let group = matches!(from.name(), "Node" | "Shape" | "Image" | "Text" | "NestedArtboard" | "RootBone" | "Solo" | "Bone");
         let turned = group || sized || path || matches!(from.name(), "PointsPath" | "Triangle");
         // A paint's trim is the paint's own in Zuri.
-        let trim = |to: &'static str| above(i).filter(|paint| matches!(paint.1.name(), "Stroke" | "Fill")).map(|paint| (paint.0, to, Turn::Same));
+        let paint = || above(i).filter(|paint| matches!(paint.1.name(), "Stroke" | "Fill")).map(|paint| paint.0);
+        let trim = |to: &'static str| paint().map(|paint| (paint, to, Turn::Same));
         // An artboard's own gradient is placed from the artboard's origin.
         let origin = || match above(i).and_then(|(paint, _)| above(paint)) {
             Some((_, board)) if board.name() == "Artboard" => {
@@ -776,7 +802,7 @@ impl<'a> Riv<'a> {
             ("TextModifierGroup", "scaleX" | "scaleY") if from.u("modifierFlags", 0) & 16 != 0 => (property, Turn::Same),
             ("TextModifierGroup", "opacity") if from.u("modifierFlags", 0) & 96 == 96 => (property, Turn::Same),
             ("TextModifierRange", "modifyFrom" | "modifyTo" | "offset" | "strength") => {
-                let (group, _) = above(i)?;
+                let (group, _) = above(i).filter(|group| group.1.name() == "TextModifierGroup")?;
                 let (to, turn) = match property {
                     "modifyFrom" => ("start", Turn::Same),
                     // (As at rest, a hair further on.)
@@ -794,7 +820,7 @@ impl<'a> Riv<'a> {
                 return ["dash", "gap"].get(at).map(|to| (stroke, *to, Turn::Same));
             }
             // A paint's color is the paint's own in Zuri; and so are its soft edges.
-            ("SolidColor", "colorValue") => return Some((above(i)?.0, "color", Turn::Color(1.0))),
+            ("SolidColor", "colorValue") => return Some((paint()?, "color", Turn::Color(1.0))),
             // (A layout's margins in points are its own.)
             ("LayoutComponentStyle", "marginLeft" | "marginTop" | "marginRight" | "marginBottom") if from.u(&format!("{property}UnitsValue"), 0) == 1 => {
                 return self.styled(i).map(|layout| (layout, property, Turn::Same));
@@ -837,9 +863,9 @@ impl<'a> Riv<'a> {
             ("Text", "width" | "height") if !self.boxed_text(i) => return None,
             ("Text", "width") if from.u("sizingValue", 0) >= 1 => ("width", Turn::Same),
             ("Text", "height") if from.u("sizingValue", 0) >= 2 => ("height", Turn::Same),
-            ("Feather", "strength") => return Some((above(i)?.0, "feather", Turn::Same)),
-            ("Feather", "offsetX") => return Some((above(i)?.0, "featherX", Turn::Same)),
-            ("Feather", "offsetY") => return Some((above(i)?.0, "featherY", Turn::Same)),
+            ("Feather", "strength") => return trim("feather"),
+            ("Feather", "offsetX") => return trim("featherX"),
+            ("Feather", "offsetY") => return trim("featherY"),
             // A point of a path is not an object of Zuri's: the path's outline is keyed.
             (name, _) if name.ends_with("Vertex") => return above(i).filter(|path| path.1.name() == "PointsPath").map(|path| (path.0, "d", Turn::Outline)),
             _ => return None,
@@ -1246,7 +1272,7 @@ impl<'a> Riv<'a> {
                     // transition's): the state's as it is left, the next's as it is come to, then
                     // the way's own, which come after them as Emits.)
                     let mut all: Vec<J> = left.iter().chain(come).map(|event| json!(event)).collect();
-                    if all.is_empty() {
+                    if all.is_empty() || !self.copy(all.len()) {
                         continue;
                     }
                     all.extend(way.as_object_mut().and_then(|way| way.remove("emit")));
@@ -1581,7 +1607,7 @@ impl<'a> Riv<'a> {
                 let mut o = plain.clone();
                 o.extend(said.into_iter().map(|(key, value)| (key.to_string(), value)));
                 // (Bringing a group to the pointer is a pointer's: a change has none.)
-                if matches!(o["event"].as_str(), Some("change" | "keyDown" | "keyUp" | "event")) {
+                if matches!(o["event"].as_str(), Some("change" | "keyDown" | "keyUp" | "event" | "focus" | "blur")) {
                     o.remove("alignTarget");
                     o.remove("preserveOffset");
                 }
@@ -2306,7 +2332,8 @@ impl<'a> Riv<'a> {
                 let paints: Vec<J> = inside.into_iter().filter_map(|paint| self.paint(paint, (0.0, 0.0))).collect();
                 made.insert(style, paints);
             }
-            let mut paints = if one && again { Vec::new() } else { made[&style].clone() };
+            let mut paints =
+                if one && again || again && !self.copy(made[&style].iter().map(crate::lottie::heft).sum()) { Vec::new() } else { made[&style].clone() };
             // ponytail: the paints of a style that several runs are in are written for each
             // run, and a Track finds one by its name: the first run's are named, and a key
             // of such a paint is of the first run's. A paint that Runs share would be one.
@@ -2899,7 +2926,14 @@ impl<'a> Riv<'a> {
             // is in, as if they were not there: here it is where it is).
             "LayoutComponent" => {
                 self.leave("layouts in a group (Rive lays them out as if the group were not there)");
-                self.layout(i).map(|(o, _)| o)
+                let mut o = self.layout(i)?.0;
+                // (Zuri places so only what is directly inside a Layout.)
+                o.as_object_mut()?.remove("absolute");
+                Some(o)
+            }
+            ty if CONSTRAINTS.contains(&ty) && self.objects[under].name() == "Artboard" => {
+                self.leave("constraints of an artboard (it stays where it is)");
+                None
             }
             ty if CONSTRAINTS.contains(&ty) => self.constraint(i),
             // (Its layout's: `scrolling`.)
@@ -2918,6 +2952,10 @@ impl<'a> Riv<'a> {
                 None
             }
             "DrawRules" => None,
+            "FocusData" if matches!(self.objects[under].name(), "NestedArtboard" | "ArtboardComponentList") => {
+                self.leave("the focus of a nested artboard (what is in it has its own)");
+                None
+            }
             "FocusData" => {
                 let mut o = Map::from_iter([("type".to_string(), json!("Focus"))]);
                 for (key, _) in [("canFocus", "canFocus"), ("traverse", "canTraverse")].into_iter().filter(|said| from.u(said.1, 1) == 0) {
@@ -2985,7 +3023,7 @@ impl<'a> Riv<'a> {
             // With none it never slows: said.)
             let (speed, friction) = (elastic.f("speedMultiplier", 1.0), elastic.f("friction", 8.0));
             match 2.0 * 60.0 * 0.16 * 0.16 * 0.1 * speed / friction {
-                momentum if momentum.is_finite() && friction > 0.0 => put(o, "momentum", num(momentum), 0.0),
+                momentum if (momentum as f32).is_finite() && friction > 0.0 => put(o, "momentum", num(momentum), 0.0),
                 _ => self.leave("scroll physics with no friction, or less (it stops where it is let go)"),
             }
             if from.u("snap", 0) != 0 {
@@ -3323,34 +3361,37 @@ impl<'a> Riv<'a> {
             let (of, trimmed) = (&self.objects[*paint], |kinds: &[&str]| self.inside[*paint].iter().any(|of| kinds.contains(&self.objects[*of].name())));
             (of.name() == "Stroke" && trimmed(&["TrimPath", "DashPath"])) || (of.name() == "Fill" && of.u("fillRule", 0) != 2 && trimmed(&["TrimPath"]))
         };
-        if self.backwards(i) && self.shape_of(i).is_some_and(|shape| self.inside[shape].iter().any(marked)) {
+        // (Asked first: the rest looks at all the Shape has, for each of its paths.)
+        let backwards = self.backwards(i);
+        if backwards && self.shape_of(i).is_some_and(|shape| self.inside[shape].iter().any(marked)) {
             self.leave("paths a clockwise fill draws backwards, beside a trimmed or dashed stroke or another trimmed fill (it runs from the other end)");
         }
         // (And what a constraint follows along the Shape's outline: Rive's goes as drawn.)
-        let followed = self
-            .shape_of(i)
-            .is_some_and(|shape| self.aims.iter().any(|(constraint, target)| *target == shape && self.objects[*constraint].name() == "FollowPathConstraint"));
-        if self.backwards(i) && followed {
+        let followed =
+            |shape: usize| self.aims.iter().any(|(constraint, target)| *target == shape && self.objects[*constraint].name() == "FollowPathConstraint");
+        if backwards && self.shape_of(i).is_some_and(followed) {
             self.leave("paths a clockwise fill draws backwards, that a constraint follows (it goes the other way)");
         }
         // (Rive's other fills, and clips to the Shape, have it as drawn: Zuri's the one way.
         // That matters to the nonzero rule where the Shape has several paths, and to a clip
         // by the clockwise rule.)
-        let shape = self.shape_of(i).unwrap_or(i);
-        // (Its paths, in the groups it holds too.)
-        let several = self.shows_in(shape) > 1;
-        let nonzero = |paint: &usize| self.objects[*paint].name() == "Fill" && self.objects[*paint].u("fillRule", 0) == 0 && self.showing(*paint);
-        // (Of clips to it, or to what holds it.)
-        let holding: Vec<usize> = std::iter::successors(Some(shape), |at| self.up[*at]).collect();
-        let clips = self
-            .sources
-            .iter()
-            .filter(|(_, source)| source.is_ok_and(|source| holding.contains(&source)))
-            .map(|(clip, _)| self.objects[*clip].u("fillRule", 0))
-            .collect::<Vec<_>>();
-        let shared = clips.contains(&2) || several && (clips.contains(&0) || self.inside[shape].iter().any(nonzero));
-        if self.backwards(i) && shared {
-            self.leave("paths a clockwise fill draws backwards, in a Shape of several paths that a nonzero fill or a clip has as well, or that a clockwise clip has (they have it backwards too)");
+        if backwards {
+            let shape = self.shape_of(i).unwrap_or(i);
+            // (Its paths, in the groups it holds too.)
+            let several = self.shows_in(shape) > 1;
+            let nonzero = |paint: &usize| self.objects[*paint].name() == "Fill" && self.objects[*paint].u("fillRule", 0) == 0 && self.showing(*paint);
+            // (Of clips to it, or to what holds it.)
+            let holding: Vec<usize> = std::iter::successors(Some(shape), |at| self.up[*at]).collect();
+            let clips = self
+                .sources
+                .iter()
+                .filter(|(_, source)| source.is_ok_and(|source| holding.contains(&source)))
+                .map(|(clip, _)| self.objects[*clip].u("fillRule", 0))
+                .collect::<Vec<_>>();
+            let shared = clips.contains(&2) || several && (clips.contains(&0) || self.inside[shape].iter().any(nonzero));
+            if shared {
+                self.leave("paths a clockwise fill draws backwards, in a Shape of several paths that a nonzero fill or a clip has as well, or that a clockwise clip has (they have it backwards too)");
+            }
         }
         // What a path holds that is not a point of it, nor the Skin that binds it to bones.
         for child in self.inside[i].clone() {
@@ -3595,6 +3636,8 @@ impl<'a> Riv<'a> {
                     let at = m.mul(&mine);
                     if skewed(&at) {
                         self.leave(SKEWED);
+                        // (Not in the document: keys of it are keys of nothing.)
+                        self.made.remove(&child);
                         continue;
                     }
                     let (turn, sx, sy) = at.parts();
@@ -3633,7 +3676,8 @@ impl<'a> Riv<'a> {
     /// of the groups it is in there, in the animation of `tracks`, which turns or sizes one of
     /// them: Tracks of its place, turn and size (none of a path not made). Zuri goes straight
     /// from a key to the next, so a frame that going straight puts there is no key. Each frame
-    /// looked at weighs 1 of `room`, each key kept 32, as `keys`.
+    /// looked at weighs 4 of `room` for each group and each property keyed, each key kept 32, as
+    /// `keys`.
     fn swung(
         &self,
         i: usize,
@@ -3659,13 +3703,18 @@ impl<'a> Riv<'a> {
         if last - first > APART || (last - first) as usize >= *room {
             return Err(GROUP_MOVES);
         }
-        *room -= (last - first) as usize + 1;
+        // (Each looks at every group and every key of one.)
+        *room = room.checked_sub(4 * ((last - first) as usize + 1) * (groups.len() + keyed.len())).ok_or(GROUP_MOVES)?;
         let of = |key: u64| u16::try_from(key).ok().and_then(property).map(|of| of.0);
+        let mut by: BTreeMap<usize, BTreeMap<&str, &[usize]>> = groups.iter().map(|g| (*g, BTreeMap::new())).collect();
+        for (group, key, keys) in &keyed {
+            if let (Some(of), Some(group)) = (of(*key), by.get_mut(group)) {
+                group.entry(of).or_insert(keys);
+            }
+        }
         let mut seen: Vec<(u64, Vec<f64>)> = Vec::new();
         for at in first..=last {
-            let value = |g: usize, name: &str, rest: f32| {
-                keyed.iter().find(|t| t.0 == g && of(t.1) == Some(name)).map_or(self.objects[g].f(name, rest), |t| self.value_at(t.2, at as f64, places))
-            };
+            let value = |g: usize, name: &str, rest: f32| by[&g].get(name).map_or(self.objects[g].f(name, rest), |keys| self.value_at(keys, at as f64, places));
             let now = groups.iter().rev().fold(Mat::IDENTITY, |m, g| m.mul(&placed(|name, rest| value(*g, name, rest)))).mul(&own);
             if skewed(&now) {
                 return Err(SKEWED);
@@ -4266,7 +4315,6 @@ impl<'a> Riv<'a> {
         // (A group of itself, or of more than are in the file, goes on no longer than that.)
         let mut room = self.converters.1.values().map(Vec::len).sum::<usize>() + 2;
         while let Some(id) = open.pop() {
-            room = room.checked_sub(1)?;
             // (One that is not in the file is none, and Rive goes on without it.)
             let Some(&at) = self.converters.0.get(id as usize) else { continue };
             let o = &self.objects[at];
@@ -4275,7 +4323,11 @@ impl<'a> Riv<'a> {
                 return None;
             }
             match (o.name(), done.text.as_mut()) {
-                ("DataConverterGroup", _) => open.extend(self.converters.1.get(&at).into_iter().flatten().rev()),
+                ("DataConverterGroup", _) => {
+                    let inside = self.converters.1.get(&at).map_or(&[][..], Vec::as_slice);
+                    room = room.checked_sub(inside.len().max(1))?;
+                    open.extend(inside.iter().rev());
+                }
                 // (Rive turns degrees to radians as an operation of its own.)
                 // (So is its normalizer, on a bind that reads: one only back turns it round.)
                 (name @ ("DataConverterOperationValue" | "DataConverterSystemDegsToRads" | "DataConverterSystemNormalizer"), None)
@@ -4316,7 +4368,8 @@ impl<'a> Riv<'a> {
                 _ => return None,
             }
         }
-        Some(done)
+        // (Not one past what a number of Zuri's can be.)
+        ((done.mul as f32).is_finite() && (done.add as f32).is_finite()).then_some(done)
     }
 
     /// The property of the artboard's view model whose change the listener (or its input
@@ -4720,7 +4773,12 @@ fn valued(kind: &str, value: Option<&Obj>, options: usize) -> Option<(&'static s
 /// The key of the property `k` of the view model that is its artboard's view model's property `n`
 /// (above any property's own number).
 fn flat(n: u64, k: u64) -> u64 {
-    (n + 1) << 32 | k
+    // (A number no property has is a key none has.)
+    if n < 0xffff {
+        (n + 1) << 32 | k
+    } else {
+        u64::MAX
+    }
 }
 
 /// The key of the property `j` of the view model that is the property `k` of the one that is
@@ -4773,7 +4831,12 @@ fn depth(key: u64) -> u64 {
 
 /// The key of the property `at` of a host's view model `model` (above `flat`'s).
 fn above(model: u64, at: u64) -> u64 {
-    (model + 1) << 48 | at
+    // (As `flat`'s. A file may name any number, and one with no room would be another's key.)
+    if model < 0xffff && at < 1 << 48 {
+        (model + 1) << 48 | at
+    } else {
+        u64::MAX
+    }
 }
 
 /// Said of what a transition does as it ends (Rive's), where it takes time: Zuri's Actions and
@@ -4896,7 +4959,18 @@ fn animations(objects: &[Obj], places: &[usize], end: usize) -> Vec<Anim> {
             // (A state machine's objects are not an animation's.)
             "StateMachine" => open = false,
             "KeyedObject" => on = places.get(o.u("objectId", 0) as usize).copied(),
-            "KeyedProperty" if open => anims.last_mut().into_iter().for_each(|anim| anim.tracks.push((on, o.u("propertyKey", 0), Vec::new()))),
+            "KeyedProperty" if open => {
+                let key = o.u("propertyKey", 0);
+                // (Four classes have an `x` and a `y`, each its own: a key of one's is none of another's.)
+                let its = |at: &usize| match (key, objects[*at].name()) {
+                    (13 | 14, name) => name != "Joystick",
+                    (24 | 25, name) => name.ends_with("Vertex"),
+                    (90 | 91, name) => name == "RootBone",
+                    (299 | 300, name) => name == "Joystick",
+                    _ => true,
+                };
+                anims.last_mut().into_iter().for_each(|anim| anim.tracks.push((on.filter(its), key, Vec::new())));
+            }
             name if open && name.starts_with("KeyFrame") => {
                 anims.last_mut().and_then(|anim| anim.tracks.last_mut()).into_iter().for_each(|track| track.2.push(i))
             }
@@ -5014,17 +5088,21 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         // How deep the groups of the document would be: a Shape that holds what is drawn
         // becomes two. What is in no object of the artboard, or holds itself through
         // others, is not reached from it.
-        let (mut reached, mut open) = (0, vec![(places[0], 0)]);
+        let (mut reached, mut open) = (BTreeSet::new(), vec![(places[0], 0)]);
         while let Some((i, deep)) = open.pop() {
             if deep > DEEPEST {
                 return Err(Error(format!("this .riv has groups more than {DEEPEST} deep")));
             }
-            reached += 1;
+            reached.insert(i);
             let (more, bone) =
                 (if matches!(objects[i].name(), "Shape" | "Image" | "Text" | "NestedArtboard") { 2 } else { 1 }, objects[i].name().ends_with("Bone"));
             open.extend(inside[i].iter().map(|child| (*child, deep + more + usize::from(bone && objects[*child].name() == "RootBone"))));
         }
-        lost += linked + 1 - reached;
+        lost += linked + 1 - reached.len();
+        // (It is in nothing then: what holds itself has no end, going up.)
+        for &i in places.iter().filter(|i| !reached.contains(i)) {
+            up[i] = None;
+        }
         // (A Solo whose shown group is keyed (296) shows each in turn: it holds all of them,
         // and Zuri's `solo` says which.)
         let end = boards.get(n + 1).map_or(objects.len(), |next| next[0]);
@@ -5077,6 +5155,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         moving: BTreeSet::new(),
         placed: BTreeSet::new(),
         shares: SHARES,
+        copies: COPIES,
         still: None,
         assets: (0..objects.len()).filter(|at| ASSETS.contains(&objects[*at].ty)).collect(),
         pictures: BTreeMap::new(),
@@ -5483,7 +5562,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         let top = model.map_or(&[][..], |model| &models[model as usize]);
         // ponytail: 65,536 properties in all, the rest said, so a view model that holds itself
         // many times does not grow without end; a property made only when read, past that.
-        let mut spare = 0x1_0000usize.saturating_sub(top.len());
+        let mut spare = 0x1_0000usize.saturating_sub(top.len()).min(r.copies);
         let mut open =
             top.iter().enumerate().rev().map(|(n, &at)| (vec![n as u64], at, model.and_then(first), String::new(), String::new())).collect::<Vec<_>>();
         while let Some((path, at, instance, said, joined)) = open.pop() {
@@ -5506,6 +5585,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             let props = models.get(of as usize).map_or(&[][..], Vec::as_slice);
             let fits = (0..props.len()).take_while(|&m| m < spare && child(m).is_some()).count();
             spare -= fits;
+            r.copies -= fits;
             if models.get(of as usize).is_none() || fits < props.len() {
                 noted.push("view-model properties that are view models, artboards, pictures and the like");
             }
@@ -5613,7 +5693,8 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         // (What a draw rule draws over or under is found by name too, and so is what holds
         // the rule, which keys of it are on.)
         for &target in places.iter().filter(|at| objects[**at].name() == "DrawTarget") {
-            r.aims.extend(place_of(&objects[target], "drawableId", places).map(|drawable| (target, drawable)));
+            let drawable = place_of(&objects[target], "drawableId", places).filter(|drawable| r.placed_thing(*drawable));
+            r.aims.extend(drawable.map(|drawable| (target, drawable)));
         }
 
         // (What a constraint that comes in places is placed in the document as well.)
@@ -5771,7 +5852,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         // A nested artboard is found by a host by its name, which is its own among its
         // artboard's, has no "/" in it (a host's path is parted there) and is no number
         // (which in a path is a place in a list).
-        for &nest in places.iter().filter(|at| r.nests.contains_key(at)) {
+        for &nest in places.iter().filter(|at| r.nests.contains_key(at) || r.lists.contains_key(at)) {
             let own = r.called(nest);
             let wanted = own.clone().unwrap_or_else(|| "nested".into()).replace('/', "-");
             let wanted = if wanted.bytes().all(|byte| byte.is_ascii_digit()) { format!("nested {wanted}") } else { wanted };
@@ -5911,7 +5992,7 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     std::iter::successors(Some(source), |at| r.up[*at]).chain(std::iter::successors(r.up[stick].filter(|_| home.is_some()), |at| r.up[*at]))
                 })
                 .collect();
-            match source.filter(|source| r.made.contains(source)).and_then(|source| r.target(source)) {
+            match source.filter(|source| r.made.contains(source) && r.placed_thing(*source)).and_then(|source| r.target(source)) {
                 Some(name) => {
                     o.insert("handleSource".into(), json!(name));
                     // (In what holds it, its box goes with that, as Rive's: nothing to say.)
@@ -6170,7 +6251,11 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     (Some(solo), Some("activeComponentId")) => r.solos.contains_key(solo).then(|| r.target(*solo)).flatten().map(|target| (target, "solo")),
                     // (Of an owner's last DrawRules only: Rive keeps no other.)
                     (Some(rules), Some("drawTargetId")) => r.up[*rules]
-                        .filter(|owner| r.made.contains(owner) && r.inside[*owner].iter().rfind(|at| objects[**at].name() == "DrawRules") == Some(rules))
+                        .filter(|owner| {
+                            r.made.contains(owner)
+                                && r.placed_thing(*owner)
+                                && r.inside[*owner].iter().rfind(|at| objects[**at].name() == "DrawRules") == Some(rules)
+                        })
                         .and_then(|owner| r.target(owner))
                         .map(|target| (target, "drawAt")),
                     _ => None,
@@ -6327,6 +6412,13 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
                     r.leave("round gradients with keys of where they start or end more than 10000 frames apart (they stand still)");
                     continue;
                 }
+                // (Each frame looked at weighs too: there may be many gradients.)
+                let looked = (last - first) as usize + 1;
+                if looked > room {
+                    r.leave("round gradients keyed past what a file may have of keys worked out (they stand still)");
+                    continue;
+                }
+                room -= looked;
                 let value =
                     |of: &str, frame: u64| keyed.iter().find(|k| k.0 == of).map_or(objects[gradient].f(of, 0.0), |k| r.value_at(k.1, frame as f64, places));
                 let wide = |frame: u64| (value("endX", frame) - value("startX", frame)).hypot(value("endY", frame) - value("startY", frame));
@@ -6495,12 +6587,17 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
             }
         }
     }
-    let mut copied = 0;
+    let (mut copied, mut short) = (0, 0);
     for (board, list, of, items) in kept {
         let (Some(properties), Some(name)) = (r.properties.get(&of), r.names.get(&list)) else { continue };
         copied += usize::from(r.started.contains(&of));
         let mut starts = Vec::new();
-        for (copy, (model, instance)) in items.iter().enumerate() {
+        // (Each item's as many as the properties: as many items as there is room for.)
+        let each = properties.range(..=u64::from(u32::MAX)).count();
+        let fit = items.len().min(r.copies / each.max(1));
+        r.copies -= fit * each;
+        short += items.len() - fit;
+        for (copy, (model, instance)) in items.iter().enumerate().take(fit) {
             // (Its view model's own properties: not those of one in it, nor a host's.)
             for (n, (into, kind)) in properties.iter().filter(|(n, _)| **n <= u64::from(u32::MAX)) {
                 let value = r.vms.1.get(instance).and_then(|values| values.get(n)).map(|value| &objects[*value]);
@@ -6520,10 +6617,10 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
     // host's instance of it, as Rive hands that down: each of its Properties is bound into it
     // both ways, from the host's of that place; one bound by a path to a view model of the
     // host's, its properties (`flat`); and what it reads of the host's own (`above`). (Not a
-    // list's: each copy has its own.)
+    // list's: each copy has its own; nor one left out, which is a group.)
     let mut deeper = 0;
     for (host, nests) in held.iter().enumerate() {
-        for &(nest, of) in nests.iter().filter(|nest| !r.lists.contains_key(&nest.0)) {
+        for &(nest, of) in nests.iter().filter(|nest| r.nests.contains_key(&nest.0)) {
             let (Some(of), Some(mine), Some(name)) = (of, r.properties.get(&host), r.names.get(&nest)) else { continue };
             let Some(theirs) = r.properties.get(&of) else { continue };
             copied += usize::from(r.started.contains(&of));
@@ -6576,7 +6673,17 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
     for _ in 0..copied {
         r.leave(COPIED);
     }
+    if short > 0 {
+        r.leave("the values of a component list's items, past what a file may have of them (they start as their artboard has them)");
+    }
     // What a nested artboard's inputs are given starts them there.
+    // (One given a value twice has the last, as Rive's is set in turn; one that is keyed too, its keys'.)
+    // (A bool's value to a bool, a number's to a number: what is of another kind is none
+    // that Rive gives.)
+    let fits = |input: &&(String, &str), kind: &str| kind.strip_prefix("Nested") == input.1.strip_prefix("StateMachine");
+    let fitting = || given.iter().filter(|g| r.inputs.get(&(g.2, g.3, g.4)).is_some_and(|input| fits(&input, g.5)));
+    let fed: BTreeSet<_> = fitting().filter(|g| r.fed.contains_key(&g.7)).map(|g| (g.1, g.3, g.4)).collect();
+    let last: BTreeMap<_, usize> = fitting().filter(|g| !r.fed.contains_key(&g.7) && (g.8 || g.5 != "NestedTrigger")).map(|g| ((g.1, g.3, g.4), g.7)).collect();
     for (board, nest, of, machine, input, kind, value, place, said) in given {
         // (One given nothing is given its kind's own, false or 0: Rive's applies every nested
         // input's value as the nested machine starts, `NestedStateMachine::initializeAnimation`.
@@ -6584,10 +6691,12 @@ pub fn riv(data: &[u8], rive_blend: bool) -> Result<(J, Vec<String>)> {
         if !said && !r.fed.contains_key(&place) && kind == "NestedTrigger" {
             continue;
         }
-        // (A bool's value to a bool, a number's to a number: what is of another kind is none
-        // that Rive gives.)
-        let fits = |input: &&(String, &str)| kind.strip_prefix("Nested") == input.1.strip_prefix("StateMachine");
-        match (r.inputs.get(&(of, machine, input)).filter(fits), r.names.get(&nest)) {
+        let takes = r.inputs.get(&(of, machine, input)).filter(|input| fits(input, kind));
+        let one = (nest, machine, input);
+        if takes.is_some() && !r.fed.contains_key(&place) && (fed.contains(&one) || last.get(&one).is_some_and(|last| *last != place)) {
+            continue;
+        }
+        match (takes, r.names.get(&nest)) {
             (Some((into, _)), Some(name)) => {
                 // (One that is keyed is bound to the Property its keys key.)
                 let given = match r.fed.get(&place) {

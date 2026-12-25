@@ -184,6 +184,12 @@ pub fn obj(text: &str, dir: Option<&Path>) -> Result<Model> {
         }
         Ok(v)
     };
+    // (A line that ends in a `\` goes on in the next, but not a comment, which may end in a path.)
+    let whole = |line: &str| match line.strip_suffix('\\') {
+        Some(part) if !line.contains('#') => format!("{part} "),
+        _ => format!("{line}\n"),
+    };
+    let text: String = text.lines().map(whole).collect();
     for (n, line) in text.lines().enumerate() {
         let mut it = line.split_whitespace();
         match it.next() {
@@ -195,12 +201,17 @@ pub fn obj(text: &str, dir: Option<&Path>) -> Result<Model> {
                 uvs.push([uv.next().unwrap_or(0.0), 1.0 - uv.next().unwrap_or(0.0)]);
             }
             Some("mtllib") => {
-                let Some(text) = it.next().and_then(|f| beside(dir, f)).map(|b| String::from_utf8_lossy(&b).into_owned()) else { continue };
+                // (One file whose name has spaces in it, or several.)
+                let files: Vec<&str> = it.collect();
+                let whole = beside(dir, &files.join(" ")).map(|b| vec![b]);
+                let found = whole.unwrap_or_else(|| files.iter().filter_map(|f| beside(dir, f)).collect());
+                let text = found.iter().map(|b| String::from_utf8_lossy(b)).collect::<Vec<_>>().join("\n");
                 let mut name = String::new();
                 for l in text.lines() {
                     let mut m = l.split_whitespace();
                     match m.next() {
-                        Some("newmtl") => name = m.next().unwrap_or("").to_string(),
+                        // (A name may have spaces in it: to the end of the line.)
+                        Some("newmtl") => name = m.collect::<Vec<_>>().join(" "),
                         Some("Kd") => {
                             let c: Vec<f32> = m.filter_map(|s| s.parse().ok()).collect();
                             if c.len() == 3 {
@@ -220,7 +231,8 @@ pub fn obj(text: &str, dir: Option<&Path>) -> Result<Model> {
                 }
             }
             Some("usemtl") => {
-                let material = it.next().and_then(|m| materials.get(m));
+                let named: Vec<&str> = it.collect();
+                let material = materials.get(&named.join(" ")).or_else(|| materials.get(*named.first()?));
                 current_map = material.and_then(|m| m.2.clone());
                 // (Textured, and no `Kd`: white, the texture as it is.)
                 current = material.map_or(GREY, |(c, kd, map)| if map.is_some() && !kd { [255, 255, 255, c[3]] } else { *c });
@@ -276,6 +288,28 @@ fn direction(m: &Mat4, d: [f32; 3]) -> [f32; 3] {
     std::array::from_fn(|r| m[0][r] * d[0] + m[1][r] * d[1] + m[2][r] * d[2])
 }
 
+/// What `m` does to a surface's normals: they stay at a right angle to it where it is sized
+/// more one way than another (the inverse turned over, but for its size, which is taken out of
+/// a normal after; so it is there for one that is flat too).
+fn for_normals(m: &Mat4) -> Mat4 {
+    let [a, b, c] = [0, 1, 2].map(|k| [m[k][0], m[k][1], m[k][2]]);
+    let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let columns = [cross(b, c), cross(c, a), cross(a, b)];
+    let turned: f32 = (0..3).map(|k| a[k] * columns[0][k]).sum();
+    let sign = if turned < 0.0 { -1.0 } else { 1.0 };
+    let [x, y, z] = columns.map(|v| [v[0] * sign, v[1] * sign, v[2] * sign, 0.0]);
+    [x, y, z, [0.0, 0.0, 0.0, 1.0]]
+}
+
+/// How many values the vertices and triangles of a glTF may be read from, one read again for
+/// each place it is in: a file of a few bytes can say it has any number (an accessor needs no
+/// data behind it), or show one mesh over and over.
+const VALUES: usize = 1 << 25;
+
+fn too_large() -> Error {
+    Error(format!("glTF: its meshes come to more than {VALUES} values: too large to import"))
+}
+
 /// glTF 2.0: `.glb`, or `.gltf` with embedded or external (`dir`-relative) buffers, and the
 /// first base color texture (in a buffer, a data URI, or a file beside it).
 pub fn gltf(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
@@ -286,9 +320,12 @@ pub fn gltf(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
             gltf::buffer::Source::Bin => file.blob.clone().ok_or_else(|| Error("glTF: the binary chunk is missing".into()))?,
             gltf::buffer::Source::Uri(uri) => match uri.split_once(";base64,") {
                 Some((_, data)) => zuri_core::json::base64_decode(data).ok_or_else(|| Error("glTF: a buffer has invalid base64".into()))?,
+                // (Beside it or under its folder, as its pictures: a file from anywhere else is
+                // not a model's to name.)
                 None => {
-                    let path = dir.ok_or_else(|| Error(format!("glTF: external buffer \"{uri}\" needs a file path to resolve against")))?.join(uri);
-                    std::fs::read(&path).map_err(|e| Error(format!("glTF: cannot read {}: {e}", path.display())))?
+                    dir.ok_or_else(|| Error(format!("glTF: external buffer \"{uri}\" needs a file path to resolve against")))?;
+                    beside(dir, &unescape(uri))
+                        .ok_or_else(|| Error(format!("glTF: cannot read \"{uri}\" (looked for in the file's own folder, or under it)")))?
                 }
             },
         });
@@ -303,10 +340,18 @@ pub fn gltf(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
     // (Of the nodes in the scene: one outside it is never drawn.)
     let mut in_scene: Vec<gltf::Node> = Vec::new();
     let mut walk: Vec<gltf::Node> = scene.iter().flat_map(|s| s.nodes()).collect();
+    let mut met = std::collections::HashSet::new();
     while let Some(n) = walk.pop() {
+        // (The format's nodes are trees. One that is in two places, twenty times over, is a million.)
+        if !met.insert(n.index()) {
+            return Err(Error(format!("glTF: node {} is in two places, or in itself", n.index())));
+        }
         walk.extend(n.children());
         in_scene.push(n);
     }
+    // (An accessor of no data is all zeros: as many as it says.)
+    let empty: usize = file.document.accessors().filter(|a| a.view().is_none()).map(|a| a.count()).fold(0, usize::saturating_add);
+    let mut values = VALUES.checked_sub(empty).ok_or_else(too_large)?;
     let skin = in_scene.iter().find_map(|n| n.mesh().and(n.skin()));
     let mut bound: Vec<Option<([u16; 4], [f32; 4])>> = Vec::new();
     // The morph targets of its first mesh that has them (the node it is on, how many, their
@@ -334,7 +379,11 @@ pub fn gltf(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
         // (A skinned mesh is where its skin puts it: its node's own place is not used.)
         let skinned = skin.as_ref().is_some_and(|skin| node.skin().is_some_and(|s| s.index() == skin.index()));
         let world = if skinned { IDENTITY4 } else { world };
+        let upright = for_normals(&world);
         for prim in m.primitives().filter(|p| p.mode() == gltf::mesh::Mode::Triangles) {
+            let counts = prim.attributes().map(|a| a.1).chain(prim.indices()).map(|a| a.count());
+            let moved = prim.morph_targets().flat_map(|t| [t.positions(), t.normals()]).flatten().map(|a| a.count());
+            values = counts.chain(moved).try_fold(values, usize::checked_sub).ok_or_else(too_large)?;
             let reader = prim.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
             let Some(positions) = reader.read_positions() else { continue };
             let base = mesh.pos.len() as u32;
@@ -371,17 +420,22 @@ pub fn gltf(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
             for (i, p) in positions.iter().enumerate() {
                 bound.push(joints.as_ref().zip(weights.as_ref()).and_then(|(j, w)| Some((*j.get(i)?, *w.get(i)?))));
                 mesh.pos.push(point(&world, *p));
-                mesh.nrm.push(direction(&world, normals.get(i).copied().unwrap_or([0.0, 0.0, 1.0])));
+                mesh.nrm.push(direction(&upright, normals.get(i).copied().unwrap_or([0.0, 0.0, 1.0])));
                 let c = colors.as_ref().and_then(|c| c.get(i)).copied().unwrap_or([1.0; 4]);
-                mesh.col.push(color(std::array::from_fn(|k| c[k] * tint[k])));
+                let mut paint: [f32; 4] = std::array::from_fn(|k| c[k] * tint[k]);
+                // (Of a material that is opaque, as one is unless it says, no alpha counts.)
+                if prim.material().alpha_mode() == gltf::material::AlphaMode::Opaque {
+                    paint[3] = 1.0;
+                }
+                mesh.col.push(color(paint));
                 mesh.uv.push(uvs.as_ref().and_then(|u| u.get(i)).copied().unwrap_or([0.0; 2]));
                 for (k, (to, toward)) in moves.iter_mut().enumerate() {
                     let target = targets.get(k);
                     to.push(direction(&world, target.and_then(|t| t.0.get(i)).copied().unwrap_or([0.0; 3])));
                     // (A normal's move as long as the normal it moves: the node's scale out, as
                     // `finish` takes it out of the normals.)
-                    let len = direction(&world, normals.get(i).copied().unwrap_or([0.0, 0.0, 1.0])).iter().map(|c| c * c).sum::<f32>().sqrt();
-                    toward.push(normal_move(direction(&world, target.and_then(|t| t.1.get(i)).copied().unwrap_or([0.0; 3])), len));
+                    let len = direction(&upright, normals.get(i).copied().unwrap_or([0.0, 0.0, 1.0])).iter().map(|c| c * c).sum::<f32>().sqrt();
+                    toward.push(normal_move(direction(&upright, target.and_then(|t| t.1.get(i)).copied().unwrap_or([0.0; 3])), len));
                 }
             }
             mesh.idx.extend(indices.iter().map(|i| base + i));
@@ -613,6 +667,7 @@ pub fn fbx(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
             skinned_at = Some(ufbx::matrix_invert(&node.geometry_to_world));
         }
         let world = &node.geometry_to_world;
+        let upright = &ufbx::matrix_for_normals(world);
         for (f, face) in m.faces.iter().enumerate() {
             let material = m.face_material.get(f).and_then(|i| m.materials.get(*i as usize));
             let texture = material.and_then(|mat| mat.pbr.base_color.texture.as_ref().or(mat.fbx.diffuse_color.texture.as_ref()));
@@ -640,7 +695,7 @@ pub fn fbx(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
             for ix in &tri {
                 let ix = *ix as usize;
                 let p = ufbx::transform_position(world, m.vertex_position[ix]);
-                let n = if m.vertex_normal.exists { ufbx::transform_direction(world, m.vertex_normal[ix]) } else { ufbx::Vec3::default() };
+                let n = if m.vertex_normal.exists { ufbx::transform_direction(upright, m.vertex_normal[ix]) } else { ufbx::Vec3::default() };
                 let c = if m.vertex_color.exists {
                     let c = m.vertex_color[ix];
                     [c.x as f32 * tint[0], c.y as f32 * tint[1], c.z as f32 * tint[2], c.w as f32]
@@ -671,7 +726,7 @@ pub fn fbx(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
                 let scale = (n.x * n.x + n.y * n.y + n.z * n.z).sqrt();
                 for ((to, toward), (_, offsets)) in moves.iter_mut().zip(&shapes) {
                     let (dp, dn) = offsets.get(&vertex).copied().filter(|_| blended).unwrap_or_default();
-                    let (dp, dn) = (ufbx::transform_direction(world, dp), ufbx::transform_direction(world, dn));
+                    let (dp, dn) = (ufbx::transform_direction(world, dp), ufbx::transform_direction(upright, dn));
                     to.push([dp.x as f32, dp.y as f32, dp.z as f32]);
                     toward.push(normal_move([dn.x, dn.y, dn.z].map(|c| c as f32), scale as f32));
                 }

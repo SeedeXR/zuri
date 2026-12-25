@@ -34,7 +34,7 @@ fn import_bytes(name: &str, bytes: &[u8]) -> Result<(String, Vec<String>), Strin
 /// A folder for each test's thread: tests run side by side, several with the same name.
 fn scratch() -> std::path::PathBuf {
     let thread = format!("{:?}", std::thread::current().id()).replace(|c: char| !c.is_ascii_alphanumeric(), "");
-    let dir = std::env::temp_dir().join("zuri-import-test").join(thread);
+    let dir = std::env::temp_dir().join("zuri-import-test").join(format!("{}-{thread}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -1272,16 +1272,17 @@ fn of_kind(under: &serde_json::Value, kind: &str, found: &mut Vec<serde_json::Va
     }
 }
 
+fn varuint(out: &mut Vec<u8>, mut v: u64) {
+    while v >= 0x80 {
+        out.push(v as u8 | 0x80);
+        v >>= 7;
+    }
+    out.push(v as u8);
+}
+
 /// The bytes of a `.riv` of format 7: `listed` are the properties it says the kind of
 /// itself (key, kind), then each object as its type and its properties.
 fn riv_bytes(major: u64, listed: &[(u64, u8)], objects: &[(u64, Vec<(u64, Rv)>)]) -> Vec<u8> {
-    fn varuint(out: &mut Vec<u8>, mut v: u64) {
-        while v >= 0x80 {
-            out.push(v as u8 | 0x80);
-            v >>= 7;
-        }
-        out.push(v as u8);
-    }
     let mut out = b"RIVE".to_vec();
     for v in [major, 0, 2026] {
         varuint(&mut out, v);
@@ -8783,4 +8784,563 @@ fn a_rive_scroll_constraint_comes_in_as_a_layout_that_scrolls() {
     let (source, _) = import_bytes("scroll.riv", &riv_bytes(7, &[], &more)).unwrap();
     let list = all(&source, "Layout").into_iter().find(|l| l["name"] == "list").unwrap();
     assert_eq!(list["children"].as_array().unwrap().iter().filter(|c| c["type"] == "Bind").count(), 2, "{source}");
+}
+
+/// A `.riv` of `objects`, imported and then built: its source and what was said to be left out.
+/// (What imports must build: one odd object costs a note, not the whole file.)
+fn riv_builds(objects: &[(u64, Vec<(u64, Rv)>)]) -> (String, Vec<String>) {
+    let (source, notes) = import_bytes("odd.riv", &riv_bytes(7, &[], objects)).unwrap();
+    if let Err(why) = zuri_import::build(&source, &assets()) {
+        panic!("{why}\nnotes: {notes:?}\n{}", &source[..source.len().min(6000)]);
+    }
+    (source, notes)
+}
+
+fn riv_board() -> (u64, Vec<(u64, Rv)>) {
+    (1, vec![(4, Rv::S("Main")), (7, Rv::F(200.0)), (8, Rv::F(100.0))])
+}
+
+/// Keys (30) of the property `key` of the place `of`, 9 at frame 0 and 5 at frame `last`.
+fn riv_keyed(of: u64, key: u64, last: u64) -> [(u64, Vec<(u64, Rv)>); 4] {
+    use Rv::*;
+    [(25, vec![(51, U(of))]), (26, vec![(53, U(key))]), (30, vec![(68, U(1)), (70, F(9.0))]), (30, vec![(67, U(last)), (68, U(1)), (70, F(5.0))])]
+}
+
+#[test]
+fn rive_groups_that_hold_one_another_end() {
+    use Rv::*;
+    let ring = || vec![(23, vec![]), riv_board(), (2, vec![(5, U(2))]), (2, vec![(5, U(1))])];
+    let lost = "objects that nothing of their artboard holds".to_string();
+    // One of them keyed, or followed by a joystick: each looked up through what holds it, for ever.
+    let mut keyed = ring();
+    keyed.push((31, vec![(57, U(60))]));
+    keyed.extend(riv_keyed(1, 13, 60));
+    let mut followed = ring();
+    followed.push((148, vec![(5, U(0)), (313, U(1))]));
+    for objects in [keyed, followed] {
+        let (_, notes) = riv_builds(&objects);
+        assert!(notes.iter().any(|note| note.starts_with(&lost)), "{notes:?}");
+    }
+}
+
+#[test]
+fn an_odd_rive_object_costs_a_note_and_not_the_file() {
+    use Rv::*;
+    let has = |notes: &[String], what: &str| assert!(notes.iter().any(|note| note.contains(what)), "{what}: {notes:?}");
+    // A component list is found by its name, as a nested artboard is: no "/" in it, no number.
+    for (name, given) in [("rows", "rows"), ("cards/list", "cards-list"), ("2024", "nested 2024")] {
+        let (source, _) = riv_builds(&[
+            (23, vec![]),
+            (435, vec![(557, S("Host"))]),
+            (434, vec![(557, S("rows"))]),
+            (437, vec![(566, U(0))]),
+            (441, vec![(554, U(0))]),
+            (427, vec![(549, U(1)), (550, U(0))]),
+            (435, vec![(557, S("Row"))]),
+            (431, vec![(557, S("w"))]),
+            (437, vec![(566, U(1))]),
+            (1, vec![(4, S("Main")), (7, F(90.0)), (8, F(90.0)), (583, U(0))]),
+            (559, vec![(4, S(name)), (5, U(0))]),
+            (447, vec![(586, U(800)), (588, D(vec![0, 0]))]),
+            (1, vec![(4, S("Row")), (7, F(9.0)), (8, F(9.0)), (583, U(1))]),
+        ]);
+        assert_eq!(all(&source, "NestedArtboard")[0]["name"], given);
+    }
+    // A path left out, for its groups skew it, and keys of its width.
+    let mut skewed =
+        vec![(23, vec![]), riv_board(), (3, vec![(5, U(0))]), (2, vec![(5, U(1)), (16, F(2.0))]), (2, vec![(5, U(2)), (15, F(std::f32::consts::FRAC_PI_4))])];
+    skewed.extend([(7, vec![(5, U(3)), (20, F(9.0)), (21, F(9.0))]), (31, vec![(55, S("go")), (57, U(60))])]);
+    skewed.extend(riv_keyed(4, 20, 60));
+    has(&riv_builds(&skewed).1, "keys of Rectangle width");
+    // A layout in a group, placed absolutely.
+    has(
+        &riv_builds(&[
+            (23, vec![]),
+            riv_board(),
+            (2, vec![(5, U(0))]),
+            (409, vec![(5, U(1)), (7, F(50.0)), (8, F(40.0)), (494, U(3))]),
+            (420, vec![(5, U(2)), (597, U(2))]),
+        ])
+        .1,
+        "layouts in a group",
+    );
+    // A joystick that follows a path; a draw rule over one.
+    let path = || vec![(23, vec![]), riv_board(), (3, vec![(5, U(0))]), (7, vec![(5, U(1)), (20, F(9.0)), (21, F(9.0))])];
+    let mut stick = path();
+    stick.push((148, vec![(5, U(0)), (313, U(2))]));
+    assert!(all(&riv_builds(&stick).0, "Joystick")[0].get("handleSource").is_none());
+    let mut rule = path();
+    rule.extend([(49, vec![(5, U(1)), (121, U(4))]), (48, vec![(5, U(3)), (119, U(2))])]);
+    riv_builds(&rule);
+    // The focus of a nested artboard; a constraint of the artboard itself.
+    let card = || (1, vec![(4, S("Card")), (7, F(9.0)), (8, F(9.0))]);
+    has(&riv_builds(&[(23, vec![]), riv_board(), (92, vec![(5, U(0)), (197, U(1))]), (653, vec![(5, U(1))]), card()]).1, "the focus of a nested artboard");
+    has(&riv_builds(&[(23, vec![]), riv_board(), (2, vec![(5, U(0))]), (87, vec![(5, U(0)), (173, U(1))])]).1, "constraints of an artboard");
+    // A nested artboard left out, for it holds itself, of its host's view model.
+    has(
+        &riv_builds(&[
+            (23, vec![]),
+            (435, vec![]),
+            (431, vec![(557, S("w"))]),
+            (1, vec![(7, F(9.0)), (8, F(9.0)), (583, U(0))]),
+            (92, vec![(5, U(0)), (197, U(0))]),
+            (447, vec![(586, U(13)), (588, D(vec![0, 0]))]),
+        ])
+        .1,
+        "it would never end",
+    );
+    // An input of a nested machine given twice: the last.
+    let twice = [(23, vec![]), riv_board(), (92, vec![(5, U(0)), (197, U(1))]), (95, vec![(5, U(1))]), (123, vec![(5, U(2)), (237, U(0)), (238, B(true))])];
+    let mut twice = twice.to_vec();
+    twice.extend([(123, vec![(5, U(2)), (237, U(0)), (238, B(false))]), card(), (53, vec![(55, S("m"))]), (59, vec![(138, S("lit"))])]);
+    let starts = all(&riv_builds(&twice).0, "Start");
+    assert_eq!(starts.iter().map(|s| s["value"].clone()).collect::<Vec<_>>(), [serde_json::json!(false)]);
+    // (A number given to it after is none that it takes: said, and it has the last of its kind.)
+    twice.insert(6, (124, vec![(5, U(2)), (237, U(0)), (239, F(0.5))]));
+    let (source, notes) = riv_builds(&twice);
+    assert_eq!(all(&source, "Start").iter().map(|s| s["value"].clone()).collect::<Vec<_>>(), [serde_json::json!(false)]);
+    has(&notes, "or of another kind");
+    // A color where no paint is, bound; and a converter that multiplies past any number.
+    let bound = |mut objects: Vec<(u64, Vec<(u64, Rv)>)>, key: u64| {
+        objects.push((447, vec![(586, U(key)), (588, D(vec![0, 0]))]));
+        objects
+    };
+    let model =
+        |kind: u64| vec![(23, vec![]), (435, vec![]), (kind, vec![(557, S("w"))]), (1, vec![(7, F(9.0)), (8, F(9.0)), (583, U(0))]), (3, vec![(5, U(0))])];
+    let mut color = model(440);
+    color.push((18, vec![(5, U(1))]));
+    has(&riv_builds(&bound(color, 37)).1, "binds of SolidColor's colorValue");
+    let mut times = vec![(23, vec![]), (435, vec![]), (431, vec![(557, S("w"))]), (500, vec![(682, U(2)), (681, F(1e5))]), (499, vec![])];
+    times.extend((0..10).map(|_| (498, vec![(679, U(0))])));
+    times.extend([(1, vec![(7, F(9.0)), (8, F(9.0)), (583, U(0))]), (3, vec![(5, U(0))]), (447, vec![(586, U(13)), (588, D(vec![0, 0])), (660, U(1))])]);
+    has(&riv_builds(&times).1, "binds through a converter");
+}
+
+#[test]
+fn a_rive_bind_to_a_view_model_that_is_not_there_is_left_out() {
+    use Rv::*;
+    // (A number of 65,535, or of all ones, was the artboard's own view model's; the largest of all, a panic.)
+    for (model, binds) in [(0, 1), (7, 0), (0xffff, 0), (0xffff_ffff, 0), (u64::MAX, 0)] {
+        let mut path = Vec::new();
+        varuint(&mut path, model);
+        path.push(0);
+        let (source, _) = riv_builds(&[
+            (23, vec![]),
+            (435, vec![]),
+            (431, vec![(557, S("w"))]),
+            (1, vec![(7, F(9.0)), (8, F(9.0)), (583, U(0))]),
+            (3, vec![(5, U(0))]),
+            (447, vec![(586, U(13)), (588, D(path))]),
+        ]);
+        assert_eq!(all(&source, "Bind").len(), binds, "view model {model}");
+    }
+}
+
+#[test]
+fn rive_keys_and_actions_of_what_has_no_such_thing_are_none() {
+    use Rv::*;
+    // A joystick that poses an animation with a group's `x` (13) of itself, or with its own `y`
+    // (300) of the group its handle follows: neither has that. (Taken for its handle's, and the
+    // group's, the file did not build.)
+    for (of, key) in [(3, 13), (3, 90), (2, 300), (2, 24)] {
+        let mut stick = vec![(23, vec![]), riv_board(), (2, vec![(5, U(0))]), (2, vec![(5, U(0))]), (148, vec![(5, U(1)), (301, U(0)), (313, U(2))])];
+        stick.push((31, vec![(57, U(60))]));
+        stick.extend(riv_keyed(of, key, 60));
+        riv_builds(&stick);
+    }
+    // Draw rules in a rectangle, which target is on keyed: a path is not drawn over or under.
+    let mut ruled = vec![(23, vec![]), riv_board(), (3, vec![(5, U(0))]), (7, vec![(5, U(1)), (20, F(9.0)), (21, F(9.0))])];
+    ruled.extend([
+        (20, vec![(5, U(1))]),
+        (18, vec![(5, U(3))]),
+        (49, vec![(5, U(2))]),
+        (31, vec![(57, U(60))]),
+        (25, vec![(51, U(5))]),
+        (26, vec![(53, U(121))]),
+    ]);
+    riv_builds(&ruled);
+    // A group moved to the pointer by a listener for the focus (14), which has none.
+    let mut focus = vec![(23, vec![]), riv_board(), (2, vec![(5, U(0)), (4, S("a"))]), (653, vec![(5, U(1))]), (2, vec![(5, U(0)), (4, S("b"))])];
+    focus.extend([(53, vec![(55, S("m"))]), (114, vec![(224, U(1)), (225, U(14))]), (126, vec![(240, U(3))])]);
+    riv_builds(&focus);
+    // A nested bool given a value, and by another keyed: the keys' is its value.
+    let card = (1, vec![(4, S("Card")), (7, F(20.0)), (8, F(20.0))]);
+    let mut lit = vec![(23, vec![]), riv_board(), (92, vec![(5, U(0)), (197, U(1))]), (95, vec![(5, U(1))])];
+    lit.extend([(123, vec![(5, U(2)), (237, U(0)), (238, B(true))]), (123, vec![(5, U(2)), (237, U(0)), (238, B(true))])]);
+    lit.extend([(31, vec![(57, U(60))]), (25, vec![(51, U(3))]), (26, vec![(53, U(238))]), (84, vec![(67, U(0)), (181, B(true))])]);
+    lit.extend([card, (53, vec![(55, S("m"))]), (59, vec![(138, S("lit"))])]);
+    let (source, _) = riv_builds(&lit);
+    assert_eq!((all(&source, "Start").len(), all(&source, "Bind").len()), (0, 1), "{source}");
+}
+
+/// A file of a few KB whose parts multiply: so much written, and the rest said (each was half a
+/// gigabyte and more at three times the size).
+fn riv_is_kept_small(objects: &[(u64, Vec<(u64, Rv)>)], said: &str) {
+    let (source, notes) = import_bytes("many.riv", &riv_bytes(7, &[], objects)).unwrap();
+    assert!(source.len() < 100 << 20, "{} bytes", source.len());
+    assert!(notes.iter().any(|note| note.contains(said)), "{notes:?}");
+}
+
+#[test]
+fn a_rive_states_events_on_each_way_out_are_so_many() {
+    use Rv::*;
+    let mut o = vec![(23, vec![]), riv_board(), (128, vec![(5, U(0))]), (53, vec![]), (57, vec![]), (63, vec![]), (62, vec![]), (61, vec![])];
+    o.extend((0..700).map(|_| (169, vec![(392, U(1)), (393, U(1))])));
+    o.extend((0..700).map(|_| (65, vec![(151, U(0))])));
+    riv_is_kept_small(&o, "past what a file may have of");
+}
+
+#[test]
+fn a_rive_lists_items_values_are_so_many() {
+    use Rv::*;
+    let mut o = vec![(23, vec![]), (435, vec![]), (434, vec![(557, S("rows"))]), (437, vec![(566, U(0))]), (441, vec![(554, U(0))])];
+    o.extend((0..700).map(|_| (427, vec![(549, U(1)), (550, U(0))])));
+    o.push((435, vec![]));
+    o.extend((0..700).map(|_| (431, vec![])));
+    o.push((437, vec![(566, U(1))]));
+    o.extend([(1, vec![(7, F(9.0)), (8, F(9.0)), (583, U(0))]), (559, vec![(5, U(0))]), (447, vec![(586, U(800)), (588, D(vec![0, 0]))])]);
+    o.push((1, vec![(7, F(9.0)), (8, F(9.0)), (583, U(1))]));
+    riv_is_kept_small(&o, "past what a file may have of");
+}
+
+#[test]
+fn a_rive_view_model_that_holds_itself_is_so_much() {
+    use Rv::*;
+    let mut o = vec![(23, vec![]), (435, vec![(557, S("Vm"))])];
+    o.extend((0..9).map(|_| (436, vec![(557, S("a")), (565, U(0))])));
+    o.extend((0..70).map(|_| (431, vec![(557, S("w"))])));
+    o.extend((0..12).map(|_| (1, vec![(7, F(9.0)), (8, F(9.0)), (583, U(0))])));
+    riv_is_kept_small(&o, "view-model properties that are view models");
+}
+
+#[test]
+fn rive_groups_keyed_over_many_frames_are_looked_at_so_far() {
+    use Rv::*;
+    // 40 paths in 40 groups, each keyed five ways over 10,000 frames: 15 seconds of looking, of 6 KB.
+    let mut objects = vec![(23, vec![]), riv_board(), (3, vec![(5, U(0))])];
+    objects.extend((1..=40).map(|k| (2, vec![(5, U(k))])));
+    objects.extend((0..40).map(|_| (7, vec![(5, U(41)), (20, F(5.0)), (21, F(5.0))])));
+    objects.push((31, vec![(57, U(10_000))]));
+    for group in 2..=41 {
+        (13..=17).for_each(|key| objects.extend(riv_keyed(group, key, 10_000)));
+    }
+    let begun = std::time::Instant::now();
+    let (_, notes) = import_bytes("swing.riv", &riv_bytes(7, &[], &objects)).unwrap();
+    assert!(!notes.is_empty() && begun.elapsed().as_secs() < 60, "{:?}: {notes:?}", begun.elapsed());
+}
+
+#[test]
+fn a_shader_too_deep_for_the_stack_is_refused() {
+    let shade = |body: String| zuri_import::translate_shader(&format!("fn shade(uv: vec2f) -> vec4f {{ {body} }}"));
+    // (Each operator is a call deeper: 20,000 of them ended the process.)
+    for deep in [
+        format!("return vec4f(0.0{});", " + 1.0".repeat(20_000)),
+        format!("return vec4f({}1.0);", "-".repeat(20_000)),
+        format!("return vec4f({}1.0{});", "(".repeat(20_000), ")".repeat(20_000)),
+    ] {
+        assert!(shade(deep).unwrap_err().0.contains("more than 1000 operators"));
+    }
+    // (So is each `else if`, and each declaration that names the next.)
+    let elses = |n: usize| format!("if (uv.x > 2.0) {{ }}{} return vec4f(1.0);", " else if (uv.x > 1.0) { }".repeat(n));
+    assert!(shade(elses(20_000)).unwrap_err().0.contains("longer than 256 KB"));
+    assert!(shade(elses(1001)).unwrap_err().0.contains("more than 1000 `else`s"));
+    shade(elses(1000)).unwrap();
+    let aliases: String = (1..12_000).rev().map(|n| format!("alias T{n}=T{};", n - 1)).collect();
+    let chain = |more: &str| zuri_import::translate_shader(&format!("{aliases}alias T0=f32;{more}fn shade(uv: vec2f) -> vec4f {{ return vec4f(1.0); }}"));
+    chain("").unwrap();
+    assert!(chain(&" ".repeat(60_000)).unwrap_err().0.contains("longer than 256 KB"));
+    // (As many as may be are written, on a test's small stack; and what a comment draws is no operator.)
+    shade(format!("/* {0} */ // {0}\n return vec4f(uv.x{1});", "-+".repeat(2000), " + uv.y".repeat(490))).unwrap();
+}
+
+#[test]
+fn a_shader_with_a_long_table_builds_and_what_is_deep_in_a_list_is_refused() {
+    let shade = |body: String| zuri_import::translate_shader(&format!("fn shade(uv: vec2f) -> vec4f {{ {body} }}"));
+    // A table is wide, not deep: 1,024 colors, each four operators.
+    let table = "vec3f(0.1, 0.5, 0.25), ".repeat(1024);
+    shade(format!("let table = array<vec3f, 1024>({table}); return vec4f(table[3], 1.0);")).unwrap();
+    // Deep as an argument, whichever of them, and through the commas of a type.
+    let sum = " + 1.0".repeat(900);
+    let deep = |inner: String| format!("max({inner}{sum}, 0.0)");
+    let typed = format!("0.0{sum} + array<f32, 1>(1.0)[0]{sum}");
+    for body in [deep(deep("0.0".into())), format!("max(0.0, {typed})"), typed] {
+        assert!(shade(format!("return vec4f({body});")).unwrap_err().0.contains("more than 1000 operators"));
+    }
+}
+
+#[test]
+fn a_lottie_whose_layers_are_one_anothers_parents_ends() {
+    use lot::*;
+    // A chain of 20,000, a ring of 300, and a layer in itself.
+    let moved = |n: usize, parent: usize| with(with(json!({ "ty": 3, "ip": 0, "op": 60, "ks": ks([1.0, 0.0]) }), "ind", json!(n)), "parent", json!(parent));
+    let note = "parents of layers more than 50 up, or that go round in a ring (those past that move nothing)";
+    let last = with(square([0.0, 100.0], RED), "parent", json!(1));
+    let chain: Vec<Value> = (1..5000).map(|n| moved(n, n + 1)).chain([last.clone()]).collect();
+    let ring: Vec<Value> = (1..=300).map(|n| moved(n, n % 300 + 1)).chain([last.clone()]).collect();
+    let own = vec![moved(1, 1), last.clone()];
+    for (layers, name, right) in [(chain, "chain", 50), (ring, "ring", 50), (own, "own", 1)] {
+        let (source, notes) = imported(&format!("{name}-of-parents.json"), json!([]), json!(layers));
+        assert_eq!(notes, [note], "{name}");
+        let px = render(&source, 200, 200, 0.0);
+        assert_eq!((pixel(&px, 200, right, 100)[3], pixel(&px, 200, right + 12, 100)[3]), (255, 0), "{name}");
+    }
+    // (One of three is whole, as it was.)
+    let (source, notes) = imported(
+        "three-parents.json",
+        json!([]),
+        json!([moved(1, 2), moved(2, 3), json!({ "ty": 3, "ind": 3, "ip": 0, "op": 60, "ks": ks([40.0, 0.0]) }), last]),
+    );
+    let px = render(&source, 200, 200, 0.0);
+    assert_eq!((notes.len(), pixel(&px, 200, 34, 100)[3], pixel(&px, 200, 50, 100)[3], pixel(&px, 200, 20, 100)[3]), (0, 255, 255, 0));
+}
+
+#[test]
+fn a_lottie_shape_drawn_backwards_is_a_hole() {
+    use lot::*;
+    // A nonzero fill of a square of 40 and in it another of 20, and beside them two ellipses: `d` 3
+    // goes the other way round, which leaves a hole.
+    let back = |shape: Value| with(shape, "d", json!(3));
+    let round = |at: f64, size: f64| json!({ "ty": "el", "p": v([at, 100.0]), "s": v([size, size]) });
+    let shapes = |back: &dyn Fn(Value) -> Value| {
+        layer([0.0, 0.0], json!([rect([50.0, 100.0], 40.0), back(rect([50.0, 100.0], 20.0)), round(150.0, 40.0), back(round(150.0, 20.0)), fill(RED)]))
+    };
+    let at = |source: &str| {
+        let px = render(source, 200, 200, 0.0);
+        [50, 35, 150, 135, 141].map(|x| pixel(&px, 200, x, 100)[3])
+    };
+    let (source, notes) = imported("backwards.json", json!([]), json!([shapes(&back)]));
+    assert_eq!((at(&source), notes.len()), ([0, 255, 0, 255, 0], 0));
+    assert_eq!(at(&imported("forwards.json", json!([]), json!([shapes(&|s| s)])).0), [255; 5]);
+    // (Its corners rounded, by itself or from outside; keyed, it goes the usual way, said.)
+    let mut soft = back(rect([50.0, 100.0], 20.0));
+    soft["r"] = v(10);
+    let (source, _) = imported("backwards-round.json", json!([]), json!([layer([0.0, 0.0], json!([rect([50.0, 100.0], 40.0), soft, fill(RED)]))]));
+    let px = render(&source, 200, 200, 0.0);
+    assert_eq!((pixel(&px, 200, 50, 100)[3], pixel(&px, 200, 41, 91)[3]), (0, 255));
+    let mut grows = back(rect([50.0, 100.0], 20.0));
+    grows["s"] = keyed((0.0, json!([20, 20])), (60.0, json!([30, 30])), None);
+    let (_, notes) = imported("backwards-keyed.json", json!([]), json!([layer([0.0, 0.0], json!([grows, fill(RED)]))]));
+    assert!(notes[0].starts_with("rectangles and ellipses drawn backwards"), "{notes:?}");
+}
+
+#[test]
+fn odd_lottie_files_are_no_panic_and_no_flood() {
+    use lot::*;
+    // A repeater whose transform's turn is a number and not a property.
+    let repeater =
+        json!({ "ty": "rp", "c": v(3), "o": v(0), "tr": { "r": 5, "p": v([10, 0]), "a": v([0, 0]), "s": v([100, 100]), "so": v(100), "eo": v(100) } });
+    imported("bare-number.json", json!([]), json!([layer([0.0, 0.0], json!([rect([50.0, 50.0], 10.0), fill(RED), repeater]))]));
+    // Numbers past what path booleans can count with: an error, or a file; no panic.
+    let far = json!([rect([1e39, 0.0], 1e39), rect([0.0, 0.0], 10.0), { "ty": "mm", "mm": 2 }, fill(RED)]);
+    let file = json!({ "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "layers": [layer([0.0, 0.0], far)] });
+    let _ = import_bytes("far-merge.json", file.to_string().as_bytes());
+    // 100,000 keys of no value: each is where the one before it is (each looked for it anew, all the way down).
+    let mut keys = vec![json!({ "t": 0, "s": [10, 50] })];
+    keys.extend((1..100_000).map(|t| json!({ "t": f64::from(t) / 2000.0 })));
+    let mut layer_of = square([0.0, 0.0], RED);
+    layer_of["ks"]["p"] = json!({ "a": 1, "k": keys });
+    let (source, _) = imported("empty-keys.json", json!([]), json!([layer_of]));
+    assert_eq!(pixel(&render(&source, 200, 200, 1.0), 200, 10, 50)[3], 255);
+}
+
+#[test]
+fn a_lottie_of_many_fills_is_no_flood() {
+    use lot::*;
+    // 800 squares, each with a fill of its own: a fill paints all before it, which is a third of a
+    // million squares.
+    let many: Vec<Value> = (0..800).flat_map(|_| [rect([50.0, 50.0], 10.0), fill(RED)]).collect();
+    let (source, notes) = imported("many-fills.json", json!([]), json!([layer([0.0, 0.0], json!(many))]));
+    assert!(source.len() < 100 << 20 && notes[0].starts_with("shapes painted again"), "{} bytes {notes:?}", source.len());
+}
+
+#[test]
+fn a_lottie_of_the_same_shapes_filled_again_is_no_flood_and_what_is_new_after_a_merge_is_drawn() {
+    use lot::*;
+    let count = |source: &str| source.matches("\"Rectangle\"").count() + source.matches("\"Path\"").count();
+    let empty = || json!({ "ty": "gr", "it": [{ "ty": "tr" }] });
+    let merge = || json!({ "ty": "mm", "mm": 2 });
+    let squares = |n: usize| (0..n).map(|_| rect([50.0, 50.0], 10.0)).collect::<Vec<Value>>();
+    // 1,000 squares, and 600 fills with an empty group between them: none has a new square.
+    let again = |n: usize| (0..n).flat_map(|_| [fill(RED), empty()]).collect::<Vec<Value>>();
+    let (source, notes) = imported("same-fills.json", json!([]), json!([layer([0.0, 0.0], json!([squares(1000), again(600)].concat()))]));
+    assert!(count(&source) < 300_000 && notes.iter().any(|n| n.starts_with("shapes painted again")), "{} {notes:?}", count(&source));
+    // (With all of that spent, a layer's five squares, filled and merged, and six new ones: the fill
+    // after paints them all, as nothing has before.)
+    let new = [squares(5), vec![fill(RED), merge()], vec![rect([150.0, 150.0], 20.0); 6], vec![fill(RED)]].concat();
+    let layers = json!([layer([0.0, 0.0], json!([squares(1000), again(600)].concat())), layer([0.0, 0.0], json!(new))]);
+    for layers in [layers.clone(), json!([layers[1], layers[0]])] {
+        let (source, _) = imported("new-after-merge.json", json!([]), layers);
+        assert_eq!(pixel(&render(&source, 200, 200, 0.0), 200, 150, 150)[3], 255);
+    }
+}
+
+#[test]
+fn a_dotlottie_machine_of_many_states_or_one_called_entry_builds() {
+    use lot::*;
+    let mut shape = square([0.0, 0.0], RED);
+    shape["ks"]["p"] = json!({ "a": 1, "k": (0..1000).map(|t| json!({ "t": f64::from(t) / 20.0, "s": [t % 200, 50] })).collect::<Vec<_>>() });
+    let lottie = json!({ "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "layers": [shape] }).to_string();
+    let machine = |states: Vec<Value>, initial: &str| json!({ "initial": initial, "states": states, "inputs": [], "interactions": [] }).to_string();
+    let state = |name: &str| json!({ "type": "PlaybackState", "name": name, "animation": "a", "autoplay": true });
+    let archive = |machine: String| {
+        let manifest = br#"{ "version": "2", "animations": [{ "id": "a" }], "stateMachines": [{ "id": "m" }] }"#;
+        import_bytes(
+            "machine.lottie",
+            &zip(&[("manifest.json", manifest, false), ("a/a.json", lottie.as_bytes(), false), ("s/m.json", machine.as_bytes(), false)]),
+        )
+        .unwrap()
+    };
+    // (Zuri's own entry was called that too, and the file did not build.)
+    let (source, _) = archive(machine(vec![state("entry"), state("next")], "entry"));
+    zuri_import::build(&source, &assets()).unwrap();
+    // 1,000 states of one timeline of 2,000 keys.
+    let (source, notes) = archive(machine((0..1000).map(|n| state(&format!("s{n}"))).collect(), "s0"));
+    assert!(source.len() < 100 << 20 && notes.iter().any(|n| n.starts_with("a state machine's states past")), "{} bytes {notes:?}", source.len());
+}
+
+#[test]
+fn an_svg_opens_no_file_and_its_gradients_are_where_they_lie() {
+    // The colors of a gradient from corner to corner of a wide box lie along its other
+    // diagonal: the same color at the box's bottom left, its middle and its top right.
+    let svg = |defs: &str| {
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="50"><defs>{defs}</defs><rect width="200" height="50" fill="url(#g)"/></svg>"##
+        )
+    };
+    let stops = r##"<stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/>"##;
+    let (source, notes) = import_bytes("corner.svg", svg(&format!(r##"<linearGradient id="g" x2="1" y2="1">{stops}</linearGradient>"##)).as_bytes()).unwrap();
+    let px = render(&source, 200, 50, 0.0);
+    let reds = [(2, 48), (100, 25), (197, 1), (2, 1), (197, 48)].map(|(x, y)| i32::from(pixel(&px, 200, x, y)[0]));
+    assert!(reds[..3].iter().all(|r| (r - 128).abs() < 6) && reds[3] < 8 && reds[4] > 247 && notes.is_empty(), "{reds:?} {notes:?}");
+    // What Zuri has not is said: an oval, one that begins off its middle, one that repeats.
+    for (gradient, said) in [
+        (format!(r##"<radialGradient id="g">{stops}</radialGradient>"##), "ovals"),
+        (format!(r##"<radialGradient id="g" gradientUnits="userSpaceOnUse" cx="50" cy="25" r="20" fx="40" fy="25">{stops}</radialGradient>"##), "begin away"),
+        (format!(r##"<linearGradient id="g" x2="0.2" spreadMethod="reflect">{stops}</linearGradient>"##), "repeat"),
+    ] {
+        let (_, notes) = import_bytes("noted.svg", svg(&gradient).as_bytes()).unwrap();
+        assert!(notes.len() == 1 && notes[0].contains(said), "{said}: {notes:?}");
+    }
+    // An arc past any picture is refused (it was cut into 10^10 curves), and a long fraction, or an
+    // entity's path, is not.
+    let path = |d: &str| {
+        import_bytes(
+            "arc.svg",
+            format!(r##"<!DOCTYPE svg [<!ENTITY p "M0 0H5V5Z">]><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><path d="{d}"/></svg>"##)
+                .as_bytes(),
+        )
+    };
+    for d in ["M0 0A1e60 1 0 1 1 10 10", "M0 0A1E+60 1 0 1 1 10 10", "M0 0A1000000000000000000000000000000000000000000000000000000000000 1 0 1 1 10 10"] {
+        assert!(path(d).unwrap_err().contains("too large"), "{d}");
+    }
+    for d in ["M0 0.1234567890123456789A5 5 0 1 1 10 1e-20", "&p;", "M0,0h1e1v5z", "M0 0é"] {
+        path(d).unwrap();
+    }
+    // A picture it names is not opened: a pipe, which waited for ever.
+    #[cfg(unix)]
+    {
+        let pipe = scratch().join("pipe.png");
+        let _ = std::fs::remove_file(&pipe);
+        assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+        let text = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><image href="{}" width="5" height="5"/><rect width="5" height="5"/></svg>"##,
+            pipe.display()
+        );
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || done.send(import_bytes("pipe.svg", text.as_bytes()).is_ok()));
+        assert_eq!(wait.recv_timeout(std::time::Duration::from_secs(20)), Ok(true));
+    }
+}
+
+/// A `.gltf` of `nodes` that show mesh 0, a triangle in the plane x + y = 1, its corners' normals
+/// at a right angle to it; with `more` of its own at the top.
+fn triangle(nodes: serde_json::Value, more: serde_json::Value) -> serde_json::Value {
+    let n = std::f32::consts::FRAC_1_SQRT_2;
+    let floats = [1.0f32, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, n, n, 0.0, n, n, 0.0, n, n, 0.0];
+    let bytes: Vec<u8> = floats.iter().flat_map(|f| f.to_le_bytes()).collect();
+    let mut doc = serde_json::json!({ "asset": { "version": "2.0" }, "scene": 0, "scenes": [{ "nodes": [0] }], "nodes": nodes,
+        "buffers": [{ "byteLength": 72, "uri": format!("data:application/octet-stream;base64,{}", zuri_core::json::base64_encode(&bytes)) }],
+        "bufferViews": [{ "buffer": 0, "byteLength": 72 }],
+        "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 1] },
+            { "bufferView": 0, "byteOffset": 36, "componentType": 5126, "count": 3, "type": "VEC3" }],
+        "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0, "NORMAL": 1 } }] }] });
+    doc.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    doc
+}
+
+#[test]
+fn a_gltf_is_no_larger_than_it_means_and_reads_nothing_but_its_own() {
+    use serde_json::json;
+    let read = |doc: &serde_json::Value, dir: Option<&std::path::Path>| zuri_import::gltf(doc.to_string().as_bytes(), dir).map(|m| m.mesh).map_err(|e| e.0);
+    let one = json!([{ "mesh": 0 }]);
+    // Nodes in themselves, or each twice in the one before (2^30 of the last).
+    let twice: Vec<_> = (0..30).map(|n| json!({ "children": [n + 1, n + 1] })).chain([json!({ "mesh": 0 })]).collect();
+    for nodes in [json!([{ "mesh": 0, "children": [0] }]), json!(twice)] {
+        assert!(read(&triangle(nodes, json!({})), None).unwrap_err().contains("in two places"));
+    }
+    // 200 million vertices that have no bytes.
+    let sparse = json!({ "count": 1, "indices": { "bufferView": 0, "componentType": 5125 }, "values": { "bufferView": 0 } });
+    let empty = json!({ "accessors": [{ "componentType": 5126, "count": 200_000_000, "type": "VEC3", "min": [0, 0, 0], "max": [0, 0, 0], "sparse": sparse }],
+        "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }] });
+    let why = read(&triangle(one.clone(), empty), None).unwrap_err();
+    assert!(why.contains("too large"), "{why}");
+    // Its buffer beside it, its name escaped; not from the folder above, nor by a whole path.
+    let dir = scratch().join("gltf");
+    std::fs::create_dir_all(dir.join("model")).unwrap();
+    let bytes = zuri_core::json::base64_decode(triangle(one.clone(), json!({}))["buffers"][0]["uri"].as_str().unwrap().split_once(',').unwrap().1).unwrap();
+    std::fs::write(dir.join("model/my mesh.bin"), &bytes).unwrap();
+    std::fs::write(dir.join("other.bin"), &bytes).unwrap();
+    let named = |uri: &str| read(&triangle(one.clone(), json!({ "buffers": [{ "byteLength": 72, "uri": uri }] })), Some(&dir.join("model")));
+    assert_eq!(named("my%20mesh.bin").unwrap().pos.len(), 3);
+    for elsewhere in ["../other.bin", &dir.join("other.bin").to_string_lossy()] {
+        assert!(named(elsewhere).unwrap_err().contains("cannot read"), "{elsewhere}");
+    }
+    // Vertices nearer one another than they are long: the reader panics, which is an error.
+    let near = json!({ "bufferViews": [{ "buffer": 0, "byteLength": 72, "byteStride": 4 }] });
+    let broken = import_bytes("near.gltf", triangle(one, near).to_string().as_bytes());
+    assert!(broken.is_err(), "{broken:?}");
+}
+
+#[test]
+fn a_mesh_sized_one_way_keeps_its_light_and_an_opaque_one_its_color() {
+    use serde_json::json;
+    // Twice as wide, the plane x + y = 1 is x / 2 + y = 1: its normal is (1, 2) and not (2, 1).
+    let sized = |scale: [f32; 3], more: serde_json::Value| {
+        zuri_import::gltf(triangle(json!([{ "mesh": 0, "scale": scale }]), more).to_string().as_bytes(), None).unwrap().mesh
+    };
+    let near = |n: [f32; 3], x: f32, y: f32| (n[0] - x).abs() < 1e-3 && (n[1] - y).abs() < 1e-3;
+    let long = 5f32.sqrt();
+    let n = sized([2.0, 1.0, 1.0], json!({})).nrm[0];
+    assert!(near(n, 1.0 / long, 2.0 / long), "{n:?}");
+    // (Mirrored, it goes with the surface.)
+    let n = sized([-1.0, 1.0, 1.0], json!({})).nrm[0];
+    assert!(near(n, -std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2), "{n:?}");
+    // An alpha counts where the material blends, and not where it says nothing (it is opaque).
+    let painted = |mode: serde_json::Value| {
+        let mut material = json!({ "pbrMetallicRoughness": { "baseColorFactor": [1, 0, 0, 0.5] } });
+        material.as_object_mut().unwrap().extend(mode.as_object().unwrap().clone());
+        sized([1.0; 3], json!({ "materials": [material], "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0, "NORMAL": 1 }, "material": 0 }] }] })).col
+            [0]
+    };
+    assert_eq!((painted(json!({}))[3], painted(json!({ "alphaMode": "BLEND" }))[3]), (255, 128));
+}
+
+#[test]
+fn an_obj_material_may_have_spaces_in_its_name_and_a_line_go_on() {
+    let dir = scratch().join("obj");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("my colors.mtl"), "newmtl light red\nKd 1 0 0\nnewmtl light blue\nKd 0 0 1\n").unwrap();
+    std::fs::write(dir.join("more.mtl"), "newmtl green\nKd 0 1 0\n").unwrap();
+    let mesh = |lib: &str, material: &str| {
+        let text = format!("mtllib {lib}\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl {material}\nf 1 2 \\\n 3\n");
+        zuri_import::obj(&text, Some(&dir)).unwrap().mesh
+    };
+    let (red, blue) = (mesh("my colors.mtl", "light red"), mesh("my colors.mtl", "light blue"));
+    assert_eq!((red.idx.len(), red.col[0], blue.col[0]), (3, [255, 0, 0, 255], [0, 0, 255, 255]));
+    // (A comment ends with its line, a path in it or not.)
+    let mesh_of = |text: &str| zuri_import::obj(text, None).unwrap().mesh.idx.len();
+    assert_eq!(mesh_of("# from C:\\models\\\nv 0 0 0\nv 1 0 0 # C:\\\r\nv 0 1 0\nf 1 2 \\\r\n3\n"), 3);
+    // (Several files in one line, as the format has it.)
+    std::fs::write(dir.join("red.mtl"), "newmtl red\nKd 1 0 0\n").unwrap();
+    assert_eq!((mesh("red.mtl more.mtl", "green").col[0], mesh("red.mtl more.mtl", "red").col[0]), ([0, 255, 0, 255], [255, 0, 0, 255]));
 }

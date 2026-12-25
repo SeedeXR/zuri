@@ -48,17 +48,27 @@ pub fn import_with_notes(path: &Path) -> Result<(String, Vec<String>)> {
     import_with(path, Options::default())
 }
 
+/// What `read` comes to, or an error where it panics: a broken file may trip up one of the
+/// libraries that read these formats, and that is the file's fault and not the end of the host.
+fn guarded<T>(read: impl FnOnce() -> Result<T>) -> Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)).unwrap_or_else(|_| Err(Error("the file is broken: it could not be read to its end".into())))
+}
+
 /// `import_with_notes`, with `options`.
 pub fn import_with(path: &Path, options: Options) -> Result<(String, Vec<String>)> {
+    guarded(|| import(path, options))
+}
+
+fn import(path: &Path, options: Options) -> Result<(String, Vec<String>)> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("imported").to_string();
     let bytes = std::fs::read(path).map_err(|e| Error(format!("cannot read {}: {e}", path.display())))?;
     let dir = path.parent();
     let mesh = match ext.as_str() {
         "svg" => {
-            let (width, height, shapes) = svg::svg(&bytes)?;
+            let (width, height, shapes, notes) = svg::svg(&bytes)?;
             let doc = json!({ "zuri": 1, "children": [{ "type": "Artboard", "name": name, "width": width, "height": height, "children": shapes }] });
-            return Ok((serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n", Vec::new()));
+            return Ok((serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n", notes));
         }
         "json" | "lottie" => {
             // A picture beside a Lottie file: in its folder or under it, and from nowhere else.
@@ -196,9 +206,13 @@ fn dot_lottie(bytes: &[u8], name: &str) -> Result<(serde_json::Value, Vec<String
     let has_themes = !themes.is_empty();
     let theming = if themes.is_empty() { None } else { first_artboard(&mut doc).and_then(|a| dotlottie::themes(a, id, &themes, &owners, &mut said)) };
     let mut renamed = std::collections::HashMap::new();
+    // (How many keys its states' own stretches of the timeline may have, in all.)
+    let mut keys = 1 << 18;
     for (m, machine) in read_machines {
         match (machine, first_artboard(&mut doc)) {
-            (Some(machine), Some(artboard)) => dotlottie::state_machine(artboard, &lottie, id, m, &machine, theming.as_ref(), &mut renamed, &mut said),
+            (Some(machine), Some(artboard)) => {
+                dotlottie::state_machine(artboard, &lottie, id, m, &machine, theming.as_ref(), &mut renamed, &mut keys, &mut said)
+            }
             _ => drop(said.insert("a state machine the archive lists and does not have (or that is not JSON)")),
         }
     }
@@ -298,6 +312,10 @@ fn rename_assets(o: &mut serde_json::Value, renamed: &std::collections::HashMap<
 /// - every ShaderAsset's WGSL is validated and translated to GLSL and HLSL;
 /// - a FontAsset with `glyphs` is cut down to the glyphs the document can show.
 pub fn compile(json: &str, base_dir: &Path) -> Result<Vec<zuri_core::format::RawObject>> {
+    guarded(|| compiled(json, base_dir))
+}
+
+fn compiled(json: &str, base_dir: &Path) -> Result<Vec<zuri_core::format::RawObject>> {
     let read = |rel: &str| -> Result<Vec<u8>> {
         let path = base_dir.join(rel);
         let bytes = std::fs::read(&path).map_err(|e| Error(format!("cannot read {}: {e}", path.display())))?;

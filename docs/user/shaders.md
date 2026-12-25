@@ -68,7 +68,9 @@ One frame of latency between a parameter change and the picture, and one readbac
 paint per frame (fine for cards and backgrounds, not for hundreds of shader fills), on the
 2D canvas; with `renderer: 'webgl2'`, neither (a frame the GPU refuses, drawn by the CPU, has
 the shader paints in their own color);
-no textures or other inputs to the shader yet. A shader paint inside a nested artboard
+no textures or other inputs to the shader yet; no shader of more than 256 KB or 1,000
+`else`s, and no expression more than 1,000 operators deep (put parts of it in a `let`; a list's
+items count each for itself). A shader paint inside a nested artboard
 works, but every instance of that component shows the same texture (the first instance's
 size and parameters), and one that comes into sight (a row scrolled into a list) shows the
 paint's own color for a frame, because it asks for the texture only once it is drawn. `time` reaches the shader as a 32-bit float: after hours of

@@ -71,12 +71,17 @@ impl Args {
                     continue;
                 }
             };
-            let value = if matches!(name, "json" | "help" | "markdown" | "rive-blend") {
-                String::new()
-            } else {
-                it.next().cloned().ok_or_else(|| Error(format!("--{name} needs a value")))?
+            let value = match name {
+                "json" | "help" | "markdown" | "rive-blend" => String::new(),
+                "output" | "key" | "artboard" | "animation" | "state-machine" | "time" | "frames" | "fps" | "width" | "height" | "scale" | "fit" | "align"
+                | "background" | "set" | "fire" => it.next().cloned().ok_or_else(|| Error(format!("--{name} needs a value")))?,
+                _ => return Err(Error(format!("unknown option --{name} (see `zuri help`)"))),
             };
             a.opts.entry(name.to_string()).or_default().push(value);
+        }
+        // (Every command takes one file at most: a second would be passed over in silence.)
+        if let Some(more) = a.pos.get(2) {
+            return Err(Error(format!("one file at a time: what is \"{more}\"? (see `zuri help`)")));
         }
         Ok(a)
     }
@@ -121,6 +126,7 @@ fn load(path: &str) -> Result<Vec<RawObject>> {
     zuri_import::compile(&text, &dir)
 }
 
+/// The file at `path`, with its pictures, which only what draws needs.
 fn open(path: &str) -> Result<std::sync::Arc<File>> {
     let file = File::from_objects(load(path)?)?;
     // The CLI can decode PNG images itself; other hosts decode with their platform.
@@ -274,7 +280,7 @@ impl Stage {
 
 fn info(path: &str, as_json: bool) -> Result<String> {
     let bytes = read(path)?.len();
-    let file = open(path)?;
+    let file = File::from_objects(load(path)?)?;
     let enum_name = |key: u16, i: u32| match schema::prop(key).map(|d| d.kind) {
         Some(schema::Kind::Enum(v)) => v.get(i as usize).copied().unwrap_or("?"),
         _ => "?",
@@ -409,6 +415,10 @@ fn run(a: &Args) -> Result<String> {
             // itself, and a `.lottie` may have that `.json` beside it.)
             let lottie = file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("lottie"));
             let out = out_path(if lottie { "zuri.json" } else { "json" })?;
+            // (Nor over a source that was not named: it may have been edited since.)
+            if a.get("output").is_none() && out.exists() {
+                bail(&format!("{} is there already: name the file to write with -o", out.display()))?;
+            }
             write(&out, text.as_bytes())?;
             let left = if notes.is_empty() { String::new() } else { format!("\nnot imported: {}", notes.join("; ")) };
             Ok(done(format!("wrote {} - build it with: zuri build {0}{left}", out.display()), serde_json::json!({ "output": out, "notes": notes })))
@@ -486,7 +496,7 @@ fn run(a: &Args) -> Result<String> {
             }
         }
         Some("validate") => {
-            let file = open(a.file()?)?;
+            let file = File::from_objects(load(a.file()?)?)?;
             for i in 0..file.artboards.len() {
                 Instance::new(&file, i)?;
             }
@@ -574,7 +584,14 @@ fn main() {
     }
     let as_json = raw.iter().any(|a| a == "--json");
     match Args::parse(&raw).and_then(|a| run(&a)) {
-        Ok(out) => print!("{out}"),
+        // (Into a pipe that is closed early, `| head`, the rest is not wanted: no error.)
+        Ok(out) => match std::io::Write::write_all(&mut std::io::stdout(), out.as_bytes()) {
+            Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => {
+                eprintln!("error: cannot write: {e}");
+                std::process::exit(1);
+            }
+            _ => {}
+        },
         Err(e) => {
             if as_json {
                 println!("{}", serde_json::json!({ "ok": false, "error": e.0 }));

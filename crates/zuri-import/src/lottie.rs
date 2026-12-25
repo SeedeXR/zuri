@@ -37,6 +37,10 @@ pub(crate) fn num(v: f64) -> J {
     json!((v * 1000.0).round() / 1000.0 + 0.0)
 }
 
+/// How many parents of a layer are taken: a document is read no more than 128 objects and lists
+/// deep, and each is one of both.
+const DEEPEST: usize = 50;
+
 /// `more` among what `o` holds, after it (a slot's Binds that `set` gave it).
 fn hold(o: &mut Obj, more: Vec<J>) {
     match o.get_mut("children").and_then(J::as_array_mut) {
@@ -55,11 +59,10 @@ fn frames(prop: &J) -> &[J] {
     prop["k"].as_array().filter(|a| a.first().is_some_and(J::is_object)).map_or(&[], Vec::as_slice)
 }
 
-/// The value at keyframe `n`. Files from before 2018 give the last key none: it is
-/// where the one before ends, or where that one is when it holds.
+/// The value keyframe `n` gives. Files from before 2018 give the last key none: it is
+/// where the one before ends, or (null here) where that one is when it holds.
 fn value(frames: &[J], n: usize) -> &J {
     match (&frames[n]["s"], n.checked_sub(1).map(|before| &frames[before]["e"])) {
-        (J::Null, Some(J::Null)) => value(frames, n - 1),
         (J::Null, Some(end)) => end,
         (s, _) => s,
     }
@@ -76,11 +79,16 @@ fn keys_as(prop: &J, read: &dyn Fn(&J) -> Vec<f64>) -> Vec<Kf> {
     if frames.is_empty() {
         return vec![Kf { t: 0.0, s: read(&prop["k"]), hold: false, ease: None }];
     }
-    let key = |(n, f): (usize, &J)| {
+    // (The values one after another: a key of none is where the one before it is.)
+    let mut last = Vec::new();
+    let mut key = |(n, f): (usize, &J)| {
+        if n == 0 || !f["s"].is_null() || !frames[n - 1]["e"].is_null() {
+            last = read(value(frames, n));
+        }
         let ease = (f["o"].is_object() && f["i"].is_object()).then(|| [&f["o"]["x"], &f["o"]["y"], &f["i"]["x"], &f["i"]["y"]].map(nums));
-        Kf { t: f["t"].as_f64().unwrap_or(0.0), s: read(value(frames, n)), hold: f["h"].as_f64() == Some(1.0), ease }
+        Kf { t: f["t"].as_f64().unwrap_or(0.0), s: last.clone(), hold: f["h"].as_f64() == Some(1.0), ease }
     };
-    frames.iter().enumerate().map(key).collect()
+    frames.iter().enumerate().map(&mut key).collect()
 }
 
 /// The curve from a key to the next, for one dimension of its value: out x, out y, in
@@ -359,7 +367,7 @@ fn stopped(keys: &[Kf], stops: &[f64]) -> Vec<Kf> {
 /// of the value's numbers it is)`. One that is not there is `rest`.
 fn mapped(prop: &J, rest: J, to: &dyn Fn(f64, usize) -> f64) -> J {
     let each = |v: &J| nums(v).into_iter().enumerate().map(|(dim, n)| to(n, dim)).collect::<J>();
-    let mut out = if prop.is_null() { json!({ "a": 0, "k": rest }) } else { prop.clone() };
+    let mut out = if !prop.is_object() { json!({ "a": 0, "k": rest }) } else { prop.clone() };
     if frames(prop).is_empty() {
         out["k"] = each(&out["k"]);
     } else {
@@ -937,6 +945,16 @@ fn keyed_props<'x>(root: &'x J, props: impl IntoIterator<Item = &'x J>) -> impl 
     props.into_iter().filter(move |v| !frames(slotted(root, v)).is_empty())
 }
 
+/// How much `o` is to write: an object for each in it, and one more for each 64 bytes of text.
+pub(crate) fn heft(o: &J) -> usize {
+    match o {
+        J::Object(o) => 1 + o.values().map(heft).sum::<usize>(),
+        J::Array(all) => all.iter().map(heft).sum(),
+        J::String(text) => text.len() / 64,
+        _ => 0,
+    }
+}
+
 /// How many numbers `outline` is written as.
 fn numbers(outline: &boolean::Polygons) -> usize {
     outline.iter().map(|p| 2 * p.len()).sum()
@@ -1017,6 +1035,9 @@ struct Lottie<'a> {
     /// How many more layers are taken: precompositions in precompositions (or in
     /// themselves) can ask for more than any file means.
     room: u32,
+    /// How many objects and keys may yet be written again for shapes that several runs of
+    /// styles paint: each run has all the shapes before it.
+    repainted: usize,
     /// What repeaters may still write again: so many copies, of so many bytes of
     /// shapes in all (a file can ask for more of either than any file means).
     again: (u32, usize),
@@ -1274,6 +1295,19 @@ impl Lottie<'_> {
             self.bezier(&mut o, hint, &prop, true, false, round, time);
             return J::Object(o);
         }
+        // (Drawn the other way round (`d` 3): Zuri's own go one way. That is a hole in a nonzero
+        // fill, and the way a trim or a dash runs.)
+        if matches!(ty, "rc" | "el") && item["d"].as_f64() == Some(3.0) {
+            if ["s", "p", "r"].iter().all(|key| still(&item[*key]) && !item[*key]["sid"].is_string())
+                && (!split || still(&item["p"]["x"]) && still(&item["p"]["y"]))
+            {
+                let (points, own) = self.backwards(item, split);
+                let mut o = obj("Path");
+                self.bezier(&mut o, hint, &json!({ "k": points }), true, false, own.as_ref().or(round.filter(|_| ty == "rc")), time);
+                return J::Object(o);
+            }
+            self.notes.insert("rectangles and ellipses drawn backwards whose size or place is keyed (they go the usual way)");
+        }
         let mut o = obj(match ty {
             "rc" => "Rectangle",
             "el" => "Ellipse",
@@ -1514,6 +1548,9 @@ impl Lottie<'_> {
             let (from, to) = (self.keys(&style["s"]), self.keys(&style["e"]));
             let d = |n: usize| to[0].s.get(n).copied().unwrap_or(0.0) - from[0].s.get(n).copied().unwrap_or(0.0);
             g.insert("radius".into(), num(d(0).hypot(d(1))));
+            if self.keys(&style["h"]).iter().any(|k| k.s.first().is_some_and(|v| *v != 0.0)) {
+                self.notes.insert("the highlight of a round gradient (it begins at its middle)");
+            }
             if from.len() > 1 || to.len() > 1 {
                 self.notes.insert("keys on a round gradient's size (the first is kept)");
             }
@@ -1705,6 +1742,21 @@ impl Lottie<'_> {
         let mut now = |key: &str| at(&self.keys(&item[key]), t, t).s.first().copied().unwrap_or(0.0);
         let (outer, inner, turn) = (now("or"), now("ir"), now("r"));
         polystar(points, outer, (item["sy"] != 2).then_some(inner), turn, centre, item["d"] == 3)
+    }
+
+    /// The points of the still Lottie rectangle or ellipse `item`, drawn backwards as lottie-web
+    /// does it (its RectShapeProperty and EllShapeProperty), and what rounds its corners itself.
+    fn backwards(&mut self, item: &J, split: bool) -> (J, Option<J>) {
+        let mut now = |prop: &J, dim: usize| self.keys(prop)[0].s.get(dim).copied().unwrap_or(0.0);
+        let (x, y) = if split { (now(&item["p"]["x"], 0), now(&item["p"]["y"], 0)) } else { (now(&item["p"], 0), now(&item["p"], 1)) };
+        let (w, h, r) = (now(&item["s"], 0) / 2.0, now(&item["s"], 1) / 2.0, now(&item["r"], 0));
+        if item["ty"] == "rc" {
+            let corners = json!([[x + w, y - h], [x - w, y - h], [x - w, y + h], [x + w, y + h]]);
+            return (json!({ "c": true, "v": corners, "i": vec![[0.0; 2]; 4], "o": vec![[0.0; 2]; 4] }), (r != 0.0).then(|| json!({ "r": item["r"] })));
+        }
+        let (a, b) = (w * 0.5519, h * 0.5519);
+        let points = json!([[x, y - h], [x - w, y], [x, y + h], [x + w, y]]);
+        (json!({ "c": true, "v": points, "i": [[a, 0.0], [0.0, -b], [-a, 0.0], [0.0, b]], "o": [[-a, 0.0], [0.0, b], [a, 0.0], [0.0, -b]] }), None)
     }
 
     /// The Shape of `shapes` painted by `styles`, with what merge paths made as its first geometry,
@@ -1917,6 +1969,8 @@ impl Lottie<'_> {
         let mut shapes: Vec<(&J, Mods)> = Vec::new();
         // (What merge paths made of the shapes before them: the first of the Shapes after.)
         let mut merged: Option<Merged> = None;
+        // (How many of the shapes, what was merged one of them, a run of styles has painted.)
+        let mut painted = 0;
         // (Whether a group came before, which merge paths do not take here.)
         let mut grouped = false;
         let mut n = 0;
@@ -1948,8 +2002,19 @@ impl Lottie<'_> {
                 // Styles one after another paint the same shapes: one Shape.
                 Some(_) if style(item) => {
                     let run = items[n..].iter().take_while(|next| style(next)).count();
-                    if !shapes.is_empty() || merged.is_some() {
-                        out.push(self.with_merged(&shapes, &items[n..n + run], &merged, time));
+                    if painted > 0 && self.repainted == 0 {
+                        self.notes.insert("shapes painted again by more fills and strokes than a file may have of them (the styles past that paint nothing)");
+                    } else if !shapes.is_empty() || merged.is_some() {
+                        let all = shapes.len() + usize::from(merged.is_some());
+                        let mark = self.tracks.len();
+                        let shape = self.with_merged(&shapes, &items[n..n + run], &merged, time);
+                        // (Those a run before painted are written again.)
+                        if painted > 0 {
+                            let heft = heft(&shape) + self.tracks[mark..].iter().map(heft).sum::<usize>();
+                            self.repainted = self.repainted.saturating_sub((heft / all * painted).max(1));
+                        }
+                        painted = all;
+                        out.push(shape);
                     }
                     n += run - 1;
                 }
@@ -1970,7 +2035,7 @@ impl Lottie<'_> {
                             self.tracks.retain(|t| t["target"].as_str().is_none_or(|name| !gone.contains(name)));
                             out.clear();
                             if outline.is_some() {
-                                (merged, shapes) = (outline, Vec::new());
+                                (merged, shapes, painted) = (outline, Vec::new(), 0);
                             }
                         }
                         _ => drop(self.notes.insert(
@@ -2673,11 +2738,13 @@ impl Lottie<'_> {
         let mut order: Vec<usize> = (0..layers.len()).collect();
         order.sort_by_key(|i| layers[*i]["td"] != 1);
         let mut made: Vec<(Vec<J>, Option<Matte>)> = vec![Default::default(); layers.len()];
+        // (Each by its `ind`, which others name it by: the first of one.)
+        let inds: std::collections::HashMap<i64, usize> = layers.iter().enumerate().rev().filter_map(|(i, l)| Some((l["ind"].as_i64()?, i))).collect();
         // (Whether they are in a matte is as it is here for each: one left early leaves it set.)
         let outer = self.in_matte;
         for i in order {
             self.in_matte = outer;
-            made[i] = self.layer(layers, i, &made, time, size, depth).unwrap_or_default();
+            made[i] = self.layer(layers, &inds, i, &made, time, size, depth).unwrap_or_default();
         }
         self.in_matte = outer;
         made.into_iter().rev().flat_map(|layer| layer.0).collect()
@@ -2691,9 +2758,11 @@ impl Lottie<'_> {
     // to each other in that order could share one. A matte cuts as its outline while it is
     // there, whatever its opacity is where keyed (said; a still one is taken). Its paints,
     // and their Tracks, are written though they are never seen.
+    #[allow(clippy::too_many_arguments)]
     fn layer(
         &mut self,
         layers: &[J],
+        inds: &std::collections::HashMap<i64, usize>,
         i: usize,
         made: &[(Vec<J>, Option<Matte>)],
         time: &Time,
@@ -3008,10 +3077,17 @@ impl Lottie<'_> {
             ([(name, evenodd)].into_iter().chain(cuts).collect(), lit, opacity, turns.clone(), keyed, lit_keys, drawn, drawing)
         });
         let mut nodes = self.transform(&layer["ks"], hint, true, time, content);
-        // A parent hands on its transform and not its opacity. (Not more of them than there are layers: a ring of parents ends.)
+        // A parent hands on its transform and not its opacity. (Each once: a ring of parents
+        // ends; and no more than a document may be deep.)
         let mut parent = layer["parent"].as_i64();
-        for _ in 0..layers.len() {
-            let Some(above) = layers.iter().find(|l| parent.is_some() && l["ind"].as_i64() == parent) else { break };
+        let mut above_it = Vec::new();
+        while let Some(above) = parent.and_then(|ind| inds.get(&ind)) {
+            if above_it.len() == DEEPEST || above_it.contains(above) {
+                self.notes.insert("parents of layers more than 50 up, or that go round in a ring (those past that move nothing)");
+                break;
+            }
+            above_it.push(*above);
+            let above = &layers[*above];
             nodes = self.transform(&above["ks"], above["nm"].as_str().unwrap_or("layer"), false, time, nodes);
             parent = above["parent"].as_i64();
         }
@@ -3025,7 +3101,10 @@ impl Lottie<'_> {
         // (A brightness between as the layer's opacity is that of each thing it draws, not of
         // all of it as one: so only where it draws one thing with one paint.)
         let tt = layer["tt"].as_i64().unwrap_or(0);
-        let by = layer["tp"].as_i64().and_then(|ind| layers.iter().position(|l| l["ind"].as_i64() == Some(ind))).or(i.checked_sub(1));
+        if tt != 0 && matte {
+            self.notes.insert("mattes of a layer that is a matte itself (it is whole)");
+        }
+        let by = layer["tp"].as_i64().and_then(|ind| inds.get(&ind).copied()).or(i.checked_sub(1));
         let matted = by.and_then(|by| made[by].1.as_ref());
         // (How strong the matte is inside: its opacity, and its brightness where it goes by that.
         // One that is never there is as one of no strength: lottie-web's mask of nothing.)
@@ -3190,6 +3269,7 @@ pub fn lottie(data: &[u8], name: &str, read: &dyn Fn(&str) -> Option<Vec<u8>>, w
         end,
         fps,
         room: 20_000,
+        repainted: 1 << 18,
         again: (20_000, 16 << 20),
         deep: 0,
         remapped: (100_000, 50_000),

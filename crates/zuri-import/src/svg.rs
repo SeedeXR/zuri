@@ -20,6 +20,12 @@ use zuri_core::{Error, Result};
 thread_local! {
     /// A number that is none was written (a scale beyond what a float holds): the import is refused.
     static BAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// What of the file is not as it says.
+    static NOTES: std::cell::RefCell<std::collections::BTreeSet<&'static str>> = const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
+}
+
+fn note(what: &'static str) {
+    NOTES.with(|notes| notes.borrow_mut().insert(what));
 }
 
 /// A length or a place to three decimals of a pixel as it is drawn, which under a scale
@@ -68,7 +74,19 @@ fn paint(p: &usvg::Paint, opacity: f32, t: &Transform, zoom: f32, out: &mut Map<
         }
         usvg::Paint::LinearGradient(g) => {
             let t = t.pre_concat(g.transform());
-            let ((x0, y0), (x1, y1)) = (map(&t, g.x1(), g.y1()), map(&t, g.x2(), g.y2()));
+            spread(g);
+            let ((x0, y0), (mut x1, mut y1)) = (map(&t, g.x1(), g.y1()), map(&t, g.x2(), g.y2()));
+            // (Its colors lie across the line from its start to its end, and Zuri's always at a
+            // right angle to it. A paint's space sized unevenly, as that of a box that is not
+            // square is, leans them: the end is then where a line at a right angle to them meets
+            // the last.)
+            let (dx, dy) = (g.x2() - g.x1(), g.y2() - g.y1());
+            let (ax, ay) = (-dy * t.sx + dx * t.kx, -dy * t.ky + dx * t.sy);
+            let along = ax * ax + ay * ay;
+            if along > 0.0 {
+                let far = ((x1 - x0) * -ay + (y1 - y0) * ax) / along;
+                (x1, y1) = (x0 - ay * far, y0 + ax * far);
+            }
             out.insert(
                 "children".into(),
                 json!([{ "type": "LinearGradient", "x0": n(x0), "y0": n(y0), "x1": n(x1), "y1": n(y1), "straight": true, "children": stops(g) }]),
@@ -76,7 +94,17 @@ fn paint(p: &usvg::Paint, opacity: f32, t: &Transform, zoom: f32, out: &mut Map<
         }
         usvg::Paint::RadialGradient(g) => {
             let t = t.pre_concat(g.transform());
+            spread(g);
             let (cx, cy) = map(&t, g.cx(), g.cy());
+            // (Round where the space is sized and turned evenly.)
+            let size = mean_scale(&t);
+            let uneven = |a: f32, b: f32| (a - b).abs() > 1e-3 * size;
+            if uneven(t.sx.hypot(t.ky), size) || uneven(t.kx.hypot(t.sy), size) {
+                note("round gradients that are ovals (they are round, as large on the whole)");
+            }
+            if (g.fx(), g.fy()) != (g.cx(), g.cy()) || g.fr().get() > 0.0 {
+                note("round gradients that begin away from their middle, or at a radius (they begin at it)");
+            }
             out.insert(
                 "children".into(),
                 json!([{ "type": "RadialGradient", "x0": n(cx), "y0": n(cy), "radius": n(g.r().get() * mean_scale(&t)), "straight": true, "children": stops(g) }]),
@@ -86,6 +114,12 @@ fn paint(p: &usvg::Paint, opacity: f32, t: &Transform, zoom: f32, out: &mut Map<
         usvg::Paint::Pattern(_) => {
             out.insert("color".into(), json!("#808080"));
         }
+    }
+}
+
+fn spread(g: &usvg::BaseGradient) {
+    if g.spread_method() != usvg::SpreadMethod::Pad {
+        note("gradients that repeat (they go once, and on in their last color)");
     }
 }
 
@@ -247,14 +281,51 @@ fn walk(group: &usvg::Group, carry: Transform, zoom: f32, shapes: &mut Vec<J>) {
     }
 }
 
-/// The children of an Artboard, plus its size.
-pub fn svg(data: &[u8]) -> Result<(f32, f32, Vec<J>)> {
-    let tree = usvg::Tree::from_data(data, &usvg::Options::default()).map_err(|e| Error(format!("SVG: {e}")))?;
+/// Whether the path data `d` has a number of 10^12 or more: an arc that large is cut into as
+/// many curves as the sixth root of its radius, which is no end of them (usvg's).
+fn far(d: &str) -> bool {
+    let b = d.as_bytes();
+    let mut at = 0;
+    while at < b.len() {
+        let digits = b[at..].iter().take_while(|c| c.is_ascii_digit()).count();
+        if digits == 0 {
+            at += 1;
+            continue;
+        }
+        let before = |n: usize| at.checked_sub(n).map_or(b' ', |i| b[i]).to_ascii_lowercase();
+        // (After an `e` it is how many places; after a point, less than one.)
+        let far = match (before(2), before(1)) {
+            (_, b'e') | (b'e', b'+') => d[at..at + digits].parse().map_or(true, |places: u32| places >= 12),
+            (b'e', b'-') | (_, b'.') => false,
+            _ => d[at..at + digits].trim_start_matches('0').len() > 12,
+        };
+        if far {
+            return true;
+        }
+        at += digits;
+    }
+    false
+}
+
+/// The size of an Artboard, its children, and what of the file is not as it says.
+pub fn svg(data: &[u8]) -> Result<(f32, f32, Vec<J>, Vec<String>)> {
+    // (Pictures are not imported, and a file an SVG names is not opened: it may be any there is.)
+    let image_href_resolver = usvg::ImageHrefResolver { resolve_data: Box::new(|_, _, _| None), resolve_string: Box::new(|_, _| None) };
+    let options = usvg::Options { image_href_resolver, ..Default::default() };
+    let failed = |e: usvg::Error| Error(format!("SVG: {e}"));
+    let text = std::str::from_utf8(data).map_err(|_| failed(usvg::Error::NotAnUtf8Str))?;
+    let xml = usvg::roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
+    let xml = usvg::roxmltree::Document::parse_with_options(text, xml).map_err(|e| failed(usvg::Error::ParsingFailed(e)))?;
+    if xml.descendants().filter_map(|node| node.attribute("d")).any(far) {
+        return Err(Error("SVG: a transform or a coordinate is too large to import".into()));
+    }
+    let tree = usvg::Tree::from_xmltree(&xml, &options).map_err(failed)?;
     let mut shapes = Vec::new();
     BAD.with(|bad| bad.set(false));
+    NOTES.with(|notes| notes.borrow_mut().clear());
     walk(tree.root(), Transform::identity(), 1.0, &mut shapes);
     if BAD.with(|bad| bad.get()) {
         return Err(Error("SVG: a transform or a coordinate is too large to import".into()));
     }
-    Ok((tree.size().width(), tree.size().height(), shapes))
+    Ok((tree.size().width(), tree.size().height(), shapes, NOTES.with(|notes| notes.borrow().iter().map(|note| note.to_string()).collect())))
 }

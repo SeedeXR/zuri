@@ -178,7 +178,8 @@ pub fn subset(font: &[u8], chars: &str) -> Option<Vec<u8>> {
         // makes anything of them, a ligature or other.)
         let more: Vec<usize> = (0..count as u16).filter(|g| keep[*g as usize]).flat_map(|g| substitutes(&face, &used, ttf_parser::GlyphId(g), &kept)).collect();
         joined |= !made.is_empty() || !more.is_empty();
-        todo = made.into_iter().chain(more).filter(|g| keep.get(*g) != Some(&true)).collect();
+        // (Not one past the last glyph, which a broken font may name: it is never kept.)
+        todo = made.into_iter().chain(more).filter(|g| keep.get(*g) == Some(&false)).collect();
         if todo.is_empty() {
             break;
         }

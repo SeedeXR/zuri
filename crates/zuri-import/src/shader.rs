@@ -33,7 +33,75 @@ pub struct Shader {
     pub hlsl: String,
 }
 
+/// How many operators deep a statement of a shader may be. naga writes an expression by going
+/// down it, a call for each operator (`a + b + c` is two deep), so a long enough one runs out
+/// of stack, which ends the whole process.
+const DEEPEST: usize = 1000;
+
+/// Whether no statement of `wgsl` is more operators deep than `DEEPEST` (comments aside): as many
+/// or more than it is, an argument of a list beginning where the list does.
+fn shallow(wgsl: &str) -> bool {
+    let (mut rest, mut count) = (wgsl, 0);
+    // For each bracket that is open: the count where it opened, and the most in it so far.
+    let mut open: Vec<(usize, usize)> = Vec::new();
+    while let Some(c) = rest.chars().next() {
+        let skip = match c {
+            _ if rest.starts_with("//") => rest.find('\n').unwrap_or(rest.len()),
+            _ if rest.starts_with("/*") => rest.find("*/").map_or(rest.len(), |end| end + 2),
+            _ => c.len_utf8(),
+        };
+        match c {
+            ';' | '{' | '}' => (count, open) = (0, Vec::new()),
+            ',' => {
+                if let Some((start, most)) = open.last_mut() {
+                    (*most, count) = (count.max(*most), *start);
+                }
+            }
+            ')' | ']' => count = open.pop().map_or(count, |(_, most)| most.max(count)),
+            // (A point in a number.)
+            '.' if rest[1..].starts_with(|c: char| c.is_ascii_digit()) => {}
+            '+' | '-' | '*' | '/' | '%' | '&' | '|' | '^' | '<' | '>' | '!' | '~' | '(' | '[' | '.' if skip == 1 => count += 1,
+            _ => {}
+        }
+        match c {
+            '(' | '[' => open.push((count, count)),
+            // (The comma before it may have been a type's, `array<f32, 2>`, and what is before that goes on.)
+            '>' => count = open.last().map_or(count, |(_, most)| count.max(most + 1)),
+            _ => {}
+        }
+        if count > DEEPEST {
+            return false;
+        }
+        rest = &rest[skip..];
+    }
+    true
+}
+
+/// How many bytes a shader may be: naga goes down a chain of declarations too, each of which names
+/// the next (at this size none was too deep, of functions, constants, aliases or structs).
+const LONGEST: usize = 256 << 10;
+
 pub fn translate_shader(wgsl: &str) -> Result<Shader> {
+    if wgsl.len() > LONGEST {
+        return Err(Error(format!("shader is longer than {} KB", LONGEST >> 10)));
+    }
+    // (Each `else if` is in the one before it.)
+    if wgsl.matches("else").count() > DEEPEST {
+        return Err(Error(format!("shader has more than {DEEPEST} `else`s: a `switch` may do")));
+    }
+    if !shallow(wgsl) {
+        return Err(Error(format!("shader has a statement of more than {DEEPEST} operators, one in another: put parts of it in a `let` of their own")));
+    }
+    // (With room for as deep as that may be, whatever thread asks: a debug build takes some 7 KB
+    // a call.)
+    std::thread::scope(|scope| {
+        let deep = std::thread::Builder::new().stack_size(64 << 20).spawn_scoped(scope, || translated(wgsl));
+        let failed = || Error("the shader could not be translated".into());
+        deep.map_err(|_| failed())?.join().map_err(|_| failed())?
+    })
+}
+
+fn translated(wgsl: &str) -> Result<Shader> {
     let full = format!("{PRELUDE}{wgsl}{ENTRY}");
     // Diagnostics quote the offending line, so the prelude's line offset does not confuse.
     let module = naga::front::wgsl::parse_str(&full).map_err(|e| Error(format!("shader does not parse:\n{}", e.emit_to_string(&full))))?;
