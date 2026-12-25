@@ -43,16 +43,13 @@ mac_plugin() {
     local target slices=()
     for target in aarch64-apple-darwin x86_64-apple-darwin; do
         # cargo-ship.sh keeps this machine's paths out of the binary (checked below).
-        if bash scripts/cargo-ship.sh build -p zuri-ffi --release --features scripting,shaping,flac --target "$target"; then
-            slices+=("target/$target/release/libzuri.dylib")
-        else
-            echo "warning: the $target slice did not build (try: rustup target add $target)" >&2
+        # (Both or none: a library of one would ship, and not load on the other's Macs.)
+        if ! bash scripts/cargo-ship.sh build -p zuri-ffi --release --features scripting,shaping,flac --target "$target"; then
+            echo "error: the $target slice did not build (try: rustup target add $target)" >&2
+            exit 1
         fi
+        slices+=("target/$target/release/libzuri.dylib")
     done
-    if [ ${#slices[@]} -eq 0 ]; then
-        echo "error: no macOS slice built" >&2
-        exit 1
-    fi
 
     local out="$PACKAGE/Plugins/macOS/libzuri.dylib"
     cp -R "$PACKAGE/PluginMeta~/macOS" "$PACKAGE/PluginMeta~/macOS.meta" "$PACKAGE/Plugins/"

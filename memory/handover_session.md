@@ -5,6 +5,58 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-25 19:47:30 - Session 6: an audit of the whole codebase
+
+Asked for by the owner: review everything, fix what is real, no regressions, tested. Six area
+reviewers, the dependency audit, the C ABI under AddressSanitizer and two fuzzers (`.zur`, `.riv`)
+found the faults. The fixes in 1 to 6 have tests that fail without them; in 7 the drag thresholds
+and Unity's settings do, but not Unreal's null checks; 8 is configuration.
+
+**Done:**
+1. **Runtime** (`zuri-core`): hangs from small files ended (Clips by drawing inside one another,
+   `MASK_LEVELS` / `MASKS`; Listeners that report what they hear, `EVENTS`; many artboards or draw
+   rules; glyphs made of glyphs, `few_parts`; long text set in quadratic time). Numbers far off (a
+   clip's scissor turned about, streaks, small outlines far from the origin). A `seek` starts what
+   is nested again at every level. A `count` is never smoothed; a keyed `ik` off a Bone does
+   nothing; a pointer at NaN has left. A dump gives two objects of one name labels of their own.
+   Scripts: a put-off `advance` gets the time it missed, `string.find` / `split` and what is read
+   back are bounded, messages cut at `SAID`.
+2. **C ABI**: text that is not UTF-8 is refused, refusals say why, a FLAC header is not believed past
+   what FLAC can pack.
+3. **Importers**: no panic, endless loop or flood from hostile Rive, Lottie, dotLottie, SVG, glTF, OBJ
+   or shader files (parents in rings, repaints, states, nodes, copied values; each bound is said in the
+   notes). An SVG opens no file; a glTF reads only from its folder. Lottie shapes drawn backwards
+   are holes. Shaders: at most 1,000 operators deep, 1,000 `else`s, 256 KB (naga recurses; each of
+   the three ended the process).
+4. **CLI**: an unknown option or a second file is an error; `import` without `-o` writes over nothing.
+5. **Web / React**: `signal` on `create`; one shared WebGL context for shader paints, cleared for each;
+   a lost or refused one asked for again; the element loads once for its attributes and imports on a
+   server; key-up with Shift or Ctrl; `<Zuri>` passes `id`, `role`, `tabIndex`, `title`, `aria-*`, `data-*`.
+6. **Editor**: a rename to a taken name is made unique where something refers to it; an edit after an
+   undo is its own step; the Source draft outlives its tab and counts as unsaved everywhere
+   (`store.ts: unsaved`); a typed value is committed before a press or a save; the desktop app waits
+   for `confirm`'s answer; playback backwards; sounds loop and stop in the preview.
+7. **Wrappers**: a drag threshold for touch on Android, Swift and Flutter (`scroll.zur` fixtures); Unity's
+   script settings are the importer's (version 4); Unreal null checks.
+8. **Build and CI**: `wasmtime` and `serde_json` updated for advisories; actions pinned by commit;
+   read-only tokens; `npm.yml` in two jobs, only `publish` with the id-token.
+9. `LITE_LIMIT` 100,600 (the owner, the same day): 100,376 on macOS, from 99,973.
+
+**Reviews.** Ponytail: 13 cuts, taken. code-review (high): seven, all fixed, each test seen to fail
+first: a long table in a shader refused (now depth, not a count); a comment ending in `\` joined to
+the next OBJ line; the same shapes filled again uncharged, and new ones after a merge taken for
+painted (Lottie); a nested Rive input's value hidden by a later one of another kind; `discard` showed
+another player's pixels; a refused WebGL context kept for good. Probing the shader fix found the
+`else if` and long-declaration crashes.
+
+**Verified:** see the gates named in the commit; mutations: editor 12, web 13, the
+review's fixes 4, all caught; the 19 new core tests fail on the code before.
+
+**Open:** in `memory/todo.md`, "From the audit of 2026-12-25". Flutter's change runs only in CI;
+`npm.yml` has not been run.
+
+---
+
 ## 2026-12-12 23:59:44 - Session 5 (continued): the pointer weighed on Clips by drawing; the iOS simulator step hardened
 
 **Done:**

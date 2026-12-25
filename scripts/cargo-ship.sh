@@ -40,6 +40,7 @@ fi
 if [ "${1:-}" = "--check" ]; then
     shift
     for binary in "$@"; do
+        [ -r "$binary" ] || { echo "error: no $binary to check" >&2; exit 1; }
         # This build's three source roots, and the home directory for anything else under
         # it (a path dependency, say). Except on GitHub's macOS runners: Rust's own standard
         # library was built on one, and carries its home directory, /Users/runner.

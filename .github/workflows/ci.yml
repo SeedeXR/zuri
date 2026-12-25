@@ -4,7 +4,11 @@
 # Unreal static library).
 # Not here: the Unity and Unreal editors themselves (scripts/verify-engines.sh needs them installed).
 name: ci
+# (Actions of others are named by commit, everywhere here: a tag can be moved.)
 on: push
+
+permissions:
+  contents: read
 
 jobs:
   gate:
@@ -44,7 +48,7 @@ jobs:
       - run: rustup toolchain install 1.98 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown && rustup default 1.98
       # The wasm builds' pinned nightly, its date read from packages/web/scripts/build.mjs.
       - run: rustup toolchain install "$(grep -o "'nightly-[0-9-]*'" packages/web/scripts/build.mjs | tr -d "'")" --profile minimal --component rust-src
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -98,7 +102,7 @@ jobs:
       - run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$(grep -o "ndkVersion '[^']*'" integrations/android/zuri/build.gradle | cut -d"'" -f2)" > /dev/null
           bash scripts/build-android.sh
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: 8.11.1
       # (The emulator needs KVM, which GitHub's Linux runners have but do not open to the user.)
@@ -106,7 +110,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 34
           arch: x86_64
@@ -125,7 +129,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: stable
       - run: bash scripts/verify-flutter.sh
@@ -138,7 +142,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 34
           arch: x86_64
@@ -168,7 +172,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 34
           arch: x86_64
@@ -185,7 +189,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.98 --profile minimal --target x86_64-apple-darwin,aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios && rustup default 1.98
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: stable
       - uses: actions/setup-node@v4

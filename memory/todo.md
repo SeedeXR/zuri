@@ -490,6 +490,20 @@ never committed) and from measurements of the lite wasm (2026-12-02, `zuri-lite.
 - [x] Unreal gate could not run on this Mac from 2026-11-17 19:55 to 2026-11-18 19:54: the engine plugin `VirtualProduction/TimedDataMonitor` had lost its `Source` folder, and UnrealBuildTool stopped there before it reached Zuri. The folder is back (not from a session here; how was not seen), and `bash scripts/verify-engines.sh` then passed on dfdb7e4, which covers the two pointer changes that had not been through Unreal (handover 2026-11-18 20:04). If the build ever stops at an engine plugin again: compare the plugin's folder with the paths in `<engine>/.egstore/*.manifest` (zlib after the header)
 
 ## Known issues and debt
+### From the audit of 2026-12-25
+- [ ] CI, macOS headless Chrome: "the page produced no result" now and then (`packages/web/test/chrome.mjs`;
+  seen on 0a5a853 and c8c86b3, passed when run again): find out what Chrome waits for
+- [ ] Scripts: a VM takes about 0.5 MB before its budget counts, for each nested copy that runs one (4,000 in
+  a list: 2 GB). Not refused, as lists that work today would stop; share a VM between copies if it matters
+- [ ] Editor: each edit compiles embedded assets again (37 ms at 1 MB, 124 ms at 4 MB)
+- [ ] Editor, desktop app: closing the window with unsaved work was not tried
+- [ ] A CFF font's subroutines, nested to hang a host, are not counted (`text.rs: few_parts`); rustybuzz
+  overflows on one corrupted font, with overflow checks on only
+- [ ] glTF `baseColorFactor`: taken as it is; whether it needs linear to sRGB was not checked
+- [ ] Flutter's `Listener` takes no part in the gesture arena (a scroll view around it scrolls too); Swift's
+  ZuriView renders each display frame, changed or not
+- [ ] `rustybuzz` / `ttf-parser` are unmaintained, `serde` 1.0.229 yanked: warnings of `cargo audit`; `--locked` in CI
+
 - `grep -rn "ponytail:" crates packages` lists every deliberate shortcut with its upgrade path (38 on 2026-11-17).
 - **Researched on 2026-11-17**; measured on an Apple M4, one core; sources in that day's handover entry. In order of what the measurements say is worth doing:
   1. **Software 3D at full-screen sizes**: done in part on 2026-11-17 (the handover of that day; times in `docs/dev/rendering.md`). Left, if 3D at such sizes matters: edge functions in whole numbers with a top-left rule, which can be stepped along a row without the gaps that stepping floats opened (tried that day: 12.7 ms, and cracks along shared edges), then one sample per pixel with the edges alone smoothed, then SIMD (`core::arch`; `std::simd` is not stable); a GPU for the layer where the host has one is what Rive and Spline do (Rive draws 3D on its GPU canvas only).

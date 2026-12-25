@@ -15,22 +15,25 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  publish:
+  # Everything that runs code of others (the dependencies' build steps, the tests) is here,
+  # where nothing can prove itself to npm.
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # The same compiler as ci.yml.
       - run: rustup toolchain install 1.98 --profile minimal --target wasm32-unknown-unknown && rustup default 1.98
       - run: rustup toolchain install "$(grep -o "'nightly-[0-9-]*'" packages/web/scripts/build.mjs | tr -d "'")" --profile minimal --component rust-src
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       # No cache: a release is built from what the lockfile names, fetched afresh. And no
       # `registry-url`: it would write a token's place into an .npmrc, and a publish that
       # npm could not prove itself for would then fail as a bad token, not as no login.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
       - run: npm --version
@@ -50,9 +53,32 @@ jobs:
 
       # pnpm packs: it writes the workspace's `workspace:^` as the version it stands for.
       - name: pack
+        id: pack
         run: |
           (cd packages/web && pnpm pack --pack-destination "$GITHUB_WORKSPACE/packs")
           (cd packages/react && pnpm pack --pack-destination "$GITHUB_WORKSPACE/packs")
+          echo "version=$(node -p "require('./packages/web/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: packs
+          if-no-files-found: error
+          path: packs/*.tgz
+
+  # Only this job may ask GitHub for the proof npm takes, and all it runs is npm.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: packs
+          path: packs
 
       # npm publishes: it is npm that proves itself to the registry. The web package first:
       # the React one names it as a peer. One that is out already is passed over, so that
@@ -60,8 +86,9 @@ jobs:
       # `./`: npm reads `packs/x.tgz` as a repository on GitHub (it did, 2026-11-18). A run
       # by hand goes through the same command as a dry run, so that it is rehearsed.
       - name: publish
+        env:
+          version: ${{ needs.build.outputs.version }}
         run: |
-          version=$(node -p "require('./packages/web/package.json').version")
           [ "$GITHUB_EVENT_NAME" = push ] || dry=--dry-run
           for name in zuri zuri-react; do
             npm view "@seedexr/$name@$version" version >/dev/null 2>&1 || npm publish "./packs/seedexr-$name-$version.tgz" --access public $dry
