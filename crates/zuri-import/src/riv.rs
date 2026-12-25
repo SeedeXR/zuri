@@ -2414,7 +2414,8 @@ impl<'a> Riv<'a> {
         // letters it has (a Text placed by its middle and set from its middle, or by its end and
         // from its end, is right whatever it comes to); any other is as near as that (a run in
         // another font by the first's advances).
-        let shaper = face.as_ref().map(|face| rustybuzz::Face::from_face(face.clone()));
+        let font = face.as_ref().map(|face| zuri_core::text::colorless(face.raw_face().data));
+        let shaper = font.as_ref().and_then(|font| rustybuzz::Face::from_slice(font, 0));
         let glyph = |letter: char| face.as_ref().and_then(|face| face.glyph_index(letter));
         let advance = |letter: &(char, f64, f64, usize)| {
             face.as_ref().and_then(|face| face.glyph_hor_advance(glyph(letter.0)?)).map_or(0.5, |wide| f64::from(wide) / em) * letter.1 + letter.2

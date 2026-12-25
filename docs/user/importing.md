@@ -82,9 +82,14 @@ What is not imported yet: a second skin of a file, a second mesh's morph targets
 cameras and lights, a texture's transform (`KHR_texture_transform`), normal and other maps.
 Lighting is one fixed key light plus ambient.
 
+glTF's base colors and vertex colors are linear, as its specification has them, and are brought in as
+sRGB (since 2026-12-25; import again a model that came in darker before). An OBJ's `Kd` and an FBX's
+colors are taken as they are written.
+
 Verified with the same scene exported from Blender 5.3 as FBX, GLB and OBJ: the three
-importers produce the same 1,646 triangles and the same picture
-(`crates/zuri-import/tests/import.rs`).
+importers produce the same 1,646 triangles in the same places, the FBX and the OBJ in the same
+colors, and the GLB in lighter ones: Blender writes the same linear numbers in all three, and only
+glTF says that they are (`crates/zuri-import/tests/import.rs`).
 
 | Format | Parser | Notes |
 |---|---|---|

@@ -30,6 +30,15 @@ fn normal_move(d: [f32; 3], len: f32) -> [f32; 3] {
 }
 const IDENTITY4: Mat4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
 
+/// A color component as light is counted (glTF's factors and vertex colors), as sRGB writes it.
+fn srgb(linear: f32) -> f32 {
+    if linear <= 0.003_130_8 {
+        linear * 12.92
+    } else {
+        1.055 * linear.powf(1.0 / 2.4) - 0.055
+    }
+}
+
 fn color(rgba: [f32; 4]) -> [u8; 4] {
     rgba.map(|c| (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)
 }
@@ -422,7 +431,8 @@ pub fn gltf(bytes: &[u8], dir: Option<&Path>) -> Result<Model> {
                 mesh.pos.push(point(&world, *p));
                 mesh.nrm.push(direction(&upright, normals.get(i).copied().unwrap_or([0.0, 0.0, 1.0])));
                 let c = colors.as_ref().and_then(|c| c.get(i)).copied().unwrap_or([1.0; 4]);
-                let mut paint: [f32; 4] = std::array::from_fn(|k| c[k] * tint[k]);
+                // (Linear, both; the alpha is as it is.)
+                let mut paint: [f32; 4] = std::array::from_fn(|k| if k < 3 { srgb(c[k] * tint[k]) } else { c[k] * tint[k] });
                 // (Of a material that is opaque, as one is unless it says, no alpha counts.)
                 if prim.material().alpha_mode() == gltf::material::AlphaMode::Opaque {
                     paint[3] = 1.0;

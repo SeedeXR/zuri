@@ -384,10 +384,14 @@ fn imported_models_render_the_same_picture() {
         ["rings.fbx", "rings.glb", "rings.obj"].iter().map(|f| render(&zuri_import::import_file(&assets().join(f)).unwrap(), 256, 256, 0.5)).collect();
     let covered = frames[0].chunks(4).filter(|p| p[3] > 0).count();
     assert!(covered > 256 * 256 / 5, "the model fills a good part of the viewport, got {covered} px");
-    for other in &frames[1..] {
-        let off = frames[0].iter().zip(other).filter(|(a, b)| a.abs_diff(**b) > 24).count();
+    // (glTF's colors are linear, and so lighter than the same numbers in the other two: there,
+    // what is covered.)
+    for (other, from) in [(&frames[1], 3), (&frames[2], 0)] {
+        let off = frames[0].iter().zip(other).enumerate().filter(|(at, (a, b))| at % 4 >= from && a.abs_diff(**b) > 24).count();
         assert!(off * 100 < frames[0].len(), "{off} channel values differ between importers");
     }
+    let light = |frame: &[u8]| frame.chunks(4).map(|p| u64::from(p[1])).sum::<u64>();
+    assert!(light(&frames[1]) > light(&frames[0]));
     // The turntable animation actually turns the model.
     let later = render(&zuri_import::import_file(&assets().join("rings.glb")).unwrap(), 256, 256, 1.5);
     assert!(frames[1] != later);
@@ -9323,6 +9327,9 @@ fn a_mesh_sized_one_way_keeps_its_light_and_an_opaque_one_its_color() {
             [0]
     };
     assert_eq!((painted(json!({}))[3], painted(json!({ "alphaMode": "BLEND" }))[3]), (255, 128));
+    // A factor is linear (the format's words): half the light is sRGB's 188.
+    let half = json!({ "pbrMetallicRoughness": { "baseColorFactor": [0.5, 0.0, 0.002, 1] } });
+    assert_eq!(painted(half), [188, 0, 7, 255]);
 }
 
 #[test]
