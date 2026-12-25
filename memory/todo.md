@@ -257,7 +257,7 @@ engines' shader paints, 3D textures and skinning, the Lottie and `.riv` importer
   string or a color)
 - [ ] futuristic's launch click (looked into 2026-12-06): its two ListenerViewModelChange write `pressBoolean` by name (a manifest path of one name) from the main artboard, whose view model (DashboardVM) has none of that name, only its `propertyOfAcceleratingVM` does. Rive's `DataContext::getRelativeViewModelProperty` looks a single name up in each instance its context holds, then its parents', not inside a view model property: whether the main artboard's context holds AcceleratingVM's instance too (`m_ViewModelInstances` takes several) is not settled; a click in Rive's player on the reference page would say.
 - [ ] Editor browser test: one unexplained failure in 59 runs on 2026-11-16 (the page threw; three browser tests were running at once; its output was not kept). If it fails again, the checker's output says what the page waited for: start there
-- [ ] React browser test: its `until` waits 2000 timer turns of the page's virtual clock, which is almost no real time (see `settle` in `packages/web/test/browser.html` for the measured numbers and the `/wait` endpoint the other two tests use). It has not failed; give it the same wait if it does
+- [x] React browser test: its `until` waited on the page's virtual clock; in real time since 2026-12-25 (`chrome.mjs`)
 - [ ] Browser tests: a run takes about 18 s or about 61 s, often by turns, with 6 s of CPU either way (seen 2026-11-16 on the Mac for all three tests), so each can add a minute to `verify.sh`. It is not Chrome lingering after it has written the page: stopping it at that point changed nothing (tried, taken out again). Not looked into further; Chrome's updater starting beside it is one guess
 - [ ] Font picker, the rest: use it once in the desktop window on each system (Installed tab; a catalogue download under the packaged app's content security policy); Linux fonts that fontconfig knows of outside the usual folders; more families or other sources (the Google Fonts repository has no Creative Commons fonts); remembering downloaded fonts between sessions
 - [~] Unity package (`integrations/unity`, `com.seedexr.zuri`), macOS, Unity 6000.4.8f1, `scripts/verify-engines.sh unity`: compiles with no C# errors or warnings; 19 EditMode tests (import, first frame, resolution scale, settling, click + event, the Enter key, key names, recolor, declared events / layer states / object properties, enum properties, image orientation, pointer mapping, play-mode round trip, alignment, native plugins per platform folder, the inspector drawing and its Fire button); 6 PlayMode tests on the Metal device in gamma and in linear colour space (a Canvas `ZuriRawImage` and a `ZuriQuad` drawn by a camera and read back: upright, right colours; hover and click through `GraphicRaycaster` and `PhysicsRaycaster`; a drag past the EventSystem's threshold and a second finger; the sound of an event); the plain-dotnet harness passes 82 checks (in `verify.sh`). Last run 2026-11-17. **Not verified:** Screen Space - Overlay and world-space canvases on screen, a real mouse through an input module, the inspector's look and dropdowns, URP / HDRP, transparent blending, IL2CPP (the macOS module is not installed), Unity 2021.3 / 2022.3, and every platform other than macOS.
@@ -491,18 +491,23 @@ never committed) and from measurements of the lite wasm (2026-12-02, `zuri-lite.
 
 ## Known issues and debt
 ### From the audit of 2026-12-25
-- [ ] CI, macOS headless Chrome: "the page produced no result" now and then (`packages/web/test/chrome.mjs`;
-  seen on 0a5a853 and c8c86b3, passed when run again): find out what Chrome waits for
-- [ ] Scripts: a VM takes about 0.5 MB before its budget counts, for each nested copy that runs one (4,000 in
-  a list: 2 GB). Not refused, as lists that work today would stop; share a VM between copies if it matters
-- [ ] Editor: each edit compiles embedded assets again (37 ms at 1 MB, 124 ms at 4 MB)
-- [ ] Editor, desktop app: closing the window with unsaved work was not tried
-- [ ] A CFF font's subroutines, nested to hang a host, are not counted (`text.rs: few_parts`); rustybuzz
-  overflows on one corrupted font, with overflow checks on only
-- [ ] glTF `baseColorFactor`: taken as it is; whether it needs linear to sRGB was not checked
-- [ ] Flutter's `Listener` takes no part in the gesture arena (a scroll view around it scrolls too); Swift's
-  ZuriView renders each display frame, changed or not
-- [ ] `rustybuzz` / `ttf-parser` are unmaintained, `serde` 1.0.229 yanked: warnings of `cargo audit`; `--locked` in CI
+- [x] CI, macOS headless Chrome: "the page produced no result" now and then (seen on 0a5a853 and c8c86b3): the
+  page ran on a budget of virtual time, which a slow machine used up. `chrome.mjs` now drives it over DevTools in
+  real time and waits for `data-done` (2026-12-25; 9 of 9 under load on the Mac)
+- [x] Scripts: an instance and all nested in it share one VM (4,000 copies in a list: 18 MB, from 2,047 MB)
+- [x] Editor: compiling embedded assets again at each edit (1 MB: 4.4 ms, from 24)
+- [x] Editor, desktop app: closing the window or Quit with unsaved work asks (tried on macOS)
+- [ ] Editor, desktop app: the Dock's Quit and logging out end it without asking (tao has no
+  `applicationShouldTerminate`); closing with unsaved work was not tried on Windows or Linux
+- [x] A font whose glyphs keep a host busy is not drawn, measured or shaped (`cff.rs`, `text.rs: ends`, `colorless`).
+  rustybuzz's overflow on one corrupted font is with overflow checks on only: no build that ships has them
+- [x] glTF base and vertex colors are linear (its specification): brought in as sRGB
+- [x] Flutter's widget takes a drag that scrolls the scene from a list around it (`canScroll`); Swift's ZuriView
+  renders only what changed
+- [ ] Android's and Swift's views do not take such a drag from a list around them, as Flutter's does
+- [x] `--locked` in the gate and CI; `serde` 1.0.230
+- [ ] `rustybuzz` / `ttf-parser` are unmaintained (`cargo audit` warns): moving to `harfrust` / `skrifa` is a
+  decision of its own (both sizes and every text golden would move)
 
 - `grep -rn "ponytail:" crates packages` lists every deliberate shortcut with its upgrade path (38 on 2026-11-17).
 - **Researched on 2026-11-17**; measured on an Apple M4, one core; sources in that day's handover entry. In order of what the measurements say is worth doing:

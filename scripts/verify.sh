@@ -22,7 +22,8 @@ step "format: code is rustfmt-clean"
 cargo fmt --all -- --check
 
 step "lint: clippy with warnings as errors"
-cargo clippy --workspace --all-targets --features "$FEATURES" -- -D warnings
+# (`--locked`: a Cargo.lock that is behind a Cargo.toml fails here, and is not mended in passing.)
+cargo clippy --locked --workspace --all-targets --features "$FEATURES" -- -D warnings
 
 step "rust tests: format, schema, geometry, raster, runtime goldens, C ABI, importers"
 # Quiet when green; everything when red (a failure's reason is in the lines the summary drops).
@@ -55,7 +56,7 @@ fi
 cargo test -p zuri-core --lib --features json -q 2>&1 | grep -E "^test result|FAILED|panicked|^error" ; [[ ${PIPESTATUS[0]} == 0 ]]
 # Shaped text (`shaping`, rustybuzz): lint-clean, and the text tests with its own goldens where they differ.
 cargo clippy -q -p zuri-core --all-targets --features shaping,json -- -D warnings
-cargo test -p zuri-core --features shaping,json --lib --test runtime -q 2>&1 | grep -E "^test result|FAILED|panicked|^error" ; [[ ${PIPESTATUS[0]} == 0 ]]
+cargo test -p zuri-core --features shaping,json --lib --test runtime --test features -q 2>&1 | grep -E "^test result|FAILED|panicked|^error" ; [[ ${PIPESTATUS[0]} == 0 ]]
 
 if [[ "${1:-}" == "--fast" ]]; then
   printf '\n\033[32mOK (fast)\033[0m\n'

@@ -44,12 +44,9 @@ const frames = async (count: number) => {
   }
 };
 /**
- * Real time until `met`, for what the browser does in its own time (drawing the page,
- * sizing the stage, decoding and starting a sound). This page's clock is virtual and
- * runs far ahead of that. A fetch moves it by 10 ms however long the answer takes
- * (measured in the web package's test), and the server takes 100 ms to answer /wait:
- * up to 5 s of real time, then a failure. A sound has 3 s of them before the player's
- * own rule (300 ms by the page's clock) drops it as too late. `each` runs after every wait.
+ * Waits until `met`, for what the browser does in its own time (drawing the page, sizing the
+ * stage, decoding and starting a sound): up to 5 s (the server takes 100 ms to answer /wait),
+ * then a failure. `each` runs after every wait.
  */
 const settle = async (what: string, met: () => boolean, each = async () => {}) => {
   for (let turn = 0; !met(); turn++) {
@@ -382,4 +379,6 @@ try {
   out.failed = e instanceof Error ? `${e.message}\n${e.stack}` : String(e);
 }
 out.problems = problems;
-document.getElementById('result')!.textContent = JSON.stringify(out);
+const result = document.getElementById('result')!;
+result.textContent = JSON.stringify(out);
+result.dataset.done = '';

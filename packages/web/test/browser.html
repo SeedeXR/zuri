@@ -41,29 +41,14 @@
       await new Promise((done) => setTimeout(done, 0));
     }
   };
-  // What the browser does in its own time (decoding a sound, opening the audio output,
-  // starting and ending a sound) is not waited for by this page's clock, which is
-  // virtual and runs far ahead of it: ten timer turns are 16 ms of it and no time to
-  // speak of. A fetch moves it by 10 ms however long the answer takes (measured), and
-  // the server takes 100 ms to answer /wait. So this waits up to 5 s of real time,
-  // then fails; a sound has 3 s of them before the player's own rule (300 ms by the
-  // page's clock) drops it as too late.
+  // What the browser does in its own time (decoding a sound, opening the audio output, starting
+  // and ending a sound) is waited for up to 5 s (the server takes 100 ms to answer /wait), then
+  // fails.
   const settle = async (what, met) => {
     for (let turn = 0; !met(); turn++) {
       if (turn === 50) throw new Error(`waited in vain for ${what}`);
       await fetch('/wait');
     }
-  };
-  // What the browser does in its own time while the page waits (an image decoded as a player
-  // is made) lets the page's clock run ahead to its next timer, seconds at once (10 and 28 s
-  // seen, 2026-12-09, past the run's budget): a fetch out holds it, so one is kept out until done.
-  const held = (promise) => {
-    let done = false;
-    promise.finally(() => (done = true)).catch(() => {});
-    (async () => {
-      while (!done) await fetch('/wait');
-    })();
-    return promise;
   };
   const pixel = (canvas, x, y) => [...canvas.getContext('2d').getImageData(x, y, 1, 1).data];
   const create = async (id, file, extra = {}) => {
@@ -504,7 +489,7 @@
       reach(`the GPU drawing ${name}'s stream`);
       const bytes = { blends, pictures }[name] ?? new Uint8Array(await (await fetch(`${dist}${name}.zur`)).arrayBuffer());
       const file = runtime.load(bytes);
-      await held(file.decodeImages());
+      await file.decodeImages();
       const inst = file.instantiate();
       inst.advance(0);
       const [w, h] = [Math.round(inst.width * 1.5), Math.round(inst.height * 1.5)];
@@ -525,7 +510,7 @@
       reach(`a WebGL2 player of ${name}`);
       const canvas = document.getElementById(`gpu${name}`);
       const src = name === 'slices' ? slices : `${dist}${name}.zur`;
-      const player = await held(ZuriPlayer.create(canvas, { src, renderer: 'webgl2', autoplay: false, background: '#202020' }));
+      const player = await ZuriPlayer.create(canvas, { src, renderer: 'webgl2', autoplay: false, background: '#202020' });
       const gl = canvas.getContext('webgl2');
       // A frame drawn whatever changed (`create` drew the first): something of the file drawn (a
       // pixel redder than the background), how far from the CPU's, and how many frames the CPU
@@ -784,4 +769,5 @@
     out.error = String((error && error.stack) || error);
   }
   document.getElementById('result').textContent = JSON.stringify(out);
+  document.getElementById('result').dataset.done = '';
 </script>

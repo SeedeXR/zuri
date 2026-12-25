@@ -5,6 +5,39 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-25 23:19:43 - Session 7: what the audit had left open
+
+Asked for by the owner: finish the remaining items (`todo.md`, "From the audit of 2026-12-25").
+
+**Done:**
+1. **One script VM for an instance and all nested in it** (`script.rs: Seat`): each nested copy has its own
+   `self`s, globals, 16 MB and 32 messages in it (1,024 messages in all). 4,000 copies in a list: 2,047 MB to
+   18, 801 ms to 12. A frame's time for scripts is now that of all of them together, and `seek` begins a new
+   one. In the sandbox a guest that traps stops the scripts of all of them; its deadline grows by 20 ms for each
+   megabyte held (a collection took 4 ms a megabyte on an M4).
+2. **Fonts that keep a host busy** (`cff.rs`, new; `text.rs: ends`, `table`, `colorless`, `ELEMENTS`): a CFF or
+   CFF2 glyph's program is followed first, up to 131,072 steps (the longest of 258,183 real glyphs takes 5,269),
+   before it is drawn, joined into a ligature or shaped. A text draws up to 4 million elements. The shaper has a
+   variable font without `HVAR` at its default, and `shape` puts the widths right.
+3. **Editor**: an embedded asset compiles in 4.4 ms a megabyte, from 24. The desktop app asks before it closes
+   or quits with unsaved work (`io/tauri.ts: onClose`; `main.rs: menu` on macOS, whose own Quit ends the process).
+4. **glTF colors** are linear and come in as sRGB: such models are lighter than before. The engines' `model.zur` made again.
+5. **Swift** draws only what changed; **Flutter** takes a drag from a list around it where the scene scrolls.
+6. **Gate**: Chrome driven in real time over DevTools (`chrome.mjs`), `--locked`, the feature tests run shaped too.
+   The npm workflow's dry run passed (run 51834407479); nothing was published.
+
+**Reviews:** a code review (14 findings), a ponytail review (about 22 lines cut) and a second code review of
+the fixes (5, two of them made by those fixes, and a gap): all fixed. Declined: decoding base64 a letter at a time
+(12.2 ms a megabyte, not 4.4).
+
+**Verified:** `verify.sh`, `verify-engines.sh` and `verify-apple.sh` pass on the Mac. 17 mutations, of the
+runtime fixes and the glTF colors, are each caught by a test; the desktop app's questions were tried by hand. `cff.rs`
+never counts fewer steps than ttf-parser on 735,536 damaged fonts, and refuses all 721 it panics on.
+Flutter's change and the Chrome driver on Linux and Windows run only in CI.
+
+**Open:** `todo.md`: the Dock's Quit and logging out on macOS end the editor without asking; closing with unsaved
+work not tried on Windows or Linux; Android's and Swift's views in a list; `rustybuzz` / `ttf-parser` unmaintained.
+
 ## 2026-12-25 19:47:30 - Session 6: an audit of the whole codebase
 
 Asked for by the owner: review everything, fix what is real, no regressions, tested. Six area

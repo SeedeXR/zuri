@@ -170,4 +170,6 @@ try {
 } catch (error) {
   out.error = String(error);
 }
-document.getElementById('result')!.textContent = JSON.stringify(out);
+const result = document.getElementById('result')!;
+result.textContent = JSON.stringify(out);
+result.dataset.done = '';
