@@ -39,5 +39,15 @@ check(
   JSON.stringify(r.joystick) === JSON.stringify({ start: [0, 0], corner: [1, -1], middle: [0.5, 0], free: [0, 0], steeredDraggable: false, draggable: [true, true] }),
   `a Joystick's handle is on the stage where it is (one of no size too), and dragged sets handleX and handleY, but not where a source sets it (${JSON.stringify(r.joystick)})`,
 );
+check(
+  same(r.typed, { pressed: 61, selected: ['two'], saved: 62, clean: true }),
+  `a value typed in the inspector is written before a press on the stage selects another object, and before saving (${JSON.stringify(r.typed)})`,
+);
+check(r.keyDrag.inPlace && r.keyDrag.dropped > 20 && r.keyDrag.dropped < 50 && same(r.keyDrag.kept, [r.keyDrag.dropped, 1]), `a key dragged past another keeps its place in the page, and losing the pointer ends the drag's undo step (${JSON.stringify(r.keyDrag)})`);
+check(
+  same(r.draft, { draft: '{ "draft": 1 }', marked: true, refused: 'typed.json', questions: 2, agreed: 'Untitled.json', left: null }),
+  `JSON typed in the Source tab outlives the tab, is marked unsaved in the title, and a new document asks before letting it go, waiting for the answer (${JSON.stringify(r.draft)})`,
+);
+check(r.uncompiled.error && r.uncompiled.shown, `an artboard added while the document does not compile is shown without a picture (${JSON.stringify(r.uncompiled)})`);
 check(same(r.problems, []), 'the page reported no error or warning');
 console.log('editor browser checks passed');

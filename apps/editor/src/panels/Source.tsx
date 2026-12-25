@@ -4,7 +4,7 @@
 // AI agent and seeing it live.
 
 import { Check, RotateCcw } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef } from 'react';
 import { errorLine } from '../doc/jsonpath.ts';
 import { fromSource, toSource } from '../doc/model.ts';
 import { runtime } from '../runtime.ts';
@@ -24,15 +24,13 @@ function validate(text: string): string | null {
 
 export function Source() {
   const doc = useStore((s) => s.doc);
-  const [text, setText] = useState(() => toSource(doc));
-  const [edited, setEdited] = useState(false);
+  // (The draft is the store's: this tab is taken down when another is shown.)
+  const draft = useStore((s) => s.sourceDraft);
+  const source = useMemo(() => toSource(doc), [doc]);
+  const edited = draft !== null;
+  const text = draft ?? source;
   const area = useRef<HTMLTextAreaElement>(null);
   const gutter = useRef<HTMLDivElement>(null);
-
-  // Follow the document unless there are unapplied edits here.
-  useEffect(() => {
-    if (!edited) setText(toSource(doc));
-  }, [doc, edited]);
 
   // ponytail: validates the whole text on every keystroke (about a millisecond for
   // ordinary documents); debounce it if documents with large embedded assets feel slow.
@@ -46,13 +44,9 @@ export function Source() {
     const roots = fromSource(text);
     // Ids are new after a parse: stay on the artboard at the same position.
     const artboardId = roots[s.doc.findIndex((n) => n.id === s.artboardId)]?.id ?? '';
-    store.edit(() => roots, { selection: [], artboardId });
-    setEdited(false);
+    store.edit(() => roots, { selection: [], artboardId, sourceDraft: null });
   };
-  const revert = () => {
-    setText(toSource(doc));
-    setEdited(false);
-  };
+  const revert = () => store.set({ sourceDraft: null });
   const goToError = () => {
     const el = area.current;
     if (!el || !badLine) return;
@@ -105,10 +99,7 @@ export function Source() {
           spellCheck={false}
           wrap="off"
           value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            setEdited(true);
-          }}
+          onChange={(e) => store.set({ sourceDraft: e.target.value })}
           onScroll={(e) => {
             if (gutter.current) gutter.current.scrollTop = e.currentTarget.scrollTop;
           }}

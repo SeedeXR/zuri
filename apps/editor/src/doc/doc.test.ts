@@ -148,6 +148,24 @@ test('a Track that keys a view-model Property follows it, renamed or removed', (
   assert.equal(find(removeWithDependents(renamed, new Set([level.id]), schema), track.id), undefined);
 });
 
+test('a name taken by another object is made unique where something refers to either', () => {
+  const roots = example('hello');
+  const ball = byName(roots, 'ball');
+  const two = insert(roots, roots[0].id, 99, node('Shape', { name: 'box' }, []));
+  // (A Track moves `ball`: named `box` it would move the wrong one, or neither, for good.)
+  const taken = rename(two, ball.id, 'box', schema);
+  assert.equal(find(taken, ball.id)?.props.name, 'box2');
+  const track = (doc: readonly Node[]) => [...walk(doc)].find((n) => n.type === 'Track' && n.props.property === 'y')!.props.target;
+  assert.equal(track(taken), 'box2');
+  compiles(taken);
+  // The other way: `box` named `ball`, which the Track means, leaves it the ball's.
+  const other = rename(two, byName(two, 'box').id, 'ball', schema);
+  assert.equal(track(rename(other, byName(two, 'box').id, 'crate', schema)), 'ball');
+  // Where nothing refers to either, a name may be shared.
+  const twins = insert(two, roots[0].id, 99, node('Shape', { name: 'twin' }, []));
+  assert.equal(find(rename(twins, byName(twins, 'twin').id, 'box', schema), byName(twins, 'twin').id)?.props.name, 'box');
+});
+
 test('rename follows references; names stay unique', () => {
   const roots = example('hello');
   const ball = byName(roots, 'ball');
@@ -230,6 +248,9 @@ test('the live value is what the runtime draws at the playhead', () => {
   assert.deepEqual(mapFrame(60, 'pingpong', 90), { frame: 30, finished: false });
   assert.deepEqual(mapFrame(60, 'loop', 70), { frame: 10, finished: false });
   assert.deepEqual(mapFrame(60, undefined, 70), { frame: 60, finished: true });
+  // Going back (a speed below 0): round from the start to the end, and a one-shot ends at its start.
+  assert.deepEqual(mapFrame(60, 'loop', -10, null, true), { frame: 50, finished: false });
+  assert.deepEqual([mapFrame(60, undefined, 60, null, true), mapFrame(60, undefined, -1, null, true)], [{ frame: 60, finished: false }, { frame: 0, finished: true }]);
   // A work area of frames 20 to 40 is gone round, also by an animation that would have ended.
   // (Played backwards, the count of frames falls below its start: still inside.)
   assert.deepEqual([45, 40, 20, 15].map((frames) => mapFrame(60, undefined, frames, { from: 20, to: 40 })), [25, 20, 20, 35].map((frame) => ({ frame, finished: false })));

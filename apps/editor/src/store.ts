@@ -48,6 +48,8 @@ export interface State {
   muted: boolean;
   leftTab: 'hierarchy' | 'assets';
   bottomTab: 'timeline' | 'machine' | 'source';
+  /** What is typed in the Source tab and not applied yet: unsaved, like an edit. */
+  sourceDraft: string | null;
   bottomOpen: boolean;
   /** Why the document does not compile, if it does not. */
   error: string | null;
@@ -89,6 +91,7 @@ let state: State = {
   muted: false,
   leftTab: 'hierarchy',
   bottomTab: 'machine',
+  sourceDraft: null,
   bottomOpen: false,
   error: null,
   toast: null,
@@ -140,6 +143,12 @@ function commit(next: State): void {
   for (const l of listeners) l();
 }
 
+/** After an undo or redo, the next edit is a step of its own: what it would have joined is gone. */
+function unjoin(): void {
+  lastEdit = { key: '', time: 0 };
+  if (gesture === 'open') gesture = 'armed';
+}
+
 const snapshot = (): Snapshot => ({ doc: state.doc, artboardId: state.artboardId, selection: state.selection });
 
 export const store = {
@@ -186,6 +195,7 @@ export const store = {
   undo(): void {
     const prev = past.at(-1);
     if (!prev) return;
+    unjoin();
     past = past.slice(0, -1);
     future = [...future, snapshot()];
     commit({ ...state, ...prev });
@@ -193,6 +203,7 @@ export const store = {
   redo(): void {
     const next = future.at(-1);
     if (!next) return;
+    unjoin();
     future = future.slice(0, -1);
     past = [...past, snapshot()];
     commit({ ...state, ...next });
@@ -217,11 +228,20 @@ export const store = {
       playing: false,
       previewing: false,
       pen: [],
+      sourceDraft: null,
       error: null,
       fitRequest: state.fitRequest + 1,
     });
   },
 };
+
+/** Whether something would be lost with the document: an edit not saved, or JSON typed and not applied. */
+export const unsaved = (s: State): boolean => s.doc !== s.saved || s.sourceDraft !== null;
+
+/** Commit what is being typed in a field: fields commit as they lose the focus. */
+export function commitField(): void {
+  if (document.activeElement?.matches('input, textarea')) (document.activeElement as HTMLElement).blur();
+}
 
 /** Subscribe a component to a slice of the state. The selector must return a stable value. */
 export function useStore<T>(selector: (s: State) => T): T {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { node } from './doc/model.ts';
+import { find, node, setProps } from './doc/model.ts';
 import { store } from './store.ts';
 
 test('the playhead rests on a whole frame; only playback sits between frames', () => {
@@ -26,4 +26,27 @@ test('a work area is a part of the current animation', () => {
   assert.ok(area(6, 12));
   store.set({ animationId: b.id });
   assert.equal(store.get().workArea, null);
+});
+
+test('an edit after an undo is a step of its own, and undo in a drag keeps the history whole', () => {
+  const shape = node('Shape', { name: 's', x: 0 });
+  store.open([node('Artboard', {}, [shape])], 'x.json', null);
+  const x = () => find(store.get().doc, shape.id)?.props.x;
+  const to = (value: number, coalesce = '') => store.edit((doc) => setProps(doc, shape.id, { x: value }), {}, coalesce);
+  to(1, 'nudge');
+  store.undo();
+  to(10, 'nudge'); // (Within the time that would have joined it to the first.)
+  assert.deepEqual([x(), store.get().canUndo, store.get().canRedo], [10, true, false]);
+  store.undo();
+  assert.equal(x(), 0);
+  // A drag that is undone half way goes on as a new step: undo gives what was before it.
+  to(5);
+  store.beginGesture();
+  to(6);
+  store.undo();
+  to(8);
+  store.endGesture();
+  assert.deepEqual([x(), store.get().canRedo], [8, false]);
+  store.undo();
+  assert.equal(x(), 5);
 });

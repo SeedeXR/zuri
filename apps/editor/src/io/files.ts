@@ -5,7 +5,7 @@ import { toast } from '../actions.ts';
 import { fromSource, toSource } from '../doc/model.ts';
 import { defaultDocument } from '../doc/ops.ts';
 import { runtime } from '../runtime.ts';
-import { store } from '../store.ts';
+import { commitField, store, unsaved } from '../store.ts';
 import { asksRiveBlend } from './rive.ts';
 import { baseName, dirName, exportZur, importFile, isTauri, pickOpenPath, pickSavePath, readFile, writeText } from './tauri.ts';
 
@@ -48,7 +48,12 @@ function download(name: string, data: BlobPart, type: string): void {
 const RIVE_BLEND =
   "Blend this Rive file's blend states as Rive does?\n\nRive lays each animation over what the frame before left, so the result depends on their order and settles over a few frames. Cancel keeps Zuri's blend: an even mix of the two around the input.";
 
-const mayDiscard = (): boolean => store.get().doc === store.get().saved || confirm('Discard the unsaved changes to this document?');
+/** Nothing unsaved, or the person lets it go. (Awaited: in the desktop app the dialog plugin's
+ * `confirm` answers with a promise, which is true whatever the answer.) */
+async function mayDiscard(): Promise<boolean> {
+  commitField();
+  return !unsaved(store.get()) || (await confirm('Discard the unsaved changes to this document?'));
+}
 
 /** Run a file command, reporting any failure instead of throwing into the UI. */
 export async function guarded(what: string, f: () => Promise<void> | void): Promise<void> {
@@ -81,7 +86,7 @@ export async function openBytes(name: string, bytes: Uint8Array, path: string | 
     // only where they would blend otherwise (`asksRiveBlend`, tested; the rest runs only in
     // the desktop app, through Tauri).
     let [source, left] = await importFile(path);
-    if (asksRiveBlend(name, left) && confirm(RIVE_BLEND)) [source, left] = await importFile(path, true);
+    if (asksRiveBlend(name, left) && (await confirm(RIVE_BLEND))) [source, left] = await importFile(path, true);
     // What is made of it has no file yet: saving asks where to put it.
     store.open(fromSource(source), name.replace(/\.(json|lottie|riv)$/i, '.zuri.json'), null);
     if (left.length) toast(`Not imported: ${left.join('; ')}`);
@@ -91,13 +96,14 @@ export async function openBytes(name: string, bytes: Uint8Array, path: string | 
   store.open(fromSource(text), binary ? name.replace(/\.zur$/i, '.json') : name, binary ? null : path);
 }
 
-export function newDocument(): void {
-  if (mayDiscard()) store.open(defaultDocument(), 'Untitled.json', null);
-}
+export const newDocument = (): Promise<void> =>
+  guarded('Could not make a new document', async () => {
+    if (await mayDiscard()) store.open(defaultDocument(), 'Untitled.json', null);
+  });
 
 export const openDocument = (): Promise<void> =>
   guarded('Could not open the file', async () => {
-    if (!mayDiscard()) return;
+    if (!(await mayDiscard())) return;
     const file = await pick('Zuri documents', ['json', 'zur', 'lottie', 'riv']);
     if (file) await openBytes(file.name, file.bytes, file.path);
   });
@@ -106,11 +112,12 @@ export const openExample = (name: string): Promise<void> =>
   guarded('Could not open the example', async () => {
     const load = Object.entries(EXAMPLES).find(([path]) => baseName(path) === `${name}.json`)?.[1];
     if (!load) throw new Error(`there is no example named "${name}"`);
-    if (mayDiscard()) store.open(fromSource(await load()), `${name}.json`, null);
+    if (await mayDiscard()) store.open(fromSource(await load()), `${name}.json`, null);
   });
 
 export const saveDocument = (saveAs = false): Promise<void> =>
   guarded('Could not save', async () => {
+    commitField();
     const { doc, fileName, filePath } = store.get();
     const text = toSource(doc);
     if (!isTauri) {
@@ -126,6 +133,7 @@ export const saveDocument = (saveAs = false): Promise<void> =>
 
 export const exportDocument = (): Promise<void> =>
   guarded('Could not export', async () => {
+    commitField();
     const { doc, fileName, filePath } = store.get();
     const name = fileName.replace(/\.json$/i, '') + '.zur';
     if (!isTauri) {

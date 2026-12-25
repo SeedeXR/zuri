@@ -23,7 +23,7 @@ export function valuePatch(value: unknown, isText = false): Record<string, unkno
 const frameOf = (key: Node): number => (typeof key.props.frame === 'number' ? key.props.frame : 0);
 
 /** Keys of a track in time order (the runtime sorts them the same way). */
-export const sortedKeys = (track: Node): Node[] => track.children.filter((k) => k.type === 'Key').sort((a, b) => frameOf(a) - frameOf(b));
+const sortedKeys = (track: Node): Node[] => track.children.filter((k) => k.type === 'Key').sort((a, b) => frameOf(a) - frameOf(b));
 
 export const findTrack = (animation: Node, target: string, prop: string): Node | undefined =>
   animation.children.find((t) => t.type === 'Track' && t.props.target === target && t.props.property === prop);
@@ -95,18 +95,18 @@ export function setKey(schema: Schema, roots: readonly Node[], animationId: stri
  * The editor's transport: where the playhead is after `frames` of playback, and whether
  * it has ended. The runtime is then seeked to that frame; it reports no position to read back.
  * With a work area, playback goes round it, whatever the animation does at its end
- * (`frames` then counts from within it: the caller starts playback there).
+ * (`frames` then counts from within it: the caller starts playback there). `back`: it goes
+ * backwards (a speed below 0), so a one-shot ends at its start.
  */
-export function mapFrame(duration: number, loop: unknown, frames: number, area?: { from: number; to: number } | null): { frame: number; finished: boolean } {
+export function mapFrame(duration: number, loop: unknown, frames: number, area?: { from: number; to: number } | null, back = false): { frame: number; finished: boolean } {
   if (!(duration > 0)) return { frame: 0, finished: true };
-  const f = Math.max(0, frames);
   // (Twice the remainder: `%` of a number below nothing is below nothing, and a speed can be.)
-  const length = area ? area.to - area.from : 0;
-  if (area) return { frame: area.from + ((((f - area.from) % length) + length) % length), finished: false };
-  if (loop === 'loop') return { frame: f % duration, finished: false };
+  const wrap = (f: number, length: number) => ((f % length) + length) % length;
+  if (area) return { frame: area.from + wrap(frames - area.from, area.to - area.from), finished: false };
+  if (loop === 'loop') return { frame: wrap(frames, duration), finished: false };
   if (loop === 'pingpong') {
-    const m = f % (2 * duration);
+    const m = wrap(frames, 2 * duration);
     return { frame: m > duration ? 2 * duration - m : m, finished: false };
   }
-  return { frame: Math.min(f, duration), finished: f >= duration };
+  return { frame: Math.min(Math.max(0, frames), duration), finished: back ? frames <= 0 : frames >= duration };
 }

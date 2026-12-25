@@ -14,7 +14,7 @@ import { Toolbar } from './panels/Toolbar.tsx';
 import { SelectField } from './panels/fields.tsx';
 import { IconButton, cx, drag } from './panels/ui.tsx';
 import { Stage } from './stage/Stage.tsx';
-import { type State, store, useStore } from './store.ts';
+import { type State, store, useStore, unsaved } from './store.ts';
 import { Timeline } from './timeline/Timeline.tsx';
 
 const TOAST_MS = 5000;
@@ -105,7 +105,7 @@ export function App() {
   const leftTab = useStore((s) => s.leftTab);
   const bottomTab = useStore((s) => s.bottomTab);
   const bottomOpen = useStore((s) => s.bottomOpen);
-  const title = useStore((s) => `${s.doc !== s.saved ? '• ' : ''}${s.fileName} · Zuri`);
+  const title = useStore((s) => `${unsaved(s) ? '• ' : ''}${s.fileName} · Zuri`);
   const [left, setLeft] = useState(248);
   const [right, setRight] = useState(296);
   const [bottom, setBottom] = useState(264);

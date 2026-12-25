@@ -30,9 +30,25 @@ function* refsOf(n: Node, schema: Schema): Generator<[prop: string, value: unkno
   }
 }
 
-/** Rename a node and every reference that resolved to it. An empty name removes the property. */
+/**
+ * Rename a node and every reference that resolved to it. An empty name removes the property. A
+ * name another object of its class has, where something refers to either, is made unique: a
+ * reference is a name, so the two objects' would be one, and could not be told apart again.
+ */
 export function rename(roots: readonly Node[], id: string, name: string, schema: Schema): Node[] {
-  const old = find(roots, id)?.props.name;
+  const renamed = find(roots, id);
+  const old = renamed?.props.name;
+  if (renamed && name) {
+    const free = uniqueName(schema, roots, rootOf(roots, id), renamed.type, name, id);
+    const cls = classOf(schema, renamed.type);
+    const meant = (n: Node) =>
+      [...refsOf(n, schema)].some(([prop, value]) => {
+        const to = value === name || value === old ? resolveRef(schema, roots, n.id, prop, value) : undefined;
+        return to && (to.id === id || (value === name && classOf(schema, to.type) === cls));
+      }) ||
+      ((n.type === 'NestedArtboard' || n.type === 'Play') && playTarget(roots, n)?.id === id);
+    if (free !== name && [...walk(roots)].some(meant)) name = free;
+  }
   let out = setProps(roots, id, { name: name || undefined });
   if (typeof old !== 'string' || !old || !name) return out;
   for (const n of walk(roots)) {

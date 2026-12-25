@@ -1,8 +1,8 @@
 // What test/browser.mjs loads: the editor, started by its own entry point, then driven
 // through its buttons and its stage as a person would, with what happened written down
 // for the checks. The document is read from the store, the picture from the canvas.
-import { find, node, walk } from '../src/doc/model.ts';
-import { openBytes } from '../src/io/files.ts';
+import { find, node, setProps, walk } from '../src/doc/model.ts';
+import { newDocument, openBytes, saveDocument } from '../src/io/files.ts';
 import { toArtboard } from '../src/stage/handles.ts';
 import { preview } from '../src/stage/preview.ts';
 import { store } from '../src/store.ts';
@@ -296,6 +296,87 @@ try {
   stage().dispatchEvent(new PointerEvent('pointerup', { ...onPage(130, 100), pointerId: 3, bubbles: true }));
   await frames(2);
   out.bones = { count: outlines.length, hand: [toArt(tip[0] ?? []), toArt(tip[2] ?? [])], selected: pressed, kept: keptBone, through: selectedNow() };
+  // What is typed in the inspector and not entered is not lost: a press on the stage selects
+  // another object after it is written, and saving writes it first.
+  const [one, two] = ['one', 'two'].map((name, i) => node('Shape', { name, x: 50 + i * 100, y: 50 }, [node('Rectangle', { width: 40, height: 40 }), node('Fill', { color: '#ff0000' })]));
+  const keys = [10, 20, 50].map((frame) => node('Key', { frame, value: frame }));
+  const spin = node('Animation', { name: 'spin', duration: 60 }, [node('Track', { target: 'one', property: 'y' }, keys)]);
+  store.open([node('Artboard', { name: 'Main', width: 200, height: 200 }, [one, two, spin])], 'typed.json', null);
+  store.set({ selection: [one.id], mode: 'design', tool: 'select' });
+  await frames(3);
+  const field = () => document.querySelector<HTMLInputElement>('input[aria-label="x"]')!;
+  const type = async (value: string) => {
+    field().focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), value);
+    field().dispatchEvent(new Event('input', { bubbles: true }));
+    await frames(1);
+  };
+  const xOf = () => find(store.get().doc, one.id)?.props.x;
+  await type('61');
+  for (const kind of ['pointerdown', 'pointerup']) stage().dispatchEvent(new PointerEvent(kind, { ...onPage(150, 50), pointerId: 4, bubbles: true }));
+  await frames(2);
+  const typed = { pressed: xOf(), selected: selectedNow() };
+  store.set({ selection: [one.id] });
+  await frames(2);
+  await type('62');
+  const click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = () => {}; // (Nothing is downloaded.)
+  await saveDocument();
+  HTMLAnchorElement.prototype.click = click;
+  out.typed = { ...typed, saved: xOf(), clean: store.get().doc === store.get().saved };
+
+  // A key dragged past its neighbours is the same button in the same place of the page (one that
+  // moves loses the pointer), and a pointer lost ends the drag: an edit after it is a step of its own.
+  store.set({ mode: 'animate', bottomTab: 'timeline', bottomOpen: true });
+  await frames(3);
+  const keyButtons = () => [...document.querySelectorAll<HTMLElement>('button[aria-label^="Key at frame"]')];
+  const first = keyButtons()[0]!;
+  const from = first.getBoundingClientRect().left;
+  const to = from + ((keyButtons()[2]!.getBoundingClientRect().left - from) * 3) / 4;
+  const move = (kind: string, clientX: number) => first.dispatchEvent(new PointerEvent(kind, { clientX, pointerId: 5, bubbles: true }));
+  move('pointerdown', from);
+  move('pointermove', to);
+  await frames(2);
+  const inPlace = keyButtons()[0] === first;
+  move('lostpointercapture', to);
+  const frameOf = () => find(store.get().doc, keys[0]!.id)?.props.frame;
+  const dropped = frameOf();
+  for (const y of [1, 2]) store.edit((doc) => setProps(doc, two.id, { y }));
+  store.undo();
+  out.keyDrag = { inPlace, dropped, kept: [frameOf(), find(store.get().doc, two.id)?.props.y] };
+
+  // JSON typed in the Source tab is there when the tab is shown again, and is unsaved: a new
+  // document asks first (as the desktop app does, whose `confirm` answers with a promise).
+  store.set({ mode: 'design', bottomTab: 'source', saved: store.get().doc });
+  await frames(2);
+  const source = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Document JSON source"]')!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(source(), '{ "draft": 1 }');
+  source().dispatchEvent(new Event('input', { bubbles: true }));
+  await frames(2);
+  const marked = document.title.startsWith('• ');
+  store.set({ bottomTab: 'machine' });
+  await frames(2);
+  store.set({ bottomTab: 'source' });
+  await frames(2);
+  const draft = source().value;
+  let questions = 0;
+  let answer = false;
+  window.confirm = (async () => (questions++, answer)) as unknown as typeof window.confirm;
+  await newDocument();
+  const refused = store.get().fileName;
+  answer = true;
+  await newDocument();
+  out.draft = { draft, marked, refused, questions, agreed: store.get().fileName, left: store.get().sourceDraft };
+
+  // An artboard added while the document does not compile (a name twice, referred to) has no
+  // picture yet: the stage says why, and nothing throws.
+  store.open([node('Artboard', { name: 'Main', width: 200, height: 200 }, [node('Shape', { name: 'one' })])], 'odd.json', null);
+  await frames(2);
+  const extra = node('Artboard', { name: 'Second', width: 100, height: 100 }, [node('Clip', { source: 'nothing' })]);
+  store.edit((doc) => [...doc, extra], { artboardId: extra.id });
+  await frames(3);
+  out.uncompiled = { error: store.get().error !== null, shown: store.get().artboardId === extra.id };
+
   out.joystick = { start: [Math.round(at.x - middle.clientX), Math.round(at.y - middle.clientY)], corner, middle: across, free: freeAt, steeredDraggable, draggable };
 } catch (e) {
   out.failed = e instanceof Error ? `${e.message}\n${e.stack}` : String(e);

@@ -3,7 +3,7 @@
 import { ChevronDown, Circle, Download, Frame, Hand, Menu as MenuIcon, MousePointer2, Pause, PenTool, Pentagon, Play, Redo2, Square, Star, Type, Undo2, Volume2, VolumeX, type LucideIcon } from 'lucide-react';
 import { setMode, setTool, togglePlay, zoomBy, zoomToFit } from '../actions.ts';
 import { exampleNames, exportDocument, newDocument, openDocument, openExample, saveDocument } from '../io/files.ts';
-import { type Tool, store, useStore } from '../store.ts';
+import { type Tool, store, useStore, unsaved } from '../store.ts';
 import { Button, IconButton, Menu, type MenuItem, cx } from './ui.tsx';
 import markUrl from '../../../../brand/zuri-logo.svg';
 
@@ -32,7 +32,7 @@ export function Toolbar() {
   const canUndo = useStore((s) => s.canUndo);
   const canRedo = useStore((s) => s.canRedo);
   const fileName = useStore((s) => s.fileName);
-  const dirty = useStore((s) => s.doc !== s.saved);
+  const dirty = useStore(unsaved);
 
   const file: MenuItem[] = [
     { label: 'New', run: newDocument, shortcut: `${MOD}N` },

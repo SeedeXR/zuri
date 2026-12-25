@@ -116,20 +116,23 @@ class Preview {
     this.raf = 0;
     const dt = this.lastTick ? Math.min((now - this.lastTick) / 1000, 0.1) : 0;
     let s = store.get();
-    const artboards = s.doc.filter((n) => n.type === 'Artboard');
-    const artboard = artboards.find((n) => n.id === s.artboardId);
+    const artboard = s.doc.find((n) => n.type === 'Artboard' && n.id === s.artboardId);
     const animation = artboard?.children.find((n) => n.id === s.animationId);
     const [fps, duration, speed] = [num(animation?.props.fps, 60), num(animation?.props.duration, 60), num(animation?.props.speed, 1)];
 
     // Timeline playback moves the store's playhead; drawing a frame is the same as scrubbing to it.
     if (s.playing) {
-      // Play goes on from the playhead, or from the first frame when the playhead is not among the
-      // frames to play (the work area's, if there is one). So does a work area set or cleared meanwhile.
+      // Play goes on from the playhead, or from the first frame (the last, going back) when the
+      // playhead is not among the frames to play (the work area's, if there is one). So does a
+      // work area set or cleared meanwhile.
       const [first, last] = s.workArea ? [s.workArea.from, s.workArea.to] : [0, duration];
-      if (!this.wasPlaying || s.workArea !== this.area) this.elapsed = s.frame < first || s.frame >= last ? first : s.frame;
+      if (!this.wasPlaying || s.workArea !== this.area) {
+        const [from, inside] = speed < 0 ? [last, s.frame > first && s.frame <= last] : [first, s.frame >= first && s.frame < last];
+        this.elapsed = inside ? s.frame : from;
+      }
       this.area = s.workArea;
       this.elapsed += dt * fps * speed;
-      const { frame, finished } = mapFrame(duration, animation?.props.loop, this.elapsed, s.workArea);
+      const { frame, finished } = mapFrame(duration, animation?.props.loop, this.elapsed, s.workArea, speed < 0);
       store.set({ frame, playing: !finished });
       s = store.get();
     }
@@ -140,10 +143,12 @@ class Preview {
     const machine = playable(this.compiled, s.previewing ? artboard?.children.find((n) => n.id === s.machineId) : undefined);
     // The animation the timeline shows: the instance plays it and is seeked to the playhead.
     const timeline = s.mode === 'animate' && !machine ? playable(this.compiled, animation) : undefined;
-    const key = [artboards.indexOf(artboard!), machine?.id ?? '', timeline?.id ?? ''].join('|');
-    if (this.file && artboard && (!this.instance || key !== this.instanceKey)) {
+    // (Its place in the file, which is the last document that compiled: one added since is not in it.)
+    const place = this.compiled.filter((n) => n.type === 'Artboard').findIndex((n) => n.id === s.artboardId);
+    const key = [place, machine?.id ?? '', timeline?.id ?? ''].join('|');
+    if (this.file && place >= 0 && (!this.instance || key !== this.instanceKey)) {
       this.instance?.free();
-      const instance = this.file.instantiate(artboards.indexOf(artboard));
+      const instance = this.file.instantiate(place);
       // The preview has ended, or the document changed under it.
       if (!machine) this.sounds?.stop();
       if (machine) {
@@ -156,7 +161,7 @@ class Preview {
       this.instanceKey = key;
       this.seeked = NaN;
       this.stale = true;
-    } else if (!artboard || !this.file) {
+    } else if (place < 0 || !this.file) {
       this.instance?.free();
       this.instance = null;
       this.stale = true;
@@ -172,10 +177,14 @@ class Preview {
     }
 
     if (machine && this.instance) {
+      // ponytail: unmuted, what played over and over stays quiet until the scene asks for it again; keep the list, as ZuriPlayer does.
+      if (s.muted) this.sounds?.stopLoops();
       const emitted = this.instance.reports();
       if (emitted.length) {
-        for (const { sound, volume } of emitted) {
-          if (sound !== null && !s.muted) this.sounds?.play(sound, volume);
+        for (const { sound, volume, pitch, loop, stops } of emitted) {
+          if (sound === null) continue;
+          if (stops) this.sounds?.stop(sound);
+          else if (!s.muted) this.sounds?.play(sound, volume, pitch, loop);
         }
         this.events = [...this.events, ...emitted.map(({ name }) => ({ name, at: now }))].slice(-EVENT_LOG_LIMIT);
         this.stale = true;

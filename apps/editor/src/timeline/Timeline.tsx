@@ -5,7 +5,6 @@
 import { Pause, Play, Plus, Trash2, X } from 'lucide-react';
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
 import { addChild, deleteNodes, select, setFrame, setPropsMany, togglePlay } from '../actions.ts';
-import { sortedKeys } from '../doc/autokey.ts';
 import { type Node, find, num } from '../doc/model.ts';
 import { labelOf } from '../doc/ops.ts';
 import { resolveRef } from '../doc/schema.ts';
@@ -202,7 +201,8 @@ export function Timeline() {
           </div>
           {tracks.map((track) => (
             <div key={track.id} className={cx(rowClass, 'relative')} onPointerDown={scrub}>
-              {sortedKeys(track).map((key) => (
+              {/* In the document's order, not by frame: a key dragged past another keeps its place in the page, and the pointer. */}
+              {track.children.filter((k) => k.type === 'Key').map((key) => (
                 <button
                   key={key.id}
                   type="button"

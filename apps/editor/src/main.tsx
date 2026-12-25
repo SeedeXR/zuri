@@ -8,7 +8,7 @@ import { defaultDocument } from './doc/ops.ts';
 import { openExample } from './io/files.ts';
 import { initRuntime } from './runtime.ts';
 import { installShortcuts } from './shortcuts.ts';
-import { store } from './store.ts';
+import { commitField, store, unsaved } from './store.ts';
 
 const root = document.getElementById('root')!;
 
@@ -19,9 +19,12 @@ try {
   const example = new URLSearchParams(location.search).get('example');
   if (example) await openExample(example);
   installShortcuts();
+  // A press anywhere else commits the field being typed in before it does anything: the press may
+  // select another object, whose fields take the place of these before they lose the focus.
+  window.addEventListener('pointerdown', (e) => e.target !== document.activeElement && commitField(), { capture: true });
   // Leaving with unsaved changes asks first.
   window.addEventListener('beforeunload', (e) => {
-    if (store.get().doc !== store.get().saved) e.preventDefault();
+    if (unsaved(store.get())) e.preventDefault();
   });
   createRoot(root).render(
     <StrictMode>

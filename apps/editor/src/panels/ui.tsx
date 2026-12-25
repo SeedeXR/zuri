@@ -6,7 +6,7 @@ import { type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useR
 /** Join class names, skipping the falsy ones. */
 export const cx = (...parts: (string | false | null | undefined)[]): string => parts.filter(Boolean).join(' ');
 
-/** Run `move` for every pointer move until the pointer is released or cancelled; `done` gets that last event. */
+/** Run `move` for every pointer move until the pointer is released, cancelled or no longer captured (its element moved in the page); `done` gets that last event. */
 export function drag(e: ReactPointerEvent<Element>, move: (ev: PointerEvent) => void, done?: (ev: PointerEvent) => void): void {
   const el = e.currentTarget as HTMLElement; // SVG elements take the same pointer events
   el.setPointerCapture(e.pointerId);
@@ -14,11 +14,13 @@ export function drag(e: ReactPointerEvent<Element>, move: (ev: PointerEvent) => 
     el.removeEventListener('pointermove', move);
     el.removeEventListener('pointerup', up);
     el.removeEventListener('pointercancel', up);
+    el.removeEventListener('lostpointercapture', up);
     done?.(ev);
   };
   el.addEventListener('pointermove', move);
   el.addEventListener('pointerup', up);
   el.addEventListener('pointercancel', up);
+  el.addEventListener('lostpointercapture', up);
 }
 
 interface IconButtonProps {
