@@ -1,17 +1,17 @@
 //! Luau scripts (docs/dev/scripting.md): a ScriptAsset's source is compiled when the file
-//! is loaded, and an instance runs it in a VM of its own, every call within a time limit
+//! is loaded, and an instance runs it in a VM that it shares with those nested in it
+//! (`Seat`) and no other, every call within a time limit
 //! and the VM within a memory limit. What crosses between Zuri and a script is a `Value`,
 //! copied in and out: a script never holds a reference into the scene. With
 //! `scripting-isolated`, Luau runs inside a WebAssembly sandbox instead (`isolated`); with
 //! `scripting-hosted` (the web), in one the host gives.
 
-#[cfg(feature = "scripting")]
-use std::sync::atomic::Ordering;
-use std::sync::atomic::{AtomicU64, AtomicUsize};
-use std::sync::{Arc, Mutex};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 #[cfg(feature = "scripting")]
-use std::{collections::HashMap, time::Instant};
+use std::time::Instant;
 
 #[cfg(feature = "scripting")]
 use mlua::{Function, Lua, LuaOptions, StdLib, Table, VmState};
@@ -23,6 +23,63 @@ mod isolated;
 pub(crate) use isolated::Vm as Scripts;
 #[cfg(not(guest))]
 pub(crate) use Vm as Scripts;
+
+/// The VM that an instance and all that is nested in it run their scripts in, made when one is
+/// first called (half a megabyte: too much for each copy in a list), and the seats given in it.
+struct Shared {
+    limits: Arc<Limits>,
+    vm: OnceLock<Mutex<Scripts>>,
+    seats: AtomicU64,
+}
+
+/// An instance's place in that VM: its scripts' `self`s are its own there, and go with it.
+pub(crate) struct Seat {
+    shared: Arc<Shared>,
+    at: u64,
+}
+
+impl Seat {
+    /// The first of a VM: the instance's that a host holds.
+    pub(crate) fn new(limits: Arc<Limits>) -> Seat {
+        Seat { shared: Arc::new(Shared { limits, vm: OnceLock::new(), seats: AtomicU64::new(1) }), at: 0 }
+    }
+
+    /// One for an instance nested in this one's.
+    pub(crate) fn beside(&self) -> Seat {
+        Seat { shared: self.shared.clone(), at: self.shared.seats.fetch_add(1, Ordering::Relaxed) }
+    }
+
+    /// The VM, where a script has been called in it, for this seat's next calls.
+    pub(crate) fn made(&self) -> Option<MutexGuard<'_, Scripts>> {
+        let mut vm = self.shared.vm.get()?.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        vm.sit(self.at);
+        Some(vm)
+    }
+
+    pub(crate) fn vm(&self) -> MutexGuard<'_, Scripts> {
+        self.shared.vm.get_or_init(|| Mutex::new(Scripts::new(self.shared.limits.clone())));
+        self.made().expect("made above")
+    }
+
+    /// A frame begins, for the instance a host holds and so for all in it: its time for scripts
+    /// is to spend again.
+    pub(crate) fn new_frame(&self) {
+        if let Some(mut vm) = (self.at == 0).then(|| self.made()).flatten() {
+            vm.new_frame();
+        }
+    }
+}
+
+impl Drop for Seat {
+    fn drop(&mut self) {
+        // (The last one out takes the VM with it.)
+        if Arc::strong_count(&self.shared) > 1 {
+            if let Some(mut vm) = self.made() {
+                vm.leave();
+            }
+        }
+    }
+}
 
 /// What a script is given and gives back.
 #[derive(Clone, Debug, PartialEq)]
@@ -203,7 +260,8 @@ fn luau_compile(source: &str) -> Result<Vec<u8>, String> {
 
 /// How long one call may run (Rive's default), unless the host says (`File::set_script_limits`).
 pub const TIME_LIMIT: Duration = Duration::from_millis(200);
-/// How much memory an instance's scripts may hold together.
+/// How much memory an instance's scripts may hold together (and as much for each one nested in
+/// it that runs some: they share a VM, and may hold it between them).
 pub const MEMORY_LIMIT: usize = 16 << 20;
 /// How much all of a file's instances' scripts may hold, unless the host says.
 pub const FILE_MEMORY: usize = 64 << 20;
@@ -211,7 +269,8 @@ pub const FILE_MEMORY: usize = 64 << 20;
 /// What a host says of a file's scripts (`File::set_script_limits`), shared by the VMs of
 /// its instances.
 pub(crate) struct Limits {
-    /// A call's time limit, and an instance's for a frame (0: none), in nanoseconds.
+    /// A call's time limit, and an instance's for a frame with all that is nested in it (0:
+    /// none), in nanoseconds.
     pub(crate) call: AtomicU64,
     pub(crate) frame: AtomicU64,
     /// What all the file's VMs may hold, and what they hold.
@@ -225,26 +284,34 @@ impl Default for Limits {
         Limits { call: AtomicU64::new(call), frame: AtomicU64::new(0), memory: AtomicUsize::new(FILE_MEMORY), held: AtomicUsize::new(0) }
     }
 }
-/// How many messages are kept for the host to read, and how much of each, in bytes.
+/// How many messages of each seat are kept for the host to read, how many of all, and how much of
+/// each, in bytes.
 const KEPT: usize = 32;
+const ALL: usize = 32 * KEPT;
 const SAID: usize = 4096;
 
-/// The VM of one instance: each user of a script (a Bind) has a `self` of its own.
+/// The VM of one instance and of those nested in it: each user of a script (a Bind) has a
+/// `self` of its own.
 #[cfg(feature = "scripting")]
 pub(crate) struct Vm {
     lua: Lua,
     /// When the call that runs ends, in nanoseconds from `start`.
     deadline: Arc<AtomicU64>,
     start: Instant,
-    /// By user: its `self`, or none where it could not be made (said once).
-    selves: HashMap<usize, Option<Table>>,
+    /// By seat and user: its `self`, or none where it could not be made (said once); the seat
+    /// whose calls these are; the most seats there were since what was let go was last collected,
+    /// and whether one has left since.
+    selves: HashMap<u64, HashMap<usize, Option<Table>>>,
+    seat: u64,
+    crowd: usize,
+    left: bool,
     /// The scripts' context and its state (`CONTEXT`), and the metatable by which a script's
     /// own context reads through to it.
     context: (Table, Table, Table),
     /// What makes a renderer that keeps what a node's `draw` draws (`DRAWING`).
     renderer: Function,
     /// What went wrong, and what the scripts printed, oldest first, for the host.
-    pub(crate) said: Arc<Mutex<Vec<String>>>,
+    pub(crate) said: Arc<Mutex<Said>>,
     /// The file's limits; what this VM held at its last count; when the call that runs
     /// began; and the time its calls took in this frame, in nanoseconds.
     limits: Arc<Limits>,
@@ -272,7 +339,7 @@ impl Vm {
             true => Err(mlua::Error::runtime("the script ran past its time limit")),
             false => Ok(VmState::Continue),
         });
-        let said = Arc::new(Mutex::new(Vec::new()));
+        let said = Arc::new(Mutex::new(Said::default()));
         // What a script prints is the host's to read, not the process's output (which
         // may be a protocol's: `zuri mcp`); and a script may ask how much memory is held,
         // not stop or drive the collector the instance's other scripts share.
@@ -332,22 +399,35 @@ impl Vm {
         // (What making these left behind is not the scripts' to count.)
         let _ = lua.gc_collect();
         deadline.store(0, Ordering::Relaxed);
-        Vm { lua, deadline, start, selves: HashMap::new(), context, renderer, said, limits, held: 0, began: start, spent: 0 }
+        Vm { lua, deadline, start, selves: HashMap::new(), seat: 0, crowd: 0, left: false, context, renderer, said, limits, held: 0, began: start, spent: 0 }
     }
 
     pub(crate) fn said(&mut self, what: String) {
         keep(&self.said, what);
     }
 
+    /// The calls from here on are `seat`'s.
+    pub(crate) fn sit(&mut self, seat: u64) {
+        self.seat = seat;
+        lock(&self.said).seat = seat;
+    }
+
     /// Before Luau runs: the time limit, from now, and what memory this VM may hold: what
-    /// the file's budget leaves it, and no more than an instance's.
+    /// the file's budget leaves it, and no more than its instances' together.
     fn timed(&mut self) {
         self.began = Instant::now();
+        // (Its seat is one of those that may hold some, from its first call.)
+        self.selves.entry(self.seat).or_default();
+        self.crowd = self.crowd.max(self.selves.len());
+        let others = self.limits.held.load(Ordering::Relaxed).saturating_sub(self.held);
+        let left = self.limits.memory.load(Ordering::Relaxed).saturating_sub(others).min(MEMORY_LIMIT.saturating_mul(self.selves.len().max(1)));
+        // (Luau does not collect where it is out of memory: what seats that left held goes first.)
+        if self.left && self.lua.used_memory() > left / 2 {
+            self.collect();
+        }
+        let _ = self.lua.set_memory_limit(left.max(self.lua.used_memory()));
         let call = self.limits.call.load(Ordering::Relaxed);
         self.deadline.store(self.start.elapsed().as_nanos() as u64 + call, Ordering::Relaxed);
-        let others = self.limits.held.load(Ordering::Relaxed).saturating_sub(self.held);
-        let left = self.limits.memory.load(Ordering::Relaxed).saturating_sub(others).min(MEMORY_LIMIT);
-        let _ = self.lua.set_memory_limit(left.max(self.lua.used_memory()));
     }
 
     /// After Luau ran: what this VM holds now, counted for the file, and the time it took.
@@ -358,6 +438,10 @@ impl Vm {
         if self.lua.used_memory() > self.held + (1 << 20) {
             let _ = self.lua.gc_collect();
         }
+        self.recounted();
+    }
+
+    fn recounted(&mut self) {
         let now = self.lua.used_memory();
         if now > self.held {
             self.limits.held.fetch_add(now - self.held, Ordering::Relaxed);
@@ -374,7 +458,36 @@ impl Vm {
 
     /// Whether `user`'s script is off: the host did not let it run, or it was not made.
     pub(crate) fn off(&self, user: usize) -> bool {
-        matches!(self.selves.get(&user), Some(None))
+        matches!(self.of(user), Some(None))
+    }
+
+    /// `user`'s `self` in the seat whose calls these are: none where it was not asked for yet.
+    fn of(&self, user: usize) -> Option<Option<Table>> {
+        self.selves.get(&self.seat)?.get(&user).cloned()
+    }
+
+    fn keep(&mut self, user: usize, made: Option<Table>) {
+        self.selves.entry(self.seat).or_default().insert(user, made);
+    }
+
+    /// The seat's instance goes: its `self`s go with it, and what they held is let go. Of many
+    /// seats, once half have left, or memory runs short (`timed`): each time would be all of it
+    /// gone through for each one.
+    pub(crate) fn leave(&mut self) {
+        if self.selves.remove(&self.seat).is_none() {
+            return;
+        }
+        self.left = true;
+        if self.selves.len() < 16 || self.selves.len() * 2 < self.crowd {
+            self.crowd = self.selves.len();
+            self.collect();
+        }
+    }
+
+    fn collect(&mut self) {
+        self.left = false;
+        let _ = self.lua.gc_collect();
+        self.recounted();
     }
 
     /// Whether this frame's time for scripts, where the host gave one, is spent: a call is
@@ -392,7 +505,7 @@ impl Vm {
         if self.start.elapsed().as_nanos() as u64 <= self.deadline.load(Ordering::Relaxed) {
             return "";
         }
-        self.selves.insert(user, None);
+        self.keep(user, None);
         " (turned off)"
     }
 
@@ -417,13 +530,13 @@ impl Vm {
         inputs: &[(Arc<str>, Value)],
         allowed: &dyn Fn() -> std::result::Result<(), &'static str>,
     ) -> Option<Table> {
-        if let Some(made) = self.selves.get(&user) {
-            return made.clone();
+        if let Some(made) = self.of(user) {
+            return made;
         }
         // (What the host lets run: said once, and the script is off for this user.)
         if let Err(why) = allowed() {
             self.said(format!("{name}: {why}"));
-            self.selves.insert(user, None);
+            self.keep(user, None);
             return None;
         }
         self.timed();
@@ -452,7 +565,7 @@ impl Vm {
         // only because the machine was slow: a slow `init` would cost each change. Tried
         // again after a while if that comes up.
         let made = made.map_err(|e| self.said(format!("{name}: {e}"))).ok();
-        self.selves.insert(user, made.clone());
+        self.keep(user, made.clone());
         made
     }
 
@@ -706,7 +819,7 @@ impl Vm {
     /// Sets `user`'s inputs, which have changed, on its `self`, where it has been made, and
     /// calls its `update`.
     pub(crate) fn feed(&mut self, user: usize, name: &str, inputs: &[(Arc<str>, Value)]) {
-        let Some(Some(this)) = self.selves.get(&user).cloned() else { return };
+        let Some(Some(this)) = self.of(user) else { return };
         self.timed();
         let fed = (|| {
             for (field, value) in inputs {
@@ -725,21 +838,47 @@ impl Vm {
     }
 }
 
-/// Keeps `what` for the host, up to `KEPT` messages.
-fn keep(said: &Mutex<Vec<String>>, mut what: String) {
+/// What went wrong, and what the scripts printed, oldest first, and how many of it each seat said.
+#[derive(Default)]
+pub(crate) struct Said {
+    kept: Vec<String>,
+    seat: u64,
+    each: HashMap<u64, usize>,
+}
+
+impl Said {
+    pub(crate) fn take(&mut self) -> Vec<String> {
+        self.each.clear();
+        std::mem::take(&mut self.kept)
+    }
+}
+
+pub(crate) fn lock(said: &Mutex<Said>) -> MutexGuard<'_, Said> {
+    said.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Keeps `what` for the host, up to `KEPT` messages of the seat whose calls these are.
+fn keep(said: &Mutex<Said>, mut what: String) {
     if what.len() > SAID {
         what.truncate(what.floor_char_boundary(SAID));
         what.push_str("...");
     }
-    let mut said = said.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if said.len() < KEPT {
-        said.push(what);
+    let mut said = lock(said);
+    // (A host that reads none does not gather those of each copy a list ever had.)
+    if said.kept.len() == ALL {
+        return;
+    }
+    let seat = said.seat;
+    let each = said.each.entry(seat).or_default();
+    if *each < KEPT {
+        *each += 1;
+        said.kept.push(what);
     }
 }
 
 /// The Luau guest's one entry (`crates/zuri-luau-guest`, for `scripting-isolated`): a
-/// request from the host (`isolated`), and what this gives back. A guest is one instance's,
-/// so it has one VM, whose limits are what the host says with each call (the time limit,
+/// request from the host (`isolated`), and what this gives back. A guest is one instance's
+/// (and of those nested in it), so it has one VM, whose limits are what the host says with each call (the time limit,
 /// and the memory the file's budget leaves it), and what it holds goes back with each.
 #[cfg(feature = "scripting")]
 #[doc(hidden)]
@@ -758,6 +897,7 @@ pub fn serve(request: &[u8]) -> Vec<u8> {
         let vm = vm.get_or_insert_with(|| Vm::new(Arc::default()));
         vm.limits.call.store(r.u64(), Ordering::Relaxed);
         vm.limits.memory.store(r.u64() as usize, Ordering::Relaxed);
+        vm.sit(r.u64());
         let (user, name) = (r.u32() as usize, r.str());
         if op == CALL {
             let (bytecode, inputs, method) = (r.bytes(), r.inputs(), r.str());
@@ -792,12 +932,15 @@ pub fn serve(request: &[u8]) -> Vec<u8> {
             let drawn = vm.draw(user, name, bytecode, &inputs, seconds, &|| Ok(()));
             out.value(None);
             out.drawn(&drawn);
+        } else if op == LEAVE {
+            vm.leave();
+            out.value(None);
         } else {
             vm.feed(user, name, &r.inputs());
             out.value(None);
         }
         out.u64(vm.held as u64);
-        let said = std::mem::take(&mut *vm.said.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        let said = lock(&vm.said).take();
         out.u32(said.len() as u32);
         said.iter().for_each(|what| out.str(what));
         out.u8(u8::from(vm.off(user)));
@@ -806,7 +949,7 @@ pub fn serve(request: &[u8]) -> Vec<u8> {
 }
 
 /// What the host asks the guest (`serve`): to compile a source; to call a user's script; to
-/// feed it; to call it with the view model (an action: `Board`).
+/// feed it; to call it with the view model (an action: `Board`); to let a seat's go.
 const COMPILE: u8 = 0;
 const CALL: u8 = 1;
 #[cfg(guest)]
@@ -815,6 +958,7 @@ const ACT: u8 = 3;
 const DRAW: u8 = 4;
 const EFFECT: u8 = 5;
 const SIZE: u8 = 6;
+const LEAVE: u8 = 7;
 
 /// What the host and the guest send each other: numbers little-endian; a string, or bytes,
 /// after its length (4 bytes); a value after its kind (0 none, 1 number, 2 bool, 3 text).

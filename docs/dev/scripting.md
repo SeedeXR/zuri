@@ -176,17 +176,19 @@ Built 2026-12-03. A host sets, for each file (`File::set_script_limits`,
 | Budget | Default | What happens past it |
 |---|---|---|
 | A call's time (`call_ms`) | 200 ms (Rive's) | the call fails, its value goes on unconverted, and the script is turned off for that Bind |
-| An instance's scripts in one frame (`frame_ms`) | 0: none | a Bind's script work (feeding its inputs, converting its value) waits for the next frame: the Bind is not written in this one (it keeps the value it had), and `advance` says there is more to come; a Bind that waited goes the next frame whatever is spent, so none is starved by those before it (its `reverseConvert` is not put off) |
-| All of the file's instances' scripts' memory (`memory_mb`) | 64 MB | an allocation fails ("not enough memory") in the script that asked; an instance's own scripts are held to 16 MB as well |
+| The scripts of an instance the host made, and of all nested in it, in one frame (`frame_ms`) | 0: none | a Bind's script work (feeding its inputs, converting its value) waits for the next frame: the Bind is not written in this one (it keeps the value it had), and `advance` says there is more to come; a Bind that waited goes the next frame whatever is spent, so none is starved by those before it (its `reverseConvert` is not put off) |
+| All of the file's instances' scripts' memory (`memory_mb`) | 64 MB | an allocation fails ("not enough memory") in the script that asked; an instance's own scripts are held to 16 MB as well, and to 16 MB more for each instance nested in it that runs some |
 
-Each instance's VM, before Luau runs, sets its memory limit to what the file's budget
+An instance the host made and all that is nested in it run their scripts in one VM
+(`script::Seat`: each has its own `self`s and globals there, and they go with it), which, before Luau runs, sets its memory limit to what the file's budget
 leaves (what the other instances' VMs hold is counted after each call, and given back
-when an instance is dropped), and no more than 16 MB; and counts the time its calls take
+when an instance is dropped), and no more than 16 MB for each that runs some; and counts the time its calls take
 in the frame; and, grown by more than a megabyte in a call, lets its garbage go before it
 counts (no test separates it: Luau's own collector had let it go in the case tried). What a VM
-takes to be there at all is not held to the budget: about half a megabyte for each nested copy that
-runs a script (measured 2026-12-25: 4,000 copies in a list, 2 GB), so give a list's scripts to the
-artboard around it, or keep such a list short. A
+takes to be there at all, about half a megabyte, is not held to the budget. What a copy that left held is let go at once where fewer than 16 are left,
+else once half of them have left or memory runs short. Of messages 32 of each copy are kept, and 1,024 in all. (Until 2026-12-25 each nested
+copy had a VM of its own: 4,000 in a list took 2,047 MB and 801 ms to make, and take 18 MB and 12 ms
+now; `features.rs: a_list_of_scripted_copies_shares_a_vm`.) A
 frame budget is for a host that would rather a script's result came a
 frame late than a frame be late (a game at 60 fps might give scripts 4 ms).
 
@@ -224,17 +226,19 @@ How it is made:
 - **The host**: `build.rs` precompiles the guest for Pulley, wasmtime's interpreter, at
   build time; the runtime embeds that and needs no compiler and no JIT (so it runs where
   making code at run time is not allowed: consoles, iOS).
-- **Each instance** with scripts gets a guest of its own (`script/isolated.rs`): its memory
-  held to 32 MB (an instance's 16 MB for scripts, and room for the guest's own); imports
+- **Each instance** the host made gets a guest of its own for its scripts and those of all nested in
+  it (`script/isolated.rs`): its memory held to 80 MB (64 MB for scripts, whatever the host's
+  budget, and room for the guest's own); imports
   that give it the time and random bytes and nothing else (no files, no environment: every
   other WASI call fails as for a file that is not there, and an exit traps); and a deadline
-  by epochs (a thread ticks every 10 ms) at twice the call's time limit and 40 ms, for what
+  by epochs (a thread ticks every 10 ms) at twice the call's time limit and 40 ms (and 20 ms more for each megabyte
+  held, which a collection goes through at some 4 ms each), for what
   Luau's own interrupt does not see (one long C call). The policy and the frame budget are
   the host's, as natively; the guest is told each call's time limit and what memory the
   file's budget leaves it, and says back what it holds.
 - **What a guest says back is not trusted**: every length is checked against what is
   there (`script::In`), and its memory is read only through wasmtime's bounds. A guest that
-  traps (its deadline, its memory, anything) is done with: that instance's scripts stop,
+  traps (its deadline, its memory, anything) is done with: that instance's scripts stop, and those of all nested in it,
   said once ("scripts: stopped, their sandbox trapped (...)"), and their values go on
   unconverted.
 
@@ -304,7 +308,7 @@ Keys and Transitions are `uses` too.
 `luau-guest.wasm`, in a sandbox the page gives (`packages/web`: `Sandbox`), reached through what
 `zuri-core` imports from `zuri` (`script_guest`, `script_ask`, `script_answer`, `script_drop`,
 `script_clock`: `script/isolated.rs`, `hosted`). The page compiles the guest the first time a
-file needs it (`Runtime.open`, or `Runtime.scripts()`), each instance's scripts in a guest of
+file needs it (`Runtime.open`, or `Runtime.scripts()`), an instance's scripts and those of all nested in it in a guest of
 their own with WASI's clock, zeros for random bytes and nothing else. What wasmtime's epochs do
 in the isolated build (a deadline past Luau's own) a page cannot: a guest runs to the end of a
 call, and Luau's interrupt, in the guest, is what ends a script past its time limit (code that

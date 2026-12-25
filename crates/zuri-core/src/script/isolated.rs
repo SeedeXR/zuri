@@ -1,13 +1,13 @@
 //! Luau inside a WebAssembly sandbox (`scripting-isolated`; docs/dev/scripting.md,
 //! "Isolated"). The guest, `luau-guest.wasm`, is this crate's own `script::serve` built for
 //! wasm32-wasip1 (`crates/zuri-luau-guest`), precompiled for Pulley, wasmtime's interpreter,
-//! by build.rs. Each instance's scripts run in a guest of their own: a memory of its own,
+//! by build.rs. An instance's scripts, and those of all nested in it, run in a guest of their own: a memory of its own,
 //! held to a size; imports that give it the time and random bytes and nothing of the host's
 //! (no files, no environment, no exit); and a deadline by epochs past Luau's own time limit,
 //! for what Luau does not interrupt. What a guest gives back is read as untrusted, and one
-//! that traps is done with: its instance's scripts stop.
+//! that traps is done with: its instance's scripts stop, and those of all nested in it.
 
-use super::{keep, Board, Drawn, In, Limits, Out, Value, ACT, CALL, COMPILE, DRAW, EFFECT, FEED, KEPT, SIZE};
+use super::{keep, lock, Board, Drawn, In, Limits, Out, Said, Value, ACT, CALL, COMPILE, DRAW, EFFECT, FEED, KEPT, LEAVE, SIZE};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
@@ -20,9 +20,9 @@ use sandbox::{now, Guest};
 
 /// The deadline's grain (how often wasmtime's epoch moves on).
 const TICK: Duration = Duration::from_millis(10);
-/// What a guest's memory may grow to: what an instance's scripts may hold, and room for the
-/// guest's own (its code's data, a request, Luau's bytecode).
-const GUEST_MEMORY: usize = super::MEMORY_LIMIT + (16 << 20);
+/// What a guest's memory may grow to: what its scripts may hold (`FILE_MEMORY`, whatever the host
+/// says), and room for the guest's own (its code's data, a request, Luau's bytecode).
+const GUEST_MEMORY: usize = super::FILE_MEMORY + (16 << 20);
 /// How long the guest may take to compile a source, or to start.
 const SETUP: Duration = Duration::from_secs(10);
 
@@ -252,14 +252,16 @@ enum Exchange<'a> {
     Drawn(&'a mut Vec<Drawn>),
 }
 
-/// The scripts of one instance, run in a guest: the same as `script::Vm`, whose calls this
+/// The scripts of one instance and of those nested in it, run in a guest: the same as `script::Vm`, whose calls this
 /// passes on, with the host's policy asked here (once for each user, as there).
 pub(crate) struct Vm {
     /// None where it could not be made, or once it has trapped (said once).
     guest: Option<Guest>,
-    /// Whether the host lets each user's script run, as it said when first asked.
-    asked: HashMap<usize, bool>,
-    pub(crate) said: Arc<Mutex<Vec<String>>>,
+    /// Whether the host lets each user's script run, by seat, as it said when first asked; and
+    /// the seat whose calls these are.
+    asked: HashMap<u64, HashMap<usize, bool>>,
+    seat: u64,
+    pub(crate) said: Arc<Mutex<Said>>,
     /// The file's limits; what the guest held when it last said; the time its calls took in
     /// this frame, in nanoseconds.
     limits: Arc<Limits>,
@@ -275,13 +277,18 @@ impl Drop for Vm {
 
 impl Vm {
     pub(crate) fn new(limits: Arc<Limits>) -> Vm {
-        let said = Arc::new(Mutex::new(Vec::new()));
+        let said = Arc::new(Mutex::new(Said::default()));
         let guest = Guest::new().map_err(|e| keep(&said, format!("scripts: the sandbox could not be made: {e}"))).ok();
-        Vm { guest, asked: HashMap::new(), said, limits, held: 0, spent: 0 }
+        Vm { guest, asked: HashMap::new(), seat: 0, said, limits, held: 0, spent: 0 }
     }
 
     pub(crate) fn said(&mut self, what: String) {
         keep(&self.said, what);
+    }
+
+    pub(crate) fn sit(&mut self, seat: u64) {
+        self.seat = seat;
+        lock(&self.said).seat = seat;
     }
 
     pub(crate) fn new_frame(&mut self) {
@@ -296,16 +303,28 @@ impl Vm {
     /// Whether `user`'s script is off: the host did not let it run, the guest could not make
     /// its `self`, or there is no guest (it trapped, or was never made).
     pub(crate) fn off(&self, user: usize) -> bool {
-        self.guest.is_none() || self.asked.get(&user) == Some(&false)
+        self.guest.is_none() || self.runs(user) == Some(false)
+    }
+
+    fn runs(&self, user: usize) -> Option<bool> {
+        self.asked.get(&self.seat)?.get(&user).copied()
+    }
+
+    /// The seat's instance goes, and its `self`s in the guest with it.
+    pub(crate) fn leave(&mut self) {
+        if self.asked.remove(&self.seat).is_some() {
+            let out = self.request(LEAVE, 0, "");
+            self.exchange(0, out, Exchange::None);
+        }
     }
 
     /// Whether `user` has been seen before, if the host lets its script run.
     fn first(&mut self, user: usize, name: &str, allowed: &dyn Fn() -> Result<(), &'static str>) -> Option<bool> {
-        if let Some(&runs) = self.asked.get(&user) {
+        if let Some(runs) = self.runs(user) {
             return runs.then_some(false);
         }
         let runs = allowed().map_err(|why| self.said(format!("{name}: {why}"))).is_ok();
-        self.asked.insert(user, runs);
+        self.asked.entry(self.seat).or_default().insert(user, runs);
         runs.then_some(true)
     }
 
@@ -316,8 +335,10 @@ impl Vm {
         let mut out = Out::default();
         out.u8(op);
         out.u64(self.limits.call.load(Relaxed));
-        // (No more than an instance's in any case, which the guest, 32-bit, can hold.)
-        out.u64(self.limits.memory.load(Relaxed).saturating_sub(others).min(super::MEMORY_LIMIT) as u64);
+        // (No more than its instances' in any case, nor than the guest can hold.)
+        let most = super::MEMORY_LIMIT.saturating_mul(self.asked.len().max(1)).min(super::FILE_MEMORY);
+        out.u64(self.limits.memory.load(Relaxed).saturating_sub(others).min(most) as u64);
+        out.u64(self.seat);
         out.u32(user as u32);
         out.str(name);
         out
@@ -331,7 +352,10 @@ impl Vm {
     fn exchange(&mut self, user: usize, request: Out, more: Exchange) -> Option<Value> {
         let began = now();
         let call = Duration::from_nanos(self.limits.call.load(Relaxed));
-        let answer = self.guest.as_mut()?.ask(&request.0, call * 2 + TICK * 4);
+        // (And what it takes to go through all that is held for what may go, which any may do:
+        // 4 ms a megabyte of small tables, on an Apple M4.)
+        let within = call * 2 + TICK * 4 + TICK * 2 * (self.held >> 20) as u32;
+        let answer = self.guest.as_mut()?.ask(&request.0, within);
         self.spent += now().saturating_sub(began).as_nanos() as u64;
         let answer = match answer {
             Ok(answer) => answer,
@@ -376,7 +400,7 @@ impl Vm {
         }
         // (A `self` the guest could not make: asked no more, as the host's refusal.)
         if r.u8() != 0 {
-            self.asked.insert(user, false);
+            self.asked.entry(self.seat).or_default().insert(user, false);
         }
         value
     }
@@ -488,7 +512,7 @@ impl Vm {
     }
 
     pub(crate) fn feed(&mut self, user: usize, name: &str, inputs: &[(Arc<str>, Value)]) {
-        if self.asked.get(&user) == Some(&true) {
+        if self.runs(user) == Some(true) {
             let mut out = self.request(FEED, user, name);
             out.inputs(inputs);
             self.exchange(user, out, Exchange::None);
@@ -514,7 +538,7 @@ mod tests {
         assert_eq!(vm.exchange(0, out, Exchange::None), None);
         assert!(at.elapsed() < Duration::from_millis(500), "{:?}", at.elapsed());
         assert!(vm.guest.is_none() && vm.held == 0);
-        let said = vm.said.lock().unwrap().clone();
+        let said = lock(&vm.said).take();
         assert_eq!(said, ["scripts: stopped, their sandbox trapped (wasm trap: interrupt)"]);
         assert_eq!(vm.call(0, "f", &[], &[], "convert", Value::Number(1.0), &|| Ok(())), None);
     }

@@ -63,6 +63,10 @@ pub fn ligatures<'a>(face: &Face<'a>) -> Vec<Vec<LigatureSubstitution<'a>>> {
     features(gsub, &[b"liga", b"clig", b"rlig"]).into_iter().map(of).collect()
 }
 
+/// The most a text draws, in elements of its outlines (120 MB of them): some 100,000 letters. What
+/// comes after is not drawn. A letter of a hostile font may be 100,000 elements by itself.
+const ELEMENTS: usize = 1 << 22;
+
 /// A font cannot make a pair, or a letter, cost more than this many lookups (or `kern`
 /// subtables), of four times as many subtables each: its tables may point at each other in circles.
 const MOST: usize = 64;
@@ -88,7 +92,16 @@ fn features<'a>(table: LayoutTable<'a>, tags: &[&[u8; 4]]) -> Vec<Lookup<'a>> {
 // not read: a mark between its letters keeps them apart (HarfBuzz passes it where the lookup
 // ignores marks); read `lookup.flags` and GDEF's classes if accented ligatures come up.
 #[cfg(not(feature = "shaping"))]
-fn join(glyphs: &mut [Glyph], heads: &mut [usize], span: std::ops::Range<usize>, lookups: &[Vec<LigatureSubstitution>], face: &Face, scale: f32) {
+#[allow(clippy::too_many_arguments)]
+fn join(
+    glyphs: &mut [Glyph],
+    heads: &mut [usize],
+    span: std::ops::Range<usize>,
+    lookups: &[Vec<LigatureSubstitution>],
+    face: &Face,
+    scale: f32,
+    drawn: &mut dyn FnMut(GlyphId) -> bool,
+) {
     for lookup in lookups {
         for g in span.clone() {
             let (Some(first), true) = (glyphs[g].2, heads[g] == g) else { continue };
@@ -113,7 +126,7 @@ fn join(glyphs: &mut [Glyph], heads: &mut [usize], span: std::ops::Range<usize>,
                 set.into_iter().find(|lig| {
                     lig.components.len() as usize <= next.len()
                         && lig.components.into_iter().zip(&next).all(|(c, n)| glyphs[*n].2 == Some(c))
-                        && face.glyph_bounding_box(lig.glyph).is_some()
+                        && drawn(lig.glyph)
                 })
             });
             let Some(lig) = found else { continue };
@@ -144,6 +157,7 @@ fn join(glyphs: &mut [Glyph], heads: &mut [usize], span: std::ops::Range<usize>,
 #[allow(clippy::too_many_arguments)]
 fn shape(
     face: &Face,
+    shaper: &rustybuzz::Face,
     scale: f32,
     glyphs: &mut [Glyph],
     span: std::ops::Range<usize>,
@@ -163,7 +177,7 @@ fn shape(
     buffer.set_cluster_level(rustybuzz::BufferClusterLevel::MonotoneCharacters);
     buffer.guess_segment_properties();
     buffer.set_direction(if rtl { rustybuzz::Direction::RightToLeft } else { rustybuzz::Direction::LeftToRight });
-    let shaped = rustybuzz::shape(&rustybuzz::Face::from_face(face.clone()), &[], buffer);
+    let shaped = rustybuzz::shape(shaper, &[], buffer);
     for g in span.clone() {
         (glyphs[g].2, glyphs[g].3) = (None, 0.0);
     }
@@ -177,15 +191,18 @@ fn shape(
         if info.glyph_id == 0 || glyphs[g].1 == '\n' {
             continue;
         }
+        let wide = |face: &Face| i32::from(face.glyph_hor_advance(GlyphId(info.glyph_id as u16)).unwrap_or(0));
+        // (As wide as the font is here, which the shaper may have at its default.)
+        let across = place.x_advance + if place.x_advance != 0 { wide(face) - wide(shaper) } else { 0 };
         let (id, dx, dy) = (GlyphId(info.glyph_id as u16), pen[n] + place.x_offset as f32 * scale, place.y_offset as f32 * scale);
         match glyphs[g].2 {
             None => (glyphs[g].2, nudge[g]) = (Some(id), (dx, dy)),
             Some(_) => extra.push((g, id, dx, dy)),
         }
-        pen[n] += place.x_advance as f32 * scale;
-        glyphs[g].3 += place.x_advance as f32 * scale;
+        pen[n] += across as f32 * scale;
+        glyphs[g].3 += across as f32 * scale;
         if place.x_advance != 0 {
-            plain[n] += face.glyph_hor_advance(id).unwrap_or(0) as f32 * scale;
+            plain[n] += wide(face) as f32 * scale;
         }
     }
     // (A mark the shaper gave no room takes no letter spacing before it: it stands where its anchor
@@ -265,26 +282,48 @@ impl OutlineBuilder for Builder<'_> {
 /// The outline of `glyph`, placed by `to` (from the font's units, y up).
 pub fn outline(face: &Face, glyph: GlyphId, to: Mat) -> Path {
     let mut out = Path::new();
-    draw_glyph(face, glyph, to, &mut out);
+    if ends(face, glyph) {
+        face.outline_glyph(glyph, &mut Builder { out: &mut out, to, cur: P::default() });
+    }
     out
 }
 
-/// Adds the outline of `glyph` to `out`; nothing for one made of too many others.
-fn draw_glyph(face: &Face, glyph: GlyphId, to: Mat, out: &mut Path) {
-    if few_parts(face, glyph).unwrap_or(true) {
-        face.outline_glyph(glyph, &mut Builder { out, to, cur: P::default() });
+/// The table `tag` of a font as its `Face` has it: of several, the last (`RawFace::table` finds one
+/// of them, or none where they are not in order).
+pub(crate) fn table<'a>(face: &Face<'a>, tag: &[u8; 4]) -> Option<&'a [u8]> {
+    let raw = face.raw_face();
+    let record = raw.table_records.into_iter().filter(|record| record.tag == Tag::from_bytes(tag)).last()?;
+    raw.data.get(record.offset as usize..(record.offset as usize).checked_add(record.length as usize)?)
+}
+
+/// Whether ttf-parser is done with `glyph` soon, to ask before it goes through one: not where it
+/// is made of too many others, or of a program that goes on and on.
+fn ends(face: &Face, glyph: GlyphId) -> bool {
+    few_parts(face, glyph).unwrap_or_else(|| crate::cff::ends(face, glyph))
+}
+
+/// `font` to shape with: its colors (COLR), which Zuri does not draw, as those of version 0. Of a
+/// later one the shaper goes through the glyphs they are made of, `ends` or not, to place a mark.
+pub fn colorless(font: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    let mut font = std::borrow::Cow::Borrowed(font);
+    let tables =
+        ttf_parser::RawFace::parse(&font, 0).map(|face| face.table_records.into_iter().filter(|t| t.tag == ttf_parser::Tag::from_bytes(b"COLR")).collect());
+    for table in tables.unwrap_or_else(|_| Vec::new()) {
+        let at = table.offset as usize;
+        if font.get(at..at.saturating_add(2)).is_some_and(|version| version != [0, 0]) {
+            font.to_mut()[at..at + 2].fill(0);
+        }
     }
+    font
 }
 
 /// Whether a TrueType glyph is made of no more than 1000 others, counted through those they are
 /// made of: ttf-parser follows them 32 deep, however many that comes to, and in a small font
 /// each may name the next one twice. `None` in a font that has no such glyphs.
-// ponytail: a CFF font's subroutines call one another 10 deep, uncounted here (it takes reading
-// its charstrings): count those too if fonts come from where they may be made to hang a host.
 fn few_parts(face: &Face, glyph: GlyphId) -> Option<bool> {
-    let (tables, table) = (face.tables(), |tag| face.raw_face().table(ttf_parser::Tag::from_bytes(tag)));
-    let glyf = table(b"glyf")?;
-    let loca = ttf_parser::loca::Table::parse(tables.maxp.number_of_glyphs, tables.head.index_to_location_format, table(b"loca")?)?;
+    let tables = face.tables();
+    let glyf = table(face, b"glyf")?;
+    let loca = ttf_parser::loca::Table::parse(tables.maxp.number_of_glyphs, tables.head.index_to_location_format, table(face, b"loca")?)?;
     let (mut parts, mut todo) = (0, vec![(glyph, 0)]);
     while let Some((glyph, deep)) = todo.pop() {
         let Some(data) = loca.glyph_range(glyph).and_then(|range| glyf.get(range)) else { continue };
@@ -521,10 +560,18 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
     let Frame { width, height, align, line_height, .. } = frame;
     let mut out = vec![Path::new(); spans.len()];
     // Per span: its font at its weight, the scale from font units to its size, its kerning.
+    // (To shape with, each font once, however many spans are in it.)
+    let mut fonts: Vec<(&[u8], std::borrow::Cow<[u8]>)> = Vec::new();
+    for span in spans.iter().filter(|_| cfg!(feature = "shaping")) {
+        if !fonts.iter().any(|font| std::ptr::eq(font.0, span.font)) {
+            fonts.push((span.font, colorless(span.font)));
+        }
+    }
     let faces: Vec<Option<_>> = spans
         .iter()
         .map(|span| {
-            let mut face = Face::parse(span.font, 0).ok()?;
+            let font = fonts.iter().find(|font| std::ptr::eq(font.0, span.font)).map_or(span.font, |font| &*font.1);
+            let mut face = Face::parse(font, 0).ok()?;
             // Variable fonts interpolate their outlines to the requested weight; static fonts ignore this.
             face.set_variation(ttf_parser::Tag::from_bytes(b"wght"), span.weight);
             for (n, axes) in span.axes.into_iter().enumerate() {
@@ -562,6 +609,9 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
         }
         (i, ch, glyph, advance, tuck)
     };
+    // (`ends`, asked once for each glyph of a span's font, however often the text has it.)
+    let mut known = std::collections::HashMap::new();
+    let mut soon = |i: usize, face: &Face, glyph: GlyphId| *known.entry((i, glyph)).or_insert_with(|| ends(face, glyph));
     // Every character of the text.
     let mut glyphs: Vec<Glyph> = Vec::new();
     for (i, span) in spans.iter().enumerate() {
@@ -625,9 +675,15 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
         if let Some((face, scale, _)) = &faces[i] {
             #[cfg(feature = "shaping")]
             {
+                // (Of a font that varies and does not say how its widths do (HVAR), the shaper goes
+                // through the glyphs, `ends` or not: it has that one at its default, and `shape`
+                // puts the widths right.)
+                let says = face.tables().hvar.is_some() || face.tables().vvar.is_some();
+                let plain = Face::parse(face.raw_face().data, 0).ok().filter(|_| !says);
+                let shaper = rustybuzz::Face::from_face(plain.unwrap_or_else(|| face.clone()));
                 let mut from = start;
                 for run in ways[start..end].chunk_by(|a, b| a == b) {
-                    shape(face, *scale, &mut glyphs, from..from + run.len(), run[0].0 == 1, &mut heads, &mut nudge, &mut extra);
+                    shape(face, &shaper, *scale, &mut glyphs, from..from + run.len(), run[0].0 == 1, &mut heads, &mut nudge, &mut extra);
                     from += run.len();
                 }
             }
@@ -636,7 +692,9 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
             #[cfg(feature = "shaping")]
             extra.sort_by_key(|e| e.0);
             #[cfg(not(feature = "shaping"))]
-            join(&mut glyphs, &mut heads, start..end, &ligatures(face), face, *scale);
+            join(&mut glyphs, &mut heads, start..end, &ligatures(face), face, *scale, &mut |glyph| {
+                soon(i, face, glyph) && face.glyph_bounding_box(glyph).is_some()
+            });
         }
         i = last + 1;
     }
@@ -894,6 +952,8 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
         })
         .collect();
 
+    // (What is left of `ELEMENTS`.)
+    let mut room = ELEMENTS;
     let mut tints: Vec<(usize, f32, Path)> = Vec::new();
     for &(g, x, n) in &placed {
         let (i, _, glyph, advance, _) = glyphs[g];
@@ -941,7 +1001,11 @@ fn set(spans: &[Span], frame: Frame, modifiers: &[Modifier], along: Option<&dyn 
                 }
                 Some(_) => continue,
             };
-            draw_glyph(face, glyph, to, &mut out[i]);
+            if room > 0 && soon(i, face, glyph) {
+                let had = out[i].len();
+                face.outline_glyph(glyph, &mut Builder { out: &mut out[i], to, cur: P::default() });
+                room = room.saturating_sub(out[i].len() - had);
+            }
         }
         match tints.last_mut() {
             _ if modifiers.is_empty() => {}
@@ -1143,7 +1207,7 @@ mod tests {
             let mut glyphs: Vec<super::Glyph> = text.iter().map(|&(span, ch)| (span, ch, face.glyph_index(ch), 1.0, 0.0)).collect();
             let mut heads: Vec<usize> = (0..glyphs.len()).collect();
             let end = glyphs.iter().take_while(|g| g.0 == 0).count();
-            super::join(&mut glyphs, &mut heads, 0..end, &super::ligatures(&face), &face, 1.0);
+            super::join(&mut glyphs, &mut heads, 0..end, &super::ligatures(&face), &face, 1.0, &mut |glyph| face.glyph_bounding_box(glyph).is_some());
             glyphs.iter().map(|g| g.2.map(|g| g.0)).collect::<Vec<_>>()
         };
         let [f, i, space] = ['f', 'i', ' '].map(|ch| face.glyph_index(ch).map(|g| g.0));

@@ -8312,6 +8312,89 @@ fn a_host_sets_how_long_and_how_much_scripts_may_take() {
     assert!(!file.set_script_limits(0, 0, 64) && !file.set_script_limits(200, 0, 0));
 }
 
+/// A list's copies, each with a script, share one VM: what each keeps is its own, it is let go
+/// with them, and a frame's time for scripts is all of theirs.
+#[cfg(scripts)]
+#[test]
+fn a_list_of_scripted_copies_shares_a_vm() {
+    let scene = |body: &str| {
+        load(&format!(
+            r#"{{ "type": "ScriptAsset", "name": "s", "code": "return function(context) return {{ convert = function(self, n) {body} return n * 2 end }} end" }},
+            {{ "type": "Artboard", "name": "Row", "width": 10, "height": 10, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "n", "valueType": "number", "value": 3 }} ] }},
+              {{ "type": "Node", "name": "a", "children": [ {{ "type": "Bind", "source": "n", "property": "x", "script": "s" }} ] }} ] }},
+            {{ "type": "Artboard", "name": "Main", "width": 10, "height": 10, "children": [
+              {{ "type": "ViewModel", "children": [ {{ "type": "Property", "name": "rows", "valueType": "number", "value": 0 }} ] }},
+              {{ "type": "NestedArtboard", "artboard": "Row", "children": [ {{ "type": "Bind", "source": "rows", "property": "count" }} ] }} ] }}"#
+        ))
+    };
+    let rows = |inst: &mut Instance, n: f32| {
+        inst.set_number("rows", n);
+        inst.advance(0.0);
+        inst.advance(0.0);
+        inst.script_errors()
+    };
+    // Each keeps 10 KB and a global, and says that global and how much is held in all.
+    let file = scene("hits = (hits or 0) + 1 self.kept = buffer.create(10000) print(hits, collectgarbage('count'))");
+    let mut inst = Instance::new(&file, 1).unwrap();
+    inst.autoplay();
+    let held = |said: Vec<String>| -> f64 {
+        let (hits, held) = said.last().and_then(|said| said.strip_prefix("print: ")?.split_once('\t')).unwrap_or_else(|| panic!("{said:?}"));
+        assert_eq!(hits, "1", "a global is its own");
+        held.parse().unwrap()
+    };
+    let one = held(rows(&mut inst, 1.0));
+    rows(&mut inst, 200.0);
+    let many = held(rows(&mut inst, 201.0));
+    // (Not half a megabyte for each, and not a VM where there is only the last one's.)
+    assert!((2_000.0..5_000.0).contains(&(many - one)), "{one} KB with one, {many} KB with 201");
+    rows(&mut inst, 1.0);
+    let few = held(rows(&mut inst, 2.0));
+    assert!(few - one < 200.0, "{one} KB with one, {few} KB with two again");
+    // Three that each take all of a frame's time: one a frame, not three.
+    let file = scene("local t = 0 for i = 1, 300000 do t += i end print('ran')");
+    assert!(file.set_script_limits(10_000, 1, 64));
+    let mut inst = Instance::new(&file, 1).unwrap();
+    inst.autoplay();
+    inst.advance(0.0);
+    inst.script_errors();
+    inst.set_number("rows", 3.0);
+    inst.advance(0.0);
+    assert_eq!(inst.script_errors().len(), 1);
+    inst.advance(0.0);
+    assert_eq!(inst.script_errors().len(), 2, "the two that waited go the next frame");
+    // What each may hold does not depend on what the others do: 12 MB as it is made, and then 12
+    // more; nor on those that left, in another instance of the file neither (56 MB for them all).
+    let file = scene("return n end, kept = buffer.create(12000000), other = function()");
+    assert!(file.set_script_limits(10_000, 0, 56));
+    let (mut inst, mut other) = (Instance::new(&file, 1).unwrap(), Instance::new(&file, 1).unwrap());
+    inst.autoplay();
+    other.autoplay();
+    for n in [1.0, 2.0, 3.0, 4.0, 3.0] {
+        assert_eq!(rows(&mut inst, n), Vec::<String>::new(), "{n} rows");
+    }
+    assert_eq!(rows(&mut other, 1.0), Vec::<String>::new());
+    // (Of many, what the ones that left held goes once there is no room for it.)
+    let file = scene("return n end, kept = buffer.create(3000000), other = function()");
+    assert!(file.set_script_limits(10_000, 0, 56));
+    let mut inst = Instance::new(&file, 1).unwrap();
+    inst.autoplay();
+    for n in [19.0, 17.0, 19.0] {
+        assert_eq!(rows(&mut inst, n), Vec::<String>::new(), "{n} rows");
+    }
+    // Many that print do not keep a word of another's from being heard.
+    let file = scene("print('row')");
+    let mut inst = Instance::new(&file, 1).unwrap();
+    inst.autoplay();
+    assert_eq!(rows(&mut inst, 100.0).len(), 100);
+    // (And what a host never reads does not gather for each copy there ever was.)
+    for frame in 0..60 {
+        inst.set_number("rows", if frame % 2 == 0 { 50.0 } else { 0.0 });
+        inst.advance(0.0);
+    }
+    assert_eq!(inst.script_errors().len(), 1024);
+}
+
 #[test]
 fn the_pointer_goes_by_the_order_draw_rules_draw_in() {
     // `a` (opaque, in a group) and `b` overlap from 40 to 60; `b`, later, is on top unless the
@@ -9522,6 +9605,13 @@ fn doubling(levels: u16) -> Vec<u8> {
         glyf.resize(glyf.len().next_multiple_of(2), 0);
         loca.extend(be((glyf.len() / 2) as u16));
     }
+    font_of(levels + 2, [(b"glyf", glyf), (b"loca", loca)])
+}
+
+/// A font of `glyphs` glyphs, the first after the one for none being that for `a`, drawn by `more`.
+#[cfg(feature = "text")]
+fn font_of<const N: usize>(glyphs: u16, more: [(&'static [u8; 4], Vec<u8>); N]) -> Vec<u8> {
+    let be = |v: u16| v.to_be_bytes();
     let sized = |len: usize, at: &[(usize, &[u8])]| {
         let mut table = vec![0u8; len];
         at.iter().for_each(|(at, bytes)| table[*at..at + bytes.len()].copy_from_slice(bytes));
@@ -9529,16 +9619,16 @@ fn doubling(levels: u16) -> Vec<u8> {
     };
     let mut cmap = vec![0u8, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 12, 0, 0, 1, 6, 0, 0];
     cmap.extend(sized(256, &[(b'a' as usize, &[1])]));
-    let tables: [(&[u8; 4], Vec<u8>); 7] = [
+    let mut tables: Vec<(&[u8; 4], Vec<u8>)> = vec![
         (b"cmap", cmap),
-        (b"glyf", glyf),
         (b"head", sized(54, &[(0, &[0, 1, 0, 0]), (12, &0x5F0F_3CF5u32.to_be_bytes()), (18, &be(1000))])),
         (b"hhea", sized(36, &[(0, &[0, 1, 0, 0]), (4, &be(800)), (34, &be(1))])),
-        (b"hmtx", sized(4 + 2 * (levels as usize + 1), &[(0, &[1, 0xf4])])),
-        (b"loca", loca),
-        (b"maxp", sized(32, &[(0, &[0, 1, 0, 0]), (4, &be(levels + 2))])),
+        (b"hmtx", sized(2 + 2 * glyphs as usize, &[(0, &[1, 0xf4])])),
+        (b"maxp", sized(32, &[(0, &[0, 1, 0, 0]), (4, &be(glyphs))])),
     ];
-    let (mut out, mut body) = (vec![0, 1, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0], Vec::new());
+    tables.extend(more);
+    tables.sort_by_key(|table| *table.0);
+    let (mut out, mut body) = (vec![0, 1, 0, 0, 0, tables.len() as u8, 0, 0, 0, 0, 0, 0], Vec::new());
     for (tag, data) in &tables {
         let at = (12 + 16 * tables.len() + body.len()) as u32;
         out.extend([tag.as_slice(), &[0; 4], &at.to_be_bytes(), &(data.len() as u32).to_be_bytes()].concat());
@@ -9548,21 +9638,162 @@ fn doubling(levels: u16) -> Vec<u8> {
     [out, body].concat()
 }
 
+/// Whether `text` in `font` draws anything.
+#[cfg(feature = "text")]
+fn draws(font: &[u8], text: &str) -> bool {
+    let file = load(&format!(
+        r##"{{ "type": "FontAsset", "name": "f", "bytes": "{}" }}, {{ "type": "Artboard", "width": 100, "height": 100, "children": [
+          {{ "type": "Text", "asset": "f", "text": "{text}", "size": 100, "children": [ {{ "type": "Fill", "color": "#ffffff" }} ] }} ] }}"##,
+        json::base64_encode(font)
+    ));
+    let mut inst = play(&file);
+    let at = pixels(&mut inst);
+    (0..10_000).any(|i| at(i % 100, i / 100)[3] > 0)
+}
+
 #[cfg(feature = "text")]
 #[test]
 fn a_font_whose_glyphs_double_does_not_hang() {
-    let outline = |levels: u16| {
-        let file = load(&format!(
-            r##"{{ "type": "FontAsset", "name": "f", "bytes": "{}" }}, {{ "type": "Artboard", "width": 100, "height": 100, "children": [
-              {{ "type": "Text", "asset": "f", "text": "a", "size": 100, "children": [ {{ "type": "Fill", "color": "#ffffff" }} ] }} ] }}"##,
-            json::base64_encode(&doubling(levels))
-        ));
-        let mut inst = play(&file);
-        let at = pixels(&mut inst);
-        (0..10_000).any(|i| at(i % 100, i / 100)[3] > 0)
-    };
     // 32 of the last glyph are drawn; 2^30 (minutes: 26 levels took one) are not.
-    assert_eq!((outline(5), outline(30)), (true, false));
+    assert_eq!((draws(&doubling(5), "a"), draws(&doubling(30), "a")), (true, false));
+}
+
+/// The CFF table of a font of 4 glyphs whose `a` calls a subroutine that calls the next one `calls` times, and so on, as
+/// deep as they go, then draws a square: itself, or as two letters set as one (`seac`), the first of which does.
+#[cfg(feature = "text")]
+fn calling(calls: usize, two: bool) -> Vec<u8> {
+    let index = |items: &[Vec<u8>]| {
+        let mut out = (items.len() as u16).to_be_bytes().to_vec();
+        if !items.is_empty() {
+            let ends = items.iter().scan(1, |at, item| (*at += item.len() as u16, Some(*at)).1);
+            out.push(2);
+            std::iter::once(1).chain(ends).for_each(|at: u16| out.extend(at.to_be_bytes()));
+        }
+        [out, items.concat()].concat()
+    };
+    // (A subroutine's number is written less 107, and a number from -107 to 107 as itself and 139.)
+    let call = |i: u8| [i + 32, 29];
+    // (10 deep is as deep as they go, and a letter in a letter is one of them.)
+    let deep = if two { 9 } else { 10 };
+    let subrs: Vec<Vec<u8>> = (1..=deep).map(|next| [if next < deep { call(next).repeat(calls) } else { Vec::new() }, vec![11]].concat()).collect();
+    // (A move by 100, 100 and a square of 100.)
+    let square = [&call(0)[..], &[239, 239, 21, 239, 39, 39, 6, 14]].concat();
+    let glyphs = index(&if two { [vec![14], vec![139, 139, 204, 205, 14], square, vec![14]] } else { [vec![14], square, vec![14], vec![14]] });
+    // (Its glyphs' letters: some other, `A`, `B`.)
+    let charset = [0, 0, 96, 0, 34, 0, 35];
+    let top = |at: usize| index(&[[&[29, 0, 0, (at >> 8) as u8, at as u8, 15, 29, 0, 0][..], &((at + 7) as u16).to_be_bytes(), &[17]].concat()]);
+    let (head, name, global) = ([1, 0, 4, 2], index(&[b"f".to_vec()]), [index(&[]), index(&subrs)].concat());
+    let at = head.len() + name.len() + top(0).len() + global.len();
+    [&head[..], &name, &top(at), &global, &charset, &glyphs].concat()
+}
+
+/// The CFF2 table of a font of 2 glyphs whose `a` is `code`, with variations of `regions` regions
+/// and `subrs` to call, each as in `calling`.
+#[cfg(feature = "text")]
+fn cff2(code: &[u8], regions: u8, subrs: &[Vec<u8>]) -> Vec<u8> {
+    let long = |v: usize| [29, 0, 0, (v >> 8) as u8, v as u8];
+    let index = |items: &[Vec<u8>]| {
+        let ends = items.iter().scan(1, |at, item| (*at += item.len() as u16, Some(*at)).1);
+        let offsets: Vec<u8> = std::iter::once(1).chain(ends).flat_map(u16::to_be_bytes).collect();
+        let head = (items.len() as u32).to_be_bytes().to_vec();
+        if items.is_empty() {
+            head
+        } else {
+            [head, vec![2], offsets, items.concat()].concat()
+        }
+    };
+    let (glyphs, global) = (index(&[Vec::new(), code.to_vec()]), index(subrs));
+    let data = [&[0, 0, 0, 0, 0, regions][..], &[0; 2].repeat(regions as usize)].concat();
+    let store = [&[0, 1, 0, 0, 0, 12 + data.len() as u8, 0, 1, 0, 0, 0, 12][..], &data, &[0, 0, 0, regions]].concat();
+    let at = 17 + global.len();
+    [&[2, 0, 5, 0, 12][..], &long(at), &[17], &long(at + glyphs.len()), &[24], &global, &glyphs, &[0, store.len() as u8], &store].concat()
+}
+
+/// A variable font that does not say how its widths vary (`HVAR`) has them from its outlines: as
+/// wide, shaped too.
+#[cfg(feature = "text")]
+#[test]
+fn a_font_is_as_wide_without_its_table_of_varied_widths() {
+    use zuri_core::text::{layout, Frame, Span};
+    let font = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/assets/Outfit.ttf")).unwrap();
+    let at = font.windows(4).position(|tag| tag == b"HVAR").unwrap();
+    let mut without = font.clone();
+    without[at..at + 4].copy_from_slice(b"HVAQ");
+    let frame = Frame { width: 0.0, height: 0.0, align: 0, vertical: 0, line_height: 1.0, paragraph: 0.0, overflow: 0, nowrap: true };
+    let wide = |font: &[u8], weight| {
+        let said = layout(&[Span { font, text: "Wide AV mill", size: 100.0, weight, axes: ["", ""], spacing: 0.0 }], frame, &[], None);
+        said.1[2]
+    };
+    assert!((wide(&font, 900.0) - wide(&font, 400.0)).abs() > 10.0);
+    assert!((wide(&font, 900.0) - wide(&without, 900.0)).abs() < 1.0, "{} {}", wide(&font, 900.0), wide(&without, 900.0));
+}
+
+#[cfg(feature = "text")]
+#[test]
+fn a_text_draws_so_much_and_no_more() {
+    use zuri_core::text::{layout, Frame, Span};
+    // A letter of 30,000 lines, within what one may take: 200 of them are not all drawn.
+    let line = [140u8, 140, 5];
+    let subrs = [line.repeat(3000)];
+    let font = font_of(2, [(b"CFF2", cff2(&[&[139, 139, 21][..], &[32, 29].repeat(10)].concat(), 0, &subrs))]);
+    let frame = Frame { width: 0.0, height: 0.0, align: 0, vertical: 0, line_height: 1.0, paragraph: 0.0, overflow: 0, nowrap: true };
+    let drawn = |letters: usize| {
+        let text = "a".repeat(letters);
+        layout(&[Span { font: &font, text: &text, size: 20.0, weight: 400.0, axes: ["", ""], spacing: 0.0 }], frame, &[], None).0[0].len()
+    };
+    let one = drawn(1);
+    assert!(one > 30_000);
+    assert_eq!(drawn(10), 10 * one);
+    assert!((4 << 20..(4 << 20) + one).contains(&drawn(200)));
+}
+
+#[cfg(feature = "text")]
+#[test]
+fn a_font_whose_subroutines_call_one_another_does_not_hang() {
+    // 2^9 calls are made; 20^8 (a day) are not.
+    for two in [false, true] {
+        let drawn = |calls| draws(&font_of(4, [(b"CFF ", calling(calls, two))]), "a");
+        assert_eq!((drawn(2), drawn(20)), (true, false), "{two}");
+    }
+    // Nor where the font's tables are not in order, which finding one by halves misses.
+    let last = |calls| {
+        let font = font_of(4, [(b"CFF ", calling(calls, false))]);
+        let (mut records, count) = (font[12..].to_vec(), font[5] as usize);
+        records[..16 * count].rotate_left(16);
+        draws(&[&font[..12], &records].concat(), "a")
+    };
+    assert_eq!((last(2), last(20)), (true, false));
+    let words = |words: &[u16]| words.iter().flat_map(|word| word.to_be_bytes()).collect::<Vec<u8>>();
+    let tag = |tag: &[u8; 4]| [u16::from_be_bytes([tag[0], tag[1]]), u16::from_be_bytes([tag[2], tag[3]])];
+    // Nor where it is what two letters are joined into (GSUB: `a` and `a` are an `a`), which is
+    // measured first.
+    let ([d, f], [l, i]) = (tag(b"DFLT"), tag(b"liga"));
+    let script = [1, d, f, 8, 4, 0, 0, 0xffff, 1, 0];
+    let lookup = [1, 4, 4, 0, 1, 8, 1, 18, 1, 8, 1, 4, 1, 2, 1, 1, 1, 1];
+    let gsub = words(&[&[1, 0, 10, 30, 44][..], &script, &[1, l, i, 8, 0, 1, 0], &lookup].concat());
+    let joined = |calls| draws(&font_of(4, [(b"CFF ", calling(calls, false)), (b"GSUB", gsub.clone())]), "aa");
+    assert_eq!((joined(2), joined(20)), (true, false));
+    // Nor where the font's colors (COLR) are made of it, which a shaper measures to place a mark.
+    let colr = words(&[1, 0, 0, 0, 0, 0, 0, 0, 34, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 10, 0x0a00, 0x0006, 1, 0x0200, 0x0040, 0]);
+    let cpal = words(&[0, 1, 1, 1, 0, 14, 0, 0, 0]);
+    let colored = |calls| draws(&font_of(4, [(b"CFF ", calling(calls, false)), (b"COLR", colr.clone()), (b"CPAL", cpal.clone())]), "a\u{301}");
+    assert_eq!((colored(2), colored(20)), (true, false));
+    // Nor does one that blends nothing at all (CFF2) panic, as ttf-parser does at it; and one that
+    // blends as many as a blend says, which is not followed, is not drawn.
+    let cff2 = |code: &[u8], regions: u8| draws(&font_of(2, [(b"CFF2", cff2(code, regions, &[]))]), "a");
+    assert!(!cff2(&[16, 16], 0));
+    // (A move by 100, 100 and a square of 100; and before it 254 numbers, of which half are blended.)
+    let square = [239, 239, 21, 239, 39, 39, 6];
+    let blend = |count: &[u8]| [&[139; 254][..], count, &[16, 1], &square].concat();
+    assert_eq!((cff2(&blend(&[247, 19]), 1), cff2(&blend(&[247, 19, 139, 140, 16]), 1)), (true, false));
+    // Nor where it varies (`fvar`: its weight, 100 to 900) and does not say how its widths do, for
+    // which a shaper measures it.
+    let fixed = |v: u16| [v, 0];
+    let fvar = words(&[&[1, 0, 0, 16, 2, 1, 20, 0, 0, 8][..], &tag(b"wght"), &fixed(100), &fixed(100), &fixed(900), &[0, 256]].concat());
+    let subrs = |calls| (1..=10).map(|next| if next < 10 { [next + 32, 29].repeat(calls) } else { vec![139, 1] }).collect::<Vec<_>>();
+    let code = [&[32, 29][..], &square].concat();
+    let varies = |calls| draws(&font_of(2, [(b"CFF2", self::cff2(&code, 0, &subrs(calls))), (b"fvar", fvar.clone())]), "a");
+    assert_eq!((varies(2), varies(20)), (true, false));
 }
 
 #[cfg(feature = "text")]
@@ -9704,4 +9935,22 @@ fn a_scripted_node_put_off_is_given_the_time_it_missed() {
         .collect();
     let last = |who: &str| said.iter().rfind(|s| s.contains(who)).and_then(|s| s.rsplit(' ').next()?.parse::<f32>().ok()).unwrap_or(0.0);
     assert!((last("A") - 1.1).abs() < 0.01 && last("B") > 0.95, "{said:?}");
+    // And a seek has a frame's time of its own, whatever was spent before: what is nested, all of
+    // which counts together, is run by each.
+    let nested = load(&format!(
+        r#"{{ "type": "ScriptAsset", "name": "f", "code": {} }}, {{ "type": "Artboard", "name": "Row", "width": 10, "height": 10, "children": [ {} ] }},
+        {{ "type": "Artboard", "name": "Main", "width": 10, "height": 10, "children": [ {{ "type": "NestedArtboard", "artboard": "Row" }},
+          {{ "type": "Animation", "name": "still", "fps": 60, "duration": 60 }} ] }}"#,
+        serde_json::to_string(code).unwrap(),
+        node("A")
+    ));
+    nested.set_script_limits(2000, 1, 64);
+    let mut inst = Instance::new(&nested, 1).unwrap();
+    assert!(inst.play_animation(0));
+    inst.advance(0.1);
+    inst.script_errors();
+    for at in [0.1, 0.2, 0.3] {
+        assert!(inst.seek(at));
+        assert_eq!(inst.script_errors().len(), 1, "at {at}");
+    }
 }

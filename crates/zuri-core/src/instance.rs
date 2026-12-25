@@ -52,7 +52,7 @@ struct VmVal {
 }
 /// The Properties of an artboard, the NestedArtboard of it that an instance is made
 /// for, and which copy of it this one is.
-type Fed<'a> = (&'a [VmVal], &'a crate::file::Nest, usize);
+type Fed<'a> = (&'a Instance, &'a crate::file::Nest, usize);
 /// A path without the `/` it may begin with (and only there): the path of an artboard,
 /// `/` and a name is a path, also where the artboard's own is "" (an event's `from`).
 fn bare(path: &str) -> &str {
@@ -385,11 +385,9 @@ pub struct Instance {
     /// The text (or a Path's outline) each Bind onto a string property last built, and the value
     /// it was built from.
     texts: Vec<Option<(Held, PVal)>>,
-    /// The VM this instance's scripts run in, made when one is first called.
-    /// ponytail: a VM per instance that runs scripts; one a file's instances share if
-    /// lists of many scripted copies come up.
+    /// Its place in the VM its scripts run in, which the instances nested in it share.
     #[cfg(scripts)]
-    scripts: Option<crate::script::Scripts>,
+    scripts: crate::script::Seat,
     /// Per Bind with a script: the Property's value it last converted, what that gave back
     /// (as the Property holds a value), of what kind it is, and whether the script gave it.
     #[cfg(scripts)]
@@ -574,7 +572,7 @@ impl Instance {
             eased: ab.binds.iter().map(|_| None).collect(),
             texts: ab.binds.iter().map(|_| None).collect(),
             #[cfg(scripts)]
-            scripts: None,
+            scripts: fed.map_or_else(|| crate::script::Seat::new(file.script_limits.clone()), |fed| fed.0.scripts.beside()),
             #[cfg(scripts)]
             converted: ab.binds.iter().map(|_| None).collect(),
             #[cfg(scripts)]
@@ -621,7 +619,7 @@ impl Instance {
             room: 0,
             rng: SEED,
         };
-        if let Some((vm, nest, position)) = fed {
+        if let Some((Instance { vm, .. }, nest, position)) = fed {
             // What it starts with, before anything plays: what every copy does, then its own
             // (which is what it starts with, whatever their order).
             let (every, own) = (nest.starts.iter().filter(|start| start.copy == 0), nest.starts.iter().filter(|start| start.copy as usize == position + 1));
@@ -903,6 +901,9 @@ impl Instance {
         // the copies made then start from their beginning.
         // ponytail: their view models keep what they hold (a host may have set it): a machine
         // whose Transitions add to a Property adds again at each seek.
+        // (And with a frame's time for their scripts.)
+        #[cfg(scripts)]
+        self.scripts.new_frame();
         self.restart();
         let mut room = self.room;
         for (i, nest) in file.artboards[self.ab].nests.iter().enumerate() {
@@ -996,9 +997,7 @@ impl Instance {
         #[cfg(scripts)]
         {
             self.frame += 1;
-            if let Some(vm) = self.scripts.as_mut() {
-                vm.new_frame();
-            }
+            self.scripts.new_frame();
         }
         let image_gen = self.file.image_gen.load(std::sync::atomic::Ordering::Relaxed);
         // (An Image of no size of its own is as large as its pixels, which a Layout measures.)
@@ -1670,7 +1669,7 @@ impl Instance {
     /// passes the value on. It is called when the Property changes, not every frame.
     #[cfg(scripts)]
     fn converted(&mut self, i: usize, b: &crate::file::BindDef, from: &crate::file::VmProp, to: Kind) -> Option<(VmVal, u32, bool)> {
-        use crate::script::{Scripts, Value};
+        use crate::script::Value;
         let script = b.script?;
         let src = &self.vm[b.slot];
         match &self.converted[i] {
@@ -1681,7 +1680,7 @@ impl Instance {
         let file = self.file.clone();
         let (name, bytecode) = (file.objects[script as usize].str(p::NAME).unwrap_or("script"), file.scripts.get(&script)?);
         let (held, mut out, inputs) = (src.value(), src.clone(), self.script_inputs(&b.inputs));
-        let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
+        let mut vm = self.scripts.vm();
         let mut back = vm.call(i, name, bytecode, &inputs, "convert", value, &|| file.may_run(script));
         // What it gives back must be what the property holds: a text takes anything (a
         // number as a number is written), a color a number, the rest a number or a bool.
@@ -1739,7 +1738,7 @@ impl Instance {
     /// need not be of its kind). It is called when what the object holds changes.
     #[cfg(scripts)]
     fn reversed(&mut self, i: usize, b: &crate::file::BindDef, from: &crate::file::VmProp, held: &PVal) -> bool {
-        use crate::script::{Scripts, Value};
+        use crate::script::Value;
         let Some(script) = b.script else { return false };
         let out = match &self.reversed[i] {
             Some((of, out)) if of == held => out.clone(),
@@ -1755,7 +1754,7 @@ impl Instance {
                 let file = self.file.clone();
                 let (name, bytecode) = (file.objects[script as usize].str(p::NAME).unwrap_or("script"), file.scripts.get(&script));
                 let inputs = self.script_inputs(&b.inputs);
-                let (slot, vm) = (&self.vm[b.slot], self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone())));
+                let (slot, mut vm) = (&self.vm[b.slot], self.scripts.vm());
                 let (num, color, text) = slot.value();
                 // What comes back must be what the Property holds: a number or a bool, a
                 // color as a number, a string, an enum's Option by name or position.
@@ -1821,13 +1820,13 @@ impl Instance {
     /// (none is starved, as a Bind's is not). Its `self` is keyed after the Binds', by its number.
     #[cfg(scripts)]
     fn evaluate(&mut self, c: &crate::file::Cond) -> bool {
-        use crate::script::{Scripts, Value};
+        use crate::script::Value;
         let file = self.file.clone();
         let ab = &file.artboards[self.ab];
         let Some((used, bytecode)) = ab.uses.get(c.slot).and_then(|used| Some((used, file.scripts.get(&used.script)?))) else { return false };
         let (script, user) = (used.script, ab.binds.len() + c.slot);
         let (name, inputs) = (file.objects[script as usize].str(p::NAME).unwrap_or("script"), self.script_inputs(&used.inputs));
-        let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
+        let mut vm = self.scripts.vm();
         if let Some((_, said, waited)) = self.judged.get_mut(&user).filter(|_| vm.out_of_frame()) {
             if put_off(waited, self.frame) {
                 self.dirty = true;
@@ -1847,7 +1846,6 @@ impl Instance {
     /// Its inputs are set on its `self` again, and its `update` called, where one has changed.
     #[cfg(scripts)]
     fn draw_scripts(&mut self, dt: f32) -> bool {
-        use crate::script::Scripts;
         let file = self.file.clone();
         let ab = &file.artboards[self.ab];
         let mut any = false;
@@ -1859,7 +1857,7 @@ impl Instance {
             }
             let (name, user, inputs) =
                 (file.objects[used.script as usize].str(p::NAME).unwrap_or("script"), ab.binds.len() + i, self.script_inputs(&used.inputs));
-            let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
+            let mut vm = self.scripts.vm();
             // (With the frame's time for scripts spent, it shows what it drew last, and draws
             // the next frame whatever is spent: none is starved.)
             if let Some((.., waited)) = self.judged.get_mut(&user).filter(|_| vm.out_of_frame()) {
@@ -1888,12 +1886,11 @@ impl Instance {
     /// its `resize(size)`. Its inputs are set on its `self` again first where one changed.
     #[cfg(scripts)]
     fn script_size(&mut self, n: u32, i: usize, resize: Option<(f32, f32)>) -> Option<(f32, f32)> {
-        use crate::script::Scripts;
         let file = self.file.clone();
         let ab = &file.artboards[self.ab];
         let (used, bytecode) = ab.uses.get(i).and_then(|used| Some((used, file.scripts.get(&used.script)?)))?;
         let (name, user, inputs) = (file.objects[used.script as usize].str(p::NAME).unwrap_or("script"), ab.binds.len() + i, self.script_inputs(&used.inputs));
-        let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
+        let mut vm = self.scripts.vm();
         if let Some(m) = self.measured.get_mut(&n).filter(|_| resize.is_none() && vm.out_of_frame()) {
             if put_off(&mut m.waited, self.frame) {
                 self.moved = true;
@@ -1918,7 +1915,6 @@ impl Instance {
     /// spent, it keeps what it made last, and is asked the next frame whatever is spent.
     #[cfg(scripts)]
     pub(crate) fn effect_of(&mut self, c: u32, i: usize, verbs: Vec<f32>) -> Option<Vec<f32>> {
-        use crate::script::Scripts;
         let file = self.file.clone();
         let ab = &file.artboards[self.ab];
         let (used, bytecode) = ab.uses.get(i).and_then(|used| Some((used, file.scripts.get(&used.script)?)))?;
@@ -1929,7 +1925,7 @@ impl Instance {
         if let Some((_, made)) = kept.filter(|(given, _)| same(given) && self.judged.get(&user).is_some_and(|(seen, ..)| *seen == inputs)) {
             return made.clone();
         }
-        let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
+        let mut vm = self.scripts.vm();
         if let (Some((_, made)), Some((.., waited))) = (kept, self.judged.get_mut(&user)) {
             if vm.out_of_frame() && put_off(waited, self.frame) {
                 self.dirty = true;
@@ -1948,12 +1944,12 @@ impl Instance {
     /// `self` again, and its `update` called, where one has changed since it last ran.
     #[cfg(scripts)]
     fn interpolate(&mut self, i: usize, t: f32) -> f32 {
-        use crate::script::{Scripts, Value};
+        use crate::script::Value;
         let file = self.file.clone();
         let ab = &file.artboards[self.ab];
         let Some((used, bytecode)) = ab.uses.get(i).and_then(|used| Some((used, file.scripts.get(&used.script)?))) else { return t };
         let (name, user, inputs) = (file.objects[used.script as usize].str(p::NAME).unwrap_or("script"), ab.binds.len() + i, self.script_inputs(&used.inputs));
-        let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
+        let mut vm = self.scripts.vm();
         // (One that waited a frame is asked the next whatever is spent: none is starved.)
         if let Some((.., waited)) = self.judged.get_mut(&user).filter(|_| vm.out_of_frame()) {
             if put_off(waited, self.frame) {
@@ -1980,14 +1976,14 @@ impl Instance {
     /// and its `update` called, where one has changed since it last ran.
     #[cfg(scripts)]
     fn perform(&mut self, i: usize, next_frame: bool) {
-        use crate::script::{Board, Scripts, Value};
+        use crate::script::{Board, Value};
         let file = self.file.clone();
         let ab = &file.artboards[self.ab];
         let Some((used, bytecode)) = ab.uses.get(i).and_then(|used| Some((used, file.scripts.get(&used.script)?))) else { return };
         let (name, user, inputs) = (file.objects[used.script as usize].str(p::NAME).unwrap_or("script"), ab.binds.len() + i, self.script_inputs(&used.inputs));
         let values = ab.vm.iter().zip(&self.vm).map(|(def, now)| (Arc::from(def.name.as_str()), def.ty as u8, scripted(now, def)));
         let mut board = Board { values: values.collect(), ..Board::default() };
-        let vm = self.scripts.get_or_insert_with(|| Scripts::new(file.script_limits.clone()));
+        let mut vm = self.scripts.vm();
         if self.judged.get(&user).is_some_and(|(seen, ..)| *seen != inputs) {
             vm.feed(user, name, &inputs);
         }
@@ -2036,7 +2032,7 @@ impl Instance {
             }
             let (file, now) = (self.file.clone(), self.script_inputs(&b.inputs));
             let name = file.objects[script as usize].str(p::NAME).unwrap_or("script");
-            if let Some(vm) = self.scripts.as_mut() {
+            if let Some(mut vm) = self.scripts.made() {
                 vm.feed(i, name, &now);
             }
             // (Converted afresh; and on a Bind both ways, what the Property last wrote out is
@@ -2057,7 +2053,7 @@ impl Instance {
     // and a property both keyed and bound shows the key in a frame its Bind waits.
     #[cfg(scripts)]
     fn put_off(&mut self, i: usize, b: &crate::file::BindDef) -> bool {
-        let spent = b.script.is_some() && self.scripts.as_ref().is_some_and(crate::script::Scripts::out_of_frame);
+        let spent = b.script.is_some() && self.scripts.made().is_some_and(|vm| vm.out_of_frame());
         let mut inputs = b.inputs.iter().filter_map(|input| input.slot);
         let fed = self.fed[i].as_ref().is_none_or(|seen| inputs.by_ref().zip(seen).all(|(at, held)| self.vm[at].value() == *held));
         let converted = b.dir == 1 || self.converted[i].as_ref().is_some_and(|c| c.0 == self.vm[b.slot].value());
@@ -2070,18 +2066,13 @@ impl Instance {
     }
 
     /// What the instance's scripts, and its nested artboards', said went wrong since this
-    /// was last asked, oldest first (each instance's); none in a build without scripting.
+    /// was last asked, oldest first; none in a build without scripting.
     pub fn script_errors(&mut self) -> Vec<String> {
         #[cfg(not(scripts))]
         return Vec::new();
         #[cfg(scripts)]
         {
-            let mut said =
-                self.scripts.as_ref().map(|vm| std::mem::take(&mut *vm.said.lock().unwrap_or_else(std::sync::PoisonError::into_inner))).unwrap_or_default();
-            for copy in self.nested.iter_mut().flat_map(|nest| nest.1.iter_mut()) {
-                said.extend(copy.script_errors());
-            }
-            said
+            self.scripts.made().map(|vm| crate::script::lock(&vm.said).take()).unwrap_or_default()
         }
     }
 
@@ -3171,7 +3162,7 @@ impl Instance {
                     break;
                 }
                 *budget -= 1;
-                let Ok(mut child) = Instance::with_depth(&file, nest.artboard, self.depth + 1, budget, Some((&self.vm, nest, at))) else { break };
+                let Ok(mut child) = Instance::with_depth(&file, nest.artboard, self.depth + 1, budget, Some((self, nest, at))) else { break };
                 child.by = Some((self.ab, i));
                 self.short |= child.short;
                 self.nested[i].1.push(child);

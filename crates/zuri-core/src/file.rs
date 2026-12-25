@@ -409,10 +409,10 @@ impl File {
     }
 
     /// How long one call of a script may run (200 ms unless said), how long an instance's
-    /// scripts may run in all in one frame (`advance`; 0, the default, for no such limit: a
+    /// scripts and those of all nested in it may run in one frame (`advance`; 0, the default, for no such limit: a
     /// call past it waits for the next frame, and its Bind keeps the value it had), and how
     /// many megabytes all of this file's instances' scripts may hold (64 unless said; an
-    /// instance's are held to 16 as well). False, changing nothing, for a call limit or a
+    /// instance's are held to 16 as well, those nested in it counted each). False, changing nothing, for a call limit or a
     /// memory of 0. A build without scripting runs none whatever.
     pub fn set_script_limits(&self, call_ms: u32, frame_ms: u32, memory_mb: u32) -> bool {
         if call_ms == 0 || memory_mb == 0 {

@@ -238,8 +238,8 @@ Every web build but the lite runs a file's Luau scripts (2026-12-09), in a sandb
 `luau-guest.wasm`, beside the builds, which the runtime fetches and compiles the first time a
 file has a script (`runtime.open(bytes)` loads a file so, readying the sandbox where it needs
 one; `runtime.scripts()` readies it at once, for `load` and `compile`, which are synchronous and
-refuse a file with a script before it is ready, saying so). Each instance's scripts run in a
-guest of their own, given the time and nothing else of the page; a page cannot stop a guest in
+refuse a file with a script before it is ready, saying so). The scripts of an instance that
+you make, and of all nested in it, run in a guest of their own, given the time and nothing else of the page; a page cannot stop a guest in
 the middle of a call, so Luau's own time limit, in the guest, ends a script that runs on (and
 compiling a script, which Luau does not interrupt, takes as long as it takes: a page that opens
 files it does not trust may want them in a Worker). The editor build's `compile`, synchronous,

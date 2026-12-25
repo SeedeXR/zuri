@@ -1059,11 +1059,12 @@ pub unsafe extern "C" fn zuri_json_to_zur(json: *const u8, len: usize, out_len: 
             Ok(o) => o,
             Err(e) => return fail(e, std::ptr::null_mut()),
         };
+        let written = zuri_core::format::write(&objects, 0);
         // Reject scenes the runtime would refuse to load, with the same message.
-        if let Err(e) = File::from_objects(objects.clone()) {
+        if let Err(e) = File::from_objects(objects) {
             return fail(e, std::ptr::null_mut());
         }
-        match zuri_core::format::write(&objects, 0) {
+        match written {
             Ok(bytes) => give(bytes, out_len),
             Err(e) => fail(e, std::ptr::null_mut()),
         }

@@ -207,7 +207,8 @@ Risks that remain, in order:
    "Time and memory budgets").
 4. **Memory, though bounded**: 16 MB each instance, so a list of 1,000 copies with a script
    could hold more. **One budget for all of a file's instances: built 2026-12-03** (64 MB
-   unless the host says; the 16 MB each stays).
+   unless the host says; the 16 MB each stays; since 2026-12-25 an
+   instance and all nested in it share one VM, held to 16 MB for each of them that runs a script).
 5. **The strongest isolation**: Luau inside a WebAssembly sandbox, natively too: a VM bug
    then reaches only the sandbox's memory. **Built 2026-12-03 as the `scripting-isolated`
    build** (wasmtime's Pulley interpreter, no JIT; `docs/dev/scripting.md`, "Isolated"),
