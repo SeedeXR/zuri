@@ -12,6 +12,12 @@ export const isTauri: boolean = '__TAURI_INTERNALS__' in window;
 export const pickOpenPath = (filters: DialogFilter[]): Promise<string | null> => open({ multiple: false, directory: false, filters });
 export const pickSavePath = (defaultPath: string, filters: DialogFilter[]): Promise<string | null> => save({ defaultPath, filters });
 
+/** Tells the shell whether quitting now would lose work: macOS asks it, and does not wait (main.rs). */
+export function sayUnsaved(unsaved: boolean): void {
+  if (unsaved !== said) void invoke('set_unsaved', { unsaved: (said = unsaved) });
+}
+let said = false;
+
 /** The window closes (its button, Quit) only where `may` says so. */
 export function onClose(may: () => Promise<boolean>): Promise<unknown> {
   let asking = false;

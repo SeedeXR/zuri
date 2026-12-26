@@ -6,10 +6,9 @@
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use tauri::ipc::Response;
-#[cfg(target_os = "macos")]
-use tauri::Manager;
 
 /// What the open dialogs offer (`src/io/files.ts`, `src/io/assets.ts`). SVG, 3D, Lottie and Rive files go through `import_file`.
 const READABLE: &[&str] = &["json", "zur", "lottie", "riv", "png", "jpg", "jpeg", "webp", "ttf", "otf", "wav", "mp3", "ogg", "m4a"];
@@ -159,32 +158,63 @@ fn read_font(path: String, index: u32) -> Result<Response, String> {
     zuri_import::font::single_face(&bytes, index).map(Response::new).ok_or(format!("{path} is not a font file this can read"))
 }
 
-/// The usual menu, but Quit closes the window, which asks about unsaved work (`src/io/files.ts`):
-/// macOS's own ends the app there and then.
-// ponytail: Quit in the Dock's menu and logging out still do: tao has no `applicationShouldTerminate`.
+/// Whether quitting now would lose work, as the editor last said (`src/main.tsx`).
+static UNSAVED: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+fn set_unsaved(unsaved: bool) {
+    UNSAVED.store(unsaved, Ordering::Relaxed);
+}
+
+/// macOS asks an app whether it may end, by its menu's Quit, the Dock's, logging out or shutting
+/// down: with work not saved it may not, and the window is closed instead, which asks about it
+/// (`src/io/tauri.ts`) and ends the app if it goes. tao's delegate does not answer, so it is
+/// taught to.
+// ponytail: logging out is called off by it, as by other apps, and is asked for again;
+// `NSTerminateLater` would hold it, but AppKit then runs its own loop, and the question is the page's.
 #[cfg(target_os = "macos")]
-fn menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{Menu, MenuItem, MenuItemKind};
-    let menu = Menu::default(app)?;
-    if let Some(MenuItemKind::Submenu(first)) = menu.items()?.first() {
-        // (Quit is its last.)
-        first.remove_at(first.items()?.len() - 1)?;
-        first.append(&MenuItem::with_id(app, "quit", "Quit Zuri", true, Some("Cmd+Q"))?)?;
+fn ask_before_ending(app: &tauri::AppHandle) {
+    use objc2::ffi::class_addMethod;
+    use objc2::runtime::{AnyObject, Imp, Sel};
+    use objc2::{class, msg_send, sel};
+    use tauri::Manager;
+    static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+    const CANCEL: usize = 0;
+    const NOW: usize = 1;
+    extern "C-unwind" fn may_end(_: *mut AnyObject, _: Sel, _: *mut AnyObject) -> usize {
+        if !UNSAVED.load(Ordering::Relaxed) {
+            return NOW;
+        }
+        APP.get().into_iter().flat_map(|app| app.webview_windows().into_values()).for_each(|window| drop(window.close()));
+        CANCEL
     }
-    Ok(menu)
+    let _ = APP.set(app.clone());
+    // SAFETY: on the main thread (`setup`), with the app and its delegate made; the function takes
+    // and gives what `applicationShouldTerminate:` does, which "Q@:@" says (an unsigned number, of
+    // the object, the selector and an object). Added to the class before anything asks for it.
+    let added = unsafe {
+        let shared: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let delegate: *mut AnyObject = msg_send![shared, delegate];
+        let of = (*delegate).class() as *const _ as *mut _;
+        let answer = std::mem::transmute::<extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> usize, Imp>(may_end);
+        let added = class_addMethod(of, sel!(applicationShouldTerminate:), answer, c"Q@:@".as_ptr()).as_bool();
+        // (AppKit looks for what a delegate answers as it is set.)
+        let () = msg_send![shared, setDelegate: delegate];
+        added
+    };
+    // (Not added where tao comes to answer by itself: look at what it does then.)
+    debug_assert!(added, "the app's delegate already answers applicationShouldTerminate:");
 }
 
 fn main() {
-    let builder = tauri::Builder::default();
-    #[cfg(target_os = "macos")]
-    let builder = builder.menu(menu).on_menu_event(|app, event| {
-        if event.id() == "quit" {
-            app.webview_windows().values().for_each(|window| drop(window.close()));
-        }
-    });
-    builder
+    tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![read_file, write_text, import_file, translate_shader, export_zur, system_fonts, read_font])
+        .setup(|_app| {
+            #[cfg(target_os = "macos")]
+            ask_before_ending(_app.handle());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![read_file, write_text, import_file, translate_shader, export_zur, system_fonts, read_font, set_unsaved])
         .run(tauri::generate_context!())
         .expect("error while running the Zuri editor");
 }

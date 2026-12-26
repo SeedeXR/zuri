@@ -17,6 +17,10 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 zuri-import = { path = "../../../crates/zuri-import" }
 
+# (tao's own: its app delegate is taught to answer for the unsaved work.)
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
 [profile.release]
 opt-level = "s"
 lto = true

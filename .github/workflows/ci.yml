@@ -72,9 +72,18 @@ jobs:
 
       - name: Linux packages for the editor shell
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev xvfb openbox wmctrl
       - name: editor shell (Tauri) builds, links and its tests pass
         run: cargo build --locked --manifest-path apps/editor/src-tauri/Cargo.toml && cargo test --manifest-path apps/editor/src-tauri/Cargo.toml
+      # (The page it loads is the one verify.sh built. Linux: a display and a window manager.)
+      - name: the desktop app asks before it closes with unsaved work
+        timeout-minutes: 5
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a bash -c 'openbox & sleep 1; node apps/editor/test/desktop.mjs'
+          else
+            node apps/editor/test/desktop.mjs
+          fi
 
       - name: the other Apple target, for the universal library
         if: runner.os == 'macOS'

@@ -238,9 +238,12 @@ export const store = {
 /** Whether something would be lost with the document: an edit not saved, or JSON typed and not applied. */
 export const unsaved = (s: State): boolean => s.doc !== s.saved || s.sourceDraft !== null;
 
+/** Whether a field has the focus. */
+export const typing = (): boolean => !!document.activeElement?.matches('input, textarea');
+
 /** Commit what is being typed in a field: fields commit as they lose the focus. */
 export function commitField(): void {
-  if (document.activeElement?.matches('input, textarea')) (document.activeElement as HTMLElement).blur();
+  if (typing()) (document.activeElement as HTMLElement).blur();
 }
 
 /** Subscribe a component to a slice of the state. The selector must return a stable value. */

@@ -198,6 +198,7 @@ otherwise.
 - State machine tab: graph with transition labels; add a state; connect two states by dragging; edit blend / condition input / op; add a view-model property and a listener; preview on the stage with hover, press and click reaching the machine, live property values updating and the emitted event listed.
 - Source tab: compiler error with its line marked, Apply disabled while invalid, pasted document applied, undo restores the previous document.
 - Files (browser): open an example, Save (the download passes `zuri validate`), Export `.zur` (the download passes `zuri validate`), leaving with unsaved changes asks first.
+- Desktop app, closing with unsaved work (2026-12-26, `test/desktop.mjs`, on macOS, Windows and Linux): the window's close asks first; on macOS so do Quit, the Dock's Quit and logging out.
 - Assets (browser): import a TTF font and a PNG image; both draw on the stage.
 - Font picker (browser, 2026-11-15): opens from the Assets tab with the 66 open fonts and the caret in the search box; search and the kind filter narrow the list; choosing a font (Playfair Display, JetBrains Mono Italic, Lobster, Ubuntu) downloaded, checked and showed it in its own letters with its licence; a tool shortcut pressed meanwhile did not reach the document behind; "Add to document" embedded the font, closed the picker, gave the focus back to the Font button and left no preview font on the page; the Text tool then set text in it on the stage. No console errors or warnings.
 - Installed fonts (macOS, 2026-11-15, by the shell's test, not in the window): 652 fonts listed by family and style, and each of the first 40 read back as one font, collections included.
@@ -224,4 +225,3 @@ otherwise.
 - Showing several artboards on the stage at once: only the active one is drawn.
 - Highlighting the current state while previewing (the runtime does not expose it).
 - Timeline zoom (the duration always fits the panel width).
-- An unsaved-changes prompt when closing the desktop window.
