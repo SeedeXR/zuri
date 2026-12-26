@@ -4,11 +4,14 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.ByteArrayOutputStream;
@@ -89,5 +92,49 @@ public class ZuriTest {
         });
         assertEquals(List.of("clicked"), heard);
         assertEquals(1f, clicks[0], 0f);
+    }
+
+    /** A drag 100 pixels up over the scene, at the top of a list: how far the list went. */
+    static int dragInAList(ZuriInstance scene, int width, int height) {
+        int[] went = new int[1];
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+            ZuriView view = new ZuriView(context);
+            view.setInstance(scene);
+            LinearLayout rows = new LinearLayout(context);
+            rows.setOrientation(LinearLayout.VERTICAL);
+            rows.addView(view, width, height);
+            rows.addView(new View(context), width, 2000);
+            ScrollView list = new ScrollView(context);
+            list.addView(rows);
+            list.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY));
+            list.layout(0, 0, width, 600);
+            scene.advance(0);
+            view.draw(new Canvas(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)));
+            long began = SystemClock.uptimeMillis();
+            // (Down at (160, 140), up 100 pixels in ten steps, and the finger lifts.)
+            for (int step = 0; step <= 11; step++) {
+                int action = step == 0 ? MotionEvent.ACTION_DOWN : step == 11 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE;
+                MotionEvent touch = MotionEvent.obtain(began, began + step * 16, action, 160, 140 - 10 * Math.min(step, 10), 0);
+                list.dispatchTouchEvent(touch);
+                touch.recycle();
+                scene.advance(0);
+            }
+            went[0] = list.getScrollY();
+        });
+        return went[0];
+    }
+
+    @Test
+    public void aDragInAListIsTheScenesWhereItScrolls() throws Exception {
+        // (Four times its 80 x 120: its Layout that scrolls is at (40, 40), 240 x 200.)
+        ZuriInstance scroll = instance("scroll");
+        assertEquals("the list stays", 0, dragInAList(scroll, 320, 480));
+        assertTrue("and the scene goes: " + scroll.number("scrolled"), scroll.number("scrolled") > 0);
+        // A scene that does not scroll leaves the drag to the list, and nothing in it is clicked.
+        ZuriInstance button = instance("button");
+        assertTrue("the list goes", dragInAList(button, 320, 160) > 0);
+        assertEquals(0f, button.number("clicks"), 0f);
+        assertTrue(button.pollEvents().isEmpty());
     }
 }

@@ -39,7 +39,8 @@ view.setListener(name -> Log.i("zuri", "event: " + name));
 
 `ZuriView` advances the instance every display frame, draws it at the view's pixels, and passes
 touches (and a mouse's hover) to its state machine. A touch that ends or is cancelled leaves the
-scene. Keep the instance (and its file) for as long as the view shows it, and close them after.
+scene. In a list that scrolls, a drag over a scene that scrolls itself (`canScroll()`) is the
+scene's; over any other it is the list's, and nothing in the scene is clicked. Keep the instance (and its file) for as long as the view shows it, and close them after.
 
 ## API overview
 
@@ -52,7 +53,8 @@ scene. Keep the instance (and its file) for as long as the view shows it, and cl
   `setColor` (an Android color int), `fire`, `number` (null where there is none), `string`.
   Each setter returns false where there is no such property of that type.
 - `pointer(kind, x, y)`, in pixels of the last render (y down); `setDragThreshold(pixels)`, how far
-  a press goes before it scrolls a Layout (the view sets it at each press); `pollEvents()`.
+  a press goes before it scrolls a Layout (the view sets it at each press); `canScroll()`, whether
+  a drag could scroll something of the scene; `pollEvents()`.
 - `render(byte[] rgba, width, height, fit)`: premultiplied RGBA, an ARGB_8888 Bitmap's bytes.
 
 An instance is not thread-safe: use it from one thread (the UI one, with a view).

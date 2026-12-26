@@ -83,6 +83,7 @@ public final class HostTest {
             check(Float.valueOf(past).equals(scroll.number("scrolled")), "a drag scrolls past its threshold: " + scroll.number("scrolled"));
             scroll.setDragThreshold(2);
         }
+        check(scroll.canScroll(), "a scene with a Layout that scrolls can");
         scroll.close();
 
         // A 2 x 2 image, red over blue, handed back decoded (straight): stretched over 64 x 64.

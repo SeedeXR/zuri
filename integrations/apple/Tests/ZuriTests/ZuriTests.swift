@@ -83,6 +83,8 @@ final class ZuriTests: XCTestCase {
     /// A press that goes 6 pixels up a list: a tap within the 8 it has, a scroll by the 4 past 2.
     func testADragScrollsPastItsThreshold() throws {
         let list = try instance("scroll")
+        XCTAssertTrue(list.canScroll)
+        XCTAssertFalse(try instance("button").canScroll)
         for past: Float in [0, 4] {
             list.advance(0)
             list.pointer(.down, x: 40, y: 40)

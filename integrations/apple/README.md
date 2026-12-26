@@ -44,7 +44,9 @@ struct ButtonView: View {
 
 `ZuriView` advances the instance every display frame, draws it at the screen's pixels where
 something changed (so leave `advance` to the view: it says so once), and passes touches (and on macOS the mouse, hover included) to its state machine. A touch that
-ends, or that the system takes away (a scroll view around it), leaves the scene. Events fired
+ends, or that the system takes away (a scroll view around it), leaves the scene. In a list that
+scrolls, a drag over a scene that scrolls itself (`canScroll`) is the scene's; over any other it
+is the list's, and nothing in the scene is clicked. Events fired
 while it plays reach `onEvent` after the frame is drawn.
 
 ## API overview
@@ -58,7 +60,8 @@ while it plays reach `onEvent` after the frame is drawn.
   `set(_:string:)`, `set(_:color:)` (0xAARRGGBB), `fire(_:)`, `number(_:)`, `string(_:)`. Each
   setter returns false where there is no such property of that type.
 - `pointer(_:x:y:)`, in pixels of the last render (y down); `setDragThreshold(_:)`, how far a
-  press goes before it scrolls a Layout (the view sets it at each press); `pollEvents()`.
+  press goes before it scrolls a Layout (the view sets it at each press); `canScroll`, whether a
+  drag could scroll something of the scene; `pollEvents()`.
 - `render(width:height:fit:alignment:)` returns the picture as a `CGImage` (premultiplied sRGB).
 
 An instance is not thread-safe: use it from one thread (the main one, with a view).

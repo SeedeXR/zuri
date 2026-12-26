@@ -141,6 +141,11 @@ public class ZuriView extends View implements Choreographer.FrameCallback {
             // (As far as Android lets a touch wander before it scrolls, at this screen's density.)
             instance.setDragThreshold(ViewConfiguration.get(getContext()).getScaledTouchSlop());
             instance.pointer(ZuriInstance.POINTER_DOWN, event.getX(), event.getY());
+            // (A list around it takes a drag before the view hears of it: said at the press, or
+            // it is too late. Of a scene that does not scroll the drag is the list's.)
+            if (instance.canScroll() && getParent() != null) {
+                getParent().requestDisallowInterceptTouchEvent(true);
+            }
         } else if (action == MotionEvent.ACTION_CANCEL) {
             leave();
         } else {

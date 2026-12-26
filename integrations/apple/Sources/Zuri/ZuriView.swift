@@ -9,8 +9,10 @@ public struct ZuriView: View {
     let onEvent: (String) -> Void
     @Environment(\.displayScale) private var scale
     @State private var frame = Frame()
-    /// (Reset by SwiftUI when the drag ends or is taken away: a scroll view, an edge gesture.)
+    #if !os(iOS)
+    /// (Reset by SwiftUI when the drag ends or is taken away.)
     @GestureState private var pressing = false
+    #endif
 
     public init(_ instance: ZuriInstance, fit: ZuriFit = .contain, alignment: ZuriAlignment = .center, onEvent: @escaping (String) -> Void = { _ in }) {
         self.instance = instance
@@ -34,30 +36,10 @@ public struct ZuriView: View {
                 }
             }
         }
-        .gesture(DragGesture(minimumDistance: 0)
-            .updating($pressing) { touch, pressing, _ in
-                if !pressing {
-                    pressing = true
-                    frame.pressed = true
-                    // (A finger wanders more than a mouse, before it scrolls.)
-                    #if os(macOS)
-                    instance.setDragThreshold(4 * scale)
-                    #else
-                    instance.setDragThreshold(10 * scale)
-                    #endif
-                    pointer(.down, at: touch.location)
-                } else {
-                    pointer(.move, at: touch.location)
-                }
-            }
-            .onEnded { touch in
-                frame.pressed = false
-                pointer(.up, at: touch.location)
-                #if os(iOS)
-                // (A finger does not hover: gone when it lifts, the scene's hovers left.)
-                pointer(.exit, at: touch.location)
-                #endif
-            })
+        #if os(iOS)
+        .overlay(Touches(scrolls: { instance.canScroll }, touch: touch))
+        #else
+        .gesture(drag)
         // A press taken away ends nowhere (no onEnded): it leaves, as the runtime needs for every
         // down. (Told after: onEnded, where the drag did end, may come just after the reset.)
         .onChange(of: pressing) { now in
@@ -65,6 +47,7 @@ public struct ZuriView: View {
                 DispatchQueue.main.async { leave() }
             }
         }
+        #endif
         .onDisappear { leave() }
         #if os(macOS)
         .onContinuousHover { phase in
@@ -75,6 +58,44 @@ public struct ZuriView: View {
         }
         #endif
     }
+
+    #if os(iOS)
+    /// A finger on the view: the scene's pointer.
+    private func touch(_ phase: UITouch.Phase, at point: CGPoint) {
+        switch phase {
+        case .began:
+            frame.pressed = true
+            // (A finger wanders more than a mouse, before it scrolls.)
+            instance.setDragThreshold(10 * scale)
+            pointer(.down, at: point)
+        case .moved: pointer(.move, at: point)
+        case .ended:
+            pointer(.up, at: point)
+            // (A finger does not hover: gone when it lifts, the scene's hovers left.)
+            leave()
+        default: leave()
+        }
+    }
+    #else
+    /// A press, from its start: the scene's pointer.
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($pressing) { touch, pressing, _ in
+                if !pressing {
+                    pressing = true
+                    frame.pressed = true
+                    instance.setDragThreshold(4 * scale)
+                    pointer(.down, at: touch.location)
+                } else {
+                    pointer(.move, at: touch.location)
+                }
+            }
+            .onEnded { touch in
+                frame.pressed = false
+                pointer(.up, at: touch.location)
+            }
+    }
+    #endif
 
     /// A press still open leaves.
     private func leave() {
@@ -116,3 +137,36 @@ public struct ZuriView: View {
         }
     }
 }
+
+#if os(iOS)
+/// The touches on a view, by UIKit: a list around it takes a drag away (the touch is cancelled), but
+/// where the scene scrolls itself. (A SwiftUI gesture from a press's start keeps every drag from the list.)
+private struct Touches: UIViewRepresentable {
+    let scrolls: () -> Bool
+    let touch: (UITouch.Phase, CGPoint) -> Void
+
+    func makeUIView(context: Context) -> Pad { Pad() }
+
+    func updateUIView(_ pad: Pad, context: Context) {
+        (pad.scrolls, pad.touch) = (scrolls, touch)
+    }
+
+    final class Pad: UIView {
+        var scrolls: () -> Bool = { false }
+        var touch: (UITouch.Phase, CGPoint) -> Void = { _, _ in }
+
+        /// (UIKit asks this of a view for its parents' gestures too.)
+        override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            !(gesture.view is UIScrollView && scrolls())
+        }
+
+        private func tell(_ touches: Set<UITouch>) {
+            if let one = touches.first { touch(one.phase, one.location(in: self)) }
+        }
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { tell(touches) }
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { tell(touches) }
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { tell(touches) }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { tell(touches) }
+    }
+}
+#endif

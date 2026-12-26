@@ -102,6 +102,11 @@ public final class ZuriInstance implements AutoCloseable {
         Native.setDragThreshold(handle, pixels);
     }
 
+    /** Whether a drag could ever scroll something of the scene: where not, let what is around it scroll. */
+    public boolean canScroll() {
+        return Native.canScroll(handle);
+    }
+
     /** The events fired since the last poll, by name. */
     public List<String> pollEvents() {
         return ZuriFile.names(Native.pollEvents(handle), i -> Native.eventName(handle, i));

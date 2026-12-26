@@ -159,6 +159,9 @@ public final class ZuriInstance {
         zuri_instance_set_drag_threshold(handle, Float(pixels))
     }
 
+    /// Whether a drag could ever scroll something of the scene: where not, let what is around it scroll.
+    public var canScroll: Bool { zuri_instance_can_scroll(handle) }
+
     /// The events fired since the last poll, by name.
     public func pollEvents() -> [String] {
         (0..<zuri_instance_poll_events(handle)).map { index in text { zuri_instance_event_name(handle, index, $0, $1) } }
