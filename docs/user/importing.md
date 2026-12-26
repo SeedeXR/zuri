@@ -939,7 +939,7 @@ What is not imported: the command says which of these a file has ("not imported:
   range alone, unless it says otherwise), varying the font, following a path; a blend mode; a text in a font that is not in the file
   (hosted elsewhere), which is a group of what it holds; how wide the lines of a Text
   are, where that places it, is worked out by shaping each run as Rive's HarfBuzz does
-  (rustybuzz: kerning, ligatures, marks, any script; since 2026-12-07), without the breaking
+  (harfrust: kerning, ligatures, marks, any script; since 2026-12-07), without the breaking
   of lines: in several fonts, at another weight or axes than its font's own, with letters
   the font has not, broken into lines (or, down, with runs of other sizes on one line), a
   Text placed by a point that depends on that is

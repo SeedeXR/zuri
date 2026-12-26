@@ -14,9 +14,9 @@ naga = { version = "30", default-features = false, features = ["wgsl-in", "glsl-
 gltf = { version = "1.4", default-features = false, features = ["utils", "names", "extras"] }
 ufbx = "0.11"
 usvg = { version = "0.50", default-features = false }
-ttf-parser = { workspace = true }
+read-fonts = { workspace = true }
 # A Text's lines measured as Rive's HarfBuzz sets them (the width of one placed by a point).
-rustybuzz = { workspace = true }
+harfrust = { workspace = true }
 unicode-script = { workspace = true }
 # Unpacks the files of a `.lottie` (already here: usvg and gltf bring it).
 miniz_oxide = "0.8"

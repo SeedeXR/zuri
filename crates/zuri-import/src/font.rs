@@ -17,7 +17,10 @@
 // with no `HVAR` table its advance then stays at the default weight's, so run-time text
 // with characters that were not kept (they draw nothing) can be spaced slightly off.
 
-use ttf_parser::{Face, Tag};
+use read_fonts::collections::IntSet;
+use read_fonts::tables::{glyf::Glyph, gsub::Gsub, name::Name};
+use read_fonts::{FontData, FontRead, FontRef, ReadError, TableProvider};
+use zuri_core::font::{Font, GlyphId, Tag};
 
 /// What the runtime reads, plus `name` (it carries the font's copyright and license).
 const TABLES: [&[u8; 4]; 17] =
@@ -35,72 +38,23 @@ pub(crate) fn shaped(c: char) -> bool {
         | 0x16AD0..=0x16F9F | 0x1E800..=0x1EFFF | 0xE0100..=0xE01EF)
 }
 
-/// The lookups of GSUB a shaper may use with the features it turns on by itself: theirs, and
-/// those their contexts call. (Not those of ss01, tnum, sups, ...)
-fn used(face: &Face) -> Vec<bool> {
-    use ttf_parser::gsub::SubstitutionSubtable as Sub;
-    use ttf_parser::opentype_layout::{ChainedContextLookup as Chained, ContextLookup as Context};
+/// Adds to `kept` what GSUB makes of its glyphs with the features a shaper turns on by itself (not
+/// those of ss01, tnum, sups, ...), in any context: more than a shaper reaches, never less. And
+/// whether it makes anything of them.
+fn close_over(gsub: &Gsub, kept: &mut IntSet<GlyphId>, count: u32) -> Result<bool, ReadError> {
     const ON: [&[u8; 4]; 16] =
         [b"rvrn", b"ccmp", b"locl", b"rlig", b"liga", b"clig", b"calt", b"rclt", b"frac", b"numr", b"dnom", b"rand", b"ltra", b"ltrm", b"rtla", b"rtlm"];
-    let Some(gsub) = face.tables().gsub else { return Vec::new() };
-    let mut used = vec![false; gsub.lookups.len() as usize];
-    // (By index: ttf-parser's iterators of offsets stop at the first that is missing.)
-    let features = (0..gsub.features.len()).filter_map(|i| gsub.features.get(i));
-    let mut todo: Vec<u16> =
-        features.filter(|feature| ON.iter().any(|tag| feature.tag == Tag::from_bytes(tag))).flat_map(|feature| feature.lookup_indices).collect();
-    while let Some(i) = todo.pop() {
-        let (Some(false), Some(lookup)) = (used.get(i as usize).copied(), gsub.lookups.get(i)) else { continue };
-        used[i as usize] = true;
-        for sub in (0..lookup.subtables.len()).filter_map(|n| lookup.subtables.get::<Sub>(n)) {
-            let mut calls = Vec::new();
-            match sub {
-                Sub::Context(Context::Format1 { sets, .. } | Context::Format2 { sets, .. }) => {
-                    for set in (0..sets.len()).filter_map(|n| sets.get(n)) {
-                        calls.extend((0..set.len()).filter_map(|n| set.get(n)).flat_map(|rule| rule.lookups));
-                    }
-                }
-                Sub::ChainContext(Chained::Format1 { sets, .. } | Chained::Format2 { sets, .. }) => {
-                    for set in (0..sets.len()).filter_map(|n| sets.get(n)) {
-                        calls.extend((0..set.len()).filter_map(|n| set.get(n)).flat_map(|rule| rule.lookups));
-                    }
-                }
-                Sub::Context(Context::Format3 { lookups, .. }) | Sub::ChainContext(Chained::Format3 { lookups, .. }) => calls.extend(lookups),
-                _ => {}
-            }
-            todo.extend(calls.iter().map(|call| call.lookup_list_index));
-        }
-    }
-    used
-}
-
-/// The glyphs the `used` substitutions make of glyph `g`, in any context (a ligature only of
-/// glyphs all `kept`): more than a shaper reaches, never less.
-fn substitutes(face: &Face, used: &[bool], g: ttf_parser::GlyphId, kept: &dyn Fn(ttf_parser::GlyphId) -> bool) -> Vec<usize> {
-    use ttf_parser::gsub::{SingleSubstitution as One, SubstitutionSubtable as Sub};
-    let mut out = Vec::new();
-    let Some(gsub) = face.tables().gsub else { return Vec::new() };
-    for lookup in (0..gsub.lookups.len()).filter(|i| used.get(*i as usize) == Some(&true)).filter_map(|i| gsub.lookups.get(i)) {
-        for sub in (0..lookup.subtables.len()).filter_map(|n| lookup.subtables.get::<Sub>(n)) {
-            match sub {
-                Sub::Single(One::Format1 { coverage, delta }) if coverage.get(g).is_some() => out.push(g.0.wrapping_add(delta as u16)),
-                Sub::Single(One::Format2 { coverage, substitutes }) => out.extend(coverage.get(g).and_then(|i| substitutes.get(i)).map(|s| s.0)),
-                Sub::Multiple(m) => out.extend(m.coverage.get(g).and_then(|i| m.sequences.get(i)).into_iter().flat_map(|s| s.substitutes).map(|s| s.0)),
-                Sub::Alternate(a) => out.extend(a.coverage.get(g).and_then(|i| a.alternate_sets.get(i)).into_iter().flat_map(|s| s.alternates).map(|s| s.0)),
-                Sub::Ligature(l) => out.extend(
-                    l.coverage
-                        .get(g)
-                        .and_then(|i| l.ligature_sets.get(i))
-                        .into_iter()
-                        .flatten()
-                        .filter(|lig| lig.components.into_iter().all(kept))
-                        .map(|lig| lig.glyph.0),
-                ),
-                Sub::ReverseChainSingle(r) => out.extend(r.coverage.get(g).and_then(|i| r.substitutes.get(i)).map(|s| s.0)),
-                _ => {}
-            }
-        }
-    }
-    out.into_iter().map(usize::from).collect()
+    let features = gsub.feature_list()?;
+    let on = features.feature_records().iter().enumerate().filter(|(_, feature)| ON.iter().any(|tag| feature.feature_tag() == Tag::new(tag)));
+    let mut lookups = gsub.collect_lookups(&on.map(|(i, _)| i as u16).collect())?;
+    // (Those their contexts call too, as if called anywhere: a text bound later may hold a mark that
+    // was not kept, after an i that was.)
+    let mut all = IntSet::empty();
+    all.insert_range(GlyphId::NOTDEF..=GlyphId::new(count.saturating_sub(1)));
+    gsub.closure_lookups(&all, &mut lookups)?;
+    gsub.closure_glyphs_with_num_glyphs(&lookups, kept, count)?;
+    gsub.closure_lookups(kept, &mut lookups)?;
+    Ok(!lookups.is_empty())
 }
 
 fn be16(d: &[u8], at: usize) -> Option<usize> {
@@ -116,72 +70,39 @@ pub fn subset(font: &[u8], chars: &str) -> Option<Vec<u8>> {
     // (What a shaper makes of such text, GDEF and the forms GSUB reaches, is more than its glyphs.)
     // ponytail: by Unicode blocks; keep the GSUB closure of the kept glyphs instead when a whole
     // Arabic or Indic font is too much to carry.
-    let face = Face::parse(font, 0).ok()?;
-    if chars.chars().any(|c| shaped(c) && face.glyph_index(c).is_some()) {
+    let own = Font::new(font, [])?;
+    if chars.chars().any(|c| shaped(c) && own.glyph(c).is_some()) {
         return None;
     }
-    let table = |tag: &[u8; 4]| face.raw_face().table(Tag::from_bytes(tag));
+    let table = |tag: &[u8; 4]| own.tables.table_data(Tag::new(tag)).map(|data| data.as_bytes());
     let (glyf, loca) = (table(b"glyf")?, table(b"loca")?);
-    let count = face.number_of_glyphs() as usize;
-    let long = face.tables().head.index_to_location_format == ttf_parser::head::IndexToLocationFormat::Long;
+    let count = own.tables.maxp().ok()?.num_glyphs() as usize;
+    let long = own.tables.head().ok()?.index_to_loc_format() == 1;
     // Where glyph `g`'s outline is in `glyf`.
     let outline = |g: usize| {
         let at = |i: usize| if long { be32(loca, i * 4) } else { be16(loca, i * 2).map(|v| v * 2) };
         glyf.get(at(g)?..at(g + 1)?)
     };
 
-    // The glyphs to keep: .notdef, one per character, the parts composite glyphs are made of,
-    // and the ligatures of what is kept (as the runtime joins them: `text::ligatures`).
-    let mut keep = vec![false; count];
+    // The glyphs to keep: .notdef, one per character, what a shaper (or the runtime's own
+    // ligatures: `Font::ligatures`) makes of them, and the parts composite glyphs are made of.
     // (And a bracket's mirror: set right to left, a shaped runtime draws that.)
     // ponytail: the common pairs; all of Unicode's (unicode-bidi-mirroring) if another is missed.
     const MIRRORED: [(char, char); 6] = [('(', ')'), ('[', ']'), ('{', '}'), ('<', '>'), ('\u{ab}', '\u{bb}'), ('\u{2039}', '\u{203a}')];
     let mirrors = chars.chars().filter_map(|c| MIRRORED.iter().find_map(|&(a, b)| [(a, b), (b, a)].into_iter().find(|pair| pair.0 == c)).map(|pair| pair.1));
-    let mut todo: Vec<usize> = std::iter::once(0).chain(chars.chars().chain(mirrors).filter_map(|c| face.glyph_index(c)).map(|g| g.0 as usize)).collect();
-    let ligatures = zuri_core::text::ligatures(&face);
-    let used = used(&face);
-    let mut joined = false;
-    loop {
-        while let Some(g) = todo.pop() {
-            if g >= count || std::mem::replace(&mut keep[g], true) {
-                continue;
-            }
-            let data = outline(g)?;
-            if data.len() >= 10 && (be16(data, 0)? as i16) < 0 {
-                let mut at = 10;
-                loop {
-                    let flags = be16(data, at)?;
-                    todo.push(be16(data, at + 2)?);
-                    // Skip the component's arguments (words or bytes) and its scale, if any.
-                    at += 4 + if flags & 1 != 0 { 4 } else { 2 };
-                    at += [(0x08, 2), (0x40, 4), (0x80, 8)].iter().find(|(bit, _)| flags & bit != 0).map_or(0, |(_, size)| *size);
-                    if flags & 0x20 == 0 {
-                        break;
-                    }
-                }
-            }
+    let mut kept: IntSet<GlyphId> = chars.chars().chain(mirrors).filter_map(|c| own.glyph(c)).chain([GlyphId::NOTDEF]).collect();
+    // (GSUB is kept if it makes anything of them, a ligature or other. One that is broken: the font
+    // stays whole.)
+    let joined = own.tables.gsub().ok().map_or(Ok(false), |gsub| close_over(&gsub, &mut kept, count as u32)).ok()?;
+    let mut keep = vec![false; count];
+    let mut todo: Vec<usize> = kept.iter().map(|g| g.to_u32() as usize).collect();
+    while let Some(g) = todo.pop() {
+        if g >= count || std::mem::replace(&mut keep[g], true) {
+            continue;
         }
-        // (A ligature of kept glyphs, not yet kept: once there are none, it is done.)
-        let kept = |g: ttf_parser::GlyphId| keep.get(g.0 as usize) == Some(&true);
-        // (Any ligature of kept glyphs keeps GSUB, also one whose own glyph is kept some other way.)
-        let made: Vec<usize> = ligatures
-            .iter()
-            .flatten()
-            .flat_map(|sub| {
-                (0..count as u16).filter(|g| keep[*g as usize]).filter_map(move |g| sub.ligature_sets.get(sub.coverage.get(ttf_parser::GlyphId(g))?))
-            })
-            .flat_map(|set| set.into_iter())
-            .filter(|lig| lig.components.into_iter().all(kept))
-            .map(|lig| lig.glyph.0 as usize)
-            .collect();
-        // (What a shaped runtime may make of the kept glyphs, those too; and GSUB is kept if it
-        // makes anything of them, a ligature or other.)
-        let more: Vec<usize> = (0..count as u16).filter(|g| keep[*g as usize]).flat_map(|g| substitutes(&face, &used, ttf_parser::GlyphId(g), &kept)).collect();
-        joined |= !made.is_empty() || !more.is_empty();
-        // (Not one past the last glyph, which a broken font may name: it is never kept.)
-        todo = made.into_iter().chain(more).filter(|g| keep.get(*g) == Some(&false)).collect();
-        if todo.is_empty() {
-            break;
+        // (An empty one has no parts.)
+        if let Ok(Glyph::Composite(whole)) = Glyph::read(FontData::new(outline(g)?)) {
+            todo.extend(whole.component_glyphs_and_flags().map(|(part, _)| part.to_u32() as usize));
         }
     }
 
@@ -201,7 +122,7 @@ pub fn subset(font: &[u8], chars: &str) -> Option<Vec<u8>> {
         None => None,
     };
 
-    let new_kern = kern_table(&face, &keep);
+    let new_kern = kern_table(&own, &keep);
     // The font's own kerning tables instead, when that is the smaller way to keep it (many
     // glyphs kept, kerned by class).
     let own = table(b"GPOS").filter(|gpos| new_kern.as_ref().is_some_and(|kern| kern.len() > gpos.len()));
@@ -226,17 +147,17 @@ pub fn subset(font: &[u8], chars: &str) -> Option<Vec<u8>> {
 }
 
 /// A `kern` table of the kerning between the kept glyphs, as the runtime reads it from
-/// the font (`zuri_core::text::kerning`). None when no two of them are kerned.
+/// the font (`Font::kerning`). None when no two of them are kerned.
 // ponytail: every pair of kept glyphs is asked for, which is slow for thousands of them
 // (a CJK font listed whole); walk the font's own pair tables if a build ever waits on it.
-fn kern_table(face: &Face, keep: &[bool]) -> Option<Vec<u8>> {
-    let kern = zuri_core::text::kerning(face);
+fn kern_table(font: &Font, keep: &[bool]) -> Option<Vec<u8>> {
+    let kern = font.kerning();
     let kept: Vec<u16> = (0..keep.len()).filter(|g| keep[*g]).map(|g| g as u16).collect();
     // In order of (left, right), which is the order the table is searched in.
     let mut pairs = Vec::new();
     for &left in &kept {
         for &right in &kept {
-            let by = kern(ttf_parser::GlyphId(left), ttf_parser::GlyphId(right));
+            let by = kern(GlyphId::from(left), GlyphId::from(right));
             if by != 0 {
                 pairs.push([left, right, by.clamp(i16::MIN.into(), i16::MAX.into()) as u16]);
             }
@@ -290,11 +211,12 @@ fn subset_gvar(gvar: &[u8], keep: &[bool]) -> Option<Vec<u8>> {
 /// when it has them, in English when it says so. None when it has no family name that
 /// can be read.
 pub fn names(name_table: &[u8]) -> Option<(String, String)> {
-    let names = ttf_parser::name::Table::parse(name_table)?.names;
+    let table = Name::read(FontData::new(name_table)).ok()?;
     let pick = |ids: [u16; 2]| {
         ids.iter().find_map(|id| {
-            let said: Vec<_> = names.into_iter().filter(|name| name.name_id == *id && name.is_unicode()).collect();
-            said.iter().find(|name| name.language_id == 0x409).or(said.first())?.to_string().filter(|text| !text.is_empty())
+            let said: Vec<_> = table.name_record().iter().filter(|name| name.name_id().to_u16() == *id && name.is_unicode()).collect();
+            let name = said.iter().find(|name| name.language_id() == 0x409).or(said.first())?;
+            Some(name.string(table.string_data()).ok()?.to_string()).filter(|text| !text.is_empty())
         })
     };
     Some((pick([16, 1])?, pick([17, 2]).unwrap_or_else(|| "Regular".into())))
@@ -303,20 +225,19 @@ pub fn names(name_table: &[u8]) -> Option<(String, String)> {
 /// Font number `index` of a file as a file of its own: a collection (.ttc) holds
 /// several, and the runtime reads the first. A file that is one font comes back as it is.
 pub fn single_face(font: &[u8], index: u32) -> Option<Vec<u8>> {
-    if ttf_parser::fonts_in_collection(font).is_none() {
+    if !font.starts_with(b"ttcf") {
         return (index == 0).then(|| font.to_vec());
     }
-    let face = ttf_parser::RawFace::parse(font, index).ok()?;
+    let face = FontRef::from_index(font, index).ok()?;
     // What kind of outlines it has is the first four bytes of the font inside the collection.
-    let start = be32(font, 12 + 4 * index as usize)?;
-    let kind = font.get(start..start + 4)?.try_into().ok()?;
+    let kind = face.table_directory().sfnt_version().to_be_bytes();
     // Its tables, which cannot hold more than the file does: a file that says otherwise
     // (tables on top of each other, thousands of them) is not copied out.
     let (mut tables, mut total) = (Vec::new(), 0);
-    for record in face.table_records {
-        let (at, tag) = (record.offset as usize, record.tag.to_bytes());
-        tables.push((tag, font.get(at..at.checked_add(record.length as usize)?)?));
-        total += record.length as usize;
+    for record in face.table_directory().table_records() {
+        let (at, tag) = (record.offset() as usize, record.tag().to_be_bytes());
+        tables.push((tag, font.get(at..at.checked_add(record.length() as usize)?)?));
+        total += record.length() as usize;
     }
     if tables.is_empty() || tables.len() > 256 || total > font.len() {
         return None;
@@ -363,10 +284,12 @@ fn assemble(kind: [u8; 4], tables: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    use super::{FontRead, GlyphId, TableProvider};
+
     #[test]
     fn a_font_of_a_collection_becomes_a_file_of_its_own() {
         let font = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/assets/Outfit.ttf")).unwrap();
-        let table = |font: &[u8], tag: &[u8; 4]| ttf_parser::RawFace::parse(font, 0).unwrap().table(ttf_parser::Tag::from_bytes(tag)).unwrap().to_vec();
+        let table = |font: &[u8], tag: &[u8; 4]| super::FontRef::new(font).unwrap().table_data(super::Tag::new(tag)).unwrap().as_bytes().to_vec();
         assert_eq!(super::names(&table(&font, b"name")), Some(("Outfit".into(), "Thin".into())));
         // One font is its own file already, and has no second font.
         assert_eq!((super::single_face(&font, 0).as_deref(), super::single_face(&font, 1)), (Some(&font[..]), None));
@@ -401,7 +324,7 @@ mod tests {
         // The same font: its names, and every glyph's outline data.
         assert_eq!(super::names(&table(&second, b"name")), Some(("Outfit".into(), "Thin".into())));
         assert_eq!((table(&second, b"glyf"), table(&second, b"GPOS")), (table(&font, b"glyf"), table(&font, b"GPOS")));
-        assert!(ttf_parser::Face::parse(&second, 0).unwrap().glyph_index('Z').is_some());
+        assert!(super::Font::new(&second, []).unwrap().glyph('Z').is_some());
     }
 
     #[test]
@@ -412,9 +335,8 @@ mod tests {
         let font = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/assets/Outfit.ttf")).unwrap();
         let has = |chars: &str| {
             let small = super::subset(&font, chars).unwrap();
-            let face = ttf_parser::Face::parse(&small, 0).unwrap();
-            let fi = face.glyph_bounding_box(ttf_parser::GlyphId(261)).is_some();
-            (fi, face.tables().gsub.is_some())
+            let small = super::Font::new(&small, []).unwrap();
+            (!small.outline(GlyphId::new(261)).is_empty(), small.tables.gsub().is_ok())
         };
         assert_eq!((has("fi"), has("xyz")), ((true, true), (false, false)));
         // Text a shaper composes or joins keeps the font whole (é from e and its mark; Arabic).
@@ -423,14 +345,14 @@ mod tests {
         assert!(super::subset(&font, "e\u{301}").is_none() && super::subset(&font, "ab\u{628}").is_some());
         // What GSUB makes of the kept glyphs is kept, and GSUB with it: Outfit's dotless i, an i
         // before a mark (ccmp, in context; glyph 157), for "fi" and for "xyzi"; of "xyz", not.
-        let dotless = ttf_parser::GlyphId(157);
-        let drawn = |chars: &str, g| ttf_parser::Face::parse(&super::subset(&font, chars).unwrap(), 0).unwrap().glyph_bounding_box(g).is_some();
+        let dotless = GlyphId::new(157);
+        let drawn = |chars: &str, g| !super::Font::new(&super::subset(&font, chars).unwrap(), []).unwrap().outline(g).is_empty();
         assert!(drawn("fi", dotless) && drawn("xyzi", dotless) && !drawn("xyz", dotless));
-        assert!(ttf_parser::Face::parse(&super::subset(&font, "xyzi").unwrap(), 0).unwrap().tables().gsub.is_some());
+        assert!(super::Font::new(&super::subset(&font, "xyzi").unwrap(), []).unwrap().tables.gsub().is_ok());
         // Not what only a feature the text does not turn on makes: e's ss01 form (glyph 235).
-        assert!(!drawn("fie", ttf_parser::GlyphId(235)));
+        assert!(!drawn("fie", GlyphId::new(235)));
         // A bracket keeps its mirror.
-        let close = ttf_parser::Face::parse(&font, 0).unwrap().glyph_index(')').unwrap();
+        let close = super::Font::new(&font, []).unwrap().glyph(')').unwrap();
         assert!(drawn("x(", close) && !drawn("x", close));
         // (Its glyph kept by its own character too, U+FB01, which Outfit may draw with it: GSUB still.)
         assert_eq!(has("fi\u{fb01}"), (true, true));
@@ -438,7 +360,7 @@ mod tests {
         // would draw nothing): the f is drawn.
         let small = super::subset(&font, "ff").unwrap();
         let drawn = |text: &str| {
-            let span = zuri_core::text::Span { font: &small, text, size: 20.0, weight: 400.0, axes: ["", ""], spacing: 0.0 };
+            let span = zuri_core::text::Span { font: small[..].into(), text, size: 20.0, weight: 400.0, axes: ["", ""], spacing: 0.0 };
             let frame = zuri_core::text::Frame { width: 0.0, height: 0.0, align: 0, vertical: 0, line_height: 0.0, paragraph: 0.0, overflow: 0, nowrap: true };
             zuri_core::text::layout(&[span], frame, &[], None).0.concat().len()
         };
@@ -450,13 +372,17 @@ mod tests {
         // 25 pairs, 10 to a subtable: the lengths and headers of all three have to be right.
         let pairs: Vec<[u16; 3]> = (0..25u16).map(|i| [3 + i / 5, 40 + i % 5, (-(i as i16) - 1) as u16]).collect();
         let bytes = super::kern_bytes(&pairs, 10);
-        let table = ttf_parser::kern::Table::parse(&bytes).unwrap();
-        assert_eq!(table.subtables.into_iter().count(), 3);
+        let table = read_fonts::tables::kern::Kern::read(super::FontData::new(&bytes)).unwrap();
+        assert_eq!(table.subtables().count(), 3);
         let read = |left: u16, right: u16| {
-            table.subtables.into_iter().filter_map(|sub| sub.glyphs_kerning(ttf_parser::GlyphId(left), ttf_parser::GlyphId(right))).sum::<i16>()
+            let of = |sub: read_fonts::tables::kern::Subtable| match sub.kind() {
+                Ok(read_fonts::tables::kern::SubtableKind::Format0(sub)) => sub.kerning(left.into(), right.into()),
+                _ => None,
+            };
+            table.subtables().filter_map(|sub| of(sub.unwrap())).sum::<i32>()
         };
         for [left, right, by] in &pairs {
-            assert_eq!(read(*left, *right), *by as i16);
+            assert_eq!(read(*left, *right), i32::from(*by as i16));
         }
         assert_eq!((read(3, 45), read(2, 40)), (0, 0));
     }

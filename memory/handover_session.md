@@ -5,6 +5,33 @@ verified and how, what is open. Timestamps are local time, `YYYY-MM-DD HH:MM:SS`
 
 ---
 
+## 2026-12-26 02:56:44 - Session 8: the four left open
+
+Asked for by the owner: close all items, none named as open afterwards.
+
+**Done:**
+1. **Editor, macOS**: the Dock's Quit and logging out ask about unsaved work (`main.rs: ask_before_ending` adds
+   `applicationShouldTerminate:` to tao's delegate; the page says when it has some: `set_unsaved`). The menu of our own is gone.
+2. **Editor, closing with unsaved work** is driven on macOS, Windows and Linux: `apps/editor/test/desktop.mjs`, a CI step.
+3. **Android and Swift** take a drag from a list around them where the scene scrolls (`canScroll`). On iOS the
+   touches are UIKit's (`ZuriView.swift: Touches`): a SwiftUI gesture from a press's start, whatever its priority, kept
+   every drag from the list. `integrations/apple/uitest`: real touches on a simulator, in `verify-apple.sh`.
+4. **`read-fonts` and `harfrust`** for `ttf-parser` and `rustybuzz`, no longer maintained (`font.rs`, new; `cff.rs` gone).
+   The shaped goldens moved under a pixel (a variable font's kerning follows its weight now), the others not at all.
+   Letters stand at their own side bearing, as CoreText has them. Web, brotli: default 222 to 233 KB, shaped 347
+   to 450, editor's 411 to 514, lite unchanged. A File keeps each font as the shaper prepared it (`file.rs: shapers`).
+   Apple's `trak` is taken out of a shaped font (`font.rs: untracked`): harfrust puts it on whatever it is asked.
+   Limits of our own: `PROGRAM`, `MOVES`, `REGIONS`, `MOST`; the shaper measures through `Font` (`FontFuncs`).
+
+**Reviews:** a code review (3 findings, all fonts made to do harm: the shaper measured glyphs outside the limits,
+`vsindex` was not counted, `join` kept every ligature's outline) and a ponytail review (9 cuts): all taken.
+Found while fixing: one region said 65,535 times over (`REGIONS`), and a glyph past the last as wide as the last.
+
+**Verified:** each limit undone fails a test (11 mutations). On this Mac's fonts: 262,339 glyphs old reader against new;
+4,200 texts shaped the same whether the shaper measures by itself or through `Font`; text in a subset as in its whole font.
+Over 3 million damaged fonts in both builds: no panic. The first iOS trial was green though its tests had failed (a pipe
+kept `xcodebuild`'s exit code): the second runs `verify-apple.sh` itself.
+
 ## 2026-12-25 23:19:43 - Session 7: what the audit had left open
 
 Asked for by the owner: finish the remaining items (`todo.md`, "From the audit of 2026-12-25").

@@ -45,10 +45,10 @@ fn refused(module: &str, line: u32) -> Error {
     Error(said)
 }
 
-#[cfg(feature = "text")]
-mod cff;
 pub mod edit;
 pub mod file;
+#[cfg(feature = "text")]
+pub mod font;
 pub mod format;
 pub mod geom;
 pub mod instance;

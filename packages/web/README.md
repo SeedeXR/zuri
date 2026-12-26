@@ -2,7 +2,7 @@
 
 Play [Zuri](https://github.com/SeedeXR/zuri) `.zur` files in the browser: interactive
 vector animation with state machines and data binding, an open alternative to Rive. The
-runtime is Rust compiled to WebAssembly (from 88 KB brotli); the package has no
+runtime is Rust compiled to WebAssembly (from 100 KB brotli); the package has no
 dependencies. React bindings are in
 [`@seedexr/zuri-react`](https://www.npmjs.com/package/@seedexr/zuri-react).
 
@@ -55,10 +55,10 @@ Full guide: [`docs/user/web.md`](https://github.com/SeedeXR/zuri/blob/main/docs/
 
 | File | Contains | Brotli |
 |---|---|---|
-| `zuri-lite.wasm` | everything except text | 88 KB |
-| `zuri.wasm` (default) | + text | 144 KB |
-| `zuri-editor.wasm` | `zuri-shaped.wasm`'s, + JSON compile / decompile / schema | 333 KB |
-| `zuri-shaped.wasm` | `zuri.wasm`'s, text shaped (Arabic, Hebrew, Indic scripts, right to left) | 271 KB |
+| `zuri-lite.wasm` | everything except text | 100 KB |
+| `zuri.wasm` (default) | + text | 233 KB |
+| `zuri-editor.wasm` | `zuri-shaped.wasm`'s, + JSON compile / decompile / schema | 514 KB |
+| `zuri-shaped.wasm` | `zuri.wasm`'s, text shaped (Arabic, Hebrew, Indic scripts, right to left) | 450 KB |
 
 ## Develop
 

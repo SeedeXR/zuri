@@ -22,9 +22,9 @@ masks = ["zuri-core/masks"]
 text = ["zuri-core/text"]
 # Authoring entry points (JSON <-> .zur, schema). The editor build enables this; players do not.
 json = ["zuri-core/json"]
-# Text shaped as HarfBuzz shapes it, right to left too (rustybuzz, unicode-bidi): the engines'
+# Text shaped as HarfBuzz shapes it, right to left too (harfrust, unicode-bidi): the engines'
 # libraries, the web's `zuri-shaped.wasm` and the editor's build; not the players' other web
-# builds (about 125 KB brotli).
+# builds (about 216 KB brotli).
 shaping = ["text", "zuri-core/shaping"]
 # FLAC sounds decoded for a host (zuri_file_sound_flac): the engines' libraries (Unity has no
 # decoder of FLAC); not the web's builds (a browser decodes it).

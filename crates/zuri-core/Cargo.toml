@@ -11,11 +11,11 @@ default = []
 # JSON source twin (.zuri.json <-> .zur). Authoring only; players do not need it.
 json = ["dep:serde_json", "dep:serde"]
 # Text nodes (glyph outlines from embedded TTF/OTF fonts).
-text = ["dep:ttf-parser"]
-# Text shaped as HarfBuzz shapes it (rustybuzz), right to left too (unicode-bidi): complex
-# scripts, marks, a font's features. About 125 KB more wasm (brotli, 2026-12-07), so a web build
+text = ["dep:read-fonts"]
+# Text shaped as HarfBuzz shapes it (harfrust), right to left too (unicode-bidi): complex
+# scripts, marks, a font's features. About 216 KB more wasm (brotli, 2026-12-26), so a web build
 # of its own (`zuri-shaped.wasm`); the engines' libraries have it.
-shaping = ["text", "dep:rustybuzz", "dep:unicode-bidi", "dep:unicode-script"]
+shaping = ["text", "dep:harfrust", "dep:unicode-bidi", "dep:unicode-script"]
 # A Model painted with its texture (`texture`) and posed by its skeleton (`take`, `takeTime`):
 # every build but the lite wasm, whose models show their colors, at rest.
 model3d = []
@@ -36,11 +36,11 @@ scripting-hosted = ["dep:ed25519-compact"]
 # (`unbounded_depth`: a source nests as deep as a file may; `json::shallow` bounds it.)
 serde_json = { version = "1", features = ["unbounded_depth"], optional = true }
 serde = { version = "1", optional = true }
-ttf-parser = { workspace = true, optional = true }
-rustybuzz = { workspace = true, optional = true }
+read-fonts = { workspace = true, optional = true }
+harfrust = { workspace = true, optional = true }
 # The order of text in both directions (Unicode's bidirectional algorithm), for `shaping`.
 unicode-bidi = { version = "0.3.18", default-features = false, features = ["hardcoded-data", "std"], optional = true }
-# Each character's script, for `shaping` (one script to a shaped run; rustybuzz's own).
+# Each character's script, for `shaping` (one script to a shaped run).
 unicode-script = { workspace = true, optional = true }
 # (`send`: an Instance with scripts can still go to another thread.)
 mlua = { version = "0.12", features = ["luau", "vendored", "send"], optional = true }

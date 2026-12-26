@@ -3683,7 +3683,7 @@ impl Instance {
     fn input_span<'a>(&'a self, n: u32, text: &'a str) -> crate::text::Span<'a> {
         let asset = self.u(n, p::ASSET);
         crate::text::Span {
-            font: self.file.objects.get(asset as usize).and_then(|o| o.bytes(p::BYTES)).unwrap_or(&[]),
+            font: self.file.font(asset),
             text,
             size: self.f(n, p::SIZE),
             weight: self.f(n, p::WEIGHT),
@@ -5204,7 +5204,7 @@ impl Instance {
             // A Run that names no font is set in its Text's.
             let asset = [*run, text].map(|n| self.u(n, p::ASSET)).into_iter().find(|a| *a != NONE).unwrap_or(NONE);
             crate::text::Span {
-                font: self.file.objects.get(asset as usize).and_then(|o| o.bytes(p::BYTES)).unwrap_or(&[]),
+                font: self.file.font(asset),
                 text: self.s(*run, p::TEXT),
                 size: self.f(*run, p::SIZE),
                 weight: self.f(*run, p::WEIGHT),

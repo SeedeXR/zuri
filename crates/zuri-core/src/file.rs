@@ -379,6 +379,9 @@ pub struct File {
     /// no scripts).
     #[cfg(any(scripts, feature = "json"))]
     pub scripts: std::collections::HashMap<u32, Vec<u8>>,
+    /// Each FontAsset as the shaper keeps it, by file index.
+    #[cfg(feature = "shaping")]
+    shapers: std::collections::HashMap<u32, harfrust::Font>,
     /// Which scripts a host lets run (`set_scripts`), and the keys it trusts to sign them.
     #[cfg(scripts)]
     trust: Mutex<(u32, Vec<[u8; 32]>)>,
@@ -464,7 +467,7 @@ impl File {
         File::from_objects(format::read(bytes)?)
     }
 
-    pub fn from_objects(objects: Vec<RawObject>) -> Result<Arc<File>> {
+    pub fn from_objects(#[cfg_attr(not(feature = "shaping"), allow(unused_mut))] mut objects: Vec<RawObject>) -> Result<Arc<File>> {
         let (children, root) = format::tree(&objects)?;
         let mut meshes = Ids::new();
         for (i, o) in objects.iter().enumerate() {
@@ -517,7 +520,22 @@ impl File {
                 };
             })
             .collect::<Result<_>>()?;
+        #[cfg(feature = "shaping")]
+        let shapers = (objects.iter_mut().enumerate().filter(|(_, o)| o.type_key == t::FONT_ASSET))
+            .filter_map(|(i, o)| {
+                let bytes = o.props.iter_mut().find(|prop| prop.0 == p::BYTES)?;
+                // (Its bytes in memory once, for both.)
+                if let format::Value::Bytes(font) = &mut bytes.1 {
+                    bytes.1 = format::Value::Shared(Arc::new(std::mem::take(font)));
+                }
+                let format::Value::Shared(font) = &bytes.1 else { return None };
+                let font: Arc<dyn AsRef<[u8]> + Send + Sync> = crate::font::untracked(font).map_or_else(|| Arc::clone(font), Arc::new);
+                Some((i as u32, harfrust::Font::new(font, 0)?))
+            })
+            .collect();
         Ok(Arc::new(File {
+            #[cfg(feature = "shaping")]
+            shapers,
             objects,
             artboards,
             images: Mutex::new(Ids::new()),
@@ -532,6 +550,16 @@ impl File {
             #[cfg(scripts)]
             script_limits: Arc::default(),
         }))
+    }
+
+    /// The font of FontAsset `asset`, to set text in; an empty one where it is none.
+    #[cfg(feature = "text")]
+    pub(crate) fn font(&self, asset: u32) -> crate::text::Source<'_> {
+        crate::text::Source {
+            bytes: self.objects.get(asset as usize).and_then(|o| o.bytes(p::BYTES)).unwrap_or(&[]),
+            #[cfg(feature = "shaping")]
+            shaper: self.shapers.get(&asset),
+        }
     }
 
     /// File indices of root objects of type `ty` (assets, artboards).

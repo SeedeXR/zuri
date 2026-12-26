@@ -13,13 +13,13 @@ repository = "https://github.com/SeedeXR/zuri"
 [workspace.dependencies]
 zuri-core = { path = "crates/zuri-core", version = "0.1.0" }
 zuri-import = { path = "crates/zuri-import", version = "0.1.0" }
-# One version for the runtime and the build tool: a subset font must parse the same in both.
-ttf-parser = { version = "0.25", default-features = false, features = ["std", "variable-fonts", "opentype-layout"] }
-# (The shaper on that ttf-parser: shaped text at run time, and the importer's measure of it.)
-rustybuzz = { version = "0.20.1", default-features = false, features = ["std"] }
+# Fonts read (their tables, outlines, axes): one version for the runtime, the shaper and the build tool.
+read-fonts = { version = "0.47", default-features = false, features = ["std"] }
+# (The shaper on it, a port of HarfBuzz: shaped text at run time, and the importer's measure of it.)
+harfrust = { version = "0.16", default-features = false, features = ["std"] }
 # FLAC, decoded for the engines' players that have no decoder of it (Unity): the `flac` feature of zuri-ffi.
 claxon = "0.4.3"
-# (rustybuzz's own: a character's script, for giving the shaper one at a time.)
+# (A character's script, for giving the shaper one at a time.)
 unicode-script = "0.5.9"
 
 [profile.release]

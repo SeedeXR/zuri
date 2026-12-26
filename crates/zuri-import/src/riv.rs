@@ -14,8 +14,9 @@ use crate::{lottie::num, svg::put};
 use serde_json::{json, Map, Value as J};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
-use ttf_parser::Face;
 // (A property's value, as it is written: a bool is kept as 0 or 1.)
+use read_fonts::TableProvider;
+use zuri_core::font::{Font, GlyphId, Tag};
 use zuri_core::geom::{pt, Mat};
 use zuri_core::instance::{cubic_ease, elastic_ease, elastic_key, MAX_NESTED};
 use zuri_core::{format::Value as Val, json::format_color, Error, Result};
@@ -326,6 +327,19 @@ struct Riv<'a> {
 /// How much further on a text modifier range's end is written: Rive's range holds a unit
 /// whose middle is at its end, and Zuri's does not.
 const NUDGE: f64 = 1e-5;
+
+/// How wide a shaper has a font's glyphs: as Zuri reads them, within its limits. (Their boxes, for a
+/// mark's place, change no width.)
+struct Wide<'a, 'b>(&'a Font<'b>);
+
+impl harfrust::FontFuncs for Wide<'_, '_> {
+    fn glyph_h_advance(&self, _: &harfrust::ShaperFont, glyph: GlyphId) -> i32 {
+        self.0.advance(glyph) as i32
+    }
+    fn glyph_extents(&self, _: &harfrust::ShaperFont, _: GlyphId) -> Option<harfrust::GlyphExtents> {
+        None
+    }
+}
 
 /// The tag of a font's weight axis, 'wght', as four letters in a number.
 const WGHT: u64 = 0x7767_6874;
@@ -2151,9 +2165,9 @@ impl<'a> Riv<'a> {
     }
 
     /// The font of the FontAsset at `asset`, from its bytes (which follow it).
-    fn face(&self, asset: usize) -> Option<Face<'a>> {
+    fn face(&self, asset: usize) -> Option<Font<'a>> {
         match self.objects.get(asset + 1)?.get("bytes") {
-            Some(Val::Bytes(bytes)) => Face::parse(bytes, 0).ok(),
+            Some(Val::Bytes(bytes)) => Font::new(bytes, []),
             _ => None,
         }
     }
@@ -2209,7 +2223,7 @@ impl<'a> Riv<'a> {
         }
         // (As far apart as the font says, unless the style says how far: Zuri's in sizes.)
         let face = self.face(asset);
-        let natural = face.as_ref().map_or(1.2, |face| f64::from(face.ascender() - face.descender()) / f64::from(face.units_per_em()));
+        let natural = face.as_ref().map_or(1.2, |face| f64::from(face.ascender - face.descender) / f64::from(face.units_per_em));
         let apart = objects[style].f("lineHeight", -1.0);
         o.insert("lineHeight".into(), num(if apart >= 0.0 && size > 0.0 { apart / size } else { natural }));
         put(&mut o, "letterSpacing", num(objects[style].f("letterSpacing", 0.0)), 0.0);
@@ -2301,8 +2315,8 @@ impl<'a> Riv<'a> {
         // lines that far apart unless a style says how far; Zuri by a number of sizes.
         // (A font's bytes follow it.)
         let face = self.face(fonts[&first].0);
-        let em = face.as_ref().map_or(1.0, |face| f64::from(face.units_per_em()));
-        let (ascent, descent) = face.as_ref().map_or((1.0, 0.2), |face| (f64::from(face.ascender()) / em, -f64::from(face.descender()) / em));
+        let em = face.as_ref().map_or(1.0, |face| f64::from(face.units_per_em));
+        let (ascent, descent) = face.as_ref().map_or((1.0, 0.2), |face| (f64::from(face.ascender) / em, -f64::from(face.descender) / em));
         if face.is_none() {
             self.leave("text in a font whose measures could not be read (its lines are 1.2 sizes apart)");
         }
@@ -2350,9 +2364,9 @@ impl<'a> Riv<'a> {
             self.axes(style, &mut ro, again);
             // (A font that varies by weight, where the style says none, is as heavy as the
             // font is unless told: Zuri's Run is 400 unless told.)
-            let heavy = self
-                .face(fonts[&style].0)
-                .and_then(|face| face.variation_axes().into_iter().find(|axis| u64::from(axis.tag.0) == WGHT).map(|axis| axis.def_value));
+            let heavy = self.face(fonts[&style].0).and_then(|face| {
+                Some(face.tables.fvar().ok()?.axes().ok()?.iter().find(|axis| axis.axis_tag() == Tag::new(b"wght"))?.default_value().to_f32())
+            });
             if !ro.contains_key("weight") {
                 put(&mut ro, "weight", num(f64::from(heavy.unwrap_or(400.0))), 400.0);
             }
@@ -2414,11 +2428,15 @@ impl<'a> Riv<'a> {
         // letters it has (a Text placed by its middle and set from its middle, or by its end and
         // from its end, is right whatever it comes to); any other is as near as that (a run in
         // another font by the first's advances).
-        let font = face.as_ref().map(|face| zuri_core::text::colorless(face.raw_face().data));
-        let shaper = font.as_ref().and_then(|font| rustybuzz::Face::from_slice(font, 0));
-        let glyph = |letter: char| face.as_ref().and_then(|face| face.glyph_index(letter));
+        let font = face.as_ref().and_then(|face| {
+            let bytes = face.tables.data().as_bytes();
+            harfrust::Font::new(zuri_core::font::untracked(bytes).unwrap_or_else(|| bytes.to_vec()), 0)
+        });
+        let wides = face.as_ref().map(Wide);
+        let shaper = font.as_ref().map(|font| harfrust::ShaperFont::new(font).with_font_funcs(wides.as_ref().map(|wide| wide as &dyn harfrust::FontFuncs)));
+        let glyph = |letter: char| face.as_ref().and_then(|face| face.glyph(letter));
         let advance = |letter: &(char, f64, f64, usize)| {
-            face.as_ref().and_then(|face| face.glyph_hor_advance(glyph(letter.0)?)).map_or(0.5, |wide| f64::from(wide) / em) * letter.1 + letter.2
+            face.as_ref().and_then(|face| Some(face.advance(glyph(letter.0)?))).map_or(0.5, |wide| f64::from(wide) / em) * letter.1 + letter.2
         };
         // (A script at a time, as HarfBuzz is given it and the runtime gives it (a space, a digit
         // or a mark is of the letters before it, or else after); the room after each character
@@ -2441,10 +2459,13 @@ impl<'a> Riv<'a> {
                 let mut wide = 0.0;
                 let mut from = 0;
                 for same in scripts.chunk_by(|a, b| a == b) {
-                    let mut buffer = rustybuzz::UnicodeBuffer::new();
+                    let mut buffer = harfrust::Buffer::new();
                     buffer.push_str(&run[from..from + same.len()].iter().map(|letter| letter.0).collect::<String>());
-                    let shaped = rustybuzz::shape(shaper, &[], buffer);
-                    let glyphs = shaped.glyph_infos().iter().zip(shaped.glyph_positions());
+                    buffer.guess_segment_properties();
+                    if harfrust::shape(shaper, &mut buffer, harfrust::ShapeOptions::new()).is_err() {
+                        return run.iter().map(advance).sum();
+                    }
+                    let glyphs = buffer.glyph_infos().iter().zip(buffer.glyph_positions());
                     let roomy: BTreeSet<u32> = glyphs.clone().filter(|(_, at)| at.x_advance != 0).map(|(info, _)| info.cluster).collect();
                     wide += glyphs.map(|(_, at)| f64::from(at.x_advance)).sum::<f64>() / em * run[0].1 + roomy.len() as f64 * run[0].2;
                     from += same.len();

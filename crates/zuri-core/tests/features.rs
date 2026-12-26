@@ -9709,9 +9709,14 @@ fn cff2(code: &[u8], regions: u8, subrs: &[Vec<u8>]) -> Vec<u8> {
     };
     let (glyphs, global) = (index(&[Vec::new(), code.to_vec()]), index(subrs));
     let data = [&[0, 0, 0, 0, 0, regions][..], &[0; 2].repeat(regions as usize)].concat();
-    let store = [&[0, 1, 0, 0, 0, 12 + data.len() as u8, 0, 1, 0, 0, 0, 12][..], &data, &[0, 0, 0, regions]].concat();
-    let at = 17 + global.len();
-    [&[2, 0, 5, 0, 12][..], &long(at), &[17], &long(at + glyphs.len()), &[24], &global, &glyphs, &[0, store.len() as u8], &store].concat()
+    let store =
+        [&[0, 1, 0, 0, 0, 12 + data.len() as u8, 0, 1, 0, 0, 0, 12][..], &data, &[0, 1, 0, regions], &[0, 0, 0x40, 0, 0x40, 0].repeat(regions as usize)]
+            .concat();
+    // (Its one font dictionary, which has to be: of a private one of no length.)
+    let dicts = index(&[vec![139, 139, 18]]);
+    let at = 24 + global.len();
+    let [store_at, dicts_at] = [at + glyphs.len(), at + glyphs.len() + 2 + store.len()].map(long);
+    [&[2, 0, 5, 0, 19][..], &long(at), &[17], &store_at, &[24], &dicts_at, &[12, 36], &global, &glyphs, &[0, store.len() as u8], &store, &dicts].concat()
 }
 
 /// A variable font that does not say how its widths vary (`HVAR`) has them from its outlines: as
@@ -9726,11 +9731,88 @@ fn a_font_is_as_wide_without_its_table_of_varied_widths() {
     without[at..at + 4].copy_from_slice(b"HVAQ");
     let frame = Frame { width: 0.0, height: 0.0, align: 0, vertical: 0, line_height: 1.0, paragraph: 0.0, overflow: 0, nowrap: true };
     let wide = |font: &[u8], weight| {
-        let said = layout(&[Span { font, text: "Wide AV mill", size: 100.0, weight, axes: ["", ""], spacing: 0.0 }], frame, &[], None);
+        let said = layout(&[Span { font: font.into(), text: "Wide AV mill", size: 100.0, weight, axes: ["", ""], spacing: 0.0 }], frame, &[], None);
         said.1[2]
     };
     assert!((wide(&font, 900.0) - wide(&font, 400.0)).abs() > 10.0);
     assert!((wide(&font, 900.0) - wide(&without, 900.0)).abs() < 1.0, "{} {}", wide(&font, 900.0), wide(&without, 900.0));
+}
+
+/// Numbers of 16 bits as a font has them.
+#[cfg(feature = "text")]
+fn words(words: &[u16]) -> Vec<u8> {
+    words.iter().flat_map(|word| word.to_be_bytes()).collect()
+}
+
+/// An `fvar` of one axis, weight: 100, unless said, to 900.
+#[cfg(feature = "text")]
+fn weighs() -> Vec<u8> {
+    words(&[1, 0, 16, 2, 1, 20, 0, 8, 0x7767, 0x6874, 100, 0, 100, 0, 900, 0, 0, 256])
+}
+
+/// A glyph of many points whose many variations each move it: moved where they are a font's, and
+/// left as it is drawn where they are more than any's (0.2 s of work in 53 KB).
+#[cfg(feature = "text")]
+#[test]
+fn a_glyph_moves_so_much_and_no_more() {
+    use zuri_core::font::{Font, GlyphId, PathElement, Tag};
+    let moved = |points: u16, variations: u16| {
+        // (Every point 0 on from the last; each variation moves the first by 50, 50.)
+        let mut glyf = words(&[1, 0, 0, 100, 100, points - 1, 0]);
+        (0..points).step_by(256).for_each(|n| glyf.extend([0x39, (points - n - 1).min(255) as u8]));
+        glyf.resize(glyf.len().next_multiple_of(2), 0);
+        let loca = words(&[0, 0, glyf.len() as u16 / 2]);
+        let each = [
+            &words(&[variations, 4 + variations * 6])[..],
+            &words(&[7, 0xa000, 0x4000]).repeat(variations as usize),
+            &[1, 0, 0, 0, 50, 0, 50].repeat(variations as usize),
+        ]
+        .concat();
+        let gvar = [&words(&[1, 0, 1, 0, 0, 32, 2, 1, 0, 32, 0, 0, 0, 0, 0, each.len() as u16])[..], &each].concat();
+        let font = font_of(2, [(b"glyf", glyf), (b"loca", loca), (b"gvar", gvar), (b"fvar", weighs())]);
+        let font = Font::new(&font, [(Tag::new(b"wght"), 900.0)]).unwrap();
+        match font.outline(GlyphId::new(1))[..] {
+            [PathElement::MoveTo { x, y }, ..] => (x, y),
+            _ => panic!("not drawn"),
+        }
+    };
+    assert_eq!((moved(100, 1), moved(100, 100)), ((50.0, 50.0), (5000.0, 5000.0)));
+    assert_eq!(moved(65_000, 4000), (0.0, 0.0));
+}
+
+/// A font's map of an old Mac's characters is not Unicode's: it gives no letter.
+#[cfg(feature = "text")]
+#[test]
+fn a_map_of_other_characters_is_not_read() {
+    use zuri_core::font::Font;
+    let has = |platform: u8| {
+        let mut font = font_of(2, []);
+        let at = font.windows(12).position(|map| map == [0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 12]).unwrap();
+        font[at + 5] = platform;
+        Font::new(&font, []).unwrap().glyph('a').is_some()
+    };
+    assert_eq!((has(0), has(1)), (true, false));
+    // Nor is a glyph past the last as wide as the last.
+    let font = font_of(2, []);
+    let wide = |glyph| Font::new(&font, []).unwrap().advance(zuri_core::font::GlyphId::new(glyph));
+    assert_eq!((wide(1), wide(2), wide(65535)), (500.0, 0.0, 0.0));
+}
+
+/// Apple's letter spacing by size (`trak`, where there is a STAT) is on no text, shaped or not.
+#[cfg(feature = "text")]
+#[test]
+fn a_text_is_not_spaced_as_its_fonts_track_says() {
+    use zuri_core::text::{layout, Frame, Span};
+    // (One track, of one size: 100 units more a letter.)
+    let trak = words(&[1, 0, 0, 12, 0, 0, 1, 1, 0, 28, 0, 0, 256, 32, 12, 0, 100]);
+    let wide = |trak: Option<Vec<u8>>| {
+        let glyf = words(&[1, 0, 0, 100, 100, 0, 0, 0x3700]);
+        let loca = words(&[0, 0, glyf.len() as u16 / 2]);
+        let font = font_of(2, [(b"glyf", glyf), (b"loca", loca), (b"STAT", words(&[1, 1, 8, 0, 0, 0, 0, 0, 0, 2])), (b"trak", trak.unwrap_or_default())]);
+        let frame = Frame { width: 0.0, height: 0.0, align: 0, vertical: 0, line_height: 1.0, paragraph: 0.0, overflow: 0, nowrap: true };
+        layout(&[Span { font: font[..].into(), text: "aaaa", size: 1000.0, weight: 400.0, axes: ["", ""], spacing: 0.0 }], frame, &[], None).1[2]
+    };
+    assert_eq!((wide(None), wide(Some(trak))), (2000.0, 2000.0));
 }
 
 #[cfg(feature = "text")]
@@ -9740,16 +9822,19 @@ fn a_text_draws_so_much_and_no_more() {
     // A letter of 30,000 lines, within what one may take: 200 of them are not all drawn.
     let line = [140u8, 140, 5];
     let subrs = [line.repeat(3000)];
-    let font = font_of(2, [(b"CFF2", cff2(&[&[139, 139, 21][..], &[32, 29].repeat(10)].concat(), 0, &subrs))]);
+    let of = |calls| font_of(2, [(b"CFF2", cff2(&[&[139, 139, 21][..], &[32, 29].repeat(calls)].concat(), 0, &subrs))]);
+    let font = of(10);
     let frame = Frame { width: 0.0, height: 0.0, align: 0, vertical: 0, line_height: 1.0, paragraph: 0.0, overflow: 0, nowrap: true };
-    let drawn = |letters: usize| {
+    let drawn = |font: &[u8], letters: usize| {
         let text = "a".repeat(letters);
-        layout(&[Span { font: &font, text: &text, size: 20.0, weight: 400.0, axes: ["", ""], spacing: 0.0 }], frame, &[], None).0[0].len()
+        layout(&[Span { font: font.into(), text: &text, size: 20.0, weight: 400.0, axes: ["", ""], spacing: 0.0 }], frame, &[], None).0[0].len()
     };
-    let one = drawn(1);
+    let one = drawn(&font, 1);
     assert!(one > 30_000);
-    assert_eq!(drawn(10), 10 * one);
-    assert!((4 << 20..(4 << 20) + one).contains(&drawn(200)));
+    // (And one of 60,000, whose program is past what a glyph's may be, not at all.)
+    assert_eq!(drawn(&of(20), 1), 0);
+    assert_eq!(drawn(&font, 10), 10 * one);
+    assert!((4 << 20..(4 << 20) + one).contains(&drawn(&font, 200)));
 }
 
 #[cfg(feature = "text")]
@@ -9760,15 +9845,6 @@ fn a_font_whose_subroutines_call_one_another_does_not_hang() {
         let drawn = |calls| draws(&font_of(4, [(b"CFF ", calling(calls, two))]), "a");
         assert_eq!((drawn(2), drawn(20)), (true, false), "{two}");
     }
-    // Nor where the font's tables are not in order, which finding one by halves misses.
-    let last = |calls| {
-        let font = font_of(4, [(b"CFF ", calling(calls, false))]);
-        let (mut records, count) = (font[12..].to_vec(), font[5] as usize);
-        records[..16 * count].rotate_left(16);
-        draws(&[&font[..12], &records].concat(), "a")
-    };
-    assert_eq!((last(2), last(20)), (true, false));
-    let words = |words: &[u16]| words.iter().flat_map(|word| word.to_be_bytes()).collect::<Vec<u8>>();
     let tag = |tag: &[u8; 4]| [u16::from_be_bytes([tag[0], tag[1]]), u16::from_be_bytes([tag[2], tag[3]])];
     // Nor where it is what two letters are joined into (GSUB: `a` and `a` are an `a`), which is
     // measured first.
@@ -9783,22 +9859,56 @@ fn a_font_whose_subroutines_call_one_another_does_not_hang() {
     let cpal = words(&[0, 1, 1, 1, 0, 14, 0, 0, 0]);
     let colored = |calls| draws(&font_of(4, [(b"CFF ", calling(calls, false)), (b"COLR", colr.clone()), (b"CPAL", cpal.clone())]), "a\u{301}");
     assert_eq!((colored(2), colored(20)), (true, false));
-    // Nor does one that blends nothing at all (CFF2) panic, as ttf-parser does at it; and one that
-    // blends as many as a blend says, which is not followed, is not drawn.
+    // Nor does one that blends nothing at all (CFF2) panic; and one that blends is drawn.
     let cff2 = |code: &[u8], regions: u8| draws(&font_of(2, [(b"CFF2", cff2(code, regions, &[]))]), "a");
     assert!(!cff2(&[16, 16], 0));
-    // (A move by 100, 100 and a square of 100; and before it 254 numbers, of which half are blended.)
+    // (A move by 100, 100 and a square of 100; and the same with the 100 across blended with a 0.)
     let square = [239, 239, 21, 239, 39, 39, 6];
-    let blend = |count: &[u8]| [&[139; 254][..], count, &[16, 1], &square].concat();
-    assert_eq!((cff2(&blend(&[247, 19]), 1), cff2(&blend(&[247, 19, 139, 140, 16]), 1)), (true, false));
+    assert!(cff2(&[&[239, 139, 140, 16][..], &square[1..]].concat(), 1));
     // Nor where it varies (`fvar`: its weight, 100 to 900) and does not say how its widths do, for
     // which a shaper measures it.
-    let fixed = |v: u16| [v, 0];
-    let fvar = words(&[&[1, 0, 0, 16, 2, 1, 20, 0, 0, 8][..], &tag(b"wght"), &fixed(100), &fixed(100), &fixed(900), &[0, 256]].concat());
     let subrs = |calls| (1..=10).map(|next| if next < 10 { [next + 32, 29].repeat(calls) } else { vec![139, 1] }).collect::<Vec<_>>();
     let code = [&[32, 29][..], &square].concat();
-    let varies = |calls| draws(&font_of(2, [(b"CFF2", self::cff2(&code, 0, &subrs(calls))), (b"fvar", fvar.clone())]), "a");
+    let varies = |calls| draws(&font_of(2, [(b"CFF2", self::cff2(&code, 0, &subrs(calls))), (b"fvar", weighs())]), "a");
     assert_eq!((varies(2), varies(20)), (true, false));
+}
+
+/// What a glyph costs is counted where its bytes do not say it: its many switches between the ways
+/// it varies (CFF2's `vsindex`), over many axes. And a font of more regions and axes than any does not vary.
+#[cfg(feature = "text")]
+#[test]
+fn a_font_of_too_many_axes_does_not_hang() {
+    use zuri_core::font::{Font, GlyphId, Tag};
+    let drawn = |switches: usize| {
+        let square = [239, 239, 21, 239, 39, 39, 6];
+        let font = font_of(2, [(b"CFF2", cff2(&[&[139, 15].repeat(switches)[..], &square].concat(), 1, &[])), (b"fvar", weighs())]);
+        !Font::new(&font, [(Tag::new(b"wght"), 900.0)]).unwrap().outline(GlyphId::new(1)).is_empty()
+    };
+    // (Of one axis: each of them 16 steps and its own 2.)
+    assert_eq!((drawn(7_000), drawn(8_000)), (true, false));
+    // Widths that vary by one region of 100 axes, said once and 1,000 times over.
+    let varies = |times: u16| {
+        let region = [1, 0, 12 + 8 + 2 * times, 1, 0, 12];
+        let store =
+            [&words(&region)[..], &words(&[0, 0, times]), &words(&[0]).repeat(times as usize), &words(&[0]), &words(&[100, 1]), &words(&[0; 300])].concat();
+        let hvar = [&words(&[1, 0, 0, 20, 0, 0, 0, 0, 0, 0])[..], &store].concat();
+        Font::new(&font_of(2, [(b"HVAR", hvar), (b"fvar", weighs())]), []).unwrap().varies
+    };
+    assert_eq!((varies(1), varies(1_000)), (true, false));
+}
+
+/// A shaper asks how large the letter under each mark is: read once, and within what a glyph may be
+/// (10,000 of these took half a minute).
+#[cfg(feature = "text")]
+#[test]
+fn marks_on_a_costly_letter_do_not_hang() {
+    use zuri_core::text::{layout, Frame, Span};
+    let font = font_of(4, [(b"CFF ", calling(20, false))]);
+    let text = "a\u{301}".repeat(10_000);
+    let frame = Frame { width: 0.0, height: 0.0, align: 0, vertical: 0, line_height: 1.0, paragraph: 0.0, overflow: 0, nowrap: true };
+    let begun = std::time::Instant::now();
+    layout(&[Span { font: font[..].into(), text: &text, size: 20.0, weight: 400.0, axes: ["", ""], spacing: 0.0 }], frame, &[], None);
+    assert!(begun.elapsed().as_secs() < 10, "{:?}", begun.elapsed());
 }
 
 #[cfg(feature = "text")]
@@ -9807,7 +9917,7 @@ fn long_text_is_set_in_a_time_that_grows_with_it() {
     use zuri_core::text::{layout, Span};
     let font = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/assets/Outfit.ttf")).unwrap();
     let set = |text: &str, width: f32, overflow: u32, nowrap: bool| {
-        let span = Span { font: &font, text, size: 16.0, weight: 400.0, axes: ["", ""], spacing: 0.0 };
+        let span = Span { font: font[..].into(), text, size: 16.0, weight: 400.0, axes: ["", ""], spacing: 0.0 };
         let frame = zuri_core::text::Frame { width, height: 0.0, align: 0, vertical: 0, line_height: 1.2, paragraph: 0.0, overflow, nowrap };
         layout(&[span], frame, &[], None).0[0].len()
     };

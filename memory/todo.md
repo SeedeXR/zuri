@@ -497,17 +497,18 @@ never committed) and from measurements of the lite wasm (2026-12-02, `zuri-lite.
 - [x] Scripts: an instance and all nested in it share one VM (4,000 copies in a list: 18 MB, from 2,047 MB)
 - [x] Editor: compiling embedded assets again at each edit (1 MB: 4.4 ms, from 24)
 - [x] Editor, desktop app: closing the window or Quit with unsaved work asks (tried on macOS)
-- [ ] Editor, desktop app: the Dock's Quit and logging out end it without asking (tao has no
-  `applicationShouldTerminate`); closing with unsaved work was not tried on Windows or Linux
-- [x] A font whose glyphs keep a host busy is not drawn, measured or shaped (`cff.rs`, `text.rs: ends`, `colorless`).
-  rustybuzz's overflow on one corrupted font is with overflow checks on only: no build that ships has them
+- [x] Editor, desktop app: the Dock's Quit and logging out ask too (`main.rs: ask_before_ending`, an
+  `applicationShouldTerminate:` added to tao's delegate); closing with unsaved work is driven on macOS, Windows
+  and Linux by `apps/editor/test/desktop.mjs` (CI)
+- [x] A font whose glyphs keep a host busy is not drawn, measured or shaped (`font.rs: PROGRAM`, `MOVES`, `MOST`)
 - [x] glTF base and vertex colors are linear (its specification): brought in as sRGB
 - [x] Flutter's widget takes a drag that scrolls the scene from a list around it (`canScroll`); Swift's ZuriView
   renders only what changed
-- [ ] Android's and Swift's views do not take such a drag from a list around them, as Flutter's does
+- [x] Android's and Swift's views take such a drag from a list around them, as Flutter's does (`canScroll`;
+  `ZuriTest.java: aDragInAListIsTheScenesWhereItScrolls`, `integrations/apple/uitest`)
 - [x] `--locked` in the gate and CI; `serde` 1.0.230
-- [ ] `rustybuzz` / `ttf-parser` are unmaintained (`cargo audit` warns): moving to `harfrust` / `skrifa` is a
-  decision of its own (both sizes and every text golden would move)
+- [x] `rustybuzz` and `ttf-parser`, no longer maintained, are `harfrust` and `read-fonts` since 2026-12-26
+  (`font.rs`; the shaped web build 347 to 450 KB, the default 222 to 233, the lite unchanged)
 
 - `grep -rn "ponytail:" crates packages` lists every deliberate shortcut with its upgrade path (38 on 2026-11-17).
 - **Researched on 2026-11-17**; measured on an Apple M4, one core; sources in that day's handover entry. In order of what the measurements say is worth doing:

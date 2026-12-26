@@ -28,6 +28,9 @@ pub const PARENT: u16 = 1;
 pub enum Value {
     Uint(u64),
     Bytes(Vec<u8>),
+    /// Bytes that are a font's shaper's too (`File::from_objects` makes them so).
+    #[cfg(feature = "shaping")]
+    Shared(std::sync::Arc<Vec<u8>>),
     Float(f32),
     Color(u32),
 }
@@ -37,6 +40,8 @@ impl Value {
         match self {
             Value::Uint(_) => 0,
             Value::Bytes(_) => 1,
+            #[cfg(feature = "shaping")]
+            Value::Shared(_) => 1,
             Value::Float(_) => 2,
             Value::Color(_) => 3,
         }
@@ -74,6 +79,8 @@ impl RawObject {
     pub fn bytes(&self, key: u16) -> Option<&[u8]> {
         match self.get(key) {
             Some(Value::Bytes(v)) => Some(v),
+            #[cfg(feature = "shaping")]
+            Some(Value::Shared(v)) => Some(v),
             _ => None,
         }
     }
@@ -258,6 +265,11 @@ pub fn write(objects: &[RawObject], file_id: u64) -> Result<Vec<u8>> {
             match v {
                 Value::Uint(u) => put_varuint(&mut out, *u),
                 Value::Bytes(b) => {
+                    put_varuint(&mut out, b.len() as u64);
+                    out.extend_from_slice(b);
+                }
+                #[cfg(feature = "shaping")]
+                Value::Shared(b) => {
                     put_varuint(&mut out, b.len() as u64);
                     out.extend_from_slice(b);
                 }

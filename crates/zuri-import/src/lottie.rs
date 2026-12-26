@@ -9,6 +9,7 @@
 use crate::boolean;
 use serde_json::{json, Map, Value as J};
 use std::collections::BTreeSet;
+use zuri_core::font::{Font, Tag};
 use zuri_core::geom::{pt, El, Mat, P};
 use zuri_core::{Error, Result};
 
@@ -462,15 +463,14 @@ fn weight(font: &J) -> f32 {
 /// from the baseline, each its outlines (a curve of TrueType's as the cubic it is) and how far on
 /// it goes, at `weight` where the font has that axis. None where it is no font.
 fn letters_of(font: &[u8], weight: f32, text: &[String]) -> Option<Vec<J>> {
-    let mut face = ttf_parser::Face::parse(font, 0).ok()?;
-    face.set_variation(ttf_parser::Tag::from_bytes(b"wght"), weight);
-    let k = 100.0 / f32::from(face.units_per_em());
+    let font = Font::new(font, [(Tag::new(b"wght"), weight)])?;
+    let k = 100.0 / font.units_per_em;
     let mut seen = BTreeSet::new();
     let letters = text.iter().filter(|c| seen.insert(c.as_str())).filter_map(|c| {
-        let id = face.glyph_index(c.chars().next()?)?;
+        let id = font.glyph(c.chars().next()?)?;
         // (Each outline its points, each with its handles in and out as Lottie writes them: from it.)
         let mut outlines: Vec<Vec<[P; 3]>> = Vec::new();
-        for el in zuri_core::text::outline(&face, id, Mat::trs(0.0, 0.0, 0.0, k, -k)) {
+        for el in zuri_core::text::outline(&font, id, Mat::trs(0.0, 0.0, 0.0, k, -k)) {
             match (el, outlines.last_mut()) {
                 (El::M(p), _) => outlines.push(vec![[p, P::default(), P::default()]]),
                 (El::L(p), Some(c)) => c.push([p, P::default(), P::default()]),
@@ -489,7 +489,7 @@ fn letters_of(font: &[u8], weight: f32, text: &[String]) -> Option<Vec<J>> {
                 json!({ "ty": "sh", "ks": { "a": 0, "k": { "c": true, "v": part(0), "i": part(1), "o": part(2) } } })
             })
             .collect();
-        Some(json!({ "ch": c, "w": f32::from(face.glyph_hor_advance(id).unwrap_or(0)) * k, "data": { "shapes": [{ "ty": "gr", "it": it }] } }))
+        Some(json!({ "ch": c, "w": font.advance(id) * k, "data": { "shapes": [{ "ty": "gr", "it": it }] } }))
     });
     Some(letters.collect())
 }

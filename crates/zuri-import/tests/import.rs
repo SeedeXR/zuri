@@ -1,6 +1,7 @@
 //! Importers and the full build step, run on real files: Blender-exported FBX / GLB / OBJ
 //! in examples/assets and an inline SVG. Each test goes all the way to pixels.
 
+use read_fonts::TableProvider;
 use std::path::PathBuf;
 use zuri_core::model::Mesh;
 use zuri_core::{raster, File, Fit, Instance, Raster};
@@ -3879,12 +3880,12 @@ fn a_rive_file_comes_in_with_its_text() {
     // says of its lines: how far the baseline is below the top, how far a line goes on
     // below it, and how wide an "I" is, each as a part of the size.
     let font = std::fs::read(assets().join("Outfit.ttf")).unwrap();
-    let face = ttf_parser::Face::parse(&font, 0).unwrap();
-    let em = f64::from(face.units_per_em());
-    let (ascent, descent) = (f64::from(face.ascender()) / em, -f64::from(face.descender()) / em);
-    let letter = f64::from(face.glyph_hor_advance(face.glyph_index('I').unwrap()).unwrap()) / em;
+    let face = zuri_core::font::Font::new(&font, []).unwrap();
+    let em = f64::from(face.units_per_em);
+    let (ascent, descent) = (f64::from(face.ascender) / em, -f64::from(face.descender) / em);
+    let letter = f64::from(face.advance(face.glyph('I').unwrap())) / em;
     // (It varies by weight: unless a style says, a run is as heavy as the font is unless told.)
-    let heavy = f64::from(face.variation_axes().into_iter().find(|axis| axis.tag.0 == 0x7767_6874).unwrap().def_value);
+    let heavy = f64::from(face.tables.fvar().unwrap().axes().unwrap()[0].default_value().to_f32());
     let round = |v: f64| (v * 1000.0).round() / 1000.0;
     // An artboard of 200 by 100 with a Text (place 1) at (20, 10) that says `more` of
     // itself, then `inside` it: styles, their paints, runs.
@@ -4070,9 +4071,9 @@ fn a_rive_file_comes_in_with_its_text() {
         inside
     };
     let (group, notes, _) = scene(1, vec![(366, F(0.5))], worded("AV"));
-    let glyph = |letter: char| face.glyph_index(letter).unwrap();
-    let kern = f64::from(zuri_core::text::kerning(&face)(glyph('A'), glyph('V')));
-    let av = ("AV".chars().map(|l| f64::from(face.glyph_hor_advance(glyph(l)).unwrap())).sum::<f64>() + kern) / em * 40.0;
+    let glyph = |letter: char| face.glyph(letter).unwrap();
+    let kern = f64::from(face.kerning()(glyph('A'), glyph('V')));
+    let av = ("AV".chars().map(|l| f64::from(face.advance(glyph(l)))).sum::<f64>() + kern) / em * 40.0;
     assert!(kern != 0.0 && notes.is_empty(), "{kern} {notes:?}");
     assert_eq!(group["children"][0]["width"].as_f64().map(round), Some(round(av)));
     // (Across two runs, "A" and "V", Rive shapes each alone: no kerning between them.)
@@ -4091,12 +4092,12 @@ fn a_rive_file_comes_in_with_its_text() {
     // (Nor with a letter the font has not (`ȸ`), which Rive sets in another. Shaped as Rive's
     // HarfBuzz shapes it, a ligature and a mark are measured: "fi" is Outfit's fi (glyph 261),
     // "e" and its acute are as wide as the e.)
-    assert!(face.glyph_index('\u{0238}').is_none() && face.glyph_index('\u{0301}').is_some() && face.tables().gsub.is_some());
+    assert!(face.glyph('\u{0238}').is_none() && face.glyph('\u{0301}').is_some() && face.tables.gsub().is_ok());
     assert_eq!(said(vec![(366, F(0.5))], 1, worded("I\u{0238}")), [near]);
-    let wide = |glyph: ttf_parser::GlyphId| round(f64::from(face.glyph_hor_advance(glyph).unwrap()) / em * 40.0);
+    let wide = |glyph: zuri_core::font::GlyphId| round(f64::from(face.advance(glyph)) / em * 40.0);
     // (Of a mark, where the web's default player, which does not shape, would set it apart: said.)
     let shaper = "text placed by a point in letters other than Latin's or that a shaper sets (Greek, Cyrillic, Arabic, the Indic scripts, marks): where Rive has it in zuri-shaped.wasm and the engines' libraries, near in zuri.wasm";
-    for (words, glyph, said) in [("fi", ttf_parser::GlyphId(261), vec![]), ("e\u{0301}", face.glyph_index('e').unwrap(), vec![shaper.to_string()])] {
+    for (words, glyph, said) in [("fi", zuri_core::font::GlyphId::new(261), vec![]), ("e\u{0301}", face.glyph('e').unwrap(), vec![shaper.to_string()])] {
         let (group, notes, _) = scene(1, vec![(366, F(0.5))], worded(words));
         assert_eq!((group["children"][0]["width"].as_f64().map(round), notes), (Some(wide(glyph)), said), "{words}");
     }
@@ -4105,15 +4106,12 @@ fn a_rive_file_comes_in_with_its_text() {
     spaced[3].1.retain(|prop| prop.0 != 268);
     spaced[3].1.push((268, S("fi")));
     let (group, _, _) = scene(1, vec![(366, F(0.5))], spaced);
-    assert_eq!(
-        group["children"][0]["width"].as_f64().map(round),
-        Some(round(f64::from(face.glyph_hor_advance(ttf_parser::GlyphId(261)).unwrap()) / em * 40.0 + 5.0))
-    );
-    assert!(face.glyph_index('\u{2013}').is_some() && said(vec![(366, F(0.5))], 1, worded("I\u{2013}I")).is_empty());
+    assert_eq!(group["children"][0]["width"].as_f64().map(round), Some(round(f64::from(face.advance(zuri_core::font::GlyphId::new(261))) / em * 40.0 + 5.0)));
+    assert!(face.glyph('\u{2013}').is_some() && said(vec![(366, F(0.5))], 1, worded("I\u{2013}I")).is_empty());
     // (A modifier letter, as Latin's apostrophe (`ʼ`), is set as a letter of Latin is.)
-    assert!(face.glyph_index('\u{02bc}').is_some() && said(vec![(366, F(0.5))], 1, worded("I\u{02bc}I")).is_empty());
+    assert!(face.glyph('\u{02bc}').is_some() && said(vec![(366, F(0.5))], 1, worded("I\u{02bc}I")).is_empty());
     // (A dingbat (`✓`) is set as a letter is; a variation's selector after it joins it: near.)
-    assert!(face.glyph_index('\u{2713}').is_some() && said(vec![(366, F(0.5))], 1, worded("I\u{2713}I")).is_empty());
+    assert!(face.glyph('\u{2713}').is_some() && said(vec![(366, F(0.5))], 1, worded("I\u{2713}I")).is_empty());
     assert_eq!(said(vec![(366, F(0.5))], 1, worded("I\u{2713}\u{fe0f}")), [near]);
     // (In a second font (its runs measured near), "AV" is not kerned by the first's table.)
     let mut second = plain(vec![]);
@@ -5666,12 +5664,12 @@ fn a_lottie_text_layer_draws_the_shapes_of_its_letters() {
     // I's (the H's stem as wide as the I, both by their bounding boxes).
     let font = std::fs::read(assets().join("Outfit.ttf")).unwrap();
     std::fs::write(scratch().join("Outfit.ttf"), &font).unwrap();
-    let face = ttf_parser::Face::parse(&font, 0).unwrap();
-    let k = 150.0 / f64::from(face.units_per_em());
-    let [h, i] = ['H', 'I'].map(|c| face.glyph_index(c).unwrap());
-    let stem = face.glyph_bounding_box(i).unwrap();
-    let middle = |from: f64| ((from + f64::from(stem.x_min + stem.x_max) / 2.0 * k) as u32, (180.0 - f64::from(stem.y_max) / 2.0 * k) as u32);
-    let ((hx, y), (ix, _)) = (middle(20.0), middle(20.0 + f64::from(face.glyph_hor_advance(h).unwrap()) * k));
+    let face = zuri_core::font::Font::new(&font, []).unwrap();
+    let k = 150.0 / f64::from(face.units_per_em);
+    let [h, i] = ['H', 'I'].map(|c| face.glyph(c).unwrap());
+    let stem = face.tables.loca(None).unwrap().get(i, &face.tables.glyf().unwrap()).unwrap().into_glyph().unwrap();
+    let middle = |from: f64| ((from + f64::from(stem.x_min() + stem.x_max()) / 2.0 * k) as u32, (180.0 - f64::from(stem.y_max()) / 2.0 * k) as u32);
+    let ((hx, y), (ix, _)) = (middle(20.0), middle(20.0 + f64::from(face.advance(h)) * k));
     let outfit = layer_of([20.0, 180.0], json!({ "t": "HI", "f": "Outfit", "s": 150 }));
     let fonts = json!({ "list": [{ "fName": "Outfit", "fFamily": "Outfit", "fStyle": "Regular", "ascent": 70 }] });
     let lottie = json!({ "v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "fonts": fonts, "layers": [outfit] });
@@ -6414,11 +6412,8 @@ fn a_font_listed_whole_is_not_made_bigger() {
     // Every character of the font kept: there is nothing to save, and writing the kerning
     // of all of its glyphs out pair by pair would be larger than how the font holds it.
     let font = std::fs::read(assets().join("Outfit.ttf")).unwrap();
-    let face = ttf_parser::Face::parse(&font, 0).unwrap();
-    let mut all = String::new();
-    for table in face.tables().cmap.unwrap().subtables {
-        table.codepoints(|c| all.extend(char::from_u32(c).filter(|c| !c.is_control() && !matches!(c, '"' | '\\'))));
-    }
+    let face = zuri_core::font::Font::new(&font, []).unwrap();
+    let all: String = ('\0'..='\u{ffff}').filter(|c| face.glyph(*c).is_some() && !c.is_control() && !matches!(c, '"' | '\\')).collect();
     let scene = |glyphs: &str| {
         format!(
             r##"{{ "zuri": 1, "children": [ {{ "type": "FontAsset", "name": "Outfit", "bytes": "@Outfit.ttf" {glyphs} }},

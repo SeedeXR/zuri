@@ -24,7 +24,7 @@ Zuri
 |
 +-- zuri-core (runtime)    no required deps ; wasm32 ok
 |   format -> schema -> geom -> raster -> model -> file -> instance -> draw
-|   features: json (serde_json), text (ttf-parser)
+|   features: json (serde_json), text (read-fonts)
 |   loop: advance(dt) -> changed? -> render(pixels)
 |
 +-- zuri-ffi (C ABI)       include/zuri.h ; cdylib + staticlib + wasm
@@ -60,7 +60,7 @@ JSON source --zuri build (compile, convert 3D, translate shaders, validate)--> .
 | Dependency | Used by | Why |
 |---|---|---|
 | serde_json | core (feature json), import, cli | JSON twin |
-| ttf-parser | core (feature text) | glyph outlines, variable fonts |
+| read-fonts | core (feature text) | glyph outlines, variable fonts |
 | png | cli, tests | PNG in and out |
 | naga | import | validate WGSL, translate to GLSL / HLSL |
 | usvg | import | SVG simplification |
